@@ -81,7 +81,7 @@ On day 20, the Security Agent releases the shipping documents for presentation u
 
 #### Repayment and yield
 
-The receipts are applied to the lenders by share: $1.5M of principal with its interest to the lending vehicle, and $265K with its interest to the Originator. Paying the Originator needs the Independent Trustee's co-signature. The pool's interest, net of fees, is minted as PLUSD into the staking vault, and the sPLUSD price rises.
+The receipts are applied to the lenders by share: $1.5M of principal with its interest to the lending vehicle, and $265K with its interest to the Originator. Paying the Originator needs the Independent Trustee's co-signature. The pool's interest, net of fees, is released into the staking vault evenly over the next 30 days, and the sPLUSD price rises day by day.
 
 #### Release and closing
 

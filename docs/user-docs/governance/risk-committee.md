@@ -6,7 +6,7 @@ section: Governance
 
 # Risk Council
 
-The Risk Council approves every facility and takes the credit decisions on live loans. It acts on-chain through the Risk Council role. Approving a facility, declaring a default and reversing a repayment execute at once. Every other Risk Council action waits 24 hours before it executes.
+The Risk Council approves every facility and takes the credit decisions on live loans. It acts on-chain through the Risk Council role. Declaring a default executes at once. Every other Risk Council action, approving a facility and reversing a repayment included, waits 24 hours before it executes.
 
 ## Composition
 
@@ -24,6 +24,7 @@ The Risk Council has three voting seats: a commodity trade finance practitioner,
 - Cure a default and return the loan to the watch list
 - Write down a defaulted loan and close it
 - Amend loan economics, including extensions and the default rate
+- Roll a matured loan over into a new loan with a new rate and maturity
 - Adjust accrued interest
 - Reverse a drawdown or a repayment booked in error, and correct the vault's accounting
 - Set each facility's security terms: advance ratio, margin-call ratio, cure period and price limits
@@ -33,4 +34,4 @@ The Risk Council has three voting seats: a commodity trade finance practitioner,
 
 ## On-chain expression
 
-Approving a facility, declaring a default or reversing a repayment executes at once. Any other Risk Council decision is scheduled on-chain, waits 24 hours, then executes. The Guardian or the Admin can cancel it during the wait. The Risk Council cannot grant roles, pause, upgrade or move custody funds.
+Declaring a default executes at once. Any other Risk Council decision, approving a facility or reversing a repayment included, is scheduled on-chain, waits 24 hours, then executes. The Guardian or the Admin can cancel it during the wait. The Risk Council cannot grant roles, pause, upgrade or move custody funds.

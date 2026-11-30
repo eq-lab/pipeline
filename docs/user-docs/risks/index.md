@@ -92,7 +92,7 @@ A captured role holder pushes through a hostile change.
 #### What mitigates it
 
 - Every privileged action is mapped to one role in the access manager.
-- Risk Council actions run with a 24-hour delay, except facility approval, a default declaration and a repayment reversal. Each delayed action is public while it waits.
+- Risk Council actions run with a 24-hour delay, except a default declaration. Each delayed action is public while it waits.
 - The Guardian can cancel a scheduled action during its delay. The Guardian cannot grant roles, pause, unpause, upgrade or move funds.
 - The Risk Council signs through a multisig of its three voting members. The Admin, Guardian, Pauser and Upgrader are multisigs. The Cash Reporter is a 2-of-2 multisig. The Trustee role is held by the Independent Trustee.
 

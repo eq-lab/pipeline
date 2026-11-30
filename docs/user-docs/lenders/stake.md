@@ -6,7 +6,7 @@ section: For Lenders
 
 # Stake PLUSD
 
-Stake PLUSD into sPLUSD to earn yield. sPLUSD is a share of the staking vault, whose underlying asset is PLUSD. Interest arrives as new PLUSD minted into the vault. Your share count stays the same. What each share is worth goes up. There is no claim step and no restake.
+Stake PLUSD into sPLUSD to earn yield. sPLUSD is a share of the staking vault, whose underlying asset is PLUSD. Interest reaches the vault as new PLUSD, released evenly over 30 days. Your share count stays the same. What each share is worth goes up. There is no claim step and no restake.
 
 The permission check lives on PLUSD. Only authorised addresses can hold PLUSD, so only they can stake it. The vault itself does not check the address that receives the shares. The check applies again when you unstake back into PLUSD.
 
@@ -28,7 +28,7 @@ A bank wire deposit skips these steps. The protocol mints the PLUSD and stakes i
 
 ### How shares earn yield
 
-Your share count stays the same after you stake. The PLUSD each share redeems for grows when new PLUSD is minted into the vault. Share price is the vault's PLUSD divided by the number of shares.
+Your share count stays the same after you stake. The PLUSD each share redeems for grows as interest is released into the vault. Share price is the vault's PLUSD divided by the number of shares.
 
 You can stake and unstake at any time, with no queue at the vault and no minimum hold.
 
@@ -48,13 +48,13 @@ Converting PLUSD back to USDC is a separate step through the withdrawal queue. S
 
 ## What affects your yield
 
-{% include diagram.html src="d4-yield-accretion.svg" caption="How interest reaches sPLUSD. Interest received is split on-chain. The pool's interest, net of fees, is minted into the vault and the share price steps up. Pipeline's fee goes to the capital wallet as shares." %}
+{% include diagram.html src="d4-yield-accretion.svg" caption="How interest reaches sPLUSD. Interest received is split on-chain. The pool's interest, net of fees, is released into the vault evenly over the next 30 days, so the share price rises a little every day. Pipeline's fee is held for 14 days, then staked as shares for the capital wallet." %}
 
-Interest from loans is the source of yield. Borrowers are invoiced interest monthly. When a borrower pays, the pool's interest, net of fees, is minted as new PLUSD into the vault in one go. The share price steps up on that day. There is no daily accrual in the share price.
+Interest from loans is the source of yield. Borrowers are invoiced interest monthly. Interest paid in one 30-day period, net of fees, is released into the vault evenly over the next 30 days, so the share price rises a little every day rather than in steps. For example, $300,000 of interest paid in one period adds $10,000 a day to the vault over the next 30 days.
 
-Pipeline's fee goes to the capital wallet as sPLUSD shares. It does not change the share price.
+Pipeline's fee is held for 14 days, then staked as sPLUSD shares for the capital wallet. It does not change the share price.
 
-Income the protocol books on its bank account is minted into the vault and raises the share price. Bank charges and ramp shortfalls are burned from the vault and lower it.
+Income the protocol books on its bank account is released into the vault the same way, over the next 30 days, and raises the share price. Bank charges and ramp shortfalls are burned from the vault and lower it.
 
 A default lowers the vault. The Risk Council declares the default. The pool's share of the loan moves from the vault into a separate pocket for that loan. The pocket belongs to the sPLUSD holders at the moment of the default, pro rata to their shares. Recoveries on the loan go to the pocket, and those holders claim them. Holders who left the vault before the default do not share in the loss or the recoveries. See [Default management](/risks/default-management/).
 

@@ -23,7 +23,7 @@ Governance has an off-chain side and an on-chain side. Off-chain, Pipeline admin
 | Role | Delay | Powers |
 |---|---|---|
 | Admin | None. The access manager refuses an admin with a delay. | Grants and revokes roles, unpauses, sets limits, custody accounts, the voucher signer and the fee recipient (the capital wallet), sets the one-time recovery rate on the withdrawal queue |
-| Risk Council | None for facility approval, default and reversing a repayment; 24 hours for everything else | Facility approval, default, write-down, cure, closing a defaulted facility, amending loan economics, adjusting interest, reversing drawdowns and repayments, accounting corrections |
+| Risk Council | None for a default; 24 hours for everything else | Facility approval, default, write-down, cure, closing a defaulted facility, amending loan economics, adjusting interest, reversing drawdowns and repayments, accounting corrections |
 | Guardian | None | Cancels a scheduled call of an operational role during its delay |
 | Pauser | None | Pauses a contract |
 | Upgrader | None | Upgrades a contract |
@@ -36,4 +36,4 @@ Each role is held by its own signer set. The Admin, Guardian, Pauser and Upgrade
 
 ## Delays
 
-Each role holder has an execution delay. A holder with a delay schedules a call, waits, then executes it. The Risk Council delay is 24 hours. Approving a facility, declaring a default and reversing a repayment run without a delay. Other roles run without a delay. The Admin role cannot carry a delay, so Admin changes take effect at once.
+Each role holder has an execution delay. A holder with a delay schedules a call, waits, then executes it. The Risk Council delay is 24 hours. Only a default declaration runs without a delay. Other roles run without a delay. The Admin role cannot carry a delay, so Admin changes take effect at once.

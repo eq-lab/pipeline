@@ -13,7 +13,7 @@ Every privileged action in the protocol goes through the access manager. The acc
 | Role | Holder | Delay | Powers |
 |---|---|---|---|
 | Admin | Multisig | None | Grants and revokes roles, unpauses, sets limits and custody accounts, sets the voucher signer, sets the recovery rate |
-| Risk Council | Risk Council Multisig, three voting members | None for facility approval, default and reversing a repayment; 24 hours for the rest | Facility approval, default, cure, write-down, closing defaulted loans, loan amendments, interest adjustments, reversals, corrections |
+| Risk Council | Risk Council Multisig, three voting members | None for a default; 24 hours for the rest | Facility approval, default, cure, write-down, closing defaulted loans, loan amendments, interest adjustments, reversals, corrections |
 | Trustee | The Independent Trustee | None | Services facilities; records drawdowns, bank withdrawals, cash conversions, expenses |
 | Cash reporter | 2-of-2 multisig | None | Books incoming wires, interest, repayments and bank income |
 | Whitelist admin | Platform backend | None | Approves addresses to hold PLUSD |
@@ -69,7 +69,7 @@ Three voting members, signing through the Risk Council Multisig. See [Risk Counc
 
 #### Tempo
 
-Approving a facility, declaring a default and reversing a repayment run without a delay. Every other call waits 24 hours. The Guardian or the Admin can cancel during the wait.
+Declaring a default runs without a delay. Every other call, approving a facility and reversing a repayment included, waits 24 hours. The Guardian or the Admin can cancel during the wait.
 
 ## Guardian
 
