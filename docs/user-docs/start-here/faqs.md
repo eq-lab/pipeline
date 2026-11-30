@@ -16,7 +16,7 @@ Pipeline is a permissioned commodity trade finance protocol. Lenders lend USDC a
 
 ### Where does the yield come from?
 
-From the interest on commodity trade loans. Borrowers pay it monthly, while principal comes back from the sale of the goods. When interest is booked, it is minted net of fees as PLUSD into the staking vault.
+From the interest on commodity trade loans. Borrowers pay it monthly, while principal comes back from the sale of the goods. Interest paid in one 30-day period, net of fees, is released into the staking vault evenly over the next 30 days.
 
 No token emissions, no perpetual funding, no rehypothecation.
 
@@ -56,7 +56,7 @@ Operating setup:
 
 PLUSD is the dollar token. 1 PLUSD is a claim on 1 USDC of the pool. It is minted 1:1 for USDC deposits and for USD bank wires. The protocol mints PLUSD only to addresses approved after KYT. It earns nothing on its own.
 
-sPLUSD is a share in the staking vault that holds PLUSD. The sPLUSD price rises when loan interest net of fees is minted into the vault.
+sPLUSD is a share in the staking vault that holds PLUSD. The sPLUSD price rises as loan interest, net of fees, is released into the vault.
 
 ### How fast can I withdraw?
 

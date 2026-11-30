@@ -61,8 +61,8 @@ Governance handles privileged events: role grants, defaults, write-downs, upgrad
 | Role | Powers | Delay |
 |---|---|---|
 | Admin | Grants and revokes roles, sets limits and accounts, unpauses, sets the withdrawal recovery rate | None |
-| Risk Council | Approves facilities and adds them to the loan registry, declares default, reverses repayment entries | None |
-| Risk Council | Writes down, cures, amends loan terms, reverses other entries | 24 hours |
+| Risk Council | Declares default | None |
+| Risk Council | Approves facilities and adds them to the loan registry, writes down, cures, amends loan terms, reverses entries | 24 hours |
 | Guardian | Cancels a scheduled call of a guarded role | None |
 | Pauser | Pauses a contract | None |
 | Upgrader | Upgrades a contract | None |

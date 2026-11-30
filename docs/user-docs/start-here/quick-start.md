@@ -21,7 +21,7 @@ You can also wire USD to the protocol's bank account. When the wire is booked, P
 
 <div class="callout info">
   <h4>What happens next</h4>
-  <p>The sPLUSD price rises when loan interest net of fees is minted into the vault at repayment. It falls when a defaulted loan moves out of the vault into a separate pocket owned by the holders on the default date, and when the vault absorbs a loss. Every such event is recorded on-chain. To exit, unstake sPLUSD and put the PLUSD in the withdrawal queue. The queue pays in order. Once the custody account holds enough USDC to cover your place in the queue and the platform has signed a voucher, you claim your USDC.</p>
+  <p>The sPLUSD price rises as loan interest, net of fees, is released into the vault: interest paid in one 30-day period is released evenly over the next 30 days. It falls when a defaulted loan moves out of the vault into a separate pocket owned by the holders on the default date, and when the vault absorbs a loss. Every such event is recorded on-chain. To exit, unstake sPLUSD and put the PLUSD in the withdrawal queue. The queue pays in order. Once the custody account holds enough USDC to cover your place in the queue and the platform has signed a voucher, you claim your USDC.</p>
 </div>
 
 ## For originators
@@ -29,7 +29,7 @@ You can also wire USD to the protocol's bank account. When the wire is booked, P
 1. Fill out the application form [here](https://forms.gle/kP1H3VJ5dKVoou6Q8).
 2. We will contact you within five business days.
 3. If approved, complete onboarding, including KYB and KYT.
-4. Start originating loans and earn the equity tranche return.
+4. Start originating loans. You lend at least 5–20% of each loan alongside the pool and earn interest on your share, plus a servicing fee where agreed.
 
 ## For borrowers
 

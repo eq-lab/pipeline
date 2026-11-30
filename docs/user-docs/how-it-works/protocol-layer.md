@@ -14,13 +14,13 @@ The Protocol Layer is a set of on-chain smart contracts. PLUSD is the dollar tok
 
 Permissioned dollar token. 1 PLUSD is a claim on 1 USD of the pool. Only addresses approved by the protocol after KYT can hold it. PLUSD moves only between approved holders.
 
-PLUSD is minted 1:1 in two cases: a lender deposits USDC, or a lender's bank wire arrives. The minter also mints PLUSD for loan interest and protocol fees when interest is booked. Each minting path has a per-transaction and a 24-hour limit.
+PLUSD is minted 1:1 in two cases: a lender deposits USDC, or a lender's bank wire arrives. The minter also mints PLUSD for loan interest when it is booked, and for protocol fees 14 days later. Each minting path has a per-transaction and a 24-hour limit.
 
 ### sPLUSD
 
 Share of the PLUSD staking vault. Any PLUSD holder can stake. Bank-wire deposits are staked for the lender on arrival. Redemption back to PLUSD is instant at the current share price.
 
-The share price rises when loan interest or bank interest is minted into the vault. Borrowers pay interest monthly, and it is minted in one amount when booked, so the share price moves in steps.
+The share price rises as loan interest and bank interest are released into the vault. Interest paid in one 30-day period is released evenly over the next 30 days, so the share price rises a little every day rather than in steps.
 
 ### Debt token
 
@@ -41,7 +41,7 @@ The pool's share of principal outstanding counts in the pool's assets.
 | Contract | Purpose |
 |---|---|
 | **Deposit manager** | Lender sends USDC. The USDC goes straight to the deposit account. After screening, the relayer signs a voucher. The voucher is submitted, and PLUSD is minted 1:1 to the lender. Minimum 1,000 USDC, at most 5,000,000 per deposit and 10,000,000 per 24 hours across all lenders. |
-| **Minter** | Keeps the cash book of the bank account. Mints PLUSD for bank wires in, books drawdowns and repayments, mints interest into the vault and fees to the capital wallet as sPLUSD shares, books wires out, USDC-to-bank conversions, bank income and charges, and reversals. |
+| **Minter** | Keeps the cash book of the bank account. Mints PLUSD for bank wires in, books drawdowns and repayments, releases interest into the vault over 30 days, stakes fees for the capital wallet as sPLUSD shares after 14 days, books wires out, USDC-to-bank conversions, bank income and charges, and reversals. |
 | **Withdrawal queue** | Pays withdrawals from the liquidity buffer. Lenders escrow PLUSD. After screening, the relayer signs a voucher. A retail withdrawal is paid at once while the buffer covers it, otherwise in order as the buffer is topped up. Larger withdrawals are paid at the quarterly windows. The queue pays USDC from the withdrawal account through its allowance and burns the PLUSD. |
 | **Loan registry** | One record per facility. Holds the terms, the lenders' shares and the lifecycle state. |
 | **Security registry** | One record per security instrument behind a facility, written and confirmed by the Security Agent. Holds inspections, prices and each facility's security terms. Computes LTV and opens margin calls. |
@@ -62,8 +62,8 @@ The withdrawal queue has one more lever. The Admin can set a recovery rate below
 | Admin | Grants and revokes roles, sets limits and accounts, unpauses, sets the recovery rate | None |
 | Trustee | Held by the Independent Trustee. Records drawdowns, wires out, USDC-to-bank conversions and bank charges | None |
 | Cash reporter | Records bank wires in, interest, repayments and bank income | None |
-| Risk Council | Approves facilities and adds them to the loan registry, declares default, reverses repayment entries | None |
-| Risk Council | Writes down, cures, amends loan terms, reverses other entries | 24 hours |
+| Risk Council | Declares default | None |
+| Risk Council | Approves facilities and adds them to the loan registry, writes down, cures, amends loan terms, reverses entries | 24 hours |
 | Security Agent | Writes and confirms security records | None |
 | Inspection operator | Enters and approves Pipeline's inspection results | None |
 | Guardian | Cancels a scheduled call of a guarded role | None |

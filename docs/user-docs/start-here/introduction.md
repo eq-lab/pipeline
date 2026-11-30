@@ -12,7 +12,7 @@ On-chain yield from global commodity trade.
 
 Pipeline is a permissioned commodity trade finance protocol. It funds short-duration loans secured by physical commodities and repaid from the sale of the goods.
 
-Lenders deposit USDC or wire USD and receive PLUSD. 1 PLUSD is a claim on 1 USD of the pool. Lenders stake PLUSD in the staking vault and receive sPLUSD. Loan Originators source and underwrite the deals, for example, tin from Indonesia and zinc concentrate from Kazakhstan, and lend a minimum of 5–20% of each one alongside the pool. When a borrower repays, the interest net of fees is minted as PLUSD into the staking vault. The sPLUSD price rises.
+Lenders deposit USDC or wire USD and receive PLUSD. 1 PLUSD is a claim on 1 USD of the pool. Lenders stake PLUSD in the staking vault and receive sPLUSD. Loan Originators source and underwrite the deals, for example, tin from Indonesia and zinc concentrate from Kazakhstan, and lend a minimum of 5–20% of each one alongside the pool. Borrowers pay interest monthly. Interest paid in one 30-day period, net of fees, is released into the staking vault evenly over the next 30 days, and the sPLUSD price rises.
 
 Every loan is recorded on-chain. Its terms, status, disbursements, and repayments are public.
 

@@ -26,7 +26,7 @@ You can also wire USD to the protocol's bank account. PLUSD is minted 1:1 for th
 
 ## How yield reaches you
 
-Yield arrives as fresh PLUSD minted into the staking vault when loan interest is booked. Your sPLUSD share count stays the same. What each share is worth grows. There is no claim step, no restake and no compounding action.
+Yield arrives as PLUSD released into the staking vault: interest paid in one 30-day period is released evenly over the next 30 days. Your sPLUSD share count stays the same. What each share is worth grows. There is no claim step, no restake and no compounding action.
 
 ## Risks before you deposit
 

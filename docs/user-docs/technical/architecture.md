@@ -45,7 +45,7 @@ The layer holds no custody. A facility reaches the Protocol Layer when the Risk 
 Roles in the access manager:
 
 - Admin: grants and revokes roles, unpauses, sets limits and custody accounts. Held by a multisig. No delay.
-- Risk Council: facility approval, default, write-down, cure, loan amendments, reversals and corrections, collateral risk settings. Held by the Risk Council Multisig of three voting members. Approval, default and the reversal of a repayment run at once. Its other actions run after a 24-hour delay.
+- Risk Council: facility approval, default, write-down, cure, loan amendments, reversals and corrections, collateral risk settings. Held by the Risk Council Multisig of three voting members. A default runs at once. Its other actions, approval and the reversal of a repayment included, run after a 24-hour delay.
 - Trustee: services facilities and books drawdowns, wire-outs, ramps and expenses. Held by the Independent Trustee.
 - Cash Reporter: books bank wires in, interest, loan repayments and bank income. Held by a 2-of-2 multisig.
 - Guardian: cancels scheduled actions of the operational roles during their delay.

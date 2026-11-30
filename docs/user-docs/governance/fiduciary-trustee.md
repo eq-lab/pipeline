@@ -25,7 +25,7 @@ Through the Trustee role, the Independent Trustee:
 - Assigns or returns bank wires that arrive without a known lender
 - Settles lender bank withdrawals when the wire is sent, or cancels them
 - Books conversions between USDC and bank dollars, and bank expenses
-- Updates the mutable facility fields during servicing: status between Performing and WatchList, rollover, closing
+- Updates the mutable facility fields during servicing: status between Performing and WatchList, closing
 - Registers each loan's debt token
 
 Interest, repayments, incoming wires and bank income are booked by a separate role, the Cash reporter.

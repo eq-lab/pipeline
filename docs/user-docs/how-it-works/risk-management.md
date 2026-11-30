@@ -51,7 +51,7 @@ The Risk Council has three voting seats: a commodity trade finance practitioner,
 - Resolves inspection flags and may set a manual collateral price
 - Keeps the jurisdiction and commodity lists
 
-Its on-chain actions run through the Risk Council role. Default declaration and repayment reversals run without delay. Its other actions run with a 24-hour delay. Each decision is minuted with its rationale and signed through the Risk Council Multisig. See [Risk Council](/governance/risk-committee/).
+Its on-chain actions run through the Risk Council role. A default declaration runs without delay. Its other actions, facility approval and repayment reversals included, run with a 24-hour delay. Each decision is minuted with its rationale and signed through the Risk Council Multisig. See [Risk Council](/governance/risk-committee/).
 
 ## Continuous monitoring
 

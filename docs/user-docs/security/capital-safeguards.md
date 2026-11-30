@@ -55,7 +55,7 @@ The queue never holds USDC. It cannot draw more than the allowance the withdrawa
 
 Investors pass KYC or KYB before their first wire. The Cash reporter books each incoming wire with a bank reference. The minter mints PLUSD 1:1 and stakes it in the vault for the investor. A wire with no known investor waits in the minter until the Trustee assigns it or returns it.
 
-Interest reaches the vault when it is booked. Borrowers pay it monthly. The minter mints the pool's interest, net of fees, into the vault and the share price rises. Pipeline's fee goes to the capital wallet as vault shares. Drawdowns do not mint.
+Borrowers pay interest monthly. When it is booked, the minter mints the pool's interest, net of fees, and releases it into the vault evenly over the next 30 days, so the share price rises a little every day. Pipeline's fee is held for 14 days, then staked as vault shares for the capital wallet. Drawdowns do not mint.
 
 ---
 
@@ -83,7 +83,7 @@ The Admin changes the caps. Changes take effect at once.
 
 ## Trustee cannot inflate share price
 
-The Trustee role records drawdowns and closes facilities. A drawdown moves booked bank cash into loan principal outstanding. Pool assets do not change. The share price rises only when the minter mints interest or income into the vault, and those mints belong to the Cash reporter role. A wrong repayment is reversed by the Risk Council.
+The Trustee role records drawdowns and closes facilities. A drawdown moves booked bank cash into loan principal outstanding. Pool assets do not change. The share price rises only as the minter releases booked interest or income into the vault, and those bookings belong to the Cash reporter role. A wrong repayment is reversed by the Risk Council.
 
 The Admin can revoke the Trustee role at once.
 
