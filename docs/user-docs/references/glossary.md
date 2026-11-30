@@ -34,7 +34,7 @@ One alphabetical list of trade-finance and protocol terms.
 
 ## C
 
-**Capital wallet** — The protocol account that receives Pipeline's performance fee, minted as PLUSD when interest is booked and staked into the vault for it.
+**Capital wallet** — The protocol account that receives Pipeline's performance fee. The fee is held for 14 days after interest is booked, then minted as PLUSD and staked into the vault for it.
 
 **Carve-out** — The first time a loan goes into default, the protocol moves PLUSD equal to the pool's share of the loan's outstanding balance from the vault into that loan's pocket. The sPLUSD holders at that moment own the pocket pro rata to their balances. What the vault cannot cover stays recorded as unabsorbed.
 
@@ -104,7 +104,7 @@ One alphabetical list of trade-finance and protocol terms.
 
 **Inspection Operator** — The role that enters and approves inspections in the security registry. It is held by the lending vehicle. It never writes security records.
 
-**Interest** — Simple interest on outstanding principal at the loan's rate, on a 365.25-day year. A new interest period starts each time the outstanding amount or the rate changes. The platform invoices accrued interest monthly in arrears, and the borrower pays it separately from principal. When it is booked, the pool's interest, net of fees, is minted as PLUSD into the vault and the sPLUSD price steps up. There is no daily minting.
+**Interest** — Simple interest on outstanding principal at the loan's rate, on a 365.25-day year. A new interest period starts each time the outstanding amount or the rate changes. The platform invoices accrued interest monthly in arrears, and the borrower pays it separately from principal. The pool's interest, net of fees, paid in one 30-day period is released into the vault evenly over the next 30 days, so the sPLUSD price rises a little every day.
 
 ---
 
@@ -146,7 +146,7 @@ One alphabetical list of trade-finance and protocol terms.
 
 **Mint limits** — Caps on new PLUSD per entry and per 24 hours. Deposit manager: 5,000,000 per deposit, 10,000,000 per 24 hours. Minter: 1,000,000 per entry, 10,000,000 per 24 hours, counting bank wires in, interest and fees.
 
-**Minter** — The smart contract that keeps the protocol's cash book. It makes every PLUSD mint other than USDC deposits: bank wires in, interest and fees when interest is booked, bank income. It also books drawdowns, bank wires out, USDC-bank ramps, expenses and reversals.
+**Minter** — The smart contract that keeps the protocol's cash book. It makes every PLUSD mint other than USDC deposits: bank wires in, interest and bank income when booked, and fees 14 days later. It releases interest and bank income into the vault evenly over the next 30 days. It also books drawdowns, bank wires out, USDC-bank ramps, expenses and reversals.
 
 **MOPS** — Mean of Platts Singapore. Benchmark price assessment used for refined-products pricing.
 
@@ -168,7 +168,7 @@ One alphabetical list of trade-finance and protocol terms.
 
 **Platts / Argus** — Independent commodity price-assessment providers: Platts (S&P Global) and Argus.
 
-**PLUSD** — Pipeline's dollar token. 1 PLUSD = 1 USD of claim on the pool. Minted 1:1 for USDC deposits and for bank wires in, and for interest and fees when interest is booked. Only whitelisted addresses can hold it. Burned when a withdrawal is paid.
+**PLUSD** — Pipeline's dollar token. 1 PLUSD = 1 USD of claim on the pool. Minted 1:1 for USDC deposits and for bank wires in, for interest when it is booked, and for fees 14 days later. Only whitelisted addresses can hold it. Burned when a withdrawal is paid.
 
 **Pocket** — A holding account opened for each defaulted loan. It holds the pool's share of the loan in PLUSD, carved out of the vault for the sPLUSD holders at the moment of default. Recoveries on the loan go into the pocket, and those holders claim them pro rata. A write-down burns PLUSD from the pocket.
 
@@ -190,11 +190,11 @@ One alphabetical list of trade-finance and protocol terms.
 
 **Relayer** — Pipeline's off-chain backend service. It screens addresses, deposits and withdrawal requests, whitelists approved addresses, signs deposit and withdrawal vouchers and matches bank wires to on-chain records. It cannot mint PLUSD on its own.
 
-**Repayment waterfall** — The split of each payment, recorded in the loan registry: principal and interest by lender share, the Originator's servicing fee where the facility terms provide one, and Pipeline's performance fee. Fees are capped at 50 % of interest plus fees. The pool's interest, net of fees, goes to the vault. Pipeline's fee goes to the capital wallet as sPLUSD.
+**Repayment waterfall** — The split of each payment, recorded in the loan registry: principal and interest by lender share, the Originator's servicing fee where the facility terms provide one, and Pipeline's performance fee. Fees are capped at 50 % of interest plus fees. The pool's interest, net of fees, is released into the vault over the next 30 days. Pipeline's fee goes to the capital wallet as sPLUSD after 14 days.
 
 **Retail withdrawal** — A withdrawal up to the retail cap, paid at once from the liquidity buffer once screened.
 
-**Risk Council** — The body of three voting members that approves every facility and adds it to the loan registry, and the role for loan risk actions: approval, default, write-down, cure, interest adjustment, changes to loan terms including extensions, closing a defaulted loan, and reversals and corrections of cash records. Approval, default and the reversal of a repayment run at once. Its other actions run 24 hours after they are scheduled. In the security registry it resolves inspection flags and may set a manual price. Its members hold the role through the Risk Council Multisig.
+**Risk Council** — The body of three voting members that approves every facility and adds it to the loan registry, and the role for loan risk actions: approval, rollover, default, write-down, cure, interest adjustment, changes to loan terms including extensions, closing a defaulted loan, and reversals and corrections of cash records. Default runs at once. Its other actions, approval and the reversal of a repayment included, run 24 hours after they are scheduled. In the security registry it resolves inspection flags and may set a manual price. Its members hold the role through the Risk Council Multisig.
 
 ---
 
@@ -208,7 +208,7 @@ One alphabetical list of trade-finance and protocol terms.
 
 **Split-rail** — Pipeline keeps cash and tokens apart. USDC sits in custodian accounts and USD in the bank. Smart contracts hold no USDC. They record loans and cash, and mint and burn PLUSD.
 
-**sPLUSD** — Staked Pipeline USD, the share of the staking vault over PLUSD. A lender stakes PLUSD and receives sPLUSD. Unstaking returns PLUSD at the current share price at once. The share price rises when interest or bank income is minted into the vault. It falls when the vault absorbs a loss, an expense or a carve-out. The vault keeps each holder's balance history to fix who owns a pocket at default. sPLUSD transfers are not limited to whitelisted addresses.
+**sPLUSD** — Staked Pipeline USD, the share of the staking vault over PLUSD. A lender stakes PLUSD and receives sPLUSD. Unstaking returns PLUSD at the current share price at once. The share price rises as interest and bank income are released into the vault over 30 days. It falls when the vault absorbs a loss, an expense or a carve-out. The vault keeps each holder's balance history to fix who owns a pocket at default. sPLUSD transfers are not limited to whitelisted addresses.
 
 **Stale price** — A market price older than the allowed age. A stale price blocks a margin call.
 
@@ -222,7 +222,7 @@ One alphabetical list of trade-finance and protocol terms.
 
 **Trustee** — See Independent Trustee.
 
-**Trustee (role)** — The role for facility operations, held by the Independent Trustee: record drawdowns, update, roll over and close a facility, register its debt token, assign or return incoming wires, settle or cancel wires out, open and close ramps, book expenses. Its actions run with no delay.
+**Trustee (role)** — The role for facility operations, held by the Independent Trustee: record drawdowns, update and close a facility, register its debt token, assign or return incoming wires, settle or cancel wires out, open and close ramps, book expenses. Its actions run with no delay.
 
 ---
 
