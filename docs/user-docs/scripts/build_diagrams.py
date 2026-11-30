@@ -177,7 +177,8 @@ def capital_layer():
     wd = d.box(xs[1], by, bw, bh, "Withdrawal account",
                "holds the 10–15 % liquidity buffer; pays claims up to the queue's allowance", kind="off")
     d.box(xs[2], by, xs[3] + bw - xs[2], bh, "Capital wallet",
-          "receives Pipeline's performance fee, minted as PLUSD", kind="off")
+          "receives Pipeline's performance fee as sPLUSD shares, 14 days after the interest is booked",
+          kind="off")
 
     d.arrow([(dep["cx"], ly + lh), (dep["cx"], by)], label="USDC, via the deposit manager",
             lx=dep["cx"] + 8, ly=106, lanchor="start")
@@ -344,10 +345,10 @@ def stake_unstake():
     d.raw(f'<line x1="480" y1="20" x2="480" y2="{max(ends) + 6}" stroke="{HAIR}" stroke-width="1"/>')
     y = max(ends) + 30
     h = Diagram.need_h(920, "Share price = PLUSD in the vault ÷ shares",
-                       "Interest minted into the vault raises it; your share count stays the same. No lock-up, "
+                       "Interest released into the vault raises it; your share count stays the same. No lock-up, "
                        "no queue at the vault. For USDC, continue to Withdraw.", pad=14)
     d.box(20, y, 920, h, "Share price = PLUSD in the vault ÷ shares",
-          "Interest minted into the vault raises it; your share count stays the same. No lock-up, "
+          "Interest released into the vault raises it; your share count stays the same. No lock-up, "
           "no queue at the vault. For USDC, continue to Withdraw.", kind="chain", pad=14)
     fit(d, y + h)
     return d
@@ -478,9 +479,9 @@ def governance_detail():
     d.arrow([(ix + iw, run["cy"]), (CX, run["cy"])])
     # notes
     y = bottom + 40
-    y = d.para(20, y, "Declaring a default and reversing a repayment run at once; the Risk Council's other calls "
-               "wait 24 hours. The Guardian, the Admin or the scheduler can cancel a scheduled call during "
-               "the delay.", 920, size=T_NOTE)[0]
+    y = d.para(20, y, "Declaring a default runs at once; the Risk Council's other calls, approving a facility and "
+               "reversing a repayment included, wait 24 hours. The Guardian, the Admin or the scheduler can "
+               "cancel a scheduled call during the delay.", 920, size=T_NOTE)[0]
     y = d.para(20, y + 22, "The Admin grants and revokes every role and cannot hold a delay. The mint role on "
                "PLUSD is held by two contracts, the deposit manager and the minter; no person holds it.",
                920, size=T_NOTE)[0]
@@ -494,7 +495,7 @@ def loan_lifecycle():
     d = Diagram("boss-loan-lifecycle", 960, 700,
                 "Reference transaction lifecycle: origination; set-up of the Originator's share, the collection "
                 "account and notices; the trade: loading, drawdown, payment to the seller and daily monitoring; "
-                "repayment from the LC with interest minted into the vault; and closure.")
+                "repayment from the LC with interest released into the vault over 30 days; and closure.")
     phases = [
         ("Origination", [("Sourcing", "the Originator identifies the deal"),
                          ("KYB and screening", "AML, sanctions and conflict-minerals checks"),
@@ -508,7 +509,7 @@ def loan_lifecycle():
                    ("Seller paid", "the Security Agent approves $2.72M against the B/L"),
                    ("Daily monitoring", "margin call above 70 %; restore 65 % within 3 business days")]),
         ("Repayment", [("LC payment", "the confirming bank pays at sight on day 20"),
-                       ("Repaid by share", "pool interest minted into the vault; sPLUSD price rises")]),
+                       ("Repaid by share", "pool interest released into the vault over the next 30 days")]),
         ("Closure", [("Security released", "by the Security Agent"),
                      ("Surplus paid", "to the borrower within one business day"),
                      ("Facility closed", "nothing outstanding")]),
@@ -734,9 +735,9 @@ def loan_states():
 @diagram("d4-yield-accretion", "svg")
 def yield_accretion():
     d = Diagram("d4-yield-accretion", 960, 470,
-                "How yield reaches sPLUSD: a borrower's repayment is booked on-chain and split; senior interest "
-                "is minted as PLUSD into the vault and the share price steps up; fees go to the capital wallet as "
-                "shares.")
+                "How yield reaches sPLUSD: a borrower's interest payment is booked on-chain and split; the pool's "
+                "interest, net of fees, is released into the vault evenly over the next 30 days, so the share price "
+                "rises a little every day; fees are held for 14 days, then staked as shares for the capital wallet.")
     # flow on the left
     x, w = 20, 250
     b1 = d.box(x, 20, w, 66, "Borrower pays", "interest is invoiced monthly", kind="actor", pad=10)
@@ -748,8 +749,8 @@ def yield_accretion():
     sx = 340
     sw_ = 270
     outs = [("Principal", "outstanding falls", "plain", 156),
-            ("Senior interest", "minted as PLUSD into the vault", "chain", 236),
-            ("Fees", "to the capital wallet as sPLUSD shares", "plain", 316)]
+            ("Pool's interest", "net of fees, released over 30 days", "chain", 236),
+            ("Fees", "held 14 days, then to the capital wallet", "plain", 316)]
     jx = b3["r"] + 34
     d.raw(f'<line x1="{b3["r"]}" y1="{b3["cy"]}" x2="{jx}" y2="{b3["cy"]}" stroke="{LINE}" stroke-width="1.5"/>')
     d.raw(f'<line x1="{jx}" y1="{156 + 28}" x2="{jx}" y2="{316 + 28}" stroke="{LINE}" stroke-width="1.5"/>')
@@ -757,25 +758,28 @@ def yield_accretion():
         bb = d.box(sx, yy, sw_, 56, t, s_, kind=k, pad=8)
         d.arrow([(jx, yy + 28), (sx, yy + 28)])
     d.text(sx, 136, "SPLIT ON-CHAIN", size=T_REGION, bold=True, color=INK2, spacing=0.07)
-    # chart on the right
+    # chart on the right: interest paid in one 30-day period is released evenly over the next
     cx0, cx1, cy0, cy1 = 680, 930, 70, 330
     d.text(cx0 - 20, 36, "sPLUSD share price", size=T_TITLE, bold=True, color=INK)
     d.raw(f'<line x1="{cx0}" y1="{cy1}" x2="{cx1}" y2="{cy1}" stroke="{INK2}" stroke-width="1"/>')
     d.raw(f'<line x1="{cx0}" y1="{cy0}" x2="{cx0}" y2="{cy1}" stroke="{INK2}" stroke-width="1"/>')
-    steps = [(cx0, 280), (cx0 + 70, 280), (cx0 + 70, 230), (cx0 + 160, 230), (cx0 + 160, 170), (cx1, 170)]
-    d.raw('<path d="M ' + " L ".join(f"{a:.0f} {b:.0f}" for a, b in steps) +
+    p1, p2 = cx0 + (cx1 - cx0) / 3, cx0 + 2 * (cx1 - cx0) / 3
+    for px_ in (p1, p2):
+        d.raw(f'<line x1="{px_:.1f}" y1="{cy0 + 20}" x2="{px_:.1f}" y2="{cy1}" stroke="{HAIR}" stroke-width="1" '
+              f'stroke-dasharray="3 4"/>')
+    for a_, b_ in ((cx0, p1), (p1, p2), (p2, cx1)):
+        d.text((a_ + b_) / 2, cy1 + 20, "30 days", size=12.5, color=INK2, anchor="middle")
+    ramp = [(cx0, 280), (p1, 280), (p2, 230), (cx1, 170)]
+    d.raw('<path d="M ' + " L ".join(f"{a_:.1f} {b_:.0f}" for a_, b_ in ramp) +
           f'" fill="none" stroke="{NAVY}" stroke-width="2.5" stroke-linejoin="round"/>')
-    for sx_, sy in ((cx0 + 70, 230), (cx0 + 160, 170)):
-        d.raw(f'<circle cx="{sx_}" cy="{sy}" r="4" fill="{NAVY}"/>')
-    d.text(cx0 + 70 + 8, 252, "repayment", size=12.5, color=INK2)
-    d.text(cx0 + 160 + 8, 192, "repayment", size=12.5, color=INK2)
-    d.text(cx1, cy1 + 20, "time", size=12.5, color=INK2, anchor="end")
-    d.arrow([(sx + sw_, 264), (cx0 - 8, 264)], color=NAVY, label="steps up", lx=(sx + sw_ + cx0) / 2, ly=256,
-            lcolor=NAVY)
+    d.text(cx0 + 8, 266, "interest paid", size=12.5, color=INK2)
+    d.text(p1 + 8, 202, "released daily", size=12.5, color=INK2)
+    d.arrow([(sx + sw_, 264), (cx0 - 8, 264)], color=NAVY)
     y = 400
-    y = d.para(20, y, "No daily accrual in the share price: interest lands in one amount when the borrower pays. "
-               "Fees do not change the share price. Bank income booked on the bank account is minted into the "
-               "vault; bank charges and conversion shortfalls are burned from it.", 920, size=T_NOTE)[0]
+    y = d.para(20, y, "Interest paid in one 30-day period is released into the vault evenly over the next 30 days, "
+               "so the share price rises a little every day. Fees are held for 14 days, then staked as sPLUSD for "
+               "the capital wallet; they do not change the share price. Bank income is released into the vault the "
+               "same way; bank charges and conversion shortfalls are burned from it.", 920, size=T_NOTE)[0]
     d.h = int(y + 18)
     return d
 
