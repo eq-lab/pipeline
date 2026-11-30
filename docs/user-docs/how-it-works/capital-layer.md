@@ -34,7 +34,7 @@ Lender USDC deposits go straight to this account. KYT screening runs after the U
 
 ### Capital wallet
 
-Receives Pipeline's performance fee, minted as PLUSD when loan interest is booked.
+Receives Pipeline's performance fee as sPLUSD shares, staked 14 days after the loan interest is booked.
 
 ### Withdrawal Queue Wallet
 
@@ -50,11 +50,11 @@ The protocol keeps a cash book of this account:
 |---|---|---|
 | Lender wire in | Cash reporter | PLUSD minted 1:1 and staked in the vault for the lender |
 | Drawdown | Trustee | The facility's principal outstanding rises |
-| Interest received | Cash reporter | The pool's interest, net of fees, minted into the vault; Pipeline's fee minted to the capital wallet as vault shares |
+| Interest received | Cash reporter | The pool's interest, net of fees, released into the vault over the next 30 days; Pipeline's fee staked for the capital wallet as vault shares after 14 days |
 | Repayment | Cash reporter | Principal outstanding falls |
 | Lender wire out | Trustee | Lender's escrowed PLUSD burned |
 | USDC to USD or USD to USDC conversion | Trustee | Cash moved between custody and bank; any shortfall booked as an expense |
-| Bank interest | Cash reporter | Minted into the vault |
+| Bank interest | Cash reporter | Released into the vault over the next 30 days |
 | Bank charges | Trustee | Burned from the vault |
 
 Each bank record carries a reference that can be used only once. A wire unmatched to a lender is held in escrow until the Trustee assigns it or returns it.
