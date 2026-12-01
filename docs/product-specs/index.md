@@ -42,6 +42,7 @@ Typical sections: **Overview** → **Behavior** → **API Contract** → **Data 
 | [smart-contracts-interfaces.md](./smart-contracts-interfaces.md) | Smart Contracts | PLUSD, YieldMinter, sPLUSD, WhitelistRegistry interfaces; designed (not deployed) DepositManager and WithdrawalQueue |
 | [smart-contracts-registry.md](./smart-contracts-registry.md) | Smart Contracts | LoanRegistry, ShutdownController interfaces, Shutdown Mode, data models |
 | [smart-contracts-operations.md](./smart-contracts-operations.md) | Smart Contracts | Role assignments, upgradeability, emergency response, deferred features |
+| [protocol-roles.md](./protocol-roles.md) | Smart Contracts | Target role holders (Admin, Guardian, Risk Council, Operator, backend keys) and the code roles on Stellar and EVM |
 | [security.md](./security.md) | Security & Threat Model | Threat model, peer comparison, known properties, accepted trust assumptions, internal rug containment |
 | [security-defenses.md](./security-defenses.md) | Security & Threat Model | MVP defence stack, timelock action table, pause cascade, cross-rail sequence integrity |
 | [relayer-service.md](./relayer-service.md) | Relayer Service | Event listening, MPC auto-signing, minting, USYC rebalancing, role assignments, security |
