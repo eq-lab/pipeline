@@ -18,8 +18,6 @@ pub struct EvmRelayerSettings {
     pub signer_key: String,
     pub registry_address: Address,
     pub minter_address: Option<Address>,
-    pub sumsub_enabled: bool,
-    pub crystal_enabled: bool,
     pub kyt_backlog_warn_secs: i64,
     pub batch_size: usize,
 }
@@ -41,11 +39,6 @@ impl EvmRelayerSettings {
             minter_address: env_optional_address(&format!(
                 "CHAIN_{chain_id}_EVM_INDEXER_MINTER_ADDRESS"
             ))?,
-            sumsub_enabled: env_parse("JOB_RELAYER_SUMSUB_ENABLED", true)?,
-            crystal_enabled: {
-                env_parse::<bool>("CRYSTAL_ENABLED", true)?;
-                shared::kyt::crystal_enabled()
-            },
             kyt_backlog_warn_secs: env_parse(KYT_BACKLOG_WARN_SECS, KYT_BACKLOG_WARN_SECS_DEFAULT)?,
             batch_size: env_parse("JOB_RELAYER_EVM_BATCH_SIZE", 50usize)?,
         })
@@ -62,8 +55,8 @@ impl EvmRelayerSettings {
 /// Phase 2 (Elliptic KYT, when enabled), and Phase 3 (whitelist sync via
 /// `access_manager.execute(set_authorized)`) run.
 ///
-/// Sumsub respects the global `JOB_RELAYER_SUMSUB_ENABLED`. Elliptic KYT is
-/// toggled by `ELLIPTIC_ENABLED` (default `false`).
+/// Sumsub KYC is always required. Elliptic KYT is toggled by `ELLIPTIC_ENABLED`
+/// (default `false`) until #2261 is fixed.
 pub struct StellarRelayerSettings {
     pub chain_id: i64,
     pub interval_secs: u64,
@@ -78,7 +71,6 @@ pub struct StellarRelayerSettings {
     /// configured apart.
     pub minter_id: Option<String>,
     pub signing_key: SigningKey,
-    pub sumsub_enabled: bool,
     /// KYT via Elliptic. Enabled with ELLIPTIC_ENABLED=true.
     pub elliptic_enabled: bool,
     pub kyt_backlog_warn_secs: i64,
@@ -157,7 +149,6 @@ impl StellarRelayerSettings {
         };
 
         let interval_secs = env_parse("JOB_RELAYER_INTERVAL_SECS", 60)?;
-        let sumsub_enabled = env_parse("JOB_RELAYER_SUMSUB_ENABLED", true)?;
         let elliptic_enabled = shared::kyt::elliptic_enabled();
         let batch_size = env_parse("JOB_RELAYER_STELLAR_BATCH_SIZE", 50usize)?;
         let legacy_env_keys = legacy_stellar_relayer_keys(&p, |k| env::var_os(k).is_some());
@@ -171,7 +162,6 @@ impl StellarRelayerSettings {
             plusd_sac_id,
             minter_id,
             signing_key,
-            sumsub_enabled,
             elliptic_enabled,
             kyt_backlog_warn_secs: env_parse(KYT_BACKLOG_WARN_SECS, KYT_BACKLOG_WARN_SECS_DEFAULT)?,
             batch_size,

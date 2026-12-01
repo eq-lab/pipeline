@@ -429,6 +429,12 @@ describe("fakes", () => {
     assert.equal(route("GET", "/sumsub/resources/applicants/-;externalUserId=G1/one", home).status, 200);
     assert.equal(route("POST", "/sumsub/resources/accessTokens/sdk", home).status, 200);
   });
+
+  it("answers Crystal risk checks with a clean verdict", () => {
+    const r = route("POST", "/crystal/risk-check", home);
+    assert.equal(r.status, 200);
+    assert.deepEqual(JSON.parse(String(r.body)), { data: null, meta: { error_code: 0 } });
+  });
 });
 
 // #1981: with the real CLI, a stack's keys stay out of the developer's ~/.config/stellar, where `keys generate --overwrite` would replace same-named identities.

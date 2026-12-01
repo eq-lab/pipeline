@@ -347,8 +347,7 @@ async fn get_requests(
             .find(|c| c.chain_id == id)
             .map(|c| c.kind)
     };
-    let kyt_gate =
-        |kind: ChainKind| kyt_gate_for_kind(kind, state.crystal_enabled, state.elliptic_enabled);
+    let kyt_gate = |kind: ChainKind| kyt_gate_for_kind(kind, state.elliptic_enabled);
 
     let claims_wanted = includes_pocket_claims(query.status.as_deref());
     let wire_in_wallet = wallet.to_uppercase();

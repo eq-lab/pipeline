@@ -19,12 +19,7 @@ Authentication: `X-Auth-Apikey` header. Base URL per chain (e.g., `https://apiet
 
 ## Provider Enable/Disable Settings
 
-Both Sumsub and Crystal are independently toggle-able. When a provider is disabled, its phase is skipped and Phase 3 excludes its checks from allow/disallow decisions. When disabled, the provider's configuration env vars become optional (not required at startup).
-
-| Setting | Default | Effect when `false` |
-|---------|---------|---------------------|
-| `JOB_RELAYER_SUMSUB_ENABLED` | `true` | Phase 1 skipped; Phase 3 ignores `kyc_status`, `kyc_review_status`, `aml_status`; Sumsub env vars (`SUMSUB_APP_TOKEN`, etc.) not required |
-| `JOB_RELAYER_CRYSTAL_ENABLED` | `true` | Phase 2 skipped; Phase 3 ignores `kyt_status`; Crystal env vars (`CRYSTAL_API_KEY`, etc.) not required |
+Superseded by #2322: Sumsub and Crystal are always on. `JOB_RELAYER_SUMSUB_ENABLED` and `CRYSTAL_ENABLED` are gone, Phase 3 always applies both providers' checks, and `CRYSTAL_API_KEY` is required for every EVM relayer. Tests and dev point the provider base URLs at stubs instead. The toggle-based text below (Phase 1/2 "skipped" notes, "If `crystal_enabled`/`sumsub_enabled`" conditions) is historical.
 
 ## Relayer Loop — 3-Phase Architecture
 

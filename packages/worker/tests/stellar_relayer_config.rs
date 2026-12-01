@@ -24,9 +24,7 @@ fn clear_chain_env(id: i64) {
     let prefix = format!("CHAIN_{id}_");
     unsafe {
         std::env::remove_var("CHAINS");
-        std::env::remove_var("CRYSTAL_ENABLED");
         std::env::remove_var("ELLIPTIC_ENABLED");
-        std::env::remove_var("JOB_RELAYER_SUMSUB_ENABLED");
         std::env::remove_var("JOB_RELAYER_INTERVAL_SECS");
         for suffix in [
             "TYPE",

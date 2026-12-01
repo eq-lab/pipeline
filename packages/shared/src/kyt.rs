@@ -18,10 +18,7 @@ fn parse_flag(raw: Option<&str>, default: bool) -> bool {
     })
 }
 
-pub fn crystal_enabled() -> bool {
-    parse_flag(std::env::var("CRYSTAL_ENABLED").ok().as_deref(), true)
-}
-
+// shortcut: Stellar KYT stays switchable until #2261 (Elliptic may screen the wrong address) is fixed; then drop this flag as Crystal's was in #2322.
 pub fn elliptic_enabled() -> bool {
     parse_flag(std::env::var("ELLIPTIC_ENABLED").ok().as_deref(), false)
 }

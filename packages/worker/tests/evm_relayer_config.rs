@@ -20,12 +20,7 @@ fn lock() -> std::sync::MutexGuard<'static, ()> {
 
 fn clear_env() {
     unsafe {
-        for key in [
-            "JOB_RELAYER_EVM_BATCH_SIZE",
-            "JOB_RELAYER_INTERVAL_SECS",
-            "JOB_RELAYER_SUMSUB_ENABLED",
-            "CRYSTAL_ENABLED",
-        ] {
+        for key in ["JOB_RELAYER_EVM_BATCH_SIZE", "JOB_RELAYER_INTERVAL_SECS"] {
             std::env::remove_var(key);
         }
         for suffix in [

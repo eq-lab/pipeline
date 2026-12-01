@@ -94,8 +94,6 @@ pub struct AppState {
     pub security_record_nft_addresses: HashMap<i64, String>,
     pub plusd_addresses: HashMap<i64, String>,
     pub security_marks: shared::security_marks::MarkSettings,
-    /// EVM KYT (Crystal) toggle — gates the EVM voucher KYT check.
-    pub crystal_enabled: bool,
     /// Stellar KYT (Elliptic) toggle — gates the Stellar voucher KYT check.
     /// Mirrors the worker's `ELLIPTIC_ENABLED`; defaults to false.
     pub elliptic_enabled: bool,

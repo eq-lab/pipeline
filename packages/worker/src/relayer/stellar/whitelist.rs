@@ -268,13 +268,11 @@ trait WhitelistStore: DisallowStore {
     async fn fetch_profiles_to_allow_stellar(
         &self,
         chain_id: i64,
-        sumsub_enabled: bool,
         elliptic_enabled: bool,
     ) -> Result<Vec<WhitelistCandidate>>;
     async fn fetch_profiles_to_disallow_stellar(
         &self,
         chain_id: i64,
-        sumsub_enabled: bool,
         elliptic_enabled: bool,
     ) -> Result<Vec<WhitelistCandidate>>;
     async fn set_on_chain_allowed(&self, chain_id: i64, wallet_address: &str) -> Result<()>;
@@ -285,25 +283,16 @@ impl WhitelistStore for KycRepo {
     async fn fetch_profiles_to_allow_stellar(
         &self,
         chain_id: i64,
-        sumsub_enabled: bool,
         elliptic_enabled: bool,
     ) -> Result<Vec<WhitelistCandidate>> {
-        KycRepo::fetch_profiles_to_allow_stellar(self, chain_id, sumsub_enabled, elliptic_enabled)
-            .await
+        KycRepo::fetch_profiles_to_allow_stellar(self, chain_id, elliptic_enabled).await
     }
     async fn fetch_profiles_to_disallow_stellar(
         &self,
         chain_id: i64,
-        sumsub_enabled: bool,
         elliptic_enabled: bool,
     ) -> Result<Vec<WhitelistCandidate>> {
-        KycRepo::fetch_profiles_to_disallow_stellar(
-            self,
-            chain_id,
-            sumsub_enabled,
-            elliptic_enabled,
-        )
-        .await
+        KycRepo::fetch_profiles_to_disallow_stellar(self, chain_id, elliptic_enabled).await
     }
     async fn set_on_chain_allowed(&self, chain_id: i64, wallet_address: &str) -> Result<()> {
         KycRepo::set_on_chain_allowed(self, chain_id, wallet_address).await
@@ -323,7 +312,6 @@ pub async fn phase_sync_whitelist_stellar(
     whitelister: &StellarWhitelister,
     kyc_repo: &KycRepo,
     chain_id: i64,
-    sumsub_enabled: bool,
     elliptic_enabled: bool,
     batch_size: usize,
 ) {
@@ -331,7 +319,6 @@ pub async fn phase_sync_whitelist_stellar(
         whitelister,
         kyc_repo,
         chain_id,
-        sumsub_enabled,
         elliptic_enabled,
         batch_size,
     )
@@ -342,13 +329,12 @@ async fn sync_whitelist(
     whitelister: &StellarWhitelister,
     kyc_repo: &dyn WhitelistStore,
     chain_id: i64,
-    sumsub_enabled: bool,
     elliptic_enabled: bool,
     batch_size: usize,
 ) {
     // An allow-fetch error counts as zero candidates, so the disallow pass still runs (#2275).
     let candidates = match kyc_repo
-        .fetch_profiles_to_allow_stellar(chain_id, sumsub_enabled, elliptic_enabled)
+        .fetch_profiles_to_allow_stellar(chain_id, elliptic_enabled)
         .await
     {
         Ok(c) => c,
@@ -363,7 +349,7 @@ async fn sync_whitelist(
         process_allows(whitelister, kyc_repo, chain_id, candidates, batch_size),
         async {
             let to_disallow = kyc_repo
-                .fetch_profiles_to_disallow_stellar(chain_id, sumsub_enabled, elliptic_enabled)
+                .fetch_profiles_to_disallow_stellar(chain_id, elliptic_enabled)
                 .await;
             process_disallows(
                 whitelister,
@@ -549,7 +535,6 @@ mod tests {
         async fn fetch_profiles_to_allow_stellar(
             &self,
             _chain_id: i64,
-            _sumsub_enabled: bool,
             _elliptic_enabled: bool,
         ) -> Result<Vec<WhitelistCandidate>> {
             if self.allow_fetch_fails {
@@ -560,7 +545,6 @@ mod tests {
         async fn fetch_profiles_to_disallow_stellar(
             &self,
             chain_id: i64,
-            _sumsub_enabled: bool,
             _elliptic_enabled: bool,
         ) -> Result<Vec<WhitelistCandidate>> {
             self.disallow_fetches.lock().unwrap().push(chain_id);
@@ -587,7 +571,7 @@ mod tests {
     /// The whitelister's RPC is unreachable, so the revoke cannot be confirmed:
     /// the disallow pass must run, yet leave the DB flag alone (it follows confirmation).
     async fn assert_disallow_pass_ran_without_confirmation(store: &FakeStore) {
-        sync_whitelist(&whitelister(), store, CHAIN_ID, true, true, 10).await;
+        sync_whitelist(&whitelister(), store, CHAIN_ID, true, 10).await;
         assert_eq!(*store.disallow_fetches.lock().unwrap(), vec![CHAIN_ID]);
         assert!(store.disallowed.lock().unwrap().is_empty());
     }

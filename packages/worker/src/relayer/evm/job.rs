@@ -49,13 +49,10 @@ pub(crate) async fn run_evm_relayer_inner(
         signer_address,
     );
 
-    let crystal_client = if settings.crystal_enabled {
-        let crystal_settings = CrystalSettings::from_env_for_chain(settings.chain_id)
-            .context("Crystal is enabled but settings are missing")?;
-        Some(CrystalClient::new(crystal_settings))
-    } else {
-        None
-    };
+    let crystal = CrystalClient::new(
+        CrystalSettings::from_env_for_chain(settings.chain_id)
+            .context("Crystal KYT is required but its settings are missing")?,
+    );
 
     let wire_in_matching = if let Some(minter_id) = settings.minter_id() {
         tracing::info!(
@@ -77,8 +74,6 @@ pub(crate) async fn run_evm_relayer_inner(
         interval_secs = settings.interval_secs,
         signer = %whitelister.signer,
         registry = %whitelister.registry_address(),
-        sumsub_enabled = settings.sumsub_enabled,
-        crystal_enabled = settings.crystal_enabled,
         "evm relayer job running"
     );
 
@@ -99,23 +94,17 @@ pub(crate) async fn run_evm_relayer_inner(
             _ => {}
         }
 
-        if settings.sumsub_enabled {
-            phase_check_sumsub().await;
-        }
+        phase_check_sumsub().await;
 
-        if let Some(ref crystal) = crystal_client {
-            phase_check_crystal(crystal, &kyc_repo, chain_id, settings.kyt_backlog_warn_secs).await;
-        }
-
-        phase_sync_whitelist_evm(
-            &whitelister,
+        phase_check_crystal(
+            &crystal,
             &kyc_repo,
             chain_id,
-            settings.sumsub_enabled,
-            settings.crystal_enabled,
-            settings.batch_size,
+            settings.kyt_backlog_warn_secs,
         )
         .await;
+
+        phase_sync_whitelist_evm(&whitelister, &kyc_repo, chain_id, settings.batch_size).await;
 
         if let Some((matcher, minter_id)) = wire_in_matching.as_ref() {
             if let Err(e) = phase_match_wire_ins(matcher, chain_id, minter_id).await {
