@@ -181,7 +181,7 @@ fn evm_allow_gate_requires_clear_profile_and_clear_deposit_only_when_crystal_ena
             ("", "")
         };
         assert_eq!(
-            flat(evm_allow_candidates_sql(sumsub, crystal_on)),
+            flat(&evm_allow_candidates_sql(sumsub, crystal_on)),
             format!(
                 "SELECT p.wallet_address FROM lp_profiles p WHERE p.chain_id = $1 AND p.on_chain_allowed = FALSE\
                  {kyc}{profile_kyt} AND EXISTS ( SELECT 1 FROM contract_logs c WHERE c.chain_id = $1 \
