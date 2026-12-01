@@ -7,9 +7,9 @@ use shared::elliptic::config::EllipticSettings;
 use shared::elliptic::models::EllipticResponse;
 use shared::kyc_repo::{
     evm_allow_candidates_sql, next_kyt_status, stellar_allow_candidates_sql, KytTransferResult,
-    KYT_ADDRESS_RISK_SQL, KYT_CLEAR, KYT_FAILED, KYT_FAILED_DISALLOW_CANDIDATES_SQL,
-    PROFILE_KYT_CLEAR_SQL, PROFILE_KYT_FAILED_SQL, TRANSFER_KYT_RESULT_SQL,
-    UNSCREENED_PROFILES_SQL, UNVERIFIED_TRANSFERS_FOR_CHAIN_SQL,
+    KYT_ADDRESS_SCREENING_SQL, KYT_CLEAR, KYT_FAILED, KYT_FAILED_DISALLOW_CANDIDATES_SQL,
+    PROFILE_KYT_FAILED_SQL, TRANSFER_KYT_RESULT_SQL, UNSCREENED_PROFILES_SQL,
+    UNVERIFIED_TRANSFERS_FOR_CHAIN_SQL,
 };
 
 fn flat(sql: &str) -> String {
@@ -122,24 +122,21 @@ fn set_transfer_kyt_result_writes_status_both_risk_pairs_and_screened_at_by_log_
 }
 
 #[test]
-fn profile_failed_write_is_unguarded_and_clear_write_never_downgrades_status_2() {
+fn event_failed_write_is_unguarded_and_never_downgraded_by_address_screening() {
     assert_eq!(
         flat(PROFILE_KYT_FAILED_SQL),
         "UPDATE lp_profiles SET kyt_status = 2, updated_at = NOW() WHERE chain_id = $1 AND wallet_address = $2"
-    );
-    assert_eq!(
-        flat(PROFILE_KYT_CLEAR_SQL),
-        "UPDATE lp_profiles SET kyt_status = 1, updated_at = NOW() WHERE chain_id = $1 AND wallet_address = $2 AND kyt_status IS DISTINCT FROM 2"
     );
     assert_eq!(next_kyt_status(Some(KYT_CLEAR), KYT_FAILED), KYT_FAILED);
     assert_eq!(next_kyt_status(Some(KYT_FAILED), KYT_CLEAR), KYT_FAILED);
 }
 
 #[test]
-fn address_risk_write_marks_profile_screened_without_touching_kyt_status() {
+fn address_screening_writes_risk_screened_at_and_status_in_one_statement_never_downgrading_2() {
     assert_eq!(
-        flat(KYT_ADDRESS_RISK_SQL),
+        flat(KYT_ADDRESS_SCREENING_SQL),
         "UPDATE lp_profiles SET kyt_address_risk = $3, kyt_address_signals = $4, kyt_screened_at = $5, \
+         kyt_status = CASE WHEN $6 OR kyt_status = 2 THEN 2 ELSE 1 END, \
          updated_at = NOW() WHERE chain_id = $1 AND wallet_address = $2"
     );
 }

@@ -105,8 +105,6 @@ pub fn kyt_gate_for_kind(kind: ChainKind, crystal_enabled: bool, elliptic_enable
 pub const KYT_CLEAR: i16 = 1;
 pub const KYT_FAILED: i16 = 2;
 
-pub const PROFILE_KYT_CLEAR_SQL: &str = "UPDATE lp_profiles SET kyt_status = 1, updated_at = NOW() WHERE chain_id = $1 AND wallet_address = $2 AND kyt_status IS DISTINCT FROM 2";
-
 /// Profile-level KYT transition: a failed profile stays failed until a manual reset.
 pub fn next_kyt_status(current: Option<i16>, verdict: i16) -> i16 {
     if current == Some(KYT_FAILED) {
@@ -311,10 +309,11 @@ pub const UNSCREENED_PROFILES_SQL: &str = "SELECT wallet_address FROM lp_profile
              ORDER BY created_at
              LIMIT $2";
 
-pub const KYT_ADDRESS_RISK_SQL: &str = "UPDATE lp_profiles
+pub const KYT_ADDRESS_SCREENING_SQL: &str = "UPDATE lp_profiles
              SET kyt_address_risk = $3,
                  kyt_address_signals = $4,
                  kyt_screened_at = $5,
+                 kyt_status = CASE WHEN $6 OR kyt_status = 2 THEN 2 ELSE 1 END,
                  updated_at = NOW()
              WHERE chain_id = $1 AND wallet_address = $2";
 
@@ -811,26 +810,6 @@ impl KycRepo {
         Ok(rows)
     }
 
-    pub async fn set_profile_kyt_clear(
-        &self,
-        chain_id: i64,
-        wallet_address: &str,
-    ) -> anyhow::Result<()> {
-        let res = sqlx::query(PROFILE_KYT_CLEAR_SQL)
-            .bind(chain_id)
-            .bind(wallet_address)
-            .execute(&self.pool)
-            .await?;
-        if res.rows_affected() == 0 {
-            tracing::info!(
-                wallet = wallet_address,
-                chain_id,
-                "KYT clear skipped: profile is failed (or missing); failure is never downgraded"
-            );
-        }
-        Ok(())
-    }
-
     pub async fn set_profile_kyt_failed(
         &self,
         chain_id: i64,
@@ -864,20 +843,22 @@ impl KycRepo {
             .await?)
     }
 
-    pub async fn set_kyt_address_risk(
+    pub async fn set_kyt_address_screening(
         &self,
         chain_id: i64,
         wallet_address: &str,
         risk: f32,
         signals: &serde_json::Value,
         screened_at: DateTime<Utc>,
+        is_risky: bool,
     ) -> anyhow::Result<()> {
-        sqlx::query(KYT_ADDRESS_RISK_SQL)
+        sqlx::query(KYT_ADDRESS_SCREENING_SQL)
             .bind(chain_id)
             .bind(wallet_address)
             .bind(risk)
             .bind(signals)
             .bind(screened_at)
+            .bind(is_risky)
             .execute(&self.pool)
             .await?;
         Ok(())
