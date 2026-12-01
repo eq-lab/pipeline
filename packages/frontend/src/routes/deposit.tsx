@@ -317,6 +317,7 @@ function Deposit() {
   const prevStep2IsPending = useRef(false);
   const prevStep2IsSuccess = useRef(false);
   const prevStep2Error = useRef<Error | null>(null);
+  const prevStep2Notice = useRef<string | null>(null);
   useEffect(() => {
     const toastId = isStellar
       ? isDeposit
@@ -376,14 +377,21 @@ function Deposit() {
         },
       });
     }
+    // Stellar re-sign after the request queue moved (#2330): explain the
+    // second wallet prompt on the pending toast.
+    if (flow.step2Tx.notice && flow.step2Tx.notice !== prevStep2Notice.current) {
+      toast.update(toastId, { tone: "pending", title: flow.step2Tx.notice });
+    }
     prevStep2IsPending.current = flow.step2Tx.isPending;
     prevStep2IsSuccess.current = flow.step2Tx.isSuccess;
     prevStep2Error.current = flow.step2Tx.error;
+    prevStep2Notice.current = flow.step2Tx.notice ?? null;
   }, [
     amountInput,
     flow.step2Tx.isPending,
     flow.step2Tx.isSuccess,
     flow.step2Tx.error,
+    flow.step2Tx.notice,
     toast,
     navigate,
     direction,

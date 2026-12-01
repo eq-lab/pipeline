@@ -59,6 +59,9 @@ const {
 
 vi.mock("@stellar/stellar-sdk", () => {
   class MockContract {
+    contractId() {
+      return "C";
+    }
     call(_method: string, ..._args: unknown[]) {
       return mockContractCall(_method, ..._args);
     }
@@ -117,6 +120,10 @@ vi.mock("@stellar/stellar-sdk", () => {
     scValToNative: mockScValToNative,
   };
 });
+
+vi.mock("./requestFootprint", () => ({
+  widenRequestFootprint: vi.fn(async (_s: unknown, sim: unknown) => sim),
+}));
 
 vi.mock("../chain", () => ({
   sorobanRpcUrl: "https://soroban-testnet.stellar.org",

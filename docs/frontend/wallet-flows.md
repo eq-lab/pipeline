@@ -34,6 +34,8 @@ At the end the hook selects the active-chain, active-direction values and return
 - The component reads **only** from `FlowState`; all chain-specific detail is hidden inside the hook.
 - Per-step toast-state helpers (`step1Tx`, `step2Tx`, `step3Tx`, each `{ isPending, isSuccess,
   error }`) are included so the component can emit toasts without knowing which chain is active.
+  On Stellar, `step2Tx.notice` is set while a request is rebuilt and re-signed because the request
+  queue moved (#2330); the page shows it on the pending toast before the second wallet prompt.
 - `amountBig` is passed **in** from the component (parsed from the text input); the hook does not own
   the input.
 
