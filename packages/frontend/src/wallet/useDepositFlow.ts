@@ -102,6 +102,11 @@ export interface StepTxState {
    * `undefined` while `error` is null.
    */
   userError?: UserFacingError;
+  /**
+   * Set while a Stellar request is rebuilt and re-signed because the request
+   * queue moved (#2330); shown before the second wallet prompt.
+   */
+  notice?: string | null;
 }
 
 /**
@@ -1634,6 +1639,9 @@ export function useDepositFlow(
         : stellarRequestWithdrawal.isSuccess,
       error: stellarStep2Error,
       userError: stellarStep2UserError,
+      notice: isDeposit
+        ? stellarRequestDeposit.notice
+        : stellarRequestWithdrawal.notice,
     },
     step3Tx: {
       isPending: isDeposit

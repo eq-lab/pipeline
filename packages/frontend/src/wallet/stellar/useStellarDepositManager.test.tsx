@@ -112,6 +112,16 @@ vi.mock("./contracts/depositManager", () => ({
   })),
 }));
 
+// ── Mock builtRequestId (the id each assembled XDR was built for) ─────────────
+
+const { mockBuiltRequestId } = vi.hoisted(() => ({
+  mockBuiltRequestId: vi.fn(),
+}));
+vi.mock("./contracts/requestFootprint", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./contracts/requestFootprint")>()),
+  builtRequestId: mockBuiltRequestId,
+}));
+
 // ── Mock @stellar/stellar-sdk ─────────────────────────────────────────────────
 
 const mockPollTransaction = vi.fn();
@@ -633,5 +643,56 @@ describe("in-flight recovery localStorage helpers", () => {
     writeInflightDeposit(addr, entry);
     clearInflightDeposit(addr);
     expect(readInflightDeposit(addr)).toBeUndefined();
+  });
+});
+
+// ── useStellarRequestDeposit — request queue moved (#2330) ───────────────────
+
+describe("useStellarRequestDeposit — request queue moved", () => {
+  const BUILT_IDS: Record<string, bigint> = { "xdr-5": 5n, "xdr-9": 9n };
+  const ADDR = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    localStorageMock.clear();
+    vi.spyOn(mockModule, "readMockStellarRequestDeposit").mockReturnValue(
+      undefined,
+    );
+    const { scValToNative } = await import("@stellar/stellar-sdk");
+    vi.mocked(scValToNative).mockImplementation((v: unknown) => v as never);
+    mockGetAccount.mockResolvedValue({ id: ADDR, sequence: "100" });
+    mockSendTransaction.mockResolvedValue({
+      hash: "real-hash",
+      status: "PENDING",
+    });
+    mockBuiltRequestId.mockImplementation((xdr: string) => BUILT_IDS[xdr]);
+  });
+
+  it("moved id: re-signs the rebuilt tx and records the new id", async () => {
+    const builds = ["xdr-5", "xdr-9"];
+    const polls = [
+      { status: "FAILED" },
+      { status: "SUCCESS", returnValue: 9n },
+    ];
+    mockBuildRequestDeposit.mockImplementation(async () => builds.shift());
+    mockPollTransaction.mockImplementation(async () => polls.shift());
+    mockSignTransaction.mockImplementation(async (xdr: string) => ({
+      signedTxXdr: `signed-${xdr}`,
+    }));
+
+    const { result } = renderHook(() => useStellarRequestDeposit(), {
+      wrapper: makeWrapper(),
+    });
+    act(() => {
+      result.current.write(10_000_000n);
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mockSignTransaction.mock.calls.map((c) => c[0])).toEqual([
+      "xdr-5",
+      "xdr-9",
+    ]);
+    expect(result.current.data?.requestId).toBe(9n);
+    expect(readInflightDeposit(ADDR)?.requestId).toBe("9");
   });
 });

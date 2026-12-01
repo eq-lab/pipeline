@@ -24,6 +24,10 @@ import {
   decodeRequestId,
 } from "./useStellarWithdrawalQueue";
 import * as mockModule from "./mock";
+import {
+  REQUEST_QUEUE_BUSY_MESSAGE,
+  REQUEST_QUEUE_MOVED_NOTICE,
+} from "@/utils/userError";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -110,6 +114,16 @@ vi.mock("./contracts/withdrawalQueue", () => ({
     buildClaimRequest: mockBuildClaimRequest,
     getRequest: mockGetRequest,
   })),
+}));
+
+// ── Mock builtRequestId (the id each assembled XDR was built for) ─────────────
+
+const { mockBuiltRequestId } = vi.hoisted(() => ({
+  mockBuiltRequestId: vi.fn(),
+}));
+vi.mock("./contracts/requestFootprint", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./contracts/requestFootprint")>()),
+  builtRequestId: mockBuiltRequestId,
 }));
 
 // ── Mock @stellar/stellar-sdk ─────────────────────────────────────────────────
@@ -447,6 +461,116 @@ describe("useStellarRequestWithdrawal", () => {
     expect(result.current.isSuccess).toBe(false);
     expect(result.current.isPending).toBe(false);
     expect(result.current.error).toBeNull();
+  });
+});
+
+// ── Tests: useStellarRequestWithdrawal — request queue moved (#2330) ──────────
+
+describe("useStellarRequestWithdrawal — request queue moved", () => {
+  const BUILT_IDS: Record<string, bigint> = {
+    "xdr-5": 5n,
+    "xdr-5b": 5n,
+    "xdr-9": 9n,
+    "xdr-13": 13n,
+    "xdr-17": 17n,
+  };
+
+  function setup(builds: string[], polls: { status: string }[]) {
+    mockBuildRequestWithdrawal.mockImplementation(async () => builds.shift());
+    mockPollTransaction.mockImplementation(async () => polls.shift());
+  }
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    localStorageMock.clear();
+    vi.spyOn(mockModule, "readMockStellarRequestWithdrawal").mockReturnValue(
+      undefined,
+    );
+    const { scValToNative } = await import("@stellar/stellar-sdk");
+    vi.mocked(scValToNative).mockImplementation((v: unknown) => v as never);
+    mockGetAccount.mockResolvedValue({ id: TEST_ADDRESS, sequence: "1" });
+    mockSendTransaction.mockResolvedValue({
+      status: "PENDING",
+      hash: "txhash123",
+    });
+    mockSignTransaction.mockImplementation(async (xdr: string) => ({
+      signedTxXdr: `signed-${xdr}`,
+    }));
+    mockBuiltRequestId.mockImplementation((xdr: string) => BUILT_IDS[xdr]);
+  });
+
+  it("moved id: shows the notice, re-signs the rebuilt tx, records the new id", async () => {
+    let releaseSecond!: () => void;
+    const secondSign = new Promise<void>((r) => {
+      releaseSecond = r;
+    });
+    mockSignTransaction.mockImplementation(async (xdr: string) => {
+      if (xdr === "xdr-9") await secondSign;
+      return { signedTxXdr: `signed-${xdr}` };
+    });
+    setup(
+      ["xdr-5", "xdr-9"],
+      [{ status: "FAILED" }, { status: "SUCCESS", returnValue: 9n } as never],
+    );
+
+    const { result } = renderHook(() => useStellarRequestWithdrawal(), {
+      wrapper: makeWrapper(),
+    });
+    act(() => {
+      result.current.write(10_000_000n);
+    });
+
+    await waitFor(() =>
+      expect(result.current.notice).toBe(REQUEST_QUEUE_MOVED_NOTICE),
+    );
+    act(() => releaseSecond());
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(mockSignTransaction.mock.calls.map((c) => c[0])).toEqual([
+      "xdr-5",
+      "xdr-9",
+    ]);
+    expect(result.current.data?.requestId).toBe(9n);
+    expect(result.current.notice).toBeNull();
+    expect(readInflightWithdrawal(TEST_ADDRESS)?.requestId).toBe("9");
+  });
+
+  it("unchanged id: surfaces the original failure without re-signing", async () => {
+    setup(["xdr-5", "xdr-5b"], [{ status: "FAILED" }]);
+
+    const { result } = renderHook(() => useStellarRequestWithdrawal(), {
+      wrapper: makeWrapper(),
+    });
+    act(() => {
+      result.current.write(10_000_000n);
+    });
+
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    expect(result.current.error?.message).toMatch(
+      /Transaction txhash123 failed with status FAILED/,
+    );
+    expect(mockSignTransaction).toHaveBeenCalledTimes(1);
+    expect(readInflightWithdrawal(TEST_ADDRESS)).toBeUndefined();
+  });
+
+  it("three moved-id failures: stops with the readable error", async () => {
+    setup(
+      ["xdr-5", "xdr-9", "xdr-13", "xdr-17"],
+      [{ status: "FAILED" }, { status: "FAILED" }, { status: "FAILED" }],
+    );
+
+    const { result } = renderHook(() => useStellarRequestWithdrawal(), {
+      wrapper: makeWrapper(),
+    });
+    act(() => {
+      result.current.write(10_000_000n);
+    });
+
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    expect(result.current.error?.message).toBe(REQUEST_QUEUE_BUSY_MESSAGE);
+    expect(mockSignTransaction).toHaveBeenCalledTimes(3);
+    expect(result.current.isPending).toBe(false);
+    expect(readInflightWithdrawal(TEST_ADDRESS)).toBeUndefined();
   });
 });
 

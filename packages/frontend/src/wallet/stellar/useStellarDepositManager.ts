@@ -349,7 +349,7 @@ export function useStellarRequestDeposit(): RequestDepositResult {
   return { write, data, isPending, isSuccess, error, notice, reset };
 }
 
-// ── useStellarClaim───────────────────────────────────────────────────────────
+// ── useStellarClaim ───────────────────────────────────────────────────────────
 
 /**
  * Write hook for `claim_request(request_id: u128, verifier_signature: BytesN<64>, deadline: u64)`.
