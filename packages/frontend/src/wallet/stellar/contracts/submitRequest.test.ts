@@ -81,4 +81,35 @@ describe("submitRequestWithRetry", () => {
     await expect(promise).rejects.toThrow(REQUEST_QUEUE_BUSY_MESSAGE);
     expect(signAndSend).toHaveBeenCalledTimes(3);
   });
+
+  it("never rebuilds or re-signs when the outcome is unknown (NOT_FOUND)", async () => {
+    let b = 0;
+    const build = vi.fn(async () => {
+      const x = `tx${b}`;
+      builtIds.set(x, [5n, 9n][b++]!);
+      return x;
+    });
+    const signAndSend = vi.fn().mockImplementation(async () =>
+      pollUntilFinal(
+        {
+          pollTransaction: vi.fn().mockResolvedValue({ status: "NOT_FOUND" }),
+        } as never,
+        "h",
+        { timeBounds: { maxTime: "1" } } as never,
+      ),
+    );
+    const onRetry = vi.fn();
+    await expect(
+      submitRequestWithRetry({
+        contractId: "C",
+        build,
+        signAndSend,
+        failure: () => new Error("original"),
+        onRetry,
+      }),
+    ).rejects.toThrow("status unknown");
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(signAndSend).toHaveBeenCalledTimes(1);
+    expect(onRetry).not.toHaveBeenCalled();
+  });
 });
