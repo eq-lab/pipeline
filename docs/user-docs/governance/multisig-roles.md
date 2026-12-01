@@ -20,7 +20,7 @@ Every privileged action in the protocol goes through the access manager. The acc
 | Pauser | Multisig | None | Pauses contracts |
 | Upgrader | The Admin multisig | None | Upgrades contracts |
 | Security Agent | The Security Agent | None | Writes and attests security records |
-| Inspection operator | The lending vehicle | None | Enters Pipeline's inspections; a second operator approves each one |
+| Inspection operator | The Operator multisig | None | Enters Pipeline's inspections; each counts once entered |
 
 The mint role on PLUSD is held by two contracts: the deposit manager and the minter. No person holds it.
 

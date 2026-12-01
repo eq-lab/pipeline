@@ -100,7 +100,7 @@ One alphabetical list of trade-finance and protocol terms.
 
 **Inspection** — An independent weight or quality check. The borrower appoints and pays an inspector from Pipeline's panel for each trade, and the inspector writes its reports into the security registry. Pipeline may also inspect at any time. The protocol computes the variance against the paper quantity and against the previous inspection. A variance above tolerance flags the record, and the Risk Council resolves the flag.
 
-**Inspection Operator** — The role that enters and approves inspections in the security registry. It is held by the lending vehicle. It never writes security records.
+**Inspection Operator** — The role that enters inspections in the security registry. It is held by the Operator multisig. An inspection counts once entered. It never writes security records.
 
 **Interest** — Simple interest on outstanding principal at the loan's rate, on a 365.25-day year. A new interest period starts each time the outstanding amount or the rate changes. The platform invoices accrued interest monthly in arrears, and the borrower pays it separately from principal. The pool's interest, net of fees, paid in one 30-day period is released into the vault evenly over the next 30 days, so the sPLUSD price rises a little every day.
 

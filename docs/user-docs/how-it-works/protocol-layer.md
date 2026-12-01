@@ -64,7 +64,7 @@ The withdrawal queue has one more lever. The Admin can set a recovery rate below
 | Risk Council | Declares default | None |
 | Risk Council | Approves facilities and adds them to the loan registry, writes down, cures, amends loan terms, reverses entries | 24 hours |
 | Security Agent | Writes and confirms security records | None |
-| Inspection operator | Enters and approves Pipeline's inspection results | None |
+| Inspection operator | Held by the Operator multisig. Enters Pipeline's inspection results; each counts once entered | None |
 | Guardian | Cancels a scheduled call of a guarded role | None |
 | Pauser | Pauses a contract | None |
 | Upgrader | Upgrades a contract | None |

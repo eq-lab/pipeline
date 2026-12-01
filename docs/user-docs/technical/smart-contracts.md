@@ -36,4 +36,4 @@ Every Protocol Layer contract: purpose, key rules, role gates.
 | **Guardian** | Multisig | Cancel scheduled calls of the roles above. |
 | **Admin** | Multisig | Every action not mapped to another role: grant and revoke roles, unpause, set custody accounts, voucher key, limits, the fee recipient (the capital wallet) and recovery rate. No delay. |
 | **Security Agent** | The Security Agent | Write and attest security records, handovers and releases. |
-| **Inspection Operator** | The lending vehicle, two-person entry | Enter and approve Pipeline's inspection results. |
+| **Inspection Operator** | The Operator multisig | Enter Pipeline's inspection results. Each counts once entered. |

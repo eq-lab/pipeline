@@ -54,7 +54,7 @@ The relayer holds no custody. It cannot mint PLUSD on its own: a deposit mint ne
 
 ## Operators and governance
 
-Operators do continuous work: deposits, withdrawals, wires, loan servicing. Operators are the holders of the custody accounts, the relayer, and the holders of the operational roles: the Operator, the Security Agent and the inspection operators.
+Operators do continuous work: deposits, withdrawals, wires, loan servicing. Operators are the holders of the custody accounts, the relayer, and the holders of the operational roles: the Operator and the Security Agent.
 
 Governance handles privileged events: role grants, defaults, write-downs, upgrades. Every privileged call goes through the access manager, which maps each action to a role.
 
