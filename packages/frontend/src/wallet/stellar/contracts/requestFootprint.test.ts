@@ -7,6 +7,7 @@ import {
   rpc,
 } from "@stellar/stellar-sdk";
 import {
+  INSTRUCTIONS_MARGIN_PERCENT,
   SPARE_REQUEST_KEYS,
   widenRequestFootprint,
   builtRequestId,
@@ -94,8 +95,36 @@ describe("widenRequestFootprint", () => {
     );
     const res = result.transactionData.build().resources();
     expect(res.writeBytes()).toBeGreaterThanOrEqual(300 + 6 * 400);
-    expect(res.instructions()).toBe(100);
     expect(res.diskReadBytes()).toBe(200);
+  });
+
+  it("raises instructions by at least 20% and pays the instruction fee", async () => {
+    // Values from the #2345 e2e: deposit simulated 1 310 383, used 1 310 557;
+    // withdrawal with 3 competitors needed about +14%.
+    const simulated = 1_310_383;
+    const widen = (instructions: number) => {
+      const input = sim([key(contractId, "Request", 5n)]);
+      input.transactionData.setResources(instructions, 200, 300);
+      return widenRequestFootprint(failingServer, input, contractId, [
+        "Request",
+      ]);
+    };
+    const tiny = await widen(1);
+    const real = await widen(simulated);
+    const res = real.transactionData.build().resources();
+    expect(INSTRUCTIONS_MARGIN_PERCENT).toBeGreaterThanOrEqual(20);
+    expect(res.instructions()).toBeGreaterThanOrEqual(
+      Math.ceil(simulated * 1.2),
+    );
+    expect(res.instructions()).toBeGreaterThan(Math.ceil(simulated * 1.14));
+    expect(BigInt(real.minResourceFee)).toBeGreaterThan(
+      BigInt(tiny.minResourceFee),
+    );
+    expect(
+      BigInt(real.transactionData.build().resourceFee().toString()),
+    ).toBeGreaterThan(
+      BigInt(tiny.transactionData.build().resourceFee().toString()),
+    );
   });
 
   it("leaves a footprint without request keys unchanged", async () => {
@@ -105,6 +134,56 @@ describe("widenRequestFootprint", () => {
         "Request",
       ]),
     ).toBe(input);
+  });
+});
+
+describe("widenRequestFootprint with network fee params", () => {
+  const entry = (name: string, body: Record<string, unknown>) => ({
+    val: { configSetting: () => ({ switch: () => ({ name }), ...body }) },
+  });
+  const server = {
+    getLedgerEntries: vi.fn().mockResolvedValue({
+      entries: [
+        entry("configSettingContractLedgerCostV0", {
+          contractLedgerCost: () => ({
+            feeDiskReadLedgerEntry: () => 1000,
+            feeWriteLedgerEntry: () => 2000,
+          }),
+        }),
+        entry("configSettingContractLedgerCostExtV0", {
+          contractLedgerCostExt: () => ({ feeWrite1Kb: () => 1024 }),
+        }),
+        entry("configSettingContractBandwidthV0", {
+          contractBandwidth: () => ({ feeTxSize1Kb: () => 1024 }),
+        }),
+        entry("configSettingContractHistoricalDataV0", {
+          contractHistoricalData: () => ({ feeHistorical1Kb: () => 0 }),
+        }),
+        entry("configSettingContractComputeV0", {
+          contractCompute: () => ({
+            feeRatePerInstructionsIncrement: () => 25,
+            txMaxInstructions: () => 1_100_000,
+          }),
+        }),
+      ],
+    }),
+  } as unknown as rpc.Server;
+
+  it("caps instructions at txMaxInstructions and charges the network instruction rate", async () => {
+    vi.resetModules();
+    const fresh = await import("./requestFootprint");
+    const input = sim([key(contractId, "Request", 5n)]);
+    input.transactionData.setResources(1_000_000, 200, 300);
+    const result = await fresh.widenRequestFootprint(server, input, contractId, [
+      "Request",
+    ]);
+    const built = result.transactionData.build();
+    expect(built.resources().instructions()).toBe(1_100_000);
+    // per key: (1000 + 2000 + 1024*90/1024 + 1024*512/1024) * 1.5 + 1 = 5404
+    // instructions: ceil(100 000 * 25 / 10 000) = 250 → 250 * 1.5 + 1 = 376
+    const added = 3n * 5404n + 376n;
+    expect(BigInt(built.resourceFee().toString())).toBe(1000n + added);
+    expect(BigInt(result.minResourceFee)).toBe(1000n + added);
   });
 });
 
