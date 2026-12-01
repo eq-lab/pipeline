@@ -132,26 +132,18 @@ async fn screen_addresses<P: KytProvider>(provider: &P, kyc_repo: &KycRepo, chai
         };
 
         if let Err(e) = kyc_repo
-            .set_kyt_address_risk(chain_id, wallet, risk, &signals_json, Utc::now())
+            .set_kyt_address_screening(chain_id, wallet, risk, &signals_json, Utc::now(), is_risky)
             .await
         {
-            tracing::error!(wallet, error = %e, "failed to store {name} address risk");
-            continue;
-        }
-
-        let status = if is_risky {
+            tracing::error!(wallet, error = %e, "failed to store {name} address screening");
+        } else if is_risky {
             tracing::warn!(
                 wallet,
                 risk_score = risk,
-                "{name} address screening failed — marking profile"
+                "{name} address screening failed — marked profile"
             );
-            kyc_repo.set_profile_kyt_failed(chain_id, wallet).await
         } else {
             tracing::info!(wallet, risk_score = risk, "{name} address screening passed");
-            kyc_repo.set_profile_kyt_clear(chain_id, wallet).await
-        };
-        if let Err(e) = status {
-            tracing::error!(wallet, error = %e, "failed to set profile kyt_status");
         }
     }
 }
