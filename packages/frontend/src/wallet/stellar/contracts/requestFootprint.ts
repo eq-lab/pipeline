@@ -16,12 +16,14 @@ export const SPARE_REQUEST_KEYS = 3;
 export const MAX_REQUEST_ATTEMPTS = 3;
 
 const EXTRA_KEY_BYTES = 90;
+const SPARE_WRITE_BYTES_PER_KEY = 512;
 const FALLBACK_FEE_PER_KEY = 200_000n;
 const FEE_MARGIN_PERCENT = 150n;
 
 interface FeeParams {
   entryFee: bigint;
   bytesFee: bigint;
+  writeFee1Kb: bigint;
 }
 
 let feeParamsCache: Promise<FeeParams> | undefined;
@@ -43,13 +45,20 @@ async function loadFeeParams(server: SorobanRpc.Server): Promise<FeeParams> {
         xdr.ConfigSettingId.configSettingContractHistoricalDataV0(),
     }),
   );
+  const ledgerCostExt = xdr.LedgerKey.configSetting(
+    new xdr.LedgerKeyConfigSetting({
+      configSettingId: xdr.ConfigSettingId.configSettingContractLedgerCostExtV0(),
+    }),
+  );
   const { entries } = await server.getLedgerEntries(
     ledgerCost,
     bandwidth,
     historical,
+    ledgerCostExt,
   );
   let entryFee = 0n;
   let per1Kb = 0n;
+  let writeFee1Kb = 0n;
   for (const { val } of entries) {
     const setting = val.configSetting();
     switch (setting.switch().name) {
@@ -60,6 +69,11 @@ async function loadFeeParams(server: SorobanRpc.Server): Promise<FeeParams> {
           BigInt(cost.feeWriteLedgerEntry().toString());
         break;
       }
+      case "configSettingContractLedgerCostExtV0":
+        writeFee1Kb = BigInt(
+          setting.contractLedgerCostExt().feeWrite1Kb().toString(),
+        );
+        break;
       case "configSettingContractBandwidthV0":
         per1Kb += BigInt(setting.contractBandwidth().feeTxSize1Kb().toString());
         break;
@@ -70,15 +84,18 @@ async function loadFeeParams(server: SorobanRpc.Server): Promise<FeeParams> {
         break;
     }
   }
-  if (entryFee === 0n || per1Kb === 0n) throw new Error("fee params missing");
-  return { entryFee, bytesFee: per1Kb };
+  if (entryFee === 0n || per1Kb === 0n || writeFee1Kb === 0n) throw new Error("fee params missing");
+  return { entryFee, bytesFee: per1Kb, writeFee1Kb };
 }
 
 async function feePerExtraKey(server: SorobanRpc.Server): Promise<bigint> {
   try {
     feeParamsCache ??= loadFeeParams(server);
-    const { entryFee, bytesFee } = await feeParamsCache;
-    const raw = entryFee + (bytesFee * BigInt(EXTRA_KEY_BYTES)) / 1024n;
+    const { entryFee, bytesFee, writeFee1Kb } = await feeParamsCache;
+    const raw =
+      entryFee +
+      (bytesFee * BigInt(EXTRA_KEY_BYTES)) / 1024n +
+      (writeFee1Kb * BigInt(SPARE_WRITE_BYTES_PER_KEY)) / 1024n;
     return (raw * FEE_MARGIN_PERCENT) / 100n + 1n;
   } catch {
     feeParamsCache = undefined;
@@ -142,7 +159,15 @@ export async function widenRequestFootprint(
 
   const fee = (await feePerExtraKey(server)) * BigInt(extra.length);
   const resourceFee = BigInt(data.build().resourceFee().toString()) + fee;
-  data.setReadWrite([...readWrite, ...extra]).setResourceFee(resourceFee);
+  const res = data.build().resources();
+  data
+    .setReadWrite([...readWrite, ...extra])
+    .setResources(
+      res.instructions(),
+      res.diskReadBytes(),
+      res.writeBytes() + extra.length * SPARE_WRITE_BYTES_PER_KEY,
+    )
+    .setResourceFee(resourceFee);
   return {
     ...simResult,
     transactionData: data,

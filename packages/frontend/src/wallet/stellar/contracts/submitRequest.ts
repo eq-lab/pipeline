@@ -3,6 +3,7 @@
  * spec: GitHub issue #2330
  */
 
+import { rpc as SorobanRpc, type Transaction } from "@stellar/stellar-sdk";
 import { REQUEST_QUEUE_BUSY_MESSAGE } from "@/utils/userError";
 import { MAX_REQUEST_ATTEMPTS, builtRequestId } from "./requestFootprint";
 
@@ -10,6 +11,25 @@ export interface RequestOutcome {
   hash: string;
   failed: boolean;
   returnValue?: unknown;
+}
+
+export async function pollUntilFinal(
+  server: SorobanRpc.Server,
+  hash: string,
+  tx: Transaction,
+): Promise<SorobanRpc.Api.GetTransactionResponse> {
+  const maxTime = Number(tx.timeBounds?.maxTime ?? 0);
+  for (;;) {
+    const polled = await server.pollTransaction(hash);
+    if (polled.status !== SorobanRpc.Api.GetTransactionStatus.NOT_FOUND) {
+      return polled;
+    }
+    if (maxTime > 0 && Date.now() / 1000 > maxTime + 10) {
+      throw new Error(
+        `Transaction ${hash} status unknown: not found before it expired. Check your transaction history before retrying.`,
+      );
+    }
+  }
 }
 
 export async function submitRequestWithRetry<T extends RequestOutcome>(opts: {

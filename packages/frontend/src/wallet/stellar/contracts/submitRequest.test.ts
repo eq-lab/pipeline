@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { REQUEST_QUEUE_BUSY_MESSAGE } from "@/utils/userError";
-import { submitRequestWithRetry } from "./submitRequest";
+import { pollUntilFinal, submitRequestWithRetry } from "./submitRequest";
 
 const builtIds = new Map<string, bigint>();
 vi.mock("./requestFootprint", () => ({
@@ -30,6 +30,32 @@ function run(ids: bigint[], outcomes: { hash: string; failed: boolean }[]) {
   });
   return { promise, signAndSend, onRetry };
 }
+
+describe("pollUntilFinal", () => {
+  const tx = (maxTime: number) =>
+    ({ timeBounds: { maxTime: String(maxTime) } }) as never;
+  const now = () => Math.floor(Date.now() / 1000);
+
+  it("keeps polling NOT_FOUND until a terminal status", async () => {
+    const pollTransaction = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "NOT_FOUND" })
+      .mockResolvedValueOnce({ status: "SUCCESS" });
+    const server = { pollTransaction } as never;
+    await expect(pollUntilFinal(server, "h", tx(now() + 60))).resolves.toEqual(
+      { status: "SUCCESS" },
+    );
+    expect(pollTransaction).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports unknown after the timebound, never FAILED", async () => {
+    const pollTransaction = vi.fn().mockResolvedValue({ status: "NOT_FOUND" });
+    const server = { pollTransaction } as never;
+    await expect(pollUntilFinal(server, "h", tx(now() - 60))).rejects.toThrow(
+      "status unknown",
+    );
+  });
+});
 
 describe("submitRequestWithRetry", () => {
   beforeEach(() => builtIds.clear());

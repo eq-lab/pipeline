@@ -31,7 +31,7 @@
 import { useState, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toError, REQUEST_QUEUE_MOVED_NOTICE } from "@/utils/userError";
-import { submitRequestWithRetry } from "./contracts/submitRequest";
+import { pollUntilFinal, submitRequestWithRetry } from "./contracts/submitRequest";
 import {
   rpc,
   TransactionBuilder,
@@ -303,7 +303,11 @@ export function useStellarRequestWithdrawal(): RequestWithdrawalResult {
                   `[requestWithdrawal] sendTransaction failed: status=ERROR hash=${sent.hash}`,
                 );
               }
-              const polled = await server.pollTransaction(sent.hash);
+              const polled = await pollUntilFinal(
+                server,
+                sent.hash,
+                signedTx as Transaction,
+              );
               const ok = polled.status === rpc.Api.GetTransactionStatus.SUCCESS;
               return {
                 hash: sent.hash,

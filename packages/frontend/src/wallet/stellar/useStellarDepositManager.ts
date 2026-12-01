@@ -45,7 +45,7 @@ import {
   type DepositRequest,
 } from "./contracts/depositManager";
 import { REQUEST_QUEUE_MOVED_NOTICE } from "@/utils/userError";
-import { submitRequestWithRetry } from "./contracts/submitRequest";
+import { pollUntilFinal, submitRequestWithRetry } from "./contracts/submitRequest";
 import { useStellarWallet } from "./useStellarWallet";
 import {
   depositManagerId,
@@ -284,7 +284,11 @@ export function useStellarRequestDeposit(): RequestDepositResult {
                   `[requestDeposit] sendTransaction failed: status=ERROR hash=${sent.hash}`,
                 );
               }
-              const polled = await server.pollTransaction(sent.hash);
+              const polled = await pollUntilFinal(
+                server,
+                sent.hash,
+                signedTx as Transaction,
+              );
               const ok = polled.status === rpc.Api.GetTransactionStatus.SUCCESS;
               return {
                 hash: sent.hash,

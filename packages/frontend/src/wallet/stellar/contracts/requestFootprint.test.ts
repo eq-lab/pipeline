@@ -82,6 +82,22 @@ describe("widenRequestFootprint", () => {
     ).toBeGreaterThan(1000n);
   });
 
+  it("raises writeBytes for every spare key", async () => {
+    const rw = [key(contractId, "Request", 5n), key(contractId, "Queued", 5n)];
+    const input = sim(rw);
+    input.transactionData.setResources(100, 200, 300);
+    const result = await widenRequestFootprint(
+      failingServer,
+      input,
+      contractId,
+      ["Request", "Queued"],
+    );
+    const res = result.transactionData.build().resources();
+    expect(res.writeBytes()).toBeGreaterThanOrEqual(300 + 6 * 400);
+    expect(res.instructions()).toBe(100);
+    expect(res.diskReadBytes()).toBe(200);
+  });
+
   it("leaves a footprint without request keys unchanged", async () => {
     const input = sim([key(otherId, "Request", 5n)]);
     expect(
