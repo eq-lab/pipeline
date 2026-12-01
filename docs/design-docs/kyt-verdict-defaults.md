@@ -1,6 +1,8 @@
 # KYT Verdict Defaults (Crystal and Elliptic)
 
-**Status: proposed, awaiting owner decision ([#2323](https://github.com/eq-lab/pipeline/issues/2323)).** Nothing below is decided. Each point lists today's behavior, the options and one recommendation. The owner records a decision for each point in the "Decision" section. Then one implementation issue is filed per change. Each such issue updates the characterization tests named here and names the intentional behavior change.
+**Status: decided by the owner on 2026-12-01 ([#2323](https://github.com/eq-lab/pipeline/issues/2323)); all recommendations accepted.** Each point lists today's behavior, the options and the recommendation. The "Decision" section records what the owner chose. One implementation issue is filed per change. Each such issue updates the characterization tests named here and names the intentional behavior change.
+
+AML address screening is moving to Intercepta in a separate epic, which will remove the Crystal/Elliptic address-screening code. So points 1, 2 and 5 should stay small on the address path. They still matter for KYT on transactions. Points 3 and 4 do not depend on the provider.
 
 ## Context
 
@@ -17,7 +19,7 @@ The product spec already describes the target ([lp-onboarding.md](../product-spe
 
 ### Check before releasing #2266
 
-Production access is needed, so the owner or devops runs these:
+**Dropped (owner, 2026-12-01):** there is no production environment yet. Once one exists and holds KYT data, run these checks before the first release that includes #2264/#2266 behavior:
 
 1. The production value of `CRYSTAL_HARD_FAIL_SIGNALS`. If it is unset, all 25 signals are hard-fail (point 1).
 2. The revocations the first relayer tick after release will attempt:
@@ -81,22 +83,24 @@ Production access is needed, so the owner or devops runs these:
 
 ## Decision
 
-_To be recorded by the owner, one line per point, with the date._
+Recorded by the owner on 2026-12-01 in [#2323](https://github.com/eq-lab/pipeline/issues/2323).
 
 | # | Point | Decision |
 |---|---|---|
-| 1 | Crystal hard-fail default and exposure rule | pending |
-| 2 | Threshold comparison | pending |
-| 3 | Review and unblock path | pending |
-| 4 | Periodic re-screening and interval | pending |
-| 5 | No data counts as clear | pending |
+| 1 | Crystal hard-fail default and exposure rule | (b): the default hard-fail set is the illicit categories only, failing at `> 0`. Unknown signal names are rejected at startup. |
+| 2 | Threshold comparison | (a): `>=` for Crystal and Elliptic. Only Crystal changes. |
+| 3 | Review and unblock path | (b): manual compliance review and unblock with an audit record. No automatic downgrade. Until it exists, a manual-reset runbook. |
+| 4 | Periodic re-screening and interval | (b): re-screen non-failed profiles every 30 days (`KYT_RESCREEN_INTERVAL`, configurable). |
+| 5 | No data counts as clear | (a) for addresses. Deposit transactions with no data: not decided here. They stay as today, with no issue for now. |
 
 ## Consequences
 
-Implementation issues to file once decided (assuming the recommendations; adjust to the decision). The KYC/KYT enable flags are out of scope ([#2322](https://github.com/eq-lab/pipeline/issues/2322)), and so are retry and backoff limits (#2309, #2311, #2312, #2313).
+Implementation issues, one per change, matching the decisions above. The KYC/KYT enable flags are out of scope ([#2322](https://github.com/eq-lab/pipeline/issues/2322)), and so are retry and backoff limits (#2309, #2311, #2312, #2313).
 
 1. **Crystal default hard-fail set.** Replace the all-signals default with the illicit list and reject unknown names at startup. Update `defaults_crystal_threshold_0_7_all_signals_hard_fail_and_elliptic_threshold_0_5`. Behavior change: benign-category exposure no longer fails an EVM address or deposit.
 2. **One threshold rule.** Crystal uses `>=` for addresses and transactions. Update `crystal_tx_verdict_is_score_strictly_above_threshold_or_any_hard_fail_signal_above_zero` and `exact_threshold_is_not_risky` (`packages/shared/tests/crystal.rs`). Behavior change: a Crystal score equal to the threshold now fails.
 3. **Compliance review and unblock.** An operator-console action with an audit record that clears a failed profile and settles its failed requests. Update `profile_failed_write_is_unguarded_and_clear_write_never_downgrades_status_2` only if the reset goes through a new SQL path; the automatic no-downgrade stays. Interim: a manual-reset runbook.
 4. **Periodic re-screening.** Extend `UNSCREENED_PROFILES_SQL` to profiles screened longer ago than `KYT_RESCREEN_INTERVAL` that are not failed. Update `unscreened_profiles_are_those_without_kyt_screened_at_so_provider_errors_retry_next_tick`. Behavior change: profiles are screened again on that interval.
-5. **No data** needs no change if confirmed. Only the deposit-transaction retry question may produce an issue.
+5. **No data** needs no change: the address case is confirmed, and the deposit-transaction case stays as today with no issue for now.
+
+Points 1 and 2 change only the Crystal verdict. The Crystal address path is due to be removed in the Intercepta epic, so these changes stay minimal there. The transaction path keeps them.
