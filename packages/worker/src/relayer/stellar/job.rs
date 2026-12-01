@@ -50,7 +50,6 @@ pub(crate) async fn run_stellar_relayer_inner(
         signer = %whitelister.signer_pubkey,
         access_manager = %settings.access_manager_id,
         plusd_sac = %settings.plusd_sac_id,
-        sumsub_enabled = settings.sumsub_enabled,
         elliptic_enabled = settings.elliptic_enabled,
         "stellar relayer job running"
     );
@@ -149,7 +148,6 @@ pub(crate) async fn run_stellar_relayer_inner(
             &whitelister,
             &kyc_repo,
             chain_id,
-            settings.sumsub_enabled,
             settings.elliptic_enabled,
             settings.batch_size,
         )

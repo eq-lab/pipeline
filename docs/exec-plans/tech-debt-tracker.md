@@ -13,7 +13,7 @@ Shortcuts, structural gaps, and deferred cleanup. Log here, don't fix inline.
 - **Suggested fix:** approach when we address it
 ```
 
-**Next free number: TD-202.**
+**Next free number: TD-203.**
 
 The whole file is one `TD-<N>` sequence: a new entry takes the next free number and bumps this
 line, whichever section it lands in.
@@ -21,6 +21,14 @@ line, whichever section it lands in.
 ---
 
 ## Known Gaps
+
+### TD-202: Stellar KYT (Elliptic) can still be switched off
+
+- **Date:** 2026-12-01
+- **Location:** `shared::kyt::elliptic_enabled`, `stellar_allow_candidates_sql` / `stellar_disallow_candidates_sql`, the API's Stellar voucher gate — Issue #2322.
+- **Gap:** #2322 made Sumsub and Crystal always on, but `ELLIPTIC_ENABLED` (default `false`) still gates Stellar KYT, with its on/off SQL variants and the startup warning from #2263. Turning it on starts on-chain revocations, and #2261 (Elliptic may screen the wrong address) is still open.
+- **Impact:** Stellar LPs reach the whitelist without KYT unless an environment sets `ELLIPTIC_ENABLED=true`.
+- **Suggested fix:** after #2261, check the expected number of revocations per environment, then delete the flag and its `false` branches the way #2322 did for Crystal, and add an Elliptic stub to the e2e fakes.
 
 ### TD-200: MCP audit counts 0 result bytes for streamed (SSE) responses
 

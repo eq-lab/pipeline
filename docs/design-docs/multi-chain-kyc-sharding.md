@@ -95,11 +95,11 @@ EVM wallets are lowercased (existing behaviour). Stellar Strkey `G…` addresses
 
 ### Crystal KYT for Stellar
 
-Crystal does not provide KYT for Stellar addresses in the current integration. Stellar voucher requests fall through the `crystal_enabled` gate as "screened-as-clean" (same as EVM with Crystal disabled). A dedicated Issue can wire Crystal Stellar support when Crystal adds Stellar coverage.
+Crystal does not provide KYT for Stellar addresses in the current integration; Stellar KYT is Elliptic, gated by `elliptic_enabled`. A dedicated Issue can wire Crystal Stellar support when Crystal adds Stellar coverage.
 
 ### `/v1/requests` status per chain kind
 
-The feed gates each row on the flag of its own chain kind, matching the voucher endpoints: EVM rows follow `crystal_enabled`, Stellar rows follow `elliptic_enabled`. Rows from a `chain_id` absent from `CHAINS` are treated as EVM (the `parse_chain_type` default). Mapping for unclaimed Deposit/Withdraw rows (claimed and Stake/Unstake rows are always `Completed`):
+The feed gates each row on its own chain kind, matching the voucher endpoints: EVM rows are always gated (Crystal KYT is always on, #2322), Stellar rows follow `elliptic_enabled`. Rows from a `chain_id` absent from `CHAINS` are treated as EVM (the `parse_chain_type` default). Mapping for unclaimed Deposit/Withdraw rows (claimed and Stake/Unstake rows are always `Completed`):
 
 | Gate for the row's kind | `kyt_status` | `on_chain_allowed` | Status |
 |---|---|---|---|
@@ -132,7 +132,7 @@ A wire-only lender never emits `DepositRequested`, so Phase 0 alone never create
 
 The candidate rule (`stellar_allow_candidates_sql`) admits a profile through either branch:
 
-- **Deposit branch (unchanged).** The wallet has an indexed `DepositRequested`; with Sumsub enabled it also needs the three Sumsub statuses at 2, and with Elliptic enabled the deposit log needs `kyt_status = 1`.
+- **Deposit branch (unchanged).** The wallet has an indexed `DepositRequested` and the three Sumsub statuses at 2 (always required since #2322); with Elliptic enabled the deposit log needs `kyt_status = 1`.
 - **Linked branch.** The wallet is the `stellar_address` of a KYB `Passed` LP with `address_linked_at` non-null (the Stellar link timestamp; the EVM link has its own `evm_address_linked_at`). KYB `Passed` replaces the wallet Sumsub checks (product decision 2026-11-12), so Sumsub does not apply to this branch.
 
 Because the API's Stellar voucher gate reads only `lp_profiles.on_chain_allowed`, a linked address authorised through this branch also passes the deposit and withdrawal voucher check without wallet Sumsub; see [lp-onboarding.md](../product-specs/lp-onboarding.md) and open decision [#1890](https://github.com/eq-lab/pipeline/issues/1890).
@@ -154,9 +154,9 @@ Phase 3 calls the SAC's `authorized(holder) -> bool` view via `simulateTransacti
 
 `KycRepo::populate_profiles_from_deposits_stellar` and `fetch_profiles_to_allow_stellar` preserve the Strkey `G…` case (no `LOWER(...)` wrap). Lowercasing would corrupt the Strkey CRC-16 checksum and break `stellar_strkey::ed25519::PublicKey::from_string`. Mirrors the `get_deposit_request_case_sensitive` pattern from #555.
 
-### Crystal force-disabled
+### KYC and KYT switches
 
-`StellarRelayerSettings::from_chain_env` hard-codes `crystal_enabled = false` regardless of the global `CRYSTAL_ENABLED`. Crystal does not return KYT for Stellar addresses; gating on `crystal_kyt_status = 1` would block every Stellar profile forever. Sumsub remains under the global toggle — Sumsub identity is wallet-scoped, so EVM-side reviews propagate to Stellar `lp_profiles` rows via the existing webhook handler.
+KYC (Sumsub) and EVM KYT (Crystal) are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED` or `CRYSTAL_ENABLED`, and tests and dev use stubs instead of switching the checks off. Sumsub identity is wallet-scoped, so EVM-side reviews propagate to Stellar `lp_profiles` rows via the existing webhook handler. Crystal never runs on Stellar chains. Stellar KYT (Elliptic) keeps `ELLIPTIC_ENABLED` (default off) until #2261 is fixed, because switching it on starts on-chain revocations of KYT-failed Stellar profiles.
 
 ## KYT no-downgrade rule
 

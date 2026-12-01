@@ -94,10 +94,10 @@ pub struct GroupedRequest {
     pub usdc_paid: Option<String>,
 }
 
-/// Whether the KYT gate applies to a chain kind: EVM follows Crystal, Stellar follows Elliptic.
-pub fn kyt_gate_for_kind(kind: ChainKind, crystal_enabled: bool, elliptic_enabled: bool) -> bool {
+/// Whether the KYT gate applies to a chain kind: always on EVM (Crystal), Stellar follows Elliptic.
+pub fn kyt_gate_for_kind(kind: ChainKind, elliptic_enabled: bool) -> bool {
     match kind {
-        ChainKind::Evm => crystal_enabled,
+        ChainKind::Evm => true,
         ChainKind::Stellar => elliptic_enabled,
     }
 }
@@ -361,29 +361,20 @@ pub const TRANSFER_KYT_RESULT_SQL: &str = "UPDATE contract_logs
                  kyt_screened_at = $7
              WHERE id = $1";
 
-pub fn evm_allow_candidates_sql(sumsub_enabled: bool, crystal_enabled: bool) -> String {
-    let sumsub = if sumsub_enabled {
-        " AND p.sumsub_kyc_status = 2 AND p.sumsub_review_status = 2 AND p.sumsub_aml_status = 2"
-    } else {
-        ""
-    };
-    let (profile_kyt, deposit_kyt) = if crystal_enabled {
-        (" AND p.kyt_status = 1", " AND c.kyt_status = 1")
-    } else {
-        ("", "")
-    };
-    format!(
-        "SELECT p.wallet_address FROM lp_profiles p
-         WHERE p.chain_id = $1
-           AND p.on_chain_allowed = FALSE{sumsub}{profile_kyt}
-           AND EXISTS (
-               SELECT 1 FROM contract_logs c
-               WHERE c.chain_id = $1
-                 AND c.event_name = 'DepositRequested'
-                 AND LOWER(c.params->>'user') = p.wallet_address{deposit_kyt}
-           )"
-    )
-}
+pub const EVM_ALLOW_CANDIDATES_SQL: &str = "SELECT p.wallet_address FROM lp_profiles p
+             WHERE p.chain_id = $1
+               AND p.on_chain_allowed = FALSE
+               AND p.sumsub_kyc_status = 2
+               AND p.sumsub_review_status = 2
+               AND p.sumsub_aml_status = 2
+               AND p.kyt_status = 1
+               AND EXISTS (
+                   SELECT 1 FROM contract_logs c
+                   WHERE c.chain_id = $1
+                     AND c.event_name = 'DepositRequested'
+                     AND LOWER(c.params->>'user') = p.wallet_address
+                     AND c.kyt_status = 1
+               )";
 
 pub const POPULATE_PROFILES_FROM_LINKED_STELLAR_SQL: &str =
     "INSERT INTO lp_profiles (chain_id, wallet_address)
@@ -392,14 +383,9 @@ pub const POPULATE_PROFILES_FROM_LINKED_STELLAR_SQL: &str =
        AND l.address_linked_at IS NOT NULL
      ON CONFLICT (chain_id, wallet_address) DO NOTHING";
 
-fn stellar_depositor_branch(sumsub_enabled: bool, elliptic_enabled: bool) -> String {
+fn stellar_depositor_branch(elliptic_enabled: bool) -> String {
     let deposit_kyt = if elliptic_enabled {
         " AND c.kyt_status = 1"
-    } else {
-        ""
-    };
-    let sumsub = if sumsub_enabled {
-        " AND p.sumsub_kyc_status = 2 AND p.sumsub_review_status = 2 AND p.sumsub_aml_status = 2"
     } else {
         ""
     };
@@ -409,20 +395,20 @@ fn stellar_depositor_branch(sumsub_enabled: bool, elliptic_enabled: bool) -> Str
                 WHERE c.chain_id = $1
                   AND c.event_name = 'DepositRequested'
                   AND c.params->>'user' = p.wallet_address{deposit_kyt}
-              ){sumsub})"
+              ) AND p.sumsub_kyc_status = 2 AND p.sumsub_review_status = 2 AND p.sumsub_aml_status = 2)"
     )
 }
 
 pub const KYT_FAILED_DISALLOW_CANDIDATES_SQL: &str =
     "SELECT wallet_address FROM lp_profiles WHERE chain_id = $1 AND kyt_status = 2";
 
-pub fn stellar_disallow_candidates_sql(sumsub_enabled: bool, elliptic_enabled: bool) -> String {
+pub fn stellar_disallow_candidates_sql(elliptic_enabled: bool) -> String {
     let kyt_failed = if elliptic_enabled {
         "p.kyt_status = 2"
     } else {
         "FALSE"
     };
-    let depositor = stellar_depositor_branch(sumsub_enabled, elliptic_enabled);
+    let depositor = stellar_depositor_branch(elliptic_enabled);
     format!(
         "SELECT p.wallet_address FROM lp_profiles p
          WHERE p.chain_id = $1
@@ -444,13 +430,13 @@ pub fn stellar_disallow_candidates_sql(sumsub_enabled: bool, elliptic_enabled: b
     )
 }
 
-pub fn stellar_allow_candidates_sql(sumsub_enabled: bool, elliptic_enabled: bool) -> String {
+pub fn stellar_allow_candidates_sql(elliptic_enabled: bool) -> String {
     let profile_kyt = if elliptic_enabled {
         " AND p.kyt_status = 1"
     } else {
         ""
     };
-    let depositor = stellar_depositor_branch(sumsub_enabled, elliptic_enabled);
+    let depositor = stellar_depositor_branch(elliptic_enabled);
     format!(
         "SELECT p.wallet_address FROM lp_profiles p
          WHERE p.chain_id = $1
@@ -644,11 +630,8 @@ impl KycRepo {
     pub async fn fetch_profiles_to_allow(
         &self,
         chain_id: i64,
-        sumsub_enabled: bool,
-        crystal_enabled: bool,
     ) -> anyhow::Result<Vec<WhitelistCandidate>> {
-        let sql = evm_allow_candidates_sql(sumsub_enabled, crystal_enabled);
-        let rows = sqlx::query_as::<_, WhitelistCandidate>(&sql)
+        let rows = sqlx::query_as::<_, WhitelistCandidate>(EVM_ALLOW_CANDIDATES_SQL)
             .bind(chain_id)
             .fetch_all(&self.pool)
             .await?;
@@ -658,10 +641,9 @@ impl KycRepo {
     pub async fn fetch_profiles_to_allow_stellar(
         &self,
         chain_id: i64,
-        sumsub_enabled: bool,
         elliptic_enabled: bool,
     ) -> anyhow::Result<Vec<WhitelistCandidate>> {
-        let sql = stellar_allow_candidates_sql(sumsub_enabled, elliptic_enabled);
+        let sql = stellar_allow_candidates_sql(elliptic_enabled);
         let rows = sqlx::query_as::<_, WhitelistCandidate>(&sql)
             .bind(chain_id)
             .fetch_all(&self.pool)
@@ -672,11 +654,7 @@ impl KycRepo {
     pub async fn fetch_profiles_to_disallow(
         &self,
         chain_id: i64,
-        kyt_enabled: bool,
     ) -> anyhow::Result<Vec<WhitelistCandidate>> {
-        if !kyt_enabled {
-            return Ok(vec![]);
-        }
         let rows = sqlx::query_as::<_, WhitelistCandidate>(KYT_FAILED_DISALLOW_CANDIDATES_SQL)
             .bind(chain_id)
             .fetch_all(&self.pool)
@@ -687,10 +665,9 @@ impl KycRepo {
     pub async fn fetch_profiles_to_disallow_stellar(
         &self,
         chain_id: i64,
-        sumsub_enabled: bool,
         elliptic_enabled: bool,
     ) -> anyhow::Result<Vec<WhitelistCandidate>> {
-        let sql = stellar_disallow_candidates_sql(sumsub_enabled, elliptic_enabled);
+        let sql = stellar_disallow_candidates_sql(elliptic_enabled);
         let rows = sqlx::query_as::<_, WhitelistCandidate>(&sql)
             .bind(chain_id)
             .fetch_all(&self.pool)

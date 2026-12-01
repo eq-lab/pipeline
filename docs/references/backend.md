@@ -777,7 +777,10 @@ Yield mint intents in the outbox carry the full `(YieldAttestation, bridgeSig, c
 `packages/worker/src/relayer/evm/` mirrors the Soroban relayer's chain-facing modules, one for
 one (`docs/exec-plans/active/evm-relayer-v5.md`). Each tick:
 
-- **Phases 0–2.** The KYC phases (profiles, Sumsub, Crystal) run unchanged.
+- **Phases 0–2.** The KYC phases (profiles, Sumsub, Crystal) run unchanged. KYC and Crystal KYT
+  are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED` or `CRYSTAL_ENABLED`, the allow
+  query always requires Sumsub green plus a clear profile and deposit, and the relayer refuses to
+  run without `CRYSTAL_API_KEY`. Dev and e2e point `CRYSTAL_BASE_URL` at a stub.
 - **Phase 3 — whitelist.**
   - Signs `WhitelistRegistry.allow(addr)` until `JOB_RELAYER_EVM_BATCH_SIZE` allows (default 50)
     have succeeded; invalid, already-allowed and failed candidates do not count. The pass also
@@ -785,7 +788,7 @@ one (`docs/exec-plans/active/evm-relayer-v5.md`). Each tick:
   - Skips any address `isAllowed` already reports.
   - Marks a profile allowed only once a receipt with `status = 1` arrives within 120 s.
   - Signs with the configured chain id rather than the one the RPC reports.
-  - When Crystal is on, signs `WhitelistRegistry.disallow(addr)` for KYT-failed profiles that
+  - Signs `WhitelistRegistry.disallow(addr)` for KYT-failed profiles that
     `isAllowed` still reports, within the same batch size and receipt wait, and marks a profile
     disallowed only once access is confirmed gone (shared with Soroban in `relayer/revoke.rs`).
 - **Phase 5 — wire-in matching.** The same phase as on Soroban (below), run when the indexer's

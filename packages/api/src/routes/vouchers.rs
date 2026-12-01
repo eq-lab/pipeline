@@ -266,7 +266,7 @@ async fn deposit_voucher_evm(
         }
     };
 
-    if kyt_blocks_voucher(state.crystal_enabled, req.kyt_status) {
+    if kyt_blocks_voucher(true, req.kyt_status) {
         return (
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({"error": "KYT screening not passed"})),
@@ -380,7 +380,7 @@ async fn withdrawal_voucher_evm(
         }
     };
 
-    if kyt_blocks_voucher(state.crystal_enabled, req.kyt_status) {
+    if kyt_blocks_voucher(true, req.kyt_status) {
         return (
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({"error": "KYT screening not passed"})),

@@ -8,29 +8,27 @@ fn voucher_allows(gate: bool, kyt: Option<i16>) -> bool {
 
 #[test]
 fn feed_matches_voucher_for_every_flag_kind_and_kyt_combination() {
-    for crystal in [false, true] {
-        for elliptic in [false, true] {
-            for kind in [ChainKind::Evm, ChainKind::Stellar] {
-                let gate = kyt_gate_for_kind(kind, crystal, elliptic);
-                let expected_gate = match kind {
-                    ChainKind::Evm => crystal,
-                    ChainKind::Stellar => elliptic,
-                };
-                assert_eq!(gate, expected_gate);
-                for kyt in [None, Some(1), Some(2), Some(0)] {
-                    for allowed in [true, false] {
-                        for event in ["DepositRequested", "WithdrawalRequested"] {
-                            let claimed = feed_status(event, true, allowed, kyt, gate);
-                            assert_eq!(claimed, "Completed");
-                            let s = feed_status(event, false, allowed, kyt, gate);
-                            let claimable = s == "PendingClaim";
-                            assert_eq!(claimable, allowed && voucher_allows(gate, kyt));
-                            if gate && kyt.is_some_and(|k| k != 1) {
-                                assert_eq!(s, "VerificationFailed");
-                            }
-                            if !gate {
-                                assert_ne!(s, "VerificationFailed");
-                            }
+    for elliptic in [false, true] {
+        for kind in [ChainKind::Evm, ChainKind::Stellar] {
+            let gate = kyt_gate_for_kind(kind, elliptic);
+            let expected_gate = match kind {
+                ChainKind::Evm => true,
+                ChainKind::Stellar => elliptic,
+            };
+            assert_eq!(gate, expected_gate);
+            for kyt in [None, Some(1), Some(2), Some(0)] {
+                for allowed in [true, false] {
+                    for event in ["DepositRequested", "WithdrawalRequested"] {
+                        let claimed = feed_status(event, true, allowed, kyt, gate);
+                        assert_eq!(claimed, "Completed");
+                        let s = feed_status(event, false, allowed, kyt, gate);
+                        let claimable = s == "PendingClaim";
+                        assert_eq!(claimable, allowed && voucher_allows(gate, kyt));
+                        if gate && kyt.is_some_and(|k| k != 1) {
+                            assert_eq!(s, "VerificationFailed");
+                        }
+                        if !gate {
+                            assert_ne!(s, "VerificationFailed");
                         }
                     }
                 }
@@ -40,18 +38,18 @@ fn feed_matches_voucher_for_every_flag_kind_and_kyt_combination() {
 }
 
 #[test]
-fn stellar_row_ignores_crystal_and_evm_row_ignores_elliptic() {
-    let stellar = kyt_gate_for_kind(ChainKind::Stellar, true, false);
+fn evm_row_is_always_gated_and_stellar_row_follows_elliptic() {
+    let evm = kyt_gate_for_kind(ChainKind::Evm, false);
+    assert_eq!(
+        feed_status("DepositRequested", false, true, None, evm),
+        "PendingVerification"
+    );
+    let stellar = kyt_gate_for_kind(ChainKind::Stellar, false);
     assert_eq!(
         feed_status("DepositRequested", false, true, None, stellar),
         "PendingClaim"
     );
-    let evm = kyt_gate_for_kind(ChainKind::Evm, false, true);
-    assert_eq!(
-        feed_status("DepositRequested", false, true, None, evm),
-        "PendingClaim"
-    );
-    let stellar_gated = kyt_gate_for_kind(ChainKind::Stellar, false, true);
+    let stellar_gated = kyt_gate_for_kind(ChainKind::Stellar, true);
     assert_eq!(
         feed_status("DepositRequested", false, true, None, stellar_gated),
         "PendingVerification"

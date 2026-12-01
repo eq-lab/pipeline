@@ -149,7 +149,6 @@ async fn main() -> anyhow::Result<()> {
         "security mark suggestions configured"
     );
 
-    let crystal_enabled = shared::kyt::crystal_enabled();
     let elliptic_enabled = shared::kyt::elliptic_enabled();
     if !elliptic_enabled && !stellar_voucher_signers.is_empty() {
         tracing::warn!("ELLIPTIC_ENABLED is off while Stellar is configured: linked settlement addresses of KYB LPs on Stellar are not screened (TD-184)");
@@ -180,7 +179,6 @@ async fn main() -> anyhow::Result<()> {
         security_record_nft_addresses,
         plusd_addresses,
         security_marks,
-        crystal_enabled,
         elliptic_enabled,
         auth_user_repo,
         submitted_loan_repo,

@@ -106,25 +106,13 @@ pub async fn phase_sync_whitelist_evm<T, P>(
     whitelister: &EvmWhitelister<T, P>,
     kyc_repo: &KycRepo,
     chain_id: i64,
-    sumsub_enabled: bool,
-    crystal_enabled: bool,
     batch_size: usize,
 ) where
     T: Transport + Clone,
     P: Provider<T>,
 {
-    process_allows(
-        whitelister,
-        kyc_repo,
-        chain_id,
-        sumsub_enabled,
-        crystal_enabled,
-        batch_size,
-    )
-    .await;
-    let to_disallow = kyc_repo
-        .fetch_profiles_to_disallow(chain_id, crystal_enabled)
-        .await;
+    process_allows(whitelister, kyc_repo, chain_id, batch_size).await;
+    let to_disallow = kyc_repo.fetch_profiles_to_disallow(chain_id).await;
     process_disallows(
         whitelister,
         kyc_repo,
@@ -140,17 +128,12 @@ async fn process_allows<T, P>(
     whitelister: &EvmWhitelister<T, P>,
     kyc_repo: &KycRepo,
     chain_id: i64,
-    sumsub_enabled: bool,
-    crystal_enabled: bool,
     batch_size: usize,
 ) where
     T: Transport + Clone,
     P: Provider<T>,
 {
-    let candidates = match kyc_repo
-        .fetch_profiles_to_allow(chain_id, sumsub_enabled, crystal_enabled)
-        .await
-    {
+    let candidates = match kyc_repo.fetch_profiles_to_allow(chain_id).await {
         Ok(c) => c,
         Err(e) => {
             tracing::error!(error = %e, "evm: failed to fetch profiles to allow");

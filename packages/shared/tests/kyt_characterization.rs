@@ -6,7 +6,7 @@ use shared::crystal::models::RiskSignals;
 use shared::elliptic::config::EllipticSettings;
 use shared::elliptic::models::EllipticResponse;
 use shared::kyc_repo::{
-    evm_allow_candidates_sql, next_kyt_status, stellar_allow_candidates_sql, KytTransferResult,
+    next_kyt_status, stellar_allow_candidates_sql, KytTransferResult, EVM_ALLOW_CANDIDATES_SQL,
     KYT_ADDRESS_SCREENING_SQL, KYT_CLEAR, KYT_FAILED, KYT_FAILED_DISALLOW_CANDIDATES_SQL,
     PROFILE_KYT_FAILED_SQL, TRANSFER_KYT_RESULT_SQL, UNSCREENED_PROFILES_SQL,
     UNVERIFIED_TRANSFERS_FOR_CHAIN_SQL,
@@ -16,7 +16,6 @@ fn flat(sql: &str) -> String {
     sql.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-const COMBOS: [(bool, bool); 4] = [(false, false), (true, false), (false, true), (true, true)];
 const SUMSUB: &str =
     " AND p.sumsub_kyc_status = 2 AND p.sumsub_review_status = 2 AND p.sumsub_aml_status = 2";
 
@@ -169,45 +168,35 @@ fn kyt_disallow_candidates_are_every_failed_profile_whatever_its_db_flag() {
 }
 
 #[test]
-fn evm_allow_gate_requires_clear_profile_and_clear_deposit_only_when_crystal_enabled() {
-    for (sumsub, crystal_on) in COMBOS {
-        let kyc = if sumsub { SUMSUB } else { "" };
-        let (profile_kyt, deposit_kyt) = if crystal_on {
-            (" AND p.kyt_status = 1", " AND c.kyt_status = 1")
-        } else {
-            ("", "")
-        };
-        assert_eq!(
-            flat(&evm_allow_candidates_sql(sumsub, crystal_on)),
-            format!(
-                "SELECT p.wallet_address FROM lp_profiles p WHERE p.chain_id = $1 AND p.on_chain_allowed = FALSE\
-                 {kyc}{profile_kyt} AND EXISTS ( SELECT 1 FROM contract_logs c WHERE c.chain_id = $1 \
-                 AND c.event_name = 'DepositRequested' AND LOWER(c.params->>'user') = p.wallet_address{deposit_kyt} )"
-            ),
-            "sumsub={sumsub} crystal={crystal_on}"
-        );
-    }
+fn evm_allow_gate_always_requires_sumsub_green_clear_profile_and_clear_deposit() {
+    assert_eq!(
+        flat(EVM_ALLOW_CANDIDATES_SQL),
+        format!(
+            "SELECT p.wallet_address FROM lp_profiles p WHERE p.chain_id = $1 AND p.on_chain_allowed = FALSE\
+             {SUMSUB} AND p.kyt_status = 1 AND EXISTS ( SELECT 1 FROM contract_logs c WHERE c.chain_id = $1 \
+             AND c.event_name = 'DepositRequested' AND LOWER(c.params->>'user') = p.wallet_address AND c.kyt_status = 1 )"
+        )
+    );
 }
 
 #[test]
-fn stellar_allow_gate_exact_text_for_every_sumsub_elliptic_combination() {
-    for (sumsub, elliptic) in COMBOS {
-        let kyc = if sumsub { SUMSUB } else { "" };
+fn stellar_allow_gate_exact_text_with_and_without_elliptic() {
+    for elliptic in [false, true] {
         let (profile_kyt, deposit_kyt) = if elliptic {
             (" AND p.kyt_status = 1", " AND c.kyt_status = 1")
         } else {
             ("", "")
         };
         assert_eq!(
-            flat(&stellar_allow_candidates_sql(sumsub, elliptic)),
+            flat(&stellar_allow_candidates_sql(elliptic)),
             format!(
                 "SELECT p.wallet_address FROM lp_profiles p WHERE p.chain_id = $1 AND p.on_chain_allowed = FALSE\
                  {profile_kyt} AND ( (EXISTS ( SELECT 1 FROM contract_logs c WHERE c.chain_id = $1 \
-                 AND c.event_name = 'DepositRequested' AND c.params->>'user' = p.wallet_address{deposit_kyt} ){kyc}) \
+                 AND c.event_name = 'DepositRequested' AND c.params->>'user' = p.wallet_address{deposit_kyt} ){SUMSUB}) \
                  OR EXISTS ( SELECT 1 FROM lps l WHERE l.stellar_address = p.wallet_address \
                  AND l.kyb_status = 'Passed' AND l.address_linked_at IS NOT NULL ) )"
             ),
-            "sumsub={sumsub} elliptic={elliptic}"
+            "elliptic={elliptic}"
         );
     }
 }
