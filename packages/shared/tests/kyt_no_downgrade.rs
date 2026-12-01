@@ -1,5 +1,5 @@
 // spec: docs/design-docs/multi-chain-kyc-sharding.md#kyt-no-downgrade-rule
-use shared::kyc_repo::{next_kyt_status, KYT_CLEAR, KYT_FAILED, KYT_ADDRESS_SCREENING_SQL};
+use shared::kyc_repo::{next_kyt_status, KYT_ADDRESS_SCREENING_SQL, KYT_CLEAR, KYT_FAILED};
 
 #[test]
 fn failed_profile_is_never_downgraded() {

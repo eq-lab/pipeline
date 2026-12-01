@@ -8,8 +8,8 @@ use shared::elliptic::models::EllipticResponse;
 use shared::kyc_repo::{
     evm_allow_candidates_sql, next_kyt_status, stellar_allow_candidates_sql, KytTransferResult,
     KYT_ADDRESS_SCREENING_SQL, KYT_CLEAR, KYT_FAILED, KYT_FAILED_DISALLOW_CANDIDATES_SQL,
-    PROFILE_KYT_FAILED_SQL, TRANSFER_KYT_RESULT_SQL,
-    UNSCREENED_PROFILES_SQL, UNVERIFIED_TRANSFERS_FOR_CHAIN_SQL,
+    PROFILE_KYT_FAILED_SQL, TRANSFER_KYT_RESULT_SQL, UNSCREENED_PROFILES_SQL,
+    UNVERIFIED_TRANSFERS_FOR_CHAIN_SQL,
 };
 
 fn flat(sql: &str) -> String {
