@@ -64,6 +64,17 @@ The append-only audit log is mirrored in near-real-time to a third-party log sin
 - LoanRegistry on-chain queries are unbounded in the MVP — a pagination layer is needed at >100 active loans.
 - Price feed polling is single-threaded per commodity — parallel polling required at >20 active loan commodities.
 
+## DB-backed integration tests
+
+SQL predicates that duplicate a pure function (KYB transitions, document review, address link) are exercised against a real Postgres by `packages/shared/tests/kyb_lifecycle_pg.rs`. The tier is opt-in through `PIPELINE_PG_TEST_URL` (deliberately not `DATABASE_URL`/`POSTGRES_URL`, so an ambient dev or prod URL is never used); without it each test returns early and passes. The tests run the migrator and only add rows, so point the variable at a throwaway database. CI sets it in `tests.yml` against a Postgres service. Locally:
+
+```bash
+docker run -d --rm --name pipeline-pg -e POSTGRES_PASSWORD=pw -p 5432:5432 postgres:16
+PIPELINE_PG_TEST_URL=postgres://postgres:pw@localhost:5432/postgres cargo test -p shared --test kyb_lifecycle_pg
+```
+
+New repo predicates that mirror a pure rule belong in this tier (one `*_pg.rs` file per area, same opt-in).
+
 ## Selective verification
 
 `scripts/check-changes.sh` runs only the checks that the changed paths need: the diff since the merge-base with `origin/main` (or `CODING_FLOW_BASE_SHA`), plus staged files when `CODING_FLOW_CHECK_STAGE=commit` (the default). It is the gate for automated runners and can be run by hand. It prints the plan, runs every selected step even after a failure, and exits non-zero if any step failed.
