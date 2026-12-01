@@ -13,7 +13,7 @@ Where the verdict is computed:
 - Crystal (EVM): `CrystalSettings::is_risky_address` / `is_risky_tx` in `packages/shared/src/crystal/config.rs`.
 - Elliptic (Stellar): `EllipticSettings::is_risky` in `packages/shared/src/elliptic/config.rs`.
 - Profile status: `kyt_check::screen_addresses` and `screen_single_event` (`packages/worker/src/relayer/kyt_check.rs`), `next_kyt_status`, `KYT_ADDRESS_SCREENING_SQL` and `PROFILE_KYT_FAILED_SQL` (`packages/shared/src/kyc_repo.rs`).
-- Pinned by `packages/shared/tests/kyt_characterization.rs` and `packages/shared/tests/kyt_no_downgrade.rs`.
+- Pinned by `packages/shared/tests/kyt_characterization.rs` and `packages/shared/tests/kyt_no_downgrade.rs`; the SQL by `packages/shared/tests/kyt_whitelist_pg.rs` and the relayer write sequence by `packages/worker/tests/kyt_check_pg.rs` (Postgres tier, see `docs/RELIABILITY.md`).
 
 The product spec already describes the target ([lp-onboarding.md](../product-specs/lp-onboarding.md) "Passive Re-Screening and Revocation", "Manual Compliance Review"; [relayer-service.md](../product-specs/relayer-service.md)). Points 3 and 4 are about the gap between that spec and the code.
 
@@ -67,7 +67,7 @@ The product spec already describes the target ([lp-onboarding.md](../product-spe
 
 ### 4. No periodic re-screening
 
-**Today.** A profile address is screened once (`UNSCREENED_PROFILES_SQL`: `kyt_screened_at IS NULL`). After that it is checked again only indirectly: the sender address on each withdrawal and the transaction on each deposit. A passive holder that becomes sanctioned later keeps its access. The product spec requires scheduled passive re-screening. Pinned by `unscreened_profiles_are_those_without_kyt_screened_at_so_provider_errors_retry_next_tick`.
+**Today.** A profile address is screened once (`UNSCREENED_PROFILES_SQL`: `kyt_screened_at IS NULL`). After that it is checked again only indirectly: the sender address on each withdrawal and the transaction on each deposit. A passive holder that becomes sanctioned later keeps its access. The product spec requires scheduled passive re-screening. Pinned against Postgres by `unverified_transfers_and_unscreened_profiles_are_per_chain_ordered_and_limited` in `packages/shared/tests/kyt_whitelist_pg.rs`.
 
 **Options.** (a) No periodic re-screening. (b) Re-screen each profile whose `kyt_screened_at` is older than an interval, using the existing address-screen pass (a risky result fails the profile; a clean one changes nothing because of point 3).
 
@@ -99,8 +99,8 @@ Implementation issues, one per change, matching the decisions above. The KYC/KYT
 
 1. **Crystal default hard-fail set.** Replace the all-signals default with the illicit list and reject unknown names at startup. Update `defaults_crystal_threshold_0_7_all_signals_hard_fail_and_elliptic_threshold_0_5`. Behavior change: benign-category exposure no longer fails an EVM address or deposit.
 2. **One threshold rule.** Crystal uses `>=` for addresses and transactions. Update `crystal_tx_verdict_is_score_strictly_above_threshold_or_any_hard_fail_signal_above_zero` and `exact_threshold_is_not_risky` (`packages/shared/tests/crystal.rs`). Behavior change: a Crystal score equal to the threshold now fails.
-3. **Compliance review and unblock.** An operator-console action with an audit record that clears a failed profile and settles its failed requests. Add a characterization test for the new reset SQL, and update `event_failed_write_is_unguarded_and_never_downgraded_by_address_screening` / `address_screening_writes_risk_screened_at_and_status_in_one_statement_never_downgrading_2` only if the reset changes those statements; the automatic no-downgrade stays. Interim: a manual-reset runbook.
-4. **Periodic re-screening.** Extend `UNSCREENED_PROFILES_SQL` to profiles screened longer ago than `KYT_RESCREEN_INTERVAL` that are not failed. Update `unscreened_profiles_are_those_without_kyt_screened_at_so_provider_errors_retry_next_tick`. Behavior change: profiles are screened again on that interval.
+3. **Compliance review and unblock.** An operator-console action with an audit record that clears a failed profile and settles its failed requests. Add a Postgres-tier test (`packages/shared/tests/kyt_whitelist_pg.rs`, see `docs/RELIABILITY.md`) for the new reset SQL, and update `address_screening_and_event_failure_never_downgrade_a_failed_profile` only if the reset changes those statements; the automatic no-downgrade stays. Interim: a manual-reset runbook.
+4. **Periodic re-screening.** Extend `UNSCREENED_PROFILES_SQL` to profiles screened longer ago than `KYT_RESCREEN_INTERVAL` that are not failed. Update `unverified_transfers_and_unscreened_profiles_are_per_chain_ordered_and_limited` (`packages/shared/tests/kyt_whitelist_pg.rs`). Behavior change: profiles are screened again on that interval.
 5. **No data** needs no change: the address case is confirmed, and the deposit-transaction case stays as today with no issue for now.
 
 Points 1 and 2 change only the Crystal verdict. The Crystal address path is due to be removed in the Intercepta epic, so these changes stay minimal there. The transaction path keeps them.
