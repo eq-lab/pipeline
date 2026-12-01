@@ -362,63 +362,28 @@ pub const TRANSFER_KYT_RESULT_SQL: &str = "UPDATE contract_logs
                  kyt_screened_at = $7
              WHERE id = $1";
 
-pub fn evm_allow_candidates_sql(sumsub_enabled: bool, crystal_enabled: bool) -> &'static str {
-    match (sumsub_enabled, crystal_enabled) {
-        (true, true) => {
-            "SELECT p.wallet_address FROM lp_profiles p
-                     WHERE p.chain_id = $1
-                       AND p.on_chain_allowed = FALSE
-                       AND p.sumsub_kyc_status = 2
-                       AND p.sumsub_review_status = 2
-                       AND p.sumsub_aml_status = 2
-                       AND p.kyt_status = 1
-                       AND EXISTS (
-                           SELECT 1 FROM contract_logs c
-                           WHERE c.chain_id = $1
-                             AND c.event_name = 'DepositRequested'
-                             AND LOWER(c.params->>'user') = p.wallet_address
-                             AND c.kyt_status = 1
-                       )"
-        }
-        (true, false) => {
-            "SELECT p.wallet_address FROM lp_profiles p
-                     WHERE p.chain_id = $1
-                       AND p.on_chain_allowed = FALSE
-                       AND p.sumsub_kyc_status = 2
-                       AND p.sumsub_review_status = 2
-                       AND p.sumsub_aml_status = 2
-                       AND EXISTS (
-                           SELECT 1 FROM contract_logs c
-                           WHERE c.chain_id = $1
-                             AND c.event_name = 'DepositRequested'
-                             AND LOWER(c.params->>'user') = p.wallet_address
-                       )"
-        }
-        (false, true) => {
-            "SELECT p.wallet_address FROM lp_profiles p
-                     WHERE p.chain_id = $1
-                       AND p.on_chain_allowed = FALSE
-                       AND p.kyt_status = 1
-                       AND EXISTS (
-                           SELECT 1 FROM contract_logs c
-                           WHERE c.chain_id = $1
-                             AND c.event_name = 'DepositRequested'
-                             AND LOWER(c.params->>'user') = p.wallet_address
-                             AND c.kyt_status = 1
-                       )"
-        }
-        (false, false) => {
-            "SELECT p.wallet_address FROM lp_profiles p
-                     WHERE p.chain_id = $1
-                       AND p.on_chain_allowed = FALSE
-                       AND EXISTS (
-                           SELECT 1 FROM contract_logs c
-                           WHERE c.chain_id = $1
-                             AND c.event_name = 'DepositRequested'
-                             AND LOWER(c.params->>'user') = p.wallet_address
-                       )"
-        }
-    }
+pub fn evm_allow_candidates_sql(sumsub_enabled: bool, crystal_enabled: bool) -> String {
+    let sumsub = if sumsub_enabled {
+        " AND p.sumsub_kyc_status = 2 AND p.sumsub_review_status = 2 AND p.sumsub_aml_status = 2"
+    } else {
+        ""
+    };
+    let (profile_kyt, deposit_kyt) = if crystal_enabled {
+        (" AND p.kyt_status = 1", " AND c.kyt_status = 1")
+    } else {
+        ("", "")
+    };
+    format!(
+        "SELECT p.wallet_address FROM lp_profiles p
+         WHERE p.chain_id = $1
+           AND p.on_chain_allowed = FALSE{sumsub}{profile_kyt}
+           AND EXISTS (
+               SELECT 1 FROM contract_logs c
+               WHERE c.chain_id = $1
+                 AND c.event_name = 'DepositRequested'
+                 AND LOWER(c.params->>'user') = p.wallet_address{deposit_kyt}
+           )"
+    )
 }
 
 pub const POPULATE_PROFILES_FROM_LINKED_STELLAR_SQL: &str =
@@ -683,13 +648,11 @@ impl KycRepo {
         sumsub_enabled: bool,
         crystal_enabled: bool,
     ) -> anyhow::Result<Vec<WhitelistCandidate>> {
-        let rows = sqlx::query_as::<_, WhitelistCandidate>(evm_allow_candidates_sql(
-            sumsub_enabled,
-            crystal_enabled,
-        ))
-        .bind(chain_id)
-        .fetch_all(&self.pool)
-        .await?;
+        let sql = evm_allow_candidates_sql(sumsub_enabled, crystal_enabled);
+        let rows = sqlx::query_as::<_, WhitelistCandidate>(&sql)
+            .bind(chain_id)
+            .fetch_all(&self.pool)
+            .await?;
         Ok(rows)
     }
 
