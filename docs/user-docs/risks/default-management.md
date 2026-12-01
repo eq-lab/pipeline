@@ -20,9 +20,9 @@ Every loan has one of five states: Approved, Performing, WatchList, Default, Clo
 | Default | The Risk Council has declared default |
 | Closed | The loan is finished. The closure reason is recorded |
 
-{% include diagram.html src="d6-loan-lifecycle.svg" caption="Loan states. The Risk Council adds a facility as Approved. The Trustee moves a loan between the normal states and closes it. Only the Risk Council declares default, cures it, or closes a defaulted loan." %}
+{% include diagram.html src="d6-loan-lifecycle.svg" caption="Loan states. The Risk Council adds a facility as Approved. The Operator records drawdowns and closes a repaid loan. The Risk Council moves a loan between Performing and WatchList. Only the Risk Council declares default, cures it, or closes a defaulted loan." %}
 
-The Trustee role moves a loan between Performing and WatchList. It cannot declare default. Only the Risk Council can, and the declaration runs without a delay. The Risk Council can cure a defaulted loan; it returns to WatchList.
+The Risk Council moves a loan between Performing and WatchList. Only the Risk Council can declare default, and the declaration runs without a delay. The Risk Council can cure a defaulted loan; it returns to WatchList.
 
 A loan's LTV is the amount owed (outstanding principal plus accrued interest) divided by the value of its security. A margin call opens when LTV rises 5 points above the loan's advance ratio. The borrower must restore the advance ratio within 3 business days, in cash or by partial repayment. An uncured margin call, a payment 21 days past due, or another event of default in the Credit Policy can lead to default. Default is never automatic: the Risk Council declares it. The security registry runs the LTV checks on-chain.
 
@@ -30,9 +30,9 @@ Closure authority by reason:
 
 | Closure reason | Who can close | Delay |
 |---|---|---|
-| Scheduled maturity | Trustee | 0 |
-| Early repayment | Trustee | 0 |
-| Cancelled | Trustee | 0 |
+| Scheduled maturity | Operator | 0 |
+| Early repayment | Operator | 0 |
+| Cancelled | Operator | 0 |
 | Default | Risk Council only | 24 hours |
 | Other write-down | Risk Council only | 24 hours |
 
@@ -72,7 +72,7 @@ Recoveries are applied in this order: enforcement and recovery costs; principal,
 | **1. Security** | The goods, receivables and insurance held by the Security Agent | Enforced and sold. The advance ratio leaves the borrower's equity in the cargo as a cushion. |
 | **2. Lenders by share** | The Originator and the pool | A shortfall falls on each lender pro rata to its share of the facility. |
 | **3. sPLUSD holders at default** | The loan's pocket | The pool's part falls on the holders in the vault when default is declared, in proportion to their holdings. Holders who left the vault before default do not share. Holders who join after default do not. |
-| **4. Unabsorbed loss** | Recorded on the loan registry | If the vault could not cover the pool's share at default, the part written down beyond the pocket is recorded as unabsorbed. |
+| **4. Unabsorbed loss** | Recorded on the loan registry | If the vault could not cover the pool's share at default, the part written down beyond the pocket is burned from the pockets opened before it, pro rata; only the rest is recorded as unabsorbed. |
 
 PLUSD outside the vault (in wallets, in the withdrawal queue, in wire-out escrow) is not moved into the pocket.
 

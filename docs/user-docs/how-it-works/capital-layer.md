@@ -48,16 +48,16 @@ The protocol keeps a cash book of this account:
 
 | Bank event | Recorded by | On-chain effect |
 |---|---|---|
-| Lender wire in | Cash reporter | PLUSD minted 1:1 and staked in the vault for the lender |
-| Drawdown | Trustee | The facility's principal outstanding rises |
-| Interest received | Cash reporter | The pool's interest, net of fees, released into the vault over the next 30 days; Pipeline's fee staked for the capital wallet as vault shares after 14 days |
-| Repayment | Cash reporter | Principal outstanding falls |
-| Lender wire out | Trustee | Lender's escrowed PLUSD burned |
-| USDC to USD or USD to USDC conversion | Trustee | Cash moved between custody and bank; any shortfall booked as an expense |
-| Bank interest | Cash reporter | Released into the vault over the next 30 days |
-| Bank charges | Trustee | Burned from the vault |
+| Lender wire in | Operator | PLUSD minted 1:1 and staked in the vault for the lender |
+| Drawdown | Operator | The facility's principal outstanding rises |
+| Interest received | Operator | The pool's interest, net of fees, released into the vault over the next 30 days; Pipeline's fee staked for the capital wallet as vault shares after 14 days |
+| Repayment | Operator | Principal outstanding falls |
+| Lender wire out | Operator | Lender's escrowed PLUSD burned |
+| USDC to USD or USD to USDC conversion | Operator | Cash moved between custody and bank; any shortfall booked as an expense |
+| Bank interest | Operator | Released into the vault over the next 30 days |
+| Bank charges | Operator | Burned from the vault |
 
-Each bank record carries a reference that can be used only once. A wire unmatched to a lender is held in escrow until the Trustee assigns it or returns it.
+Each bank record carries a reference that can be used only once. A wire unmatched to a lender is held in escrow until the Operator assigns it or returns it.
 
 ## Emergency disconnect
 
@@ -65,7 +65,7 @@ The Pauser can stop each contract at once. The Admin can replace the custody acc
 
 ## How cash operations are signed
 
-The Independent Trustee signs cash operations through the Trustee role:
+The Independent Trustee co-signs each payment. The Operator, a multisig, records each operation on-chain:
 
 - Drawdowns: paying a drawdown from the bank account into the borrower's collection account and recording it.
 - Wire-outs: sending a lender's USD and recording the settlement.
@@ -73,4 +73,4 @@ The Independent Trustee signs cash operations through the Trustee role:
 - Conversion: moving funds between USDC and USD and recording each conversion.
 - Bank charges: recording fees the bank takes.
 
-Interest, repayments, incoming wires and bank interest are recorded by the cash reporter role. The cash reporter role is held by a 2-of-2 multisig.
+The Operator also records interest, repayments, incoming wires and bank interest.

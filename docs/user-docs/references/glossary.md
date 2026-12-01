@@ -38,8 +38,6 @@ One alphabetical list of trade-finance and protocol terms.
 
 **Carve-out** — The first time a loan goes into default, the protocol moves PLUSD equal to the pool's share of the loan's outstanding balance from the vault into that loan's pocket. The sPLUSD holders at that moment own the pocket pro rata to their balances. What the vault cannot cover stays recorded as unabsorbed.
 
-**Cash Reporter** — The role that books bank events on-chain: incoming bank wires, interest, loan repayments and bank income. Its actions run with no delay.
-
 **CMA (Collateral Management Agreement)** — A contract under which an independent collateral manager takes control of physical collateral (warehoused commodity, tank-farm stock) and releases it only against documented instructions. It gives a trade-finance lender third-party confirmation that the cargo backing a loan exists and is controlled.
 
 **Co-lending** — The Originator lends in every facility it originates, pari passu with the lending vehicle: same rate, same security, losses shared by each lender's share. Its minimum share is 5 %, 10 % or 20 % by deal score.
@@ -98,7 +96,7 @@ One alphabetical list of trade-finance and protocol terms.
 
 ## I
 
-**Independent Trustee** — The licensed trust company that holds a mandatory key on every custody account, co-signs every payment out of the lending vehicle's and the funding vehicle's accounts, approves every drawdown, and signs on-chain through the Trustee role. Withdrawals paid automatically from the buffer are exempt from its co-signature. It holds no security and does not verify trades.
+**Independent Trustee** — The licensed trust company that holds a mandatory key on every custody account, co-signs every payment out of the lending vehicle's and the funding vehicle's accounts, and approves every drawdown. Withdrawals paid automatically from the buffer are exempt from its co-signature. It holds no on-chain role and no security, and does not verify trades.
 
 **Inspection** — An independent weight or quality check. The borrower appoints and pays an inspector from Pipeline's panel for each trade, and the inspector writes its reports into the security registry. Pipeline may also inspect at any time. The protocol computes the variance against the paper quantity and against the previous inspection. A variance above tolerance flags the record, and the Risk Council resolves the flag.
 
@@ -156,7 +154,9 @@ One alphabetical list of trade-finance and protocol terms.
 
 **Offtake contract** — A commercial agreement under which the Offtaker commits to buy a specified cargo at a stated price and schedule. Pipeline typically originates one facility per offtake contract and records the offtaker price in the loan registry.
 
-**Offtaker** — The end buyer of the physical commodity in a trade-finance deal. The offtaker pays in USD into the borrower's collection account, from where receipts pass to the lending vehicle. The Cash Reporter books the payment on-chain as a repayment. The offtaker never touches USDC or the chain.
+**Offtaker** — The end buyer of the physical commodity in a trade-finance deal. The offtaker pays in USD into the borrower's collection account, from where receipts pass to the lending vehicle. The Operator books the payment on-chain as a repayment. The offtaker never touches USDC or the chain.
+
+**Operator (role)** — The role for facility and cash operations, held by a multisig: record drawdowns, close a repaid facility, register its debt token, assign or return incoming wires, settle or cancel wires out, open and close ramps, book expenses, book incoming bank wires, interest, loan repayments and bank income. Its actions run with no delay.
 
 **Originator** — Short for Loan Originator.
 
@@ -184,7 +184,7 @@ One alphabetical list of trade-finance and protocol terms.
 
 ## R
 
-**Ramp** — A conversion between USDC and USD at the bank, booked on-chain by the Trustee role. A shortfall on a ramp is booked as an expense and taken from the vault.
+**Ramp** — A conversion between USDC and USD at the bank, booked on-chain by the Operator role. A shortfall on a ramp is booked as an expense: taken from the vault, then from the open pockets pro rata; the rest is recorded as unabsorbed.
 
 **Recovery rate** — A rate below 1 that Admin may set once on the withdrawal queue. Queued withdrawals are then paid in USDC at that rate. It cannot be changed after it is set.
 
@@ -208,7 +208,7 @@ One alphabetical list of trade-finance and protocol terms.
 
 **Split-rail** — Pipeline keeps cash and tokens apart. USDC sits in custodian accounts and USD in the bank. Smart contracts hold no USDC. They record loans and cash, and mint and burn PLUSD.
 
-**sPLUSD** — Staked Pipeline USD, the share of the staking vault over PLUSD. A lender stakes PLUSD and receives sPLUSD. Unstaking returns PLUSD at the current share price at once. The share price rises as interest and bank income are released into the vault over 30 days. It falls when the vault absorbs a loss, an expense or a carve-out. The vault keeps each holder's balance history to fix who owns a pocket at default. sPLUSD transfers are not limited to whitelisted addresses.
+**sPLUSD** — Staked Pipeline USD, the share of the staking vault over PLUSD. A lender stakes PLUSD and receives sPLUSD. Unstaking returns PLUSD at the current share price at once. The share price rises as interest and bank income are released into the vault over 30 days. It falls when the vault absorbs a loss, an expense or a carve-out. An expense the vault cannot cover is taken from the open pockets, pro rata. The vault keeps each holder's balance history to fix who owns a pocket at default. sPLUSD transfers are not limited to whitelisted addresses.
 
 **Stale price** — A market price older than the allowed age. A stale price blocks a margin call.
 
@@ -222,13 +222,11 @@ One alphabetical list of trade-finance and protocol terms.
 
 **Trustee** — See Independent Trustee.
 
-**Trustee (role)** — The role for facility operations, held by the Independent Trustee: record drawdowns, update and close a facility, register its debt token, assign or return incoming wires, settle or cancel wires out, open and close ramps, book expenses. Its actions run with no delay.
-
 ---
 
 ## U
 
-**Upgrader** — The role that replaces the code of a protocol contract.
+**Upgrader** — The role that replaces the code of a protocol contract. Held by the Admin multisig.
 
 **USDC** — The stablecoin lenders deposit and withdraw.
 
@@ -244,4 +242,4 @@ One alphabetical list of trade-finance and protocol terms.
 
 **Withdrawal queue** — The smart contract for USDC withdrawals. A lender escrows PLUSD and joins the queue. Once the backend has signed its voucher, a retail request is paid from the liquidity buffer; when the buffer runs short, requests are paid in order. Larger withdrawals are paid at the quarterly windows. The claim pays USDC from the withdrawal custodian and burns the PLUSD.
 
-**Write-down** — A Risk Council action that writes off part of a defaulted loan's outstanding balance. It burns PLUSD from the loan's pocket. The part the pocket does not hold is recorded as unabsorbed. No cash moves.
+**Write-down** — A Risk Council action that writes off part of a defaulted loan's outstanding balance. It burns PLUSD from the loan's pocket. What that pocket does not hold is burned from the pockets opened before it, pro rata. Only what they cannot cover is recorded as unabsorbed. No cash moves.

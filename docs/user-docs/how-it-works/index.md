@@ -12,7 +12,7 @@ Pipeline has three layers:
 - A capital layer of custody accounts and a USD bank account that hold principal and fund trades.
 - An on-chain protocol layer that issues lender tokens and records every loan and its security.
 
-A backend service, the relayer, connects the off-chain world to the protocol layer. The Independent Trustee, a licensed trust company, signs loan and cash operations on-chain through the Trustee role.
+A backend service, the relayer, connects the off-chain world to the protocol layer. The Independent Trustee, a licensed trust company, co-signs every payment out of Pipeline's accounts. The Operator, a multisig, records loan and cash operations on-chain.
 
 {% include diagram.html src="boss-system-architecture.png" caption="Pipeline architecture — origination layer and relayer off-chain, the protocol layer on-chain, the capital layer of custody accounts and the USD bank account. Every privileged call goes through the access manager." %}
 
@@ -50,11 +50,11 @@ It issues PLUSD and sPLUSD as the lender-facing tokens. The loan registry record
 
 The relayer indexes on-chain events. It runs KYT on lender addresses, deposits and withdrawal requests for sanctions and illicit funds. It approves screened addresses to hold PLUSD. It signs the vouchers that release a deposit or a withdrawal. It matches bank wires to their on-chain records by reference.
 
-The relayer holds no custody. It cannot mint PLUSD on its own: a deposit mint needs a real USDC deposit, and the other mints need the cash reporter role. It cannot move USDC out of custody.
+The relayer holds no custody. It cannot mint PLUSD on its own: a deposit mint needs a real USDC deposit, and the other mints need the Operator role. It cannot move USDC out of custody.
 
 ## Operators and governance
 
-Operators do continuous work: deposits, withdrawals, wires, loan servicing. Operators are the holders of the custody accounts, the relayer, and the holders of the operational roles: the Independent Trustee (Trustee role), the cash reporter, the Security Agent and the inspection operators.
+Operators do continuous work: deposits, withdrawals, wires, loan servicing. Operators are the holders of the custody accounts, the relayer, and the holders of the operational roles: the Operator, the Security Agent and the inspection operators.
 
 Governance handles privileged events: role grants, defaults, write-downs, upgrades. Every privileged call goes through the access manager, which maps each action to a role.
 
@@ -67,4 +67,4 @@ Governance handles privileged events: role grants, defaults, write-downs, upgrad
 | Pauser | Pauses a contract | None |
 | Upgrader | Upgrades a contract | None |
 
-Each role is held separately. Governance roles are held by multisigs. The Risk Council role is held by the Risk Council's multisig of three voting members. The cash reporter role is held by a 2-of-2 multisig.
+Each role is held separately. Governance roles are held by multisigs. The Risk Council role is held by the Risk Council's multisig of three voting members. The Operator role is held by a multisig.

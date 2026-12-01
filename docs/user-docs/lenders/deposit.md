@@ -61,7 +61,7 @@ If screening does not return clean, your USDC stays in the deposit custody accou
 
 ### Bank wire deposits
 
-You can also wire USD to the protocol's bank account once you have passed KYC or KYB. When the wire arrives, the cash reporter, a 2-of-2 multisig, records it on-chain with the bank reference. Each bank reference can be recorded once. The protocol mints PLUSD 1:1 and stakes it straight into sPLUSD for your address. You receive sPLUSD, not PLUSD. A wire that cannot be matched to a lender is held in escrow until the Trustee assigns it to a lender or returns it.
+You can also wire USD to the protocol's bank account once you have passed KYC or KYB. When the wire arrives, the Operator, a multisig, records it on-chain with the bank reference. Each bank reference can be recorded once. The protocol mints PLUSD 1:1 and stakes it straight into sPLUSD for your address. You receive sPLUSD, not PLUSD. A wire that cannot be matched to a lender is held in escrow until the Operator assigns it to a lender or returns it.
 
 Before your first wire, your settlement wallet must be able to hold PLUSD. A Stellar `G…` wallet needs a PLUSD trustline, which only you can add from that wallet. After you pass KYC or KYB, Pipeline authorises the settlement address for PLUSD automatically, usually within a few minutes. Without the trustline the mint cannot be made to your wallet.
 

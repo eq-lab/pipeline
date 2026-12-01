@@ -33,7 +33,7 @@ Withdrawals above the retail cap are paid at the quarterly withdrawal windows. T
 
 ### Bank wire withdrawals
 
-You can also withdraw to a bank account once you have passed KYC or KYB. You request a wire-out of an amount of PLUSD. The PLUSD moves into escrow. When the wire is sent, the Trustee settles the request and the PLUSD is burned. The Trustee can cancel the request instead, and the PLUSD returns to you. Your address must be authorised to hold PLUSD to request or to receive it back.
+You can also withdraw to a bank account once you have passed KYC or KYB. You request a wire-out of an amount of PLUSD. The PLUSD moves into escrow. When the wire is sent, the Operator settles the request and the PLUSD is burned. The Operator can cancel the request instead, and the PLUSD returns to you. Your address must be authorised to hold PLUSD to request or to receive it back.
 
 ## Compliance re-check at claim
 

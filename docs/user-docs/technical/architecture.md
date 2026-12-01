@@ -46,8 +46,7 @@ Roles in the access manager:
 
 - Admin: grants and revokes roles, unpauses, sets limits and custody accounts. Held by a multisig. No delay.
 - Risk Council: facility approval, default, write-down, cure, loan amendments, reversals and corrections, collateral risk settings. Held by the Risk Council Multisig of three voting members. A default runs at once. Its other actions, approval and the reversal of a repayment included, run after a 24-hour delay.
-- Trustee: services facilities and books drawdowns, wire-outs, ramps and expenses. Held by the Independent Trustee.
-- Cash Reporter: books bank wires in, interest, loan repayments and bank income. Held by a 2-of-2 multisig.
+- Operator: services facilities and books drawdowns, wire-outs, ramps and expenses, bank wires in, interest, loan repayments and bank income. Held by a multisig.
 - Guardian: cancels scheduled actions of the operational roles during their delay.
 - Pauser: pauses each contract.
 - Upgrader: upgrades contracts.
@@ -63,7 +62,7 @@ The Pipeline backend between the bank, custody and the Protocol Layer. It indexe
 | Assumption | What happens if it fails |
 |---|---|
 | **Custody keys uncompromised** | The signers of a custody account control the USDC in it. Each account is an MPC wallet with a 3-of-5 quorum, and the Independent Trustee holds a mandatory key. |
-| **Trustee key uncompromised** | The Trustee role books drawdowns, wire-outs, ramps and expenses. Expenses have no cap. The Risk Council can reverse bookings. The Admin revokes the role. |
+| **Operator key uncompromised** | The Operator role books drawdowns, wire-outs, ramps and expenses. Expenses have no cap. The Risk Council can reverse bookings. The Admin revokes the role. |
 | **Relayer uncompromised** | Cannot mint PLUSD alone. Cannot move USDC out of custody. Worst case: deposits that should fail screening are approved, or deposits and withdrawals stall. The Admin revokes its role and replaces the voucher key. |
 | **Smart contracts bug-free** | Lender USDC is held outside the contracts. A bug in the withdrawal queue can move USDC up to the allowance. Mint limits cap new PLUSD per transaction and per 24 hours. |
 | **Admin multisig uncompromised** | The Admin can change roles, limits and custody accounts with no delay. |

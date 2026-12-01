@@ -29,11 +29,10 @@ Every Protocol Layer contract: purpose, key rules, role gates.
 |---|---|---|
 | **Minter role** | Deposit manager and minter contracts | Mint PLUSD. Contract-held; no human key. |
 | **Whitelist Admin** | Backend key and Admin | Approve addresses to hold PLUSD. |
-| **Trustee** | The Independent Trustee | Service facilities: drawdown, status between Performing and WatchList, closing. Register debt tokens. Book drawdowns, wire-outs, ramps and expenses. |
-| **Cash Reporter** | 2-of-2 multisig | Book bank wires in, interest, loan repayments and bank income. Runs with no delay. |
-| **Risk Council** | Risk Council Multisig, three voting members | Approve facilities and add them to the loan registry. Approve rollovers. Declare default, write down, cure, close defaulted facilities, amend rate and maturity, adjust interest, reverse drawdowns and repayments, correct the cash book. Resolve inspection flags and set a manual price. A default runs at once. Other actions, approval and the reversal of a repayment included, run after a 24-hour delay. |
+| **Operator** | Multisig | Service facilities: drawdown, closing. Register debt tokens. Book drawdowns, wire-outs, ramps and expenses. Book bank wires in, interest, loan repayments and bank income. Runs with no delay. |
+| **Risk Council** | Risk Council Multisig, three voting members | Approve facilities and add them to the loan registry. Approve rollovers. Move loans between Performing and WatchList. Declare default, write down, cure, close defaulted facilities, amend rate and maturity, adjust interest, reverse drawdowns and repayments, correct the cash book. Resolve inspection flags and set a manual price. A default runs at once. Other actions, approval and the reversal of a repayment included, run after a 24-hour delay. |
 | **Pauser** | Multisig | Pause each pausable contract. |
-| **Upgrader** | Multisig | Upgrade contracts. |
+| **Upgrader** | The Admin multisig | Upgrade contracts. |
 | **Guardian** | Multisig | Cancel scheduled calls of the roles above. |
 | **Admin** | Multisig | Every action not mapped to another role: grant and revoke roles, unpause, set custody accounts, voucher key, limits, the fee recipient (the capital wallet) and recovery rate. No delay. |
 | **Security Agent** | The Security Agent | Write and attest security records, handovers and releases. |

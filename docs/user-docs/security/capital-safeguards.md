@@ -18,8 +18,8 @@ The deposit manager serves investors who deposit USDC. The minter serves the cas
 
 | Check | Deposit manager | Minter |
 |---|---|---|
-| Who starts the mint | The investor, by sending USDC | The Cash reporter role, by booking a wire, interest or bank income |
-| Cash behind the mint | USDC already in the deposit custody account | Bank dollars booked by the Cash reporter |
+| Who starts the mint | The investor, by sending USDC | The Operator role, by booking a wire, interest or bank income |
+| Cash behind the mint | USDC already in the deposit custody account | Bank dollars booked by the Operator |
 | Signed voucher | Yes. The platform backend signs it after screening. One use, with a deadline. | No |
 | Recipient must be approved to hold PLUSD | Yes | Not checked: the PLUSD goes to the vault, not to the investor. Wires are staked in the vault for the investor; interest goes to the vault; fees go to the capital wallet as vault shares. |
 | Per-transaction limit | 5,000,000 USDC | 1,000,000 PLUSD |
@@ -27,7 +27,7 @@ The deposit manager serves investors who deposit USDC. The minter serves the cas
 | Minimum | 1,000 USDC | None |
 | Replay guard | Each request is claimed once | Each bank reference is used once; an empty reference is refused |
 
-The Trustee role cannot mint PLUSD. Its drawdown entries move booked bank cash into loan principal outstanding. Its expense entries burn PLUSD from the vault.
+The Operator role's drawdown entries move booked bank cash into loan principal outstanding. Its expense entries burn PLUSD from the vault, then from the open pockets if the vault is short.
 
 ---
 
@@ -53,7 +53,7 @@ The queue never holds USDC. It cannot draw more than the allowance the withdrawa
 
 ## Bank wires and interest
 
-Investors pass KYC or KYB before their first wire. The Cash reporter books each incoming wire with a bank reference. The minter mints PLUSD 1:1 and stakes it in the vault for the investor. A wire with no known investor waits in the minter until the Trustee assigns it or returns it.
+Investors pass KYC or KYB before their first wire. The Operator books each incoming wire with a bank reference. The minter mints PLUSD 1:1 and stakes it in the vault for the investor. A wire with no known investor waits in the minter until the Operator assigns it or returns it.
 
 Borrowers pay interest monthly. When it is booked, the minter mints the pool's interest, net of fees, and releases it into the vault evenly over the next 30 days, so the share price rises a little every day. Pipeline's fee is held for 14 days, then staked as vault shares for the capital wallet. Drawdowns do not mint.
 
@@ -61,7 +61,7 @@ Borrowers pay interest monthly. When it is booked, the minter mints the pool's i
 
 ## Pool accounting
 
-The minter keeps the cash book on-chain. It reports pool assets as custody USDC plus booked bank cash plus cash in transit plus the pool's share of loan principal outstanding. Bank cash is booked by the Cash reporter and the Trustee role. The contracts do not see the bank balance.
+The minter keeps the cash book on-chain. It reports pool assets as custody USDC plus booked bank cash plus cash in transit plus the pool's share of loan principal outstanding. Bank cash is booked by the Operator role. The contracts do not see the bank balance.
 
 ---
 
@@ -81,11 +81,11 @@ The Admin changes the caps. Changes take effect at once.
 
 ---
 
-## Trustee cannot inflate share price
+## Drawdowns cannot inflate share price
 
-The Trustee role records drawdowns and closes facilities. A drawdown moves booked bank cash into loan principal outstanding. Pool assets do not change. The share price rises only as the minter releases booked interest or income into the vault, and those bookings belong to the Cash reporter role. A wrong repayment is reversed by the Risk Council.
+The Operator role records drawdowns and closes facilities. A drawdown moves booked bank cash into loan principal outstanding. Pool assets do not change. The share price rises only as the minter releases booked interest or income into the vault. The Operator books interest and income within the mint caps. A wrong repayment is reversed by the Risk Council.
 
-The Admin can revoke the Trustee role at once.
+The Admin can revoke the Operator role at once.
 
 ---
 
