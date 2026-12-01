@@ -29,3 +29,4 @@ What this enables and what it constrains.
 | [multi-chain-kyc-sharding.md](./multi-chain-kyc-sharding.md) | Per-chain sharding of `lp_profiles` and `kyc_outbox` | ✅ Current |
 | [trustee-dashboard-v3-design-assignment.md](./trustee-dashboard-v3-design-assignment.md) | Trustee Dashboard Design Assignment v3 source brief | ✅ Current |
 | [mcp-test-env.md](./mcp-test-env.md) | Read-only MCP server for the test environment and devops checklist | 📝 Draft |
+| [kyt-verdict-defaults.md](./kyt-verdict-defaults.md) | KYT verdict defaults: proposed, awaiting owner decision (#2323) | 📝 Draft |
