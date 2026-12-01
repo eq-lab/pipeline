@@ -102,6 +102,6 @@ Operator and Trustee stories on a Stellar chain. The candidate rule, the receive
 
 ## Automated coverage
 
-- `packages/shared/tests/stellar_whitelist_candidates_sql.rs`: both candidate branches, the `address_linked_at IS NOT NULL` linked condition, KYT and Sumsub placement for all four toggle combinations, case-sensitive match, and the linked-address seeding SQL.
+- `packages/shared/tests/kyt_whitelist_pg.rs` (Postgres tier, see `docs/RELIABILITY.md`): both candidate branches, the `address_linked_at IS NOT NULL` linked condition, KYT and Sumsub placement with Elliptic on and off (Sumsub is always on since #2322), case-sensitive match, and the linked-address seeding, asserted on the rows each query selects.
 - `packages/worker/tests/stellar_whitelist.rs`: `G…` and `C…` holder encoding, rejection of garbage and muxed strkeys, and the `authorized` simulate classification including the exact `#13` match.
 - `packages/trustee/src/routes/-LpBankDepositsSection.test.tsx`: the pre-flight on open and confirm, both notices, the capital-wallet wording, the failed read with Retry, a flip between open and confirm, and the `#15` copy.

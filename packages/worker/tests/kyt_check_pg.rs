@@ -1,0 +1,153 @@
+// spec: docs/RELIABILITY.md § DB-backed integration tests; docs/superpowers/specs/2026-07-06-elliptic-stellar-kyt-design.md
+use pipeline_worker::relayer::kyt_check::phase_check_kyt;
+use serde_json::{json, Value};
+use shared::kyc_repo::KycRepo;
+use shared::kyt::{KytProvider, KytVerdict};
+use sqlx::PgPool;
+
+struct Fake;
+
+fn verdict(key: &str) -> anyhow::Result<KytVerdict> {
+    anyhow::ensure!(!key.contains("err"), "provider down");
+    let risky = key.contains("risky");
+    Ok((if risky { 0.9 } else { 0.1 }, json!({ "k": key }), risky))
+}
+
+#[async_trait::async_trait]
+impl KytProvider for Fake {
+    fn name(&self) -> &'static str {
+        "fake"
+    }
+    async fn address_verdict(&self, address: &str) -> anyhow::Result<KytVerdict> {
+        verdict(address)
+    }
+    async fn deposit_verdict(&self, tx_hash: &str, _sender: &str) -> anyhow::Result<KytVerdict> {
+        verdict(tx_hash)
+    }
+    fn profile_address(&self, sender: &str) -> String {
+        sender.to_lowercase()
+    }
+}
+
+fn unique(tag: &str) -> String {
+    format!(
+        "0x{tag}{:016x}{:016x}",
+        rand::random::<u64>(),
+        rand::random::<u64>()
+    )
+}
+
+async fn profile(pool: &PgPool, chain: i64, wallet: &str) {
+    sqlx::query("INSERT INTO lp_profiles (chain_id, wallet_address) VALUES ($1, $2)")
+        .bind(chain)
+        .bind(wallet)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+async fn log(pool: &PgPool, chain: i64, event: &str, tx_hash: &str, params: Value) -> i64 {
+    sqlx::query_scalar(
+        "INSERT INTO contract_logs (chain_id, contract_address, event_name, block_number, tx_hash, \
+         log_index, block_timestamp, params) VALUES ($1, $2, $3, 1, $2, 0, 0, $4) RETURNING id",
+    )
+    .bind(chain)
+    .bind(tx_hash)
+    .bind(event)
+    .bind(params)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn profile_state(
+    pool: &PgPool,
+    chain: i64,
+    wallet: &str,
+) -> (Option<i16>, Option<f32>, bool) {
+    sqlx::query_as(
+        "SELECT kyt_status, kyt_address_risk, kyt_screened_at IS NOT NULL FROM lp_profiles \
+         WHERE chain_id = $1 AND wallet_address = $2",
+    )
+    .bind(chain)
+    .bind(wallet)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn log_state(pool: &PgPool, id: i64) -> (Option<i16>, Option<f32>, Option<f32>, bool) {
+    sqlx::query_as(
+        "SELECT kyt_status, kyt_tx_risk, kyt_sender_risk, kyt_screened_at IS NOT NULL FROM contract_logs WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn phase_check_kyt_writes_screenings_and_marks_the_sender_of_a_failed_transfer() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let repo = KycRepo::new(pool.clone());
+    let p = &pool;
+    let c = rand::random::<u32>() as i64 + 1_000_000;
+
+    let (depositor, risky, flaky, withdrawer) =
+        (unique(""), unique("risky"), unique("err"), unique(""));
+    for w in [&depositor, &risky, &flaky] {
+        profile(p, c, w).await;
+    }
+    let shouting = format!("0x{}", depositor[2..].to_uppercase());
+    let failed_dep = log(
+        p,
+        c,
+        "DepositRequested",
+        &unique("risky"),
+        json!({ "user": shouting }),
+    )
+    .await;
+    let clear_wd = log(
+        p,
+        c,
+        "WithdrawalRequested",
+        &unique(""),
+        json!({ "withdrawer": withdrawer }),
+    )
+    .await;
+    let erroring = log(
+        p,
+        c,
+        "DepositRequested",
+        &unique("err"),
+        json!({ "user": depositor }),
+    )
+    .await;
+    let no_sender = log(p, c, "DepositRequested", &unique(""), json!({})).await;
+
+    phase_check_kyt(&Fake, &repo, c, i64::MAX).await;
+
+    assert_eq!(
+        profile_state(p, c, &depositor).await,
+        (Some(2), Some(0.1), true)
+    );
+    assert_eq!(
+        profile_state(p, c, &risky).await,
+        (Some(2), Some(0.9), true)
+    );
+    assert_eq!(profile_state(p, c, &flaky).await, (None, None, false));
+    assert_eq!(
+        log_state(p, failed_dep).await,
+        (Some(2), Some(0.9), None, true)
+    );
+    assert_eq!(
+        log_state(p, clear_wd).await,
+        (Some(1), None, Some(0.1), true)
+    );
+    assert_eq!(log_state(p, erroring).await, (None, None, None, false));
+    assert_eq!(log_state(p, no_sender).await, (None, None, None, false));
+}
