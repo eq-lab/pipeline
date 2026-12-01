@@ -44,6 +44,8 @@ import {
   createDepositManagerClient,
   type DepositRequest,
 } from "./contracts/depositManager";
+import { REQUEST_QUEUE_MOVED_NOTICE } from "@/utils/userError";
+import { submitRequestWithRetry } from "./contracts/submitRequest";
 import { useStellarWallet } from "./useStellarWallet";
 import {
   depositManagerId,
@@ -69,6 +71,7 @@ export interface RequestDepositResult {
   isPending: boolean;
   isSuccess: boolean;
   error: Error | null;
+  notice: string | null;
   reset: () => void;
 }
 
@@ -185,6 +188,7 @@ export function useStellarRequestDeposit(): RequestDepositResult {
   const [isSuccess, setIsSuccess] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [isInFlight, setIsInFlight] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const { address, isConnected, signTransaction } = useStellarWallet();
 
@@ -193,6 +197,7 @@ export function useStellarRequestDeposit(): RequestDepositResult {
     setIsPending(false);
     setIsSuccess(false);
     setError(null);
+    setNotice(null);
   }, []);
 
   const write = useCallback(
@@ -257,43 +262,45 @@ export function useStellarRequestDeposit(): RequestDepositResult {
           // 1. Fetch source account (sequence number).
           const sourceAccount = await server.getAccount(address);
 
-          // 2. Build assembled (unsigned) transaction XDR.
-          const assembledXdr = await client.buildRequestDeposit(
-            address,
-            amountRaw,
-            sourceAccount,
-          );
-
-          // 3. Sign via wallet.
-          const { signedTxXdr } = await signTransaction(assembledXdr, {
-            networkPassphrase: networkPassphrase as string,
-            address,
+          // 2-5. Build, sign, submit and poll; rebuild when the queue moved.
+          const finalResult = await submitRequestWithRetry({
+            contractId: depositManagerId,
+            build: () =>
+              client.buildRequestDeposit(address, amountRaw, sourceAccount),
+            signAndSend: async (assembledXdr) => {
+              const { signedTxXdr } = await signTransaction(assembledXdr, {
+                networkPassphrase: networkPassphrase as string,
+                address,
+              });
+              const signedTx = TransactionBuilder.fromXDR(
+                signedTxXdr,
+                networkPassphrase as string,
+              );
+              const sent = await server.sendTransaction(
+                signedTx as Transaction,
+              );
+              if (sent.status === "ERROR") {
+                throw new Error(
+                  `[requestDeposit] sendTransaction failed: status=ERROR hash=${sent.hash}`,
+                );
+              }
+              const polled = await server.pollTransaction(sent.hash);
+              const ok = polled.status === rpc.Api.GetTransactionStatus.SUCCESS;
+              return {
+                hash: sent.hash,
+                status: polled.status,
+                failed: !ok,
+                returnValue: ok ? polled.returnValue : undefined,
+              };
+            },
+            failure: (o) =>
+              new Error(
+                `[requestDeposit] Transaction ${o.hash} failed with status ${o.status}`,
+              ),
+            onRetry: () => setNotice(REQUEST_QUEUE_MOVED_NOTICE),
           });
-
-          // 4. Rebuild and submit.
-          const signedTx = TransactionBuilder.fromXDR(
-            signedTxXdr,
-            networkPassphrase as string,
-          );
-
-          const sendResult = await server.sendTransaction(
-            signedTx as Transaction,
-          );
-
-          if (sendResult.status === "ERROR") {
-            throw new Error(
-              `[requestDeposit] sendTransaction failed: status=ERROR hash=${sendResult.hash}`,
-            );
-          }
-
-          // 5. Poll until terminal status.
-          const finalResult = await server.pollTransaction(sendResult.hash);
-
-          if (finalResult.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
-            throw new Error(
-              `[requestDeposit] Transaction ${sendResult.hash} failed with status ${finalResult.status}`,
-            );
-          }
+          setNotice(null);
+          const sendResult = { hash: finalResult.hash };
 
           // 6. Decode requestId from returnValue. Without it, the user cannot
           // fetch a voucher, claim, or recover the deposit after reload.
@@ -330,6 +337,7 @@ export function useStellarRequestDeposit(): RequestDepositResult {
         } catch (err) {
           setError(err instanceof Error ? err : new Error(String(err)));
         } finally {
+          setNotice(null);
           setIsPending(false);
           setIsInFlight(false);
         }
@@ -338,10 +346,10 @@ export function useStellarRequestDeposit(): RequestDepositResult {
     [address, isConnected, isInFlight, signTransaction],
   );
 
-  return { write, data, isPending, isSuccess, error, reset };
+  return { write, data, isPending, isSuccess, error, notice, reset };
 }
 
-// ── useStellarClaim ───────────────────────────────────────────────────────────
+// ── useStellarClaim───────────────────────────────────────────────────────────
 
 /**
  * Write hook for `claim_request(request_id: u128, verifier_signature: BytesN<64>, deadline: u64)`.

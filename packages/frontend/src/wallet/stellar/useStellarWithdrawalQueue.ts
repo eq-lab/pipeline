@@ -30,7 +30,8 @@
 
 import { useState, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { toError } from "@/utils/userError";
+import { toError, REQUEST_QUEUE_MOVED_NOTICE } from "@/utils/userError";
+import { submitRequestWithRetry } from "./contracts/submitRequest";
 import {
   rpc,
   TransactionBuilder,
@@ -70,6 +71,7 @@ export interface RequestWithdrawalResult {
   isPending: boolean;
   isSuccess: boolean;
   error: Error | null;
+  notice: string | null;
   reset: () => void;
 }
 
@@ -205,6 +207,7 @@ export function useStellarRequestWithdrawal(): RequestWithdrawalResult {
   const [isSuccess, setIsSuccess] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [isInFlight, setIsInFlight] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const { address, isConnected, signTransaction } = useStellarWallet();
 
@@ -213,6 +216,7 @@ export function useStellarRequestWithdrawal(): RequestWithdrawalResult {
     setIsPending(false);
     setIsSuccess(false);
     setError(null);
+    setNotice(null);
   }, []);
 
   const write = useCallback(
@@ -277,43 +281,45 @@ export function useStellarRequestWithdrawal(): RequestWithdrawalResult {
           // 1. Fetch source account (sequence number).
           const sourceAccount = await server.getAccount(address);
 
-          // 2. Build assembled (unsigned) transaction XDR.
-          const assembledXdr = await client.buildRequestWithdrawal(
-            address,
-            amountRaw,
-            sourceAccount,
-          );
-
-          // 3. Sign via wallet.
-          const { signedTxXdr } = await signTransaction(assembledXdr, {
-            networkPassphrase: networkPassphrase as string,
-            address,
+          // 2-5. Build, sign, submit and poll; rebuild when the queue moved.
+          const finalResult = await submitRequestWithRetry({
+            contractId: withdrawalQueueId,
+            build: () =>
+              client.buildRequestWithdrawal(address, amountRaw, sourceAccount),
+            signAndSend: async (assembledXdr) => {
+              const { signedTxXdr } = await signTransaction(assembledXdr, {
+                networkPassphrase: networkPassphrase as string,
+                address,
+              });
+              const signedTx = TransactionBuilder.fromXDR(
+                signedTxXdr,
+                networkPassphrase as string,
+              );
+              const sent = await server.sendTransaction(
+                signedTx as Transaction,
+              );
+              if (sent.status === "ERROR") {
+                throw new Error(
+                  `[requestWithdrawal] sendTransaction failed: status=ERROR hash=${sent.hash}`,
+                );
+              }
+              const polled = await server.pollTransaction(sent.hash);
+              const ok = polled.status === rpc.Api.GetTransactionStatus.SUCCESS;
+              return {
+                hash: sent.hash,
+                status: polled.status,
+                failed: !ok,
+                returnValue: ok ? polled.returnValue : undefined,
+              };
+            },
+            failure: (o) =>
+              new Error(
+                `[requestWithdrawal] Transaction ${o.hash} failed with status ${o.status}`,
+              ),
+            onRetry: () => setNotice(REQUEST_QUEUE_MOVED_NOTICE),
           });
-
-          // 4. Rebuild and submit.
-          const signedTx = TransactionBuilder.fromXDR(
-            signedTxXdr,
-            networkPassphrase as string,
-          );
-
-          const sendResult = await server.sendTransaction(
-            signedTx as Transaction,
-          );
-
-          if (sendResult.status === "ERROR") {
-            throw new Error(
-              `[requestWithdrawal] sendTransaction failed: status=ERROR hash=${sendResult.hash}`,
-            );
-          }
-
-          // 5. Poll until terminal status.
-          const finalResult = await server.pollTransaction(sendResult.hash);
-
-          if (finalResult.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
-            throw new Error(
-              `[requestWithdrawal] Transaction ${sendResult.hash} failed with status ${finalResult.status}`,
-            );
-          }
+          setNotice(null);
+          const sendResult = { hash: finalResult.hash };
 
           // 6. Decode requestId from returnValue. Without it, the user cannot
           // fetch a voucher, claim, or recover the withdrawal after reload.
@@ -348,6 +354,7 @@ export function useStellarRequestWithdrawal(): RequestWithdrawalResult {
         } catch (err) {
           setError(toError(err));
         } finally {
+          setNotice(null);
           setIsPending(false);
           setIsInFlight(false);
         }
@@ -356,7 +363,7 @@ export function useStellarRequestWithdrawal(): RequestWithdrawalResult {
     [address, isConnected, isInFlight, signTransaction],
   );
 
-  return { write, data, isPending, isSuccess, error, reset };
+  return { write, data, isPending, isSuccess, error, notice, reset };
 }
 
 // ── useStellarClaimWithdrawal ─────────────────────────────────────────────────

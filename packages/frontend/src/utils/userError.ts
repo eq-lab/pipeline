@@ -15,6 +15,11 @@ export interface UserFacingError {
   isSpecific: boolean;
 }
 
+export const REQUEST_QUEUE_MOVED_NOTICE =
+  "The request queue moved while your transaction was pending. Please confirm again.";
+export const REQUEST_QUEUE_BUSY_MESSAGE =
+  "The request queue kept changing while your transaction was pending. Please try again.";
+
 /** spec: docs/frontend/error-handling.md#generic-fallback */
 const GENERIC_MESSAGE = "The transaction could not be completed.";
 
@@ -150,6 +155,10 @@ export function toUserError(err: unknown): UserFacingError {
       details,
       isSpecific: true,
     };
+  }
+
+  if (details === REQUEST_QUEUE_BUSY_MESSAGE) {
+    return { message: details, details, isSpecific: true };
   }
 
   const contractCode = parseSorobanContractErrorCode(details);

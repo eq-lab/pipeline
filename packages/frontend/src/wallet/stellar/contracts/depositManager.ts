@@ -34,6 +34,7 @@ import {
   networkPassphrase,
   READ_SIMULATION_SOURCE,
 } from "../chain";
+import { widenRequestFootprint } from "./requestFootprint";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -229,7 +230,13 @@ export class DepositManagerClient {
       );
     }
 
-    const assembled = SorobanRpc.assembleTransaction(tx, simResult).build();
+    const widened = await widenRequestFootprint(
+      this.server,
+      simResult,
+      this.contract.contractId(),
+      ["Request"],
+    );
+    const assembled = SorobanRpc.assembleTransaction(tx, widened).build();
     return assembled.toXDR();
   }
 

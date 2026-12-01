@@ -2587,3 +2587,11 @@ line, whichever section it lands in.
 - **Gap:** The Enter inspection dialog offers the panel served by `/security` `inspectors` (`security_registry_state`), not the on-chain `inspectors` view.
 - **Impact:** A `set_inspectors` executed seconds ago may not be listed for one fold cycle; an inspector just added cannot be picked, and one just removed can be picked and is then rejected with `NotInspector`.
 - **Suggested fix:** Read the panel on-chain at submit time (`useSecurityInspectors`), or serve the panel with a freshness marker.
+
+### TD-200: A Stellar request_wire_out builder must reuse the spare-key footprint helper
+
+- **Date:** 2026-12-01
+- **Location:** `Minter.request_wire_out` (`NextWireOutId` / `WireOut(id)`), `packages/frontend/src/wallet/stellar/contracts/requestFootprint.ts` — Issue #2330.
+- **Gap:** Nothing in this repo builds a Stellar `request_wire_out` transaction. It has the same counter-keyed footprint problem as `request_withdrawal` and `request_deposit`.
+- **Impact:** A future builder that uses the simulated footprint as is fails with `Error(Storage, ExceededLimit)` when another wire-out lands first.
+- **Suggested fix:** Whoever adds the builder reuses `widenRequestFootprint` with key `WireOut(u32)` and k = 3 (the helper reads `u128` ids today; extend it to `u32`) and the retry loop in `submitRequest.ts`.
