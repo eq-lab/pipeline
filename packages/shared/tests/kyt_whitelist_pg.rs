@@ -1,7 +1,9 @@
 // spec: docs/RELIABILITY.md § DB-backed integration tests; docs/design-docs/multi-chain-kyc-sharding.md
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
-use shared::kyc_repo::{KycRepo, KytTransferResult, WhitelistCandidate};
+use shared::kyc_repo::{
+    stellar_disallow_candidates_sql, KycRepo, KytTransferResult, WhitelistCandidate,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -262,6 +264,46 @@ async fn stellar_allow_and_disallow_candidates_with_and_without_elliptic() {
             "{combo}"
         );
     }
+}
+
+// Rows backfilled before #1831 carry no chain_id; the NOT VALID check rejects new ones, so the test drops it
+// inside a transaction it rolls back, and runs the query on that transaction.
+#[tokio::test]
+async fn stellar_disallow_takes_a_legacy_history_row_without_chain_id() {
+    let Some(pool) = pool().await else { return };
+    let (p, c) = (&pool, chain());
+    let old = profile(p, c, stellar(), Some(1), true, true).await;
+    let current = profile(p, c, stellar(), Some(1), true, true).await;
+    let (lp_id, account) = lp(p, &current, "Passed", true).await;
+
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query(
+        "ALTER TABLE lp_settlement_address_history DROP CONSTRAINT lp_settlement_address_history_chain_id_nn",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    for address in [&old, &current] {
+        sqlx::query(
+            "INSERT INTO lp_settlement_address_history (lp_id, chain_kind, chain_id, address, signer_address, linked_by_account_id) \
+             VALUES ($1, 'stellar', NULL, $2, $2, $3)",
+        )
+        .bind(lp_id)
+        .bind(address)
+        .bind(account)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    for elliptic in [false, true] {
+        let got: Vec<String> = sqlx::query_scalar(&stellar_disallow_candidates_sql(elliptic))
+            .bind(c)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(got, vec![old.clone()], "elliptic={elliptic}");
+    }
+    tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
