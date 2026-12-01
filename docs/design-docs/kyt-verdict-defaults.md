@@ -27,7 +27,7 @@ Production access is needed, so the owner or devops runs these:
    FROM lp_profiles WHERE kyt_status = 2 GROUP BY chain_id;
    ```
 
-   On EVM, run `kyt_address_signals` for those rows against the proposed hard-fail set (point 1) to see how many are failed only by a benign category.
+   On EVM, check the stored signals of those rows against the proposed hard-fail set (point 1) to see how many are failed only by a benign category. A profile can be failed by its address screen (`lp_profiles.kyt_address_signals`) or by one of its requests: a deposit transaction (`contract_logs.kyt_tx_signals`) or a withdrawal sender (`contract_logs.kyt_sender_signals`, rows with `kyt_status = 2`). Check all three, or the count misses profiles failed through a request.
 
 ## Points to decide
 
@@ -45,7 +45,7 @@ Production access is needed, so the owner or devops runs these:
 
 ### 2. Threshold comparison
 
-**Today.** Crystal is risky when `score > threshold` (default 0.7). Elliptic is risky when `score >= threshold` (default 0.5). Pinned by `crystal_tx_verdict_is_score_strictly_above_threshold_or_any_hard_fail_signal_above_zero` and `elliptic_verdict_is_triggered_rules_nonempty_or_score_at_or_above_threshold`.
+**Today.** Crystal is risky when `score > threshold` (default 0.7). Elliptic is risky when `score >= threshold` (default 0.5). Pinned by `crystal_tx_verdict_is_score_strictly_above_threshold_or_any_hard_fail_signal_above_zero` and `elliptic_verdict_is_triggered_rules_nonempty_or_score_at_or_above_threshold`, and for Crystal addresses by `exact_threshold_is_not_risky` in `packages/shared/tests/crystal.rs`.
 
 **Options.** (a) `>=` for both. (b) `>` for both.
 
@@ -96,7 +96,7 @@ _To be recorded by the owner, one line per point, with the date._
 Implementation issues to file once decided (assuming the recommendations; adjust to the decision). The KYC/KYT enable flags are out of scope ([#2322](https://github.com/eq-lab/pipeline/issues/2322)), and so are retry and backoff limits (#2309, #2311, #2312, #2313).
 
 1. **Crystal default hard-fail set.** Replace the all-signals default with the illicit list and reject unknown names at startup. Update `defaults_crystal_threshold_0_7_all_signals_hard_fail_and_elliptic_threshold_0_5`. Behavior change: benign-category exposure no longer fails an EVM address or deposit.
-2. **One threshold rule.** Crystal uses `>=`. Update `crystal_tx_verdict_is_score_strictly_above_threshold_or_any_hard_fail_signal_above_zero`. Behavior change: a Crystal score equal to the threshold now fails.
+2. **One threshold rule.** Crystal uses `>=` for addresses and transactions. Update `crystal_tx_verdict_is_score_strictly_above_threshold_or_any_hard_fail_signal_above_zero` and `exact_threshold_is_not_risky` (`packages/shared/tests/crystal.rs`). Behavior change: a Crystal score equal to the threshold now fails.
 3. **Compliance review and unblock.** An operator-console action with an audit record that clears a failed profile and settles its failed requests. Update `profile_failed_write_is_unguarded_and_clear_write_never_downgrades_status_2` only if the reset goes through a new SQL path; the automatic no-downgrade stays. Interim: a manual-reset runbook.
 4. **Periodic re-screening.** Extend `UNSCREENED_PROFILES_SQL` to profiles screened longer ago than `KYT_RESCREEN_INTERVAL` that are not failed. Update `unscreened_profiles_are_those_without_kyt_screened_at_so_provider_errors_retry_next_tick`. Behavior change: profiles are screened again on that interval.
 5. **No data** needs no change if confirmed. Only the deposit-transaction retry question may produce an issue.
