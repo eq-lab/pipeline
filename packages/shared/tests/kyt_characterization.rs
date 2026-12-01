@@ -5,19 +5,7 @@ use shared::crystal::config::CrystalSettings;
 use shared::crystal::models::RiskSignals;
 use shared::elliptic::config::EllipticSettings;
 use shared::elliptic::models::EllipticResponse;
-use shared::kyc_repo::{
-    next_kyt_status, stellar_allow_candidates_sql, KytTransferResult, EVM_ALLOW_CANDIDATES_SQL,
-    KYT_ADDRESS_SCREENING_SQL, KYT_CLEAR, KYT_FAILED, KYT_FAILED_DISALLOW_CANDIDATES_SQL,
-    PROFILE_KYT_FAILED_SQL, TRANSFER_KYT_RESULT_SQL, UNSCREENED_PROFILES_SQL,
-    UNVERIFIED_TRANSFERS_FOR_CHAIN_SQL,
-};
-
-fn flat(sql: &str) -> String {
-    sql.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-const SUMSUB: &str =
-    " AND p.sumsub_kyc_status = 2 AND p.sumsub_review_status = 2 AND p.sumsub_aml_status = 2";
+use shared::kyc_repo::{KytTransferResult, KYT_CLEAR, KYT_FAILED};
 
 fn crystal(hard_fail: &[&str]) -> CrystalSettings {
     CrystalSettings {
@@ -109,94 +97,4 @@ fn deposit_result_lands_on_tx_fields_and_withdrawal_result_on_sender_fields() {
     assert_eq!(wd.tx_signals, None);
     assert_eq!(wd.sender_risk, Some(0.9));
     assert_eq!(wd.sender_signals, Some(sig));
-}
-
-#[test]
-fn set_transfer_kyt_result_writes_status_both_risk_pairs_and_screened_at_by_log_id() {
-    assert_eq!(
-        flat(TRANSFER_KYT_RESULT_SQL),
-        "UPDATE contract_logs SET kyt_status = $2, kyt_tx_risk = $3, kyt_tx_signals = $4, \
-         kyt_sender_risk = $5, kyt_sender_signals = $6, kyt_screened_at = $7 WHERE id = $1"
-    );
-}
-
-#[test]
-fn event_failed_write_is_unguarded_and_never_downgraded_by_address_screening() {
-    assert_eq!(
-        flat(PROFILE_KYT_FAILED_SQL),
-        "UPDATE lp_profiles SET kyt_status = 2, updated_at = NOW() WHERE chain_id = $1 AND wallet_address = $2"
-    );
-    assert_eq!(next_kyt_status(Some(KYT_CLEAR), KYT_FAILED), KYT_FAILED);
-    assert_eq!(next_kyt_status(Some(KYT_FAILED), KYT_CLEAR), KYT_FAILED);
-}
-
-#[test]
-fn address_screening_writes_risk_screened_at_and_status_in_one_statement_never_downgrading_2() {
-    assert_eq!(
-        flat(KYT_ADDRESS_SCREENING_SQL),
-        "UPDATE lp_profiles SET kyt_address_risk = $3, kyt_address_signals = $4, kyt_screened_at = $5, \
-         kyt_status = CASE WHEN $6 OR kyt_status = 2 THEN 2 ELSE 1 END, \
-         updated_at = NOW() WHERE chain_id = $1 AND wallet_address = $2"
-    );
-}
-
-#[test]
-fn unscreened_profiles_are_those_without_kyt_screened_at_so_provider_errors_retry_next_tick() {
-    assert_eq!(
-        flat(UNSCREENED_PROFILES_SQL),
-        "SELECT wallet_address FROM lp_profiles WHERE chain_id = $1 AND kyt_screened_at IS NULL ORDER BY created_at LIMIT $2"
-    );
-}
-
-#[test]
-fn unverified_transfers_are_requests_with_null_kyt_status_so_provider_errors_retry_next_tick() {
-    let select = "SELECT id, event_name, COALESCE(params->>'user', params->>'withdrawer') AS sender, \
-                  params->>'receiver' AS receiver, (params->>'amount')::numeric AS amount, tx_hash, chain_id \
-                  FROM contract_logs WHERE";
-    assert_eq!(
-        flat(UNVERIFIED_TRANSFERS_FOR_CHAIN_SQL),
-        format!("{select} chain_id = $1 AND event_name IN ('DepositRequested', 'WithdrawalRequested') AND kyt_status IS NULL ORDER BY id LIMIT $2")
-    );
-}
-
-#[test]
-fn kyt_disallow_candidates_are_every_failed_profile_whatever_its_db_flag() {
-    assert_eq!(
-        flat(KYT_FAILED_DISALLOW_CANDIDATES_SQL),
-        "SELECT wallet_address FROM lp_profiles WHERE chain_id = $1 AND kyt_status = 2"
-    );
-}
-
-#[test]
-fn evm_allow_gate_always_requires_sumsub_green_clear_profile_and_clear_deposit() {
-    assert_eq!(
-        flat(EVM_ALLOW_CANDIDATES_SQL),
-        format!(
-            "SELECT p.wallet_address FROM lp_profiles p WHERE p.chain_id = $1 AND p.on_chain_allowed = FALSE\
-             {SUMSUB} AND p.kyt_status = 1 AND EXISTS ( SELECT 1 FROM contract_logs c WHERE c.chain_id = $1 \
-             AND c.event_name = 'DepositRequested' AND LOWER(c.params->>'user') = p.wallet_address AND c.kyt_status = 1 )"
-        )
-    );
-}
-
-#[test]
-fn stellar_allow_gate_exact_text_with_and_without_elliptic() {
-    for elliptic in [false, true] {
-        let (profile_kyt, deposit_kyt) = if elliptic {
-            (" AND p.kyt_status = 1", " AND c.kyt_status = 1")
-        } else {
-            ("", "")
-        };
-        assert_eq!(
-            flat(&stellar_allow_candidates_sql(elliptic)),
-            format!(
-                "SELECT p.wallet_address FROM lp_profiles p WHERE p.chain_id = $1 AND p.on_chain_allowed = FALSE\
-                 {profile_kyt} AND ( (EXISTS ( SELECT 1 FROM contract_logs c WHERE c.chain_id = $1 \
-                 AND c.event_name = 'DepositRequested' AND c.params->>'user' = p.wallet_address{deposit_kyt} ){SUMSUB}) \
-                 OR EXISTS ( SELECT 1 FROM lps l WHERE l.stellar_address = p.wallet_address \
-                 AND l.kyb_status = 'Passed' AND l.address_linked_at IS NOT NULL ) )"
-            ),
-            "elliptic={elliptic}"
-        );
-    }
 }

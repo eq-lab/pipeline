@@ -66,11 +66,12 @@ The append-only audit log is mirrored in near-real-time to a third-party log sin
 
 ## DB-backed integration tests
 
-SQL predicates that duplicate a pure function (KYB transitions, document review, address link) are exercised against a real Postgres by `packages/shared/tests/kyb_lifecycle_pg.rs`. The tier is opt-in through `PIPELINE_PG_TEST_URL` (deliberately not `DATABASE_URL`/`POSTGRES_URL`, so an ambient dev or prod URL is never used); without it each test returns early and passes. The tests run the migrator and only add rows, so point the variable at a throwaway database. CI sets it in `tests.yml` against a Postgres service. Locally:
+SQL predicates that duplicate a pure function (KYB transitions, document review, address link) are exercised against a real Postgres by `packages/shared/tests/kyb_lifecycle_pg.rs`; the KYT and whitelist queries (allow/disallow candidates, screening reads and writes, backlog) by `packages/shared/tests/kyt_whitelist_pg.rs`, and the relayer's KYT write sequence by `packages/worker/tests/kyt_check_pg.rs`. These tests assert which rows a query selects or updates, not its text. Each test seeds its own random `chain_id` and unique addresses, so tests never see each other's rows. The tier is opt-in through `PIPELINE_PG_TEST_URL` (deliberately not `DATABASE_URL`/`POSTGRES_URL`, so an ambient dev or prod URL is never used); without it each test returns early and passes. The tests run the migrator and only add rows, so point the variable at a throwaway database. CI sets it in `tests.yml` against a Postgres service. Locally:
 
 ```bash
 docker run -d --rm --name pipeline-pg -e POSTGRES_PASSWORD=pw -p 5432:5432 postgres:16
-PIPELINE_PG_TEST_URL=postgres://postgres:pw@localhost:5432/postgres cargo test -p shared --test kyb_lifecycle_pg
+PIPELINE_PG_TEST_URL=postgres://postgres:pw@localhost:5432/postgres cargo test -p shared --test kyb_lifecycle_pg --test kyt_whitelist_pg
+PIPELINE_PG_TEST_URL=postgres://postgres:pw@localhost:5432/postgres cargo test -p pipeline-worker --test kyt_check_pg
 ```
 
 New repo predicates that mirror a pure rule belong in this tier (one `*_pg.rs` file per area, same opt-in).
