@@ -817,17 +817,17 @@ KYT gates.
 | Variable | Values | Default |
 |----------|--------|---------|
 | `CHAIN_<id>_AML_PROVIDER` | `intercepta` (EVM, Stellar) · `elliptic` (Stellar) · `off` | EVM `intercepta`; Stellar `off` |
-| `CHAIN_<id>_KYT_PROVIDER` | `crystal` (EVM) · `elliptic` (Stellar) · `off` | EVM `crystal`; Stellar `off` |
+| `CHAIN_<id>_KYT_PROVIDER` | `crystal` (EVM) · `elliptic` (Stellar) · `intercepta` (EVM, Stellar) · `off` | EVM `crystal`; Stellar `off` |
 
 Values are trimmed and case-insensitive; blank is unset. Startup fails (in both the worker and
-the API) on an unknown name, on `intercepta` as KYT (it screens addresses only), on `crystal` as AML
-(it screens transactions only, since #2367), on a provider of the
-other chain kind, when one check is `off` and the other is not, and on `off` for an EVM chain (the
-EVM gates have no off variant).
+the API) on an unknown name, on `crystal` as AML (it screens transactions only, since #2367), on a
+provider for a chain kind it does not screen (`crystal` on Stellar, `elliptic` on EVM), when one
+check is `off` and the other is not, and on `off` for an EVM chain (the EVM gates have no off
+variant).
 
-Intercepta AML settings (#2364; [design](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#intercepta-aml-adapter)),
-read by the worker when a chain screens AML with `intercepta` (the EVM default); an invalid value fails
-that chain's relayer at startup:
+Intercepta settings (AML #2364, KYT #2373; [design](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#intercepta-aml-adapter)),
+read by the worker when a chain sets `CHAIN_<id>_AML_PROVIDER` (the EVM default) or
+`CHAIN_<id>_KYT_PROVIDER` to `intercepta`; an invalid value fails that chain's relayer at startup:
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
@@ -839,7 +839,11 @@ that chain's relayer at startup:
 | `INTERCEPTA_TIMEOUT_SECS` | `60` | per request |
 | `INTERCEPTA_REQUESTS_PER_MINUTE` | `30` | one queue per worker process, shared by all chains |
 | `INTERCEPTA_CACHE_SECS` | `300` | per-address result cache |
-| `INTERCEPTA_STELLAR_QUERY` | `chainId=stellar` | the network as one `name=value` query parameter on Stellar calls (#2366; EVM calls send none); blank is the default, anything not `name=value` fails startup |
+| `INTERCEPTA_STELLAR_QUERY` | `chainId=stellar` | the network as one `name=value` query parameter on Stellar AML calls (#2366; EVM calls send none; KYT always sends `chainId`); blank is the default, anything not `name=value` fails startup |
+| `INTERCEPTA_KYT_MODE` | `quick` | `quick` or `deep` Screen Transaction |
+| `INTERCEPTA_KYT_MEDIUM` | `flagged` | `riskLevel: Medium` is `flagged` (manual review) or `clear` |
+| `INTERCEPTA_KYT_DETECTORS` | all five documented codes | any of these detectors flags; blank is the default; an unknown name or a list with no names fails startup |
+| `INTERCEPTA_KYT_NOT_INDEXED_SECS` | `120` | 409 `TRANSACTION_NOT_INDEXED` is retried with backoff 30, 60 s within this window, then `unavailable` |
 
 Removed: `ELLIPTIC_ENABLED` and `CRYSTAL_ENABLED`. A set `ELLIPTIC_ENABLED` still maps to
 `elliptic` (truthy) or `off` on Stellar chains that set neither key, and logs a deprecation

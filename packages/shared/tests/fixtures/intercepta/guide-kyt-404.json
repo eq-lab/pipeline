@@ -1,0 +1,10 @@
+{
+  "status": 404,
+  "response": {
+    "statusCode": 404,
+    "message": "A transaction with this hash doesn’t exist",
+    "error": "Not Found",
+    "code": "TRANSACTION_NOT_FOUND"
+  },
+  "errors": [{"field": "transactionHash", "message": "A transaction with this hash doesn’t exist"}]
+}

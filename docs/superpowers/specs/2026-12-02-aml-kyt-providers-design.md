@@ -6,7 +6,7 @@
 
 ## Problem
 
-Until #2362 one `KytProvider` trait (#2259) answered both questions: "is this address risky" and "is this deposit's source of funds risky". The epic moves address screening (AML) to Intercepta while transaction screening (KYT) stays on Crystal (EVM) and Elliptic (Stellar). Intercepta screens addresses only, so the two checks must be separable before any provider changes.
+Until #2362 one `KytProvider` trait (#2259) answered both questions: "is this address risky" and "is this deposit's source of funds risky". The epic moves address screening (AML) to Intercepta while transaction screening (KYT) stays on Crystal (EVM) and Elliptic (Stellar). Intercepta screened addresses only at the time (its transaction endpoint followed, #2373), so the two checks must be separable before any provider changes.
 
 ## The split
 
@@ -52,18 +52,18 @@ A flagged transfer marks the sender's profile (`set_profile_kyt_failed`, keyed b
 | Key | Values | Default |
 |-----|--------|---------|
 | `CHAIN_<id>_AML_PROVIDER` | `elliptic` · `intercepta` · `off` | EVM `intercepta`, Stellar `off` |
-| `CHAIN_<id>_KYT_PROVIDER` | `crystal` · `elliptic` · `off` | EVM `crystal`, Stellar `off` |
+| `CHAIN_<id>_KYT_PROVIDER` | `crystal` · `elliptic` · `intercepta` · `off` | EVM `crystal`, Stellar `off` |
 
 The names follow the existing per-chain keys (`CHAIN_<id>_CRYSTAL_BLOCKCHAIN`). Values are trimmed and lowercased; blank is unset.
 
 - **Defaults.** EVM screens AML with Intercepta and KYT with Crystal (#2367; before it both were Crystal, reproducing the behavior before #2363); Stellar off, because `ELLIPTIC_ENABLED` defaulted to `false` and Stellar KYT stays switchable until #2261. The issue's "Elliptic for Stellar" is the provider a Stellar chain gets when switched on, not the default: an `elliptic` default would start Stellar revocations in every environment that never set the flag.
 - **Removed flags.** `ELLIPTIC_ENABLED` maps to the equivalent config with a startup warning: on a Stellar chain that sets neither key, truthy (`1`/`true`/`yes`) means `elliptic` for both checks, anything else `off`. An explicit key wins. `CRYSTAL_ENABLED` has had no effect since #2322 and is ignored with a warning; failing on it would break environments that still set it.
 - **Fail closed at startup** (#2323), in both the worker and the API:
-  - an unknown name; `intercepta` as KYT (it screens addresses only); `crystal` as AML (it screens transactions only);
-  - a provider for the other chain kind (Crystal screens EVM, Elliptic Stellar, Intercepta both (#2366); `profile_address` is per chain kind);
+  - an unknown name; `crystal` as AML (it screens transactions only);
+  - a provider for a chain kind it does not screen (Crystal screens EVM, Elliptic Stellar, Intercepta both, for AML (#2366) and KYT (#2373); `profile_address` is per chain kind);
   - one check `off` and the other on: the whitelist, voucher and feed gates are per chain, not per check, so a chain with one check off would block its LPs for good;
   - `off` on an EVM chain: the EVM allow query, voucher gate and feed gate have no off variant (#2332).
-- **One place names vendors.** `Provider::aml`/`Provider::kyt` build the adapter with its settings (`CrystalSettings::from_env_for_chain`, `EllipticSettings::from_env`, `InterceptaSettings::from_env`); the relayer jobs call `ChainScreening::providers` and never name a vendor. A new vendor is an adapter plus one `Provider` variant.
+- **One place names vendors.** `Provider::aml`/`Provider::kyt` build the adapter with its settings (`CrystalSettings::from_env_for_chain`, `EllipticSettings::from_env`, `InterceptaSettings::from_env`); the relayer jobs call `ChainScreening::providers(chain_id, kind)` and never name a vendor. A new vendor is an adapter plus one `Provider` variant.
 - **Gates.** `ChainScreening::is_on` is the chain's KYT gate. The worker passes it to the Stellar whitelist SQL; the API keeps a `ScreeningConfig` (one entry per configured chain) and asks `gate(chain_id, kind)` for the Stellar voucher gate and the `/v1/requests` feed status. A chain missing from the map falls back to its kind's default (EVM on, Stellar off). EVM vouchers still pass `true` (#2332).
 
 ## Intercepta AML adapter
@@ -83,6 +83,18 @@ The names follow the existing per-chain keys (`CHAIN_<id>_CRYSTAL_BLOCKCHAIN`). 
 **Alert.** An `Unavailable` reaches the relayer's `kyt provider error, will retry next tick` line with `provider=Intercepta`, so the existing "KYT provider failing" rule in [`RELIABILITY.md`](../../RELIABILITY.md#kyt-screening-alerts) (more than 5 in 10 minutes per provider, chain, kind and error class) alerts on repeated `Unavailable`.
 
 **Contract tests.** `packages/shared/tests/intercepta.rs` runs the adapter against the recorded trial responses in `packages/shared/tests/fixtures/intercepta/` (Lazarus Quick and Deep 100, ordinary wallet Quick 0 / Deep 0.2, fresh address, Garantex Deep, 400, 403, 429) and the synthetic Stellar ones (`synthetic-stellar-flagged`, `synthetic-stellar-clear`: no Stellar response is recorded yet) on a local mock server: Stellar calls carry `chainId=stellar`, EVM calls no query, an `M…` account is screened as its `G…`, a `C…` or lowercased Strkey makes no call; no test makes a live call.
+
+## Intercepta KYT adapter
+
+`shared::intercepta::InterceptaKyt` (#2373) implements `KytProvider` for EVM chains and Stellar with Intercepta Screen Transaction (vendor guide "Intercepta_KYT_API_Guide_EN", 2026-12-01). The registry builds one per chain around the shared `InterceptaClient`, so KYT calls share the AML queue, 429 retries, timeout and key. Selected by `CHAIN_<id>_KYT_PROVIDER=intercepta`; no chain's default changes (switching is #2374, #2375). Settings: [backend reference](../../references/backend.md#amlkyt-provider-config).
+
+**Request.** `POST /v2/extension/kyt/transaction?chainId=<id>` with `{"transactionHash": <hash>, "mode": INTERCEPTA_KYT_MODE}` (default `quick`). `chainId` is the chain's numeric id on EVM and `stellar` on Stellar. The hash is checked before any call: EVM `0x` + 64 hex, Stellar 64 hex without `0x`; anything else is `Unavailable` with no call made. The deposit's sender is not sent: the vendor reads the initiator from the transaction.
+
+**Verdict.** `riskLevel` `High` is flagged, `Low` clear, `Medium` flagged unless `INTERCEPTA_KYT_MEDIUM=clear` (default flagged, i.e. manual review per #2323). Flagged at any level when `scanTransaction.detectors` holds a code from `INTERCEPTA_KYT_DETECTORS` (default all five documented: `POISONING_ATTACK`, `TRANSFER_TO_POISONING_ADDRESS`, `MALICIOUS_ADDRESS`, `WALLET_DRAINER`, `WALLET_DRAINER_APPROVE`) or `initiator.traits` holds a name from `INTERCEPTA_HARD_FAIL_TRAITS` (the AML list). A detector is matched by its `code` (the guide's shape `{"code", "description"}`). Another `riskLevel`, a body without `riskLevel`, `initiator.traits` or `scanTransaction.detectors`, a trait without `name` or a detector without `code` is `Unavailable`. `Screening.score` is the band (`Low` 0, `Medium` 50, `High` 100), `signals` `{"mode", "riskLevel", "traits", "detectors"}`, `raw` the whole body as received.
+
+**Errors.** 409 `TRANSACTION_NOT_INDEXED` is retried with backoff 30, 60, … s while the next attempt still falls within `INTERCEPTA_KYT_NOT_INDEXED_SECS` (default 120), then `Unavailable`. 404 `TRANSACTION_NOT_FOUND`, 422 `INITIATOR_NOT_VERIFIED` (the sender is a contract; it stays unscreened, i.e. manual review), 503, timeouts and connection errors are `Unavailable`, never clean. 429 is retried through the shared queue as for AML. 400 and 403 are not retried; they are `Unavailable` and reach the "KYT provider failing" alert like every other `Unavailable`. KYT results are not cached.
+
+**Contract tests.** `packages/shared/tests/intercepta_kyt.rs` runs on a local mock server against the fixtures posted on #2373: `stellar-kyt-hash-low.json` (the real 2026-12-02 trial-key response, Stellar `Low`, clear) and, from the vendor guide (not recorded by us), `guide-evm-kyt-low.json` (clear), `guide-evm-kyt-high.json` (`High`, detector `MALICIOUS_ADDRESS`, flagged) and `guide-kyt-404.json`; the other error bodies follow the guide's shapes (`code` in `response`; for 503 at the top level) and the 429 body the trial key received. No test makes a live call.
 
 ## Screening record
 

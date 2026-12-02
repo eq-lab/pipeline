@@ -1,0 +1,86 @@
+{
+  "riskLevel": "Low",
+  "mode": "quick",
+  "initiator": {
+    "address": "GANNTI6OTKR6WSOVOIGUMT7GMSSEPV3UL3W4VI22VLFW3NT5ABOZ2YFB",
+    "traits": []
+  },
+  "scanTransaction": {
+    "from": "GANNTI6OTKR6WSOVOIGUMT7GMSSEPV3UL3W4VI22VLFW3NT5ABOZ2YFB",
+    "to": "GBTMQTFFP5SK2AUCFKQ3D7CZOSZQ2KC26EZHWA2ZQHDEDYNGWU5EU7P4",
+    "detectors": [],
+    "assetsMovement": {
+      "send": [
+        {
+          "symbol": "TZS",
+          "address": "GA2MSSZKJOU6RNL3EJKH3S5TB5CDYTFQFWRYFGUJVIN5I6AOIRTLUHTO",
+          "type": "Token",
+          "amount": "92"
+        }
+      ],
+      "receive": []
+    },
+    "transactionType": "transfer"
+  },
+  "details": {
+    "network": "stellar",
+    "hash": "e5c1d06ef67a19252de1ac72297842ef7b5c9657364a99b53628448365b5748a",
+    "ledger": 65769885,
+    "createdAt": 1796135535,
+    "status": "success",
+    "resultCode": "tx_success",
+    "feeCharged": "0.00001",
+    "feeBump": false,
+    "feeSource": "GANNTI6OTKR6WSOVOIGUMT7GMSSEPV3UL3W4VI22VLFW3NT5ABOZ2YFB",
+    "memo": {
+      "type": "text",
+      "value": "LCPCAQJ84TXH4E"
+    },
+    "operationCount": 1,
+    "operations": [
+      {
+        "index": 0,
+        "type": "payment",
+        "source": "GANNTI6OTKR6WSOVOIGUMT7GMSSEPV3UL3W4VI22VLFW3NT5ABOZ2YFB",
+        "destination": "GBTMQTFFP5SK2AUCFKQ3D7CZOSZQ2KC26EZHWA2ZQHDEDYNGWU5EU7P4",
+        "asset": {
+          "code": "TZS",
+          "issuer": "GA2MSSZKJOU6RNL3EJKH3S5TB5CDYTFQFWRYFGUJVIN5I6AOIRTLUHTO"
+        },
+        "amount": "92"
+      }
+    ],
+    "transfers": [
+      {
+        "operationIndex": 0,
+        "kind": "transfer",
+        "from": "GANNTI6OTKR6WSOVOIGUMT7GMSSEPV3UL3W4VI22VLFW3NT5ABOZ2YFB",
+        "to": "GBTMQTFFP5SK2AUCFKQ3D7CZOSZQ2KC26EZHWA2ZQHDEDYNGWU5EU7P4",
+        "asset": {
+          "code": "TZS",
+          "issuer": "GA2MSSZKJOU6RNL3EJKH3S5TB5CDYTFQFWRYFGUJVIN5I6AOIRTLUHTO"
+        },
+        "amount": "92"
+      }
+    ],
+    "transfersTotal": 1,
+    "transfersTruncated": false,
+    "participants": [
+      {
+        "address": "GANNTI6OTKR6WSOVOIGUMT7GMSSEPV3UL3W4VI22VLFW3NT5ABOZ2YFB",
+        "type": "account",
+        "roles": [
+          "initiator",
+          "sender"
+        ]
+      },
+      {
+        "address": "GBTMQTFFP5SK2AUCFKQ3D7CZOSZQ2KC26EZHWA2ZQHDEDYNGWU5EU7P4",
+        "type": "account",
+        "roles": [
+          "recipient"
+        ]
+      }
+    ]
+  }
+}
