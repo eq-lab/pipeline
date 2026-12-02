@@ -195,6 +195,11 @@ function evmEnv(p: Ports, { addresses: a, accounts: k, pricePollerStartBlock }: 
   const C = `CHAIN_${EVM_CHAIN_ID}`;
   const E = `${C}_EVM`;
   return {
+    [`${C}_AML_PROVIDER`]: "intercepta",
+    [`${C}_KYT_PROVIDER`]: "crystal",
+    INTERCEPTA_API_KEY: "e2e-intercepta-key",
+    INTERCEPTA_BASE_URL: `http://localhost:${p.fakes}/intercepta`,
+    INTERCEPTA_TIMEOUT_SECS: "2",
     [`${E}_RPC_URL`]: `http://localhost:${p.evm}`,
     [`${E}_INDEXER_DEPOSIT_MANAGER_ADDRESS`]: a.PipelineDepositManager,
     [`${E}_INDEXER_WITHDRAWAL_QUEUE_ADDRESS`]: a.PipelineWithdrawalQueue,

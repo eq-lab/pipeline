@@ -50,7 +50,7 @@ The developer `.env` never reaches the stack. `api` and `worker` start with only
 
 ### Fakes
 
-`scripts/e2e/fakes.ts`: a Crystal stub behind `CRYSTAL_BASE_URL` whose `POST /risk-check` answers "no data" (a clean verdict), since EVM KYT is always on (#2322); `CHAIN_<stellar id>_AML_PROVIDER=off` and `CHAIN_<stellar id>_KYT_PROVIDER=off` (Stellar screening stays switchable until #2261); a Sumsub stub behind `SUMSUB_BASE_URL` (create applicant, get applicant, SDK token) and `postSumsubWebhook()` that posts a webhook signed with `SUMSUB_WEBHOOK_SECRET_KEY`; `EMAIL_DEV_LOG=true` (the passcode is in `logs/api.log`); captcha: `TURNSTILE_SECRET_KEY` unset (the API skips the check) and `VITE_E2E_CAPTCHA=1` with no site key, so the LP app's `Turnstile` hands out a stand-in token without loading Cloudflare and signup and OTP resend work in the browser ([Turnstile](./frontend/auth-components.md#turnstile)); `PRICE_PROVIDER_ALLOW_NON_MARKET=true` with static MetalpriceAPI rates (XAU at 2500 USD), which the asset price collector (`JOB_ASSET_PRICE_COLLECTOR_ENABLED=true`, one cycle a minute) stores for the loans' valuation anchors; the IPFS gateways serve `stacks/<tag>/ipfs/<cid>`, else the object `ipfs/<cid>` of the MinIO bucket (that prefix is anonymous-download; `minioPut` in `lib/stellar-world.ts` stores one with `mc pipe`).
+`scripts/e2e/fakes.ts`: a Crystal stub behind `CRYSTAL_BASE_URL` whose `POST /risk-check` answers "no data" (a clean verdict), since EVM KYT is always on (#2322); an Intercepta stand-in behind `INTERCEPTA_BASE_URL` (`CHAIN_31337_AML_PROVIDER=intercepta`, `CHAIN_31337_KYT_PROVIDER=crystal`, `INTERCEPTA_TIMEOUT_SECS=2`, a dummy key; no call reaches the vendor) that answers `GET /v2/extension/account/{address}/quick-scan|toxic-score` with the recorded #2364 responses in `packages/shared/tests/fixtures/intercepta/` by address: Lazarus `0x098b…2f96` and Garantex `0xf437…02d4` flagged (100), the ordinary wallet `0xd8dA…6045` clean (Quick 0, Deep 0.2), any other address the fresh address's `{"toxicScore":0,"traits":[]}` (as the vendor answers for test-network addresses); synthetic addresses fail: `0xe2e0…0500` with 502, `0xe2e0…0504` after 10 s (past the timeout), `0xe2e0…0429` with 429 always, `0xe2e0…4291` with 429 once, then the fresh result; no `X-API-KEY` gets the recorded 403, a non-EVM address the recorded 400 (`INTERCEPTA` in `fakes.ts` holds the full addresses); `CHAIN_<stellar id>_AML_PROVIDER=off` and `CHAIN_<stellar id>_KYT_PROVIDER=off` (Stellar screening stays switchable until #2261); a Sumsub stub behind `SUMSUB_BASE_URL` (create applicant, get applicant, SDK token) and `postSumsubWebhook()` that posts a webhook signed with `SUMSUB_WEBHOOK_SECRET_KEY`; `EMAIL_DEV_LOG=true` (the passcode is in `logs/api.log`); captcha: `TURNSTILE_SECRET_KEY` unset (the API skips the check) and `VITE_E2E_CAPTCHA=1` with no site key, so the LP app's `Turnstile` hands out a stand-in token without loading Cloudflare and signup and OTP resend work in the browser ([Turnstile](./frontend/auth-components.md#turnstile)); `PRICE_PROVIDER_ALLOW_NON_MARKET=true` with static MetalpriceAPI rates (XAU at 2500 USD), which the asset price collector (`JOB_ASSET_PRICE_COLLECTOR_ENABLED=true`, one cycle a minute) stores for the loans' valuation anchors; the IPFS gateways serve `stacks/<tag>/ipfs/<cid>`, else the object `ipfs/<cid>` of the MinIO bucket (that prefix is anonymous-download; `minioPut` in `lib/stellar-world.ts` stores one with `mc pipe`).
 
 ### Guard
 
@@ -218,6 +218,22 @@ The same as on Stellar: play it once per stack, after the EVM LP journey, whose 
 | `evm.loan-book.summary` | while the loan is active: `weighted_rate` and `loan_book_yield` against the loan's rate; `deployed_senior` against `outstandingTotal()`; `/v1/financial-position` secured loans and `outstanding_in_loans` against Σ facility of the registry's active loans |
 | `evm.loan-book.closed` | after close: status `Closed`, `repaid_to_date` against Σ `PaymentRecorded` offtaker receipts, `deployed_senior` and secured loans as above |
 | `evm.loan-book.yield` | `/v1/dashboard/summary` `cumulative_yield_total` against Σ `CashRepaid.interestMinted` |
+
+## EVM AML journey
+
+`scripts/e2e/journeys/evm-aml.ts` (`--chains evm --journeys aml`; in a full run last, see below): AML on Intercepta through the stand-in (see [Fakes](#fakes)), with the recorded addresses themselves as depositors. Each subject is impersonated on anvil (`anvil_impersonateAccount`, ETH and 1000 USDC), calls `approve` and `requestDeposit`, and gets a Sumsub `GREEN` webhook (`sumsubGreen`), so only its AML verdict decides the gates.
+
+1. **Flagged.** The whitelist manager (the relayer's key) first `allow`s Lazarus on the `WhitelistRegistry`; Lazarus and Garantex deposit; the journey waits until the relayer has revoked Lazarus.
+2. **Clear.** The ordinary wallet, the fresh address and the 429-once address deposit, one after the other; the journey waits until each is allowed (the 429 costs the adapter's 15 s backoff).
+3. **Unavailable.** The 502 and the timeout address deposit, each until an `unavailable` AML screening is recorded; then the always-429 address, whose exhausted retries (15 + 30 + 60 s of backoff) hold the chain's relayer tick for about two minutes on every later tick, which is why the journey runs last and this subject comes last; then two relayer ticks.
+4. **Evidence:** per subject `isAllowed`, the profile's `kyt_status` (`NULL` = never screened), the HTTP status of its deposit voucher and its AML `screenings` rows; and the `screenings` rows of `31337` counted by check, provider and outcome.
+
+| Check | What it compares |
+|-------|------------------|
+| `evm.aml.providers` | every AML row on `31337` is `Intercepta`, every KYT row `Crystal`, at least one of each |
+| `evm.aml.flagged` | Lazarus was allowed before; Lazarus and Garantex are not allowed, `kyt_status = 2`, no voucher, a `flagged` row |
+| `evm.aml.clear` | ordinary wallet, fresh address, 429-once: allowed, `kyt_status = 1`, voucher served, a `clear` row and no `flagged` one |
+| `evm.aml.unavailable` | 502, timeout, always-429: not allowed, `kyt_status` `NULL`, no voucher, at least one row and only `unavailable` ones (one per retried tick, so the count is not compared) |
 
 ## Risk Council
 
