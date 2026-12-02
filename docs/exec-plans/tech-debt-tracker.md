@@ -13,7 +13,7 @@ Shortcuts, structural gaps, and deferred cleanup. Log here, don't fix inline.
 - **Suggested fix:** approach when we address it
 ```
 
-**Next free number: TD-203.**
+**Next free number: TD-204.**
 
 The whole file is one `TD-<N>` sequence: a new entry takes the next free number and bumps this
 line, whichever section it lands in.
@@ -21,6 +21,14 @@ line, whichever section it lands in.
 ---
 
 ## Known Gaps
+
+### TD-203: Intercepta known-trait list is only what the trial key returned
+
+- **Date:** 2026-12-02
+- **Location:** `shared::intercepta::KNOWN_TRAITS` — Issue #2364.
+- **Gap:** `INTERCEPTA_HARD_FAIL_TRAITS` is checked against the six trait names seen in the 2026-12 trial responses, not the vendor's full list (not published yet).
+- **Impact:** a real vendor trait (e.g. a mixer or laundering trait) cannot be made hard-fail by config until its name is added in code; it still counts through `toxicScore`.
+- **Suggested fix:** replace the list with the vendor's trait catalogue once received (epic #2361 open question 1).
 
 ### TD-202: Stellar KYT (Elliptic) can still be switched off
 

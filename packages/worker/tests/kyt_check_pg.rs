@@ -8,11 +8,19 @@ use sqlx::PgPool;
 struct Fake;
 
 fn verdict(key: &str) -> Verdict {
+    scored(key, 0.1)
+}
+
+fn scored(key: &str, clear_score: f32) -> Verdict {
     if key.contains("err") {
         return Verdict::Unavailable(anyhow::anyhow!("provider down"));
     }
     let risky = key.contains("risky");
-    Verdict::new(if risky { 0.9 } else { 0.1 }, json!({ "k": key }), risky)
+    Verdict::new(
+        if risky { 0.9 } else { clear_score },
+        json!({ "k": key }),
+        risky,
+    )
 }
 
 impl ScreeningProvider for Fake {
@@ -28,6 +36,12 @@ impl ScreeningProvider for Fake {
 impl AmlProvider for Fake {
     async fn address_verdict(&self, address: &str) -> Verdict {
         verdict(address)
+    }
+
+    // Profiles go through profile_verdict (Intercepta: Deep Scan), withdrawal senders through
+    // address_verdict; the distinct clear score shows which one each step called (#2364).
+    async fn profile_verdict(&self, address: &str) -> Verdict {
+        scored(address, 0.3)
     }
 }
 
@@ -142,7 +156,7 @@ async fn phase_check_kyt_writes_screenings_and_marks_the_sender_of_a_failed_tran
 
     assert_eq!(
         profile_state(p, c, &depositor).await,
-        (Some(2), Some(0.1), true)
+        (Some(2), Some(0.3), true)
     );
     assert_eq!(
         profile_state(p, c, &risky).await,
@@ -172,7 +186,7 @@ async fn phase_check_kyt_writes_screenings_and_marks_the_sender_of_a_failed_tran
     .unwrap();
     records.sort();
     let mut expected = vec![
-        format!("aml fake {depositor} clear 0.1"),
+        format!("aml fake {depositor} clear 0.3"),
         format!("aml fake {risky} flagged 0.9"),
         format!("aml fake {flaky} unavailable provider"),
         format!("aml fake {withdrawer} clear 0.1"),

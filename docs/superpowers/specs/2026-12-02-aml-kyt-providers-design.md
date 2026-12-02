@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-02
 **Status:** draft
-**Related:** epic #2361, #2362, #2363; [`2026-05-06-crystal-kyt-integration-design.md`](./2026-05-06-crystal-kyt-integration-design.md), [`2026-07-06-elliptic-stellar-kyt-design.md`](./2026-07-06-elliptic-stellar-kyt-design.md), [`../../design-docs/kyt-verdict-defaults.md`](../../design-docs/kyt-verdict-defaults.md)
+**Related:** epic #2361, #2362, #2363, #2364; [`2026-05-06-crystal-kyt-integration-design.md`](./2026-05-06-crystal-kyt-integration-design.md), [`2026-07-06-elliptic-stellar-kyt-design.md`](./2026-07-06-elliptic-stellar-kyt-design.md), [`../../design-docs/kyt-verdict-defaults.md`](../../design-docs/kyt-verdict-defaults.md)
 
 ## Problem
 
@@ -37,7 +37,7 @@ Provider-specific rules stay inside each adapter; both `CrystalClient` and `Elli
 
 `packages/worker/src/relayer/kyt_check.rs::phase_check_kyt(aml, kyt, …)` runs per chain tick:
 
-1. **AML, profiles:** unscreened `lp_profiles` of the chain → `address_verdict` → `set_kyt_address_screening`.
+1. **AML, profiles:** unscreened `lp_profiles` of the chain → `profile_verdict` (#2364; `address_verdict` unless the adapter overrides it) → `set_kyt_address_screening`.
 2. The chain's unverified transfer batch is fetched once (same query and limit as before) and split by event.
 3. **AML, withdrawals:** `WithdrawalRequested` sender → `address_verdict` → sender fields of the log row.
 4. **KYT, deposits:** `DepositRequested` → `deposit_verdict` → tx fields of the log row.
@@ -51,7 +51,7 @@ A flagged transfer marks the sender's profile (`set_profile_kyt_failed`, keyed b
 
 | Key | Values | Default |
 |-----|--------|---------|
-| `CHAIN_<id>_AML_PROVIDER` | `crystal` · `elliptic` · `off` | EVM `crystal`, Stellar `off` |
+| `CHAIN_<id>_AML_PROVIDER` | `crystal` · `elliptic` · `intercepta` · `off` | EVM `crystal`, Stellar `off` |
 | `CHAIN_<id>_KYT_PROVIDER` | `crystal` · `elliptic` · `off` | EVM `crystal`, Stellar `off` |
 
 The names follow the existing per-chain keys (`CHAIN_<id>_CRYSTAL_BLOCKCHAIN`). Values are trimmed and lowercased; blank is unset.
@@ -59,12 +59,28 @@ The names follow the existing per-chain keys (`CHAIN_<id>_CRYSTAL_BLOCKCHAIN`). 
 - **Defaults reproduce the behavior before #2363.** EVM screened with Crystal for both checks; Stellar off, because `ELLIPTIC_ENABLED` defaulted to `false` and Stellar KYT stays switchable until #2261. The issue's "Elliptic for Stellar" is the provider a Stellar chain gets when switched on, not the default: an `elliptic` default would start Stellar revocations in every environment that never set the flag.
 - **Removed flags.** `ELLIPTIC_ENABLED` maps to the equivalent config with a startup warning: on a Stellar chain that sets neither key, truthy (`1`/`true`/`yes`) means `elliptic` for both checks, anything else `off`. An explicit key wins. `CRYSTAL_ENABLED` has had no effect since #2322 and is ignored with a warning; failing on it would break environments that still set it.
 - **Fail closed at startup** (#2323), in both the worker and the API:
-  - an unknown name; `intercepta` until its adapter lands (#2364);
-  - a provider for the other chain kind (Crystal screens EVM, Elliptic Stellar; `profile_address` is per chain kind);
+  - an unknown name; `intercepta` as KYT (it screens addresses only);
+  - a provider for the other chain kind (Crystal and Intercepta screen EVM, Elliptic Stellar; `profile_address` is per chain kind);
   - one check `off` and the other on: the whitelist, voucher and feed gates are per chain, not per check, so a chain with one check off would block its LPs for good;
   - `off` on an EVM chain: the EVM allow query, voucher gate and feed gate have no off variant (#2332).
-- **One place names vendors.** `Provider::aml`/`Provider::kyt` build the adapter with its settings (`CrystalSettings::from_env_for_chain`, `EllipticSettings::from_env`); the relayer jobs call `ChainScreening::providers` and never name a vendor. A new vendor is an adapter plus one `Provider` variant.
+- **One place names vendors.** `Provider::aml`/`Provider::kyt` build the adapter with its settings (`CrystalSettings::from_env_for_chain`, `EllipticSettings::from_env`, `InterceptaSettings::from_env`); the relayer jobs call `ChainScreening::providers` and never name a vendor. A new vendor is an adapter plus one `Provider` variant.
 - **Gates.** `ChainScreening::is_on` is the chain's KYT gate. The worker passes it to the Stellar whitelist SQL; the API keeps a `ScreeningConfig` (one entry per configured chain) and asks `gate(chain_id, kind)` for the Stellar voucher gate and the `/v1/requests` feed status. A chain missing from the map falls back to its kind's default (EVM on, Stellar off). EVM vouchers still pass `true` (#2332).
+
+## Intercepta AML adapter
+
+`shared::intercepta::InterceptaClient` (#2364) implements `AmlProvider` for EVM addresses with the Intercepta (Web3 Antivirus) API: base `INTERCEPTA_BASE_URL`, header `X-API-KEY` from `INTERCEPTA_API_KEY` (never logged; error texts carry the status and body only). EVM needs no network parameter: one call covers Ethereum, Base, Blast, Unichain and Sonic. Ethereum Hoodi is not covered, so test-network addresses score 0. Settings and defaults: [backend reference](../../references/backend.md#amlkyt-provider-config). Switching a chain to it is #2365; no default changes here.
+
+**Scans.** `AmlProvider::profile_verdict` (default: `address_verdict`, so Crystal and Elliptic are unchanged) is what the relayer calls for `lp_profiles`; Intercepta answers it with Deep Scan `GET /v2/extension/account/{address}/toxic-score`. Withdrawal senders get `address_verdict`: Quick Scan `GET …/quick-scan`, repeated as Deep Scan when the Quick result is clear and its `toxicScore >= INTERCEPTA_DEEP_SCAN_SCORE` (default 30). A Quick result that already fails is not repeated. The address is parsed as an EVM address before any call; anything else is `Unavailable` with no call made.
+
+**Verdict.** The response is `{"toxicScore": 0–100 (fractional), "traits": [{"name", "risk", "description", "txsCount"?}]}`. Flagged when `toxicScore >= INTERCEPTA_SCORE_THRESHOLD` (default 70, the vendor's "block" band; `>=` per #2323) or any trait name is in `INTERCEPTA_HARD_FAIL_TRAITS` (default `sanction_address`, `known_scammer`, `blacklist`), whatever its risk. Otherwise clear: background traits such as `non_kyc_transfers` (an ordinary wallet's Deep Scan scores 0.2) only count through the score, and the empty result `{"toxicScore":0,"traits":[]}` of a fresh address is clear (#2323 decision 5). A blank `INTERCEPTA_HARD_FAIL_TRAITS` is the default list (a blank value never switches the hard-fail off); a value with no names, or a configured trait name the adapter does not know, fails startup; the known names are those seen in the trial responses (`known_scammer`, `sanction_address`, `blacklist`, `sanction_address_communication`, `fake_phishing_transfer`, `non_kyc_transfers`) until the vendor publishes its list. `Screening.score` is `toxicScore`, `signals` is `{"scan": "quick"|"deep", "traits": [...]}`, `raw` the body as received. A body without `toxicScore` or `traits`, or a trait without a name, is `Unavailable`.
+
+**Queue, retries, timeout.** Every call is billed, failed ones included, so all calls of a worker process go through one FIFO queue spaced by `INTERCEPTA_REQUESTS_PER_MINUTE` (default 30): the registry builds one client per process and hands each EVM chain job a clone, so the queue and the cache are per key, not per chain. 429 (trial key: after about 4 calls in a row, clear after about 45 s, no rate-limit headers) is retried in the call up to 3 times with backoff 15, 30, 60 s, each retry queued again; still 429 after that is `Unavailable`. Other 4xx (400 bad address, 403 bad key) are not retried in the call. 4xx, 5xx, timeouts (`INTERCEPTA_TIMEOUT_SECS`, default 60; observed up to 34 s) and connection errors are `Unavailable`: nothing is written and the relayer retries the row next tick, as for every adapter.
+
+**Cache.** Clear and flagged results are kept per address (case-insensitive) for `INTERCEPTA_CACHE_SECS` (default 300), so a profile and its withdrawal in the same tick, or a subject repeated across chains, are not screened twice. A cached Deep result answers a Quick request; a cached Quick result does not answer a Deep one. `Unavailable` is never cached. Each cached answer still writes its own `screenings` row with the cached raw body.
+
+**Alert.** An `Unavailable` reaches the relayer's `kyt provider error, will retry next tick` line with `provider=Intercepta`, so the existing "KYT provider failing" rule in [`RELIABILITY.md`](../../RELIABILITY.md#kyt-screening-alerts) (more than 5 in 10 minutes per provider, chain, kind and error class) alerts on repeated `Unavailable`.
+
+**Contract tests.** `packages/shared/tests/intercepta.rs` runs the adapter against the recorded trial responses in `packages/shared/tests/fixtures/intercepta/` (Lazarus Quick and Deep 100, ordinary wallet Quick 0 / Deep 0.2, fresh address, Garantex Deep, 400, 403, 429) on a local mock server; no test makes a live call.
 
 ## Screening record
 

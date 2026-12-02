@@ -21,6 +21,7 @@ pub mod email;
 pub mod events;
 pub mod evm;
 pub mod http_client;
+pub mod intercepta;
 pub mod json_numeric;
 pub mod kyb_document_repo;
 pub mod kyc_repo;

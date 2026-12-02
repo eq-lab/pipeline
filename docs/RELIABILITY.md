@@ -32,9 +32,9 @@ See [`QUALITY_SCORE.md`](./QUALITY_SCORE.md) for latency and availability target
 
 ## KYT screening alerts
 
-A Crystal or Elliptic failure never fails or clears a request: the row stays unscreened (`PendingVerification`) and is retried next relayer tick. These two log lines make that visible. There is no metrics stack; the alerts are Loki rules over worker logs (plain text, no ANSI, `key=value` fields).
+A Crystal, Elliptic or Intercepta failure (`Unavailable`) never fails or clears a request: the row stays unscreened (`PendingVerification`) and is retried next relayer tick. These two log lines make that visible. There is no metrics stack; the alerts are Loki rules over worker logs (plain text, no ANSI, `key=value` fields).
 
-- `kyt provider error, will retry next tick` (ERROR), one per failed screening: `provider` (`crystal`/`elliptic`), `chain_id`, `kind` (`profile`/`transfer`), `error_class` (`provider` = non-2xx, provider error code or incomplete analysis; `timeout`, `connect`, `request`, `decode`, `db`, `no_sender`), then `error` (full text).
+- `kyt provider error, will retry next tick` (ERROR), one per failed screening: `provider` (`Crystal`/`Elliptic`/`Intercepta`, the adapter's `name()`), `chain_id`, `kind` (`profile`/`transfer`), `error_class` (`provider` = non-2xx, provider error code or incomplete analysis; `timeout`, `connect`, `request`, `decode`, `db`, `no_sender`), then `error` (full text).
 - `kyt backlog` (INFO) every tick per chain, or `kyt backlog over threshold` (WARN) when the oldest unscreened item is older than `JOB_RELAYER_KYT_BACKLOG_WARN_SECS` (default 1800): `provider`, `chain_id`, `unscreened_transfers`, `oldest_transfer_age_secs` (from `block_timestamp`), `unscreened_profiles`, `oldest_profile_age_secs` (from `created_at`).
 
 Replace `<worker>` with the worker container (e.g. `pipeline-worker-test-main`).

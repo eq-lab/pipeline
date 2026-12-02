@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Screening {
     pub score: f32,
     pub signals: Value,
@@ -55,6 +55,10 @@ pub trait ScreeningProvider: Send + Sync {
 #[async_trait]
 pub trait AmlProvider: ScreeningProvider {
     async fn address_verdict(&self, address: &str) -> Verdict;
+
+    async fn profile_verdict(&self, address: &str) -> Verdict {
+        self.address_verdict(address).await
+    }
 }
 
 #[async_trait]
