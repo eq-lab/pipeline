@@ -1,12 +1,52 @@
-// Local stand-ins for Sumsub, Crystal, MetalpriceAPI and the IPFS gateway, plus the signed Sumsub webhook helper; see docs/e2e.md "Fakes".
+// Local stand-ins for Sumsub, Crystal, Intercepta, MetalpriceAPI and the IPFS gateway, plus the signed Sumsub webhook helper; see docs/e2e.md "Fakes".
 
 import { createHmac, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const json = (body: unknown) => ({ status: 200, body: JSON.stringify(body), type: "application/json" });
+
+type Reply = { status: number; body: string | Buffer; type: string; delayMs?: number };
+
+const INTERCEPTA_FIXTURES = fileURLToPath(new URL("../../packages/shared/tests/fixtures/intercepta/", import.meta.url));
+const synthetic = (n: string) => `0xe2e${n.padStart(37, "0")}`;
+
+export const INTERCEPTA = {
+  lazarus: "0x098b716b8aaf21512996dc57eb0615e2383e2f96",
+  garantex: "0xf4377eda661e04b6dda78969796ed31658d602d4",
+  clean: "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+  fresh: "0xbd90e45e5eb44a8c1ad3f12524848872837ad673",
+  serverError: synthetic("500"),
+  timeout: synthetic("504"),
+  rateLimited: synthetic("429"),
+  rateLimitedOnce: synthetic("4291"),
+} as const;
+
+const RECORDED: Record<string, [quick: string, deep: string]> = {
+  [INTERCEPTA.lazarus]: ["lazarus-quick", "lazarus-deep"],
+  [INTERCEPTA.garantex]: ["garantex-f437-deep", "garantex-f437-deep"],
+  [INTERCEPTA.clean]: ["probe-vitalik-quick", "vitalik-deep"],
+};
+const limitedOnce = new Set<string>();
+
+export function intercepta(method: string, path: string, apiKey: string | undefined): Reply | undefined {
+  const m = /^\/intercepta\/v2\/extension\/account\/([^/]+)\/(quick-scan|toxic-score)$/.exec(path);
+  if (method !== "GET" || !m) return undefined;
+  const fixture = (name: string, status = 200) => ({ status, body: readFileSync(join(INTERCEPTA_FIXTURES, `${name}.json`), "utf8"), type: "application/json" });
+  if (!apiKey) return fixture("nokey-403", 403);
+  const address = m[1].toLowerCase();
+  if (!/^0x[0-9a-f]{40}$/.test(address)) return fixture("invalid-quick", 400);
+  if (address === INTERCEPTA.serverError) return { status: 502, body: "Bad Gateway", type: "text/plain" };
+  if (address === INTERCEPTA.timeout) return { ...fixture("fresh-quick"), delayMs: 10_000 };
+  const firstCall = address === INTERCEPTA.rateLimitedOnce && !limitedOnce.has(address);
+  if (firstCall) limitedOnce.add(address);
+  if (address === INTERCEPTA.rateLimited || firstCall) return fixture("addr-2659-deep", 429);
+  const [quick, deep] = RECORDED[address] ?? ["fresh-quick", "fresh-quick"];
+  return fixture(m[2] === "quick-scan" ? quick : deep);
+}
 
 export function route(method: string, path: string, ipfsDir: string) {
   const sumsubOne = /^\/sumsub\/resources\/applicants\/-;externalUserId=([^/]+)\/one$/.exec(path);
@@ -34,8 +74,10 @@ export function serve(port: number, ipfsDir: string, ipfsStore?: string): Server
   return createServer((req, res) => {
     req.resume().on("end", async () => {
       const path = new URL(req.url ?? "/", "http://x").pathname;
-      let r: { status: number; body: string | Buffer; type: string } = route(req.method ?? "GET", path, ipfsDir);
+      const key = req.headers["x-api-key"];
+      let r: Reply = intercepta(req.method ?? "GET", path, typeof key === "string" ? key : undefined) ?? route(req.method ?? "GET", path, ipfsDir);
       if (r.status === 404 && ipfsStore && path.startsWith("/ipfs/")) r = (await fromStore(ipfsStore, path)) ?? r;
+      if (r.delayMs) await sleep(r.delayMs);
       console.log(`${req.method} ${req.url} -> ${r.status}`);
       res.writeHead(r.status, { "content-type": r.type }).end(r.body);
     });

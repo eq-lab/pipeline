@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, describe, it } from "node:test";
-import { route } from "./fakes";
+import { INTERCEPTA, intercepta, route } from "./fakes";
 import { EVM_CONTRACTS, generateEnv, PORTS, type Addresses, type EvmAddresses } from "./lib/env";
 import { guard } from "./lib/guard";
 import { findPasscode } from "./passcode";
@@ -434,6 +434,19 @@ describe("fakes", () => {
     const r = route("POST", "/crystal/risk-check", home);
     assert.equal(r.status, 200);
     assert.deepEqual(JSON.parse(String(r.body)), { data: null, meta: { error_code: 0 } });
+  });
+
+  it("replays the recorded Intercepta responses by address and fails the synthetic ones", () => {
+    const scan = (a: string, s = "toxic-score") => intercepta("GET", `/intercepta/v2/extension/account/${a}/${s}`, "k")!;
+    const score = (a: string, s?: string) => JSON.parse(String(scan(a, s).body)).toxicScore;
+    assert.equal(score(INTERCEPTA.lazarus, "quick-scan"), 100);
+    assert.equal(score(INTERCEPTA.clean), 0.2);
+    assert.equal(score("0x1111111111111111111111111111111111111111"), 0);
+    assert.equal(scan(INTERCEPTA.serverError).status, 502);
+    assert.ok((scan(INTERCEPTA.timeout).delayMs ?? 0) > 2_000);
+    assert.deepEqual([scan(INTERCEPTA.rateLimited).status, scan(INTERCEPTA.rateLimited).status], [429, 429]);
+    assert.deepEqual([scan(INTERCEPTA.rateLimitedOnce).status, scan(INTERCEPTA.rateLimitedOnce).status], [429, 200]);
+    assert.equal(intercepta("GET", `/intercepta/v2/extension/account/${INTERCEPTA.fresh}/quick-scan`, undefined)?.status, 403);
   });
 });
 
