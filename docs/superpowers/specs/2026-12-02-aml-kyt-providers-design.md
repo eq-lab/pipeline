@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-02
 **Status:** draft
-**Related:** epic #2361, #2362; [`2026-05-06-crystal-kyt-integration-design.md`](./2026-05-06-crystal-kyt-integration-design.md), [`2026-07-06-elliptic-stellar-kyt-design.md`](./2026-07-06-elliptic-stellar-kyt-design.md), [`../../design-docs/kyt-verdict-defaults.md`](../../design-docs/kyt-verdict-defaults.md)
+**Related:** epic #2361, #2362, #2363; [`2026-05-06-crystal-kyt-integration-design.md`](./2026-05-06-crystal-kyt-integration-design.md), [`2026-07-06-elliptic-stellar-kyt-design.md`](./2026-07-06-elliptic-stellar-kyt-design.md), [`../../design-docs/kyt-verdict-defaults.md`](../../design-docs/kyt-verdict-defaults.md)
 
 ## Problem
 
@@ -24,7 +24,7 @@ Both extend `ScreeningProvider` (`name()`, `profile_address(sender)`): the relay
 - `Clear(Screening)` / `Flagged(Screening)`, where `Screening` holds the score and the signals JSON stored today (Crystal: counterparty or tx signals; Elliptic: `evaluation_detail`);
 - `Unavailable(error)`: the provider could not answer (HTTP error, provider error code, incomplete Elliptic analysis, unparseable response). The adapter maps every error it returned before #2362 to `Unavailable` with the original error untouched, so the relayer's `error_class` log field is unchanged. `Unavailable` is never clean: nothing is written and the row is retried next tick, as before.
 
-The raw provider response is not part of `Verdict` yet. Capturing the exact body would change how a non-JSON response is classified (`decode` today), and re-serializing the parsed model is not raw. It is added with the screening record that stores it.
+`Screening.raw` holds the provider's response body exactly as received (#2363, #2370). The adapters read the body as text and parse it with `serde_json`; the relayer's `error_class` maps a `serde_json` error to `decode`, so a non-JSON body is still classified `decode`. `Verdict::new` leaves `raw` empty (test fakes); adapters attach it with `with_raw`. `Unavailable` carries no body.
 
 ## Adapters
 
@@ -43,8 +43,45 @@ Provider-specific rules stay inside each adapter; both `CrystalClient` and `Elli
 4. **KYT, deposits:** `DepositRequested` → `deposit_verdict` → tx fields of the log row.
 5. Backlog report.
 
-A flagged transfer marks the sender's profile (`set_profile_kyt_failed`, keyed by `profile_address`) in either step; the no-downgrade rule, whitelist gates and on-chain revocation read the same columns as before. A transfer without a sender errors before any provider call. `crystal_check.rs` and `elliptic_check.rs` pass the same client as both providers; chain-to-provider wiring and `ELLIPTIC_ENABLED` are unchanged (the provider registry is the next child of #2361).
+A flagged transfer marks the sender's profile (`set_profile_kyt_failed`, keyed by `profile_address`) in either step; the no-downgrade rule, whitelist gates and on-chain revocation read the same columns as before. A transfer without a sender errors before any provider call. `phase_check_kyt` takes the adapters as trait objects from the registry. `relayer::crystal_check` and `relayer::elliptic_check` are only aliases of `kyt_check`, kept so the #2256 characterization tests run unedited.
+
+## Provider registry
+
+`shared::screening` (#2363) picks each chain's adapters from config the worker and the API both read:
+
+| Key | Values | Default |
+|-----|--------|---------|
+| `CHAIN_<id>_AML_PROVIDER` | `crystal` · `elliptic` · `off` | EVM `crystal`, Stellar `off` |
+| `CHAIN_<id>_KYT_PROVIDER` | `crystal` · `elliptic` · `off` | EVM `crystal`, Stellar `off` |
+
+The names follow the existing per-chain keys (`CHAIN_<id>_CRYSTAL_BLOCKCHAIN`). Values are trimmed and lowercased; blank is unset.
+
+- **Defaults reproduce the behavior before #2363.** EVM screened with Crystal for both checks; Stellar off, because `ELLIPTIC_ENABLED` defaulted to `false` and Stellar KYT stays switchable until #2261. The issue's "Elliptic for Stellar" is the provider a Stellar chain gets when switched on, not the default: an `elliptic` default would start Stellar revocations in every environment that never set the flag.
+- **Removed flags.** `ELLIPTIC_ENABLED` maps to the equivalent config with a startup warning: on a Stellar chain that sets neither key, truthy (`1`/`true`/`yes`) means `elliptic` for both checks, anything else `off`. An explicit key wins. `CRYSTAL_ENABLED` has had no effect since #2322 and is ignored with a warning; failing on it would break environments that still set it.
+- **Fail closed at startup** (#2323), in both the worker and the API:
+  - an unknown name; `intercepta` until its adapter lands (#2364);
+  - a provider for the other chain kind (Crystal screens EVM, Elliptic Stellar; `profile_address` is per chain kind);
+  - one check `off` and the other on: the whitelist, voucher and feed gates are per chain, not per check, so a chain with one check off would block its LPs for good;
+  - `off` on an EVM chain: the EVM allow query, voucher gate and feed gate have no off variant (#2332).
+- **One place names vendors.** `Provider::aml`/`Provider::kyt` build the adapter with its settings (`CrystalSettings::from_env_for_chain`, `EllipticSettings::from_env`); the relayer jobs call `ChainScreening::providers` and never name a vendor. A new vendor is an adapter plus one `Provider` variant.
+- **Gates.** `ChainScreening::is_on` is the chain's KYT gate. The worker passes it to the Stellar whitelist SQL; the API keeps a `ScreeningConfig` (one entry per configured chain) and asks `gate(chain_id, kind)` for the Stellar voucher gate and the `/v1/requests` feed status. A chain missing from the map falls back to its kind's default (EVM on, Stellar off). EVM vouchers still pass `true` (#2332).
+
+## Screening record
+
+Every provider call the relayer makes writes one `screenings` row (migration `20261202000001_screenings.sql`), before the verdict is applied:
+
+| Column | Value |
+|--------|-------|
+| `check_kind` | `aml` (profile, withdrawal sender) or `kyt` (deposit) |
+| `provider` | `ScreeningProvider::name()` |
+| `chain_id`, `subject` | the chain; the screened address (AML) or the deposit's `tx_hash` (KYT) |
+| `outcome` | `clear`, `flagged` or `unavailable` |
+| `score`, `signals`, `raw_response` | from `Screening`; null when `unavailable` |
+| `error_class` | the relayer's `error_class` when `unavailable`; never the error text, which can carry request URLs |
+| `screened_at` | insert time |
+
+A transfer without a sender makes no call and writes no row. A failed insert is logged (`failed to write screening record`) and the verdict is still applied, so a record outage never changes gating. Retried `unavailable` rows write one record per attempt. The record is the audit trail and the input to the manual review path of #2323; nothing reads it yet.
 
 ## Behavior pinned
 
-No change in DB writes, statuses, verdicts, API responses or env vars. Pinned by `packages/shared/tests/kyt_characterization.rs`, `kyt_no_downgrade.rs`, `packages/worker/tests/kyt_relayer_characterization.rs`, `kyt_observability.rs` (all unedited by #2362) and the Postgres tier `packages/worker/tests/kyt_check_pg.rs`.
+#2362: no change in DB writes, statuses, verdicts, API responses or env vars. #2363 adds only the `screenings` rows and the new keys; with the default config statuses, verdicts, gates and API responses are unchanged. Pinned by `packages/shared/tests/kyt_characterization.rs`, `kyt_no_downgrade.rs`, `packages/worker/tests/kyt_relayer_characterization.rs`, `kyt_observability.rs` (all unedited by #2362) and the Postgres tier `packages/worker/tests/kyt_check_pg.rs`.

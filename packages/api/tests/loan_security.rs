@@ -79,7 +79,7 @@ fn make_test_state(security: HashMap<i64, String>) -> AppState {
         security_record_nft_addresses: HashMap::new(),
         plusd_addresses: HashMap::new(),
         security_marks: shared::security_marks::MarkSettings::default(),
-        elliptic_enabled: false,
+        screening: shared::screening::ScreeningConfig::default(),
         auth_user_repo: shared::auth_user_repo::AuthUserRepo::new(pool.clone()),
         submitted_loan_repo: shared::submitted_loan_repo::SubmittedLoanRepo::new(pool.clone()),
         loan_metadata_fetcher: std::sync::Arc::new(

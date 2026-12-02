@@ -777,10 +777,11 @@ Yield mint intents in the outbox carry the full `(YieldAttestation, bridgeSig, c
 `packages/worker/src/relayer/evm/` mirrors the Soroban relayer's chain-facing modules, one for
 one (`docs/exec-plans/active/evm-relayer-v5.md`). Each tick:
 
-- **Phases 0–2.** The KYC phases (profiles, Sumsub, Crystal) run unchanged. KYC and Crystal KYT
-  are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED` or `CRYSTAL_ENABLED`, the allow
-  query always requires Sumsub green plus a clear profile and deposit, and the relayer refuses to
-  run without `CRYSTAL_API_KEY`. Dev and e2e point `CRYSTAL_BASE_URL` at a stub.
+- **Phases 0–2.** The KYC phases (profiles, Sumsub, AML/KYT) run unchanged. KYC and EVM
+  screening are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED`, `CRYSTAL_ENABLED` is
+  ignored (a startup warning), the allow query always requires Sumsub green plus a clear profile
+  and deposit, and the relayer refuses to run without the settings of its configured provider
+  (`CRYSTAL_API_KEY` by default). Dev and e2e point `CRYSTAL_BASE_URL` at a stub.
 - **Phase 3 — whitelist.**
   - Signs `WhitelistRegistry.allow(addr)` until `JOB_RELAYER_EVM_BATCH_SIZE` allows (default 50)
     have succeeded; invalid, already-allowed and failed candidates do not count. The pass also
@@ -805,6 +806,29 @@ Required env:
 Optional env: `CHAIN_<id>_CRYSTAL_BLOCKCHAIN` — the Crystal blockchain name for that chain's
 transaction checks (e.g. `bsc`). Unset falls back to the global `CRYSTAL_BLOCKCHAIN`. Each EVM
 relayer screens only its own chain's `DepositRequested`/`WithdrawalRequested` rows (#2260).
+
+#### AML/KYT provider config
+
+The worker and the API read the same per-chain keys through `shared::screening` (#2363;
+[design](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#provider-registry)). The
+worker builds its adapters only from them; the API reads them for the voucher and `/v1/requests`
+KYT gates.
+
+| Variable | Values | Default |
+|----------|--------|---------|
+| `CHAIN_<id>_AML_PROVIDER` | `crystal` (EVM) · `elliptic` (Stellar) · `off` | EVM `crystal`; Stellar `off` |
+| `CHAIN_<id>_KYT_PROVIDER` | `crystal` (EVM) · `elliptic` (Stellar) · `off` | EVM `crystal`; Stellar `off` |
+
+Values are trimmed and case-insensitive; blank is unset. Startup fails (in both the worker and
+the API) on an unknown name, on `intercepta` until its adapter lands (#2364), on a provider of the
+other chain kind, when one check is `off` and the other is not, and on `off` for an EVM chain (the
+EVM gates have no off variant).
+
+Removed: `ELLIPTIC_ENABLED` and `CRYSTAL_ENABLED`. A set `ELLIPTIC_ENABLED` still maps to
+`elliptic` (truthy) or `off` on Stellar chains that set neither key, and logs a deprecation
+warning; `CRYSTAL_ENABLED` is ignored with a warning. Every provider call writes a row to
+`screenings` (migration `20261202000001_screenings.sql`: check kind, provider, chain, subject, outcome, score, signals, raw body, error class,
+time).
 
 **No Stellar yield-mint phase.** There is no Stellar yield-mint phase either: `minter.repay` mints
 interest and fees in the same call (`pipeline-stellar-contracts` #33), and the phase was removed

@@ -6,26 +6,23 @@
 //!     (Stellar-aware variant — preserves Strkey case).
 //!   - Phase 0b: seed `lp_profiles` with the linked Stellar settlement address of
 //!     every KYB `Passed` LP.
-//!   - Phase 2: Elliptic KYT/AML screening (address + deposit-tx, chain-scoped).
+//!   - Phase 2: AML/KYT screening (address + deposit-tx, chain-scoped), when configured.
 //!   - Phase 3: sync whitelist to on-chain `access_manager.set_authorized`.
 //!   - Phase 5: match indexed minter wire-ins to recorded bank deposits (#1416),
 //!     when the minter contract id is configured.
 //!
 //! Sumsub (Phase 1) is a no-op everywhere — Sumsub statuses are populated by
-//! the API's webhook handler. Crystal (Phase 2) is skipped because Crystal does
-//! not support Stellar today; Elliptic is used instead when `ELLIPTIC_ENABLED=true`.
+//! the API's webhook handler. Phase 2 providers come from `shared::screening`.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context, Result};
-use shared::elliptic::client::EllipticClient;
-use shared::elliptic::config::EllipticSettings;
+use anyhow::Result;
 use shared::kyc_repo::KycRepo;
 use shared::lp_bank_deposit_repo::LpBankDepositRepo;
 
 use crate::relayer::config::StellarRelayerSettings;
-use crate::relayer::elliptic_check::phase_check_elliptic;
+use crate::relayer::kyt_check::phase_check_kyt;
 use crate::relayer::stellar::whitelist::{phase_sync_whitelist_stellar, StellarWhitelister};
 use crate::relayer::wire_in_match::phase_match_wire_ins;
 
@@ -50,14 +47,14 @@ pub(crate) async fn run_stellar_relayer_inner(
         signer = %whitelister.signer_pubkey,
         access_manager = %settings.access_manager_id,
         plusd_sac = %settings.plusd_sac_id,
-        elliptic_enabled = settings.elliptic_enabled,
+        screening = ?settings.screening,
         "stellar relayer job running"
     );
 
-    if !settings.elliptic_enabled {
+    if !settings.screening.is_on() {
         tracing::warn!(
             chain_id = settings.chain_id,
-            "ELLIPTIC_ENABLED is off while Stellar is configured: linked settlement addresses of KYB LPs on Stellar are not screened (TD-184)"
+            "AML/KYT screening is off on this Stellar chain: linked settlement addresses of KYB LPs on Stellar are not screened (TD-184)"
         );
     }
 
@@ -86,13 +83,7 @@ pub(crate) async fn run_stellar_relayer_inner(
         None
     };
 
-    let elliptic_client = if settings.elliptic_enabled {
-        let s = EllipticSettings::from_env()
-            .context("ELLIPTIC_ENABLED=true but Elliptic settings are missing")?;
-        Some(EllipticClient::new(s))
-    } else {
-        None
-    };
+    let screening = settings.screening.providers(settings.chain_id)?;
 
     let chain_id = settings.chain_id;
 
@@ -132,10 +123,11 @@ pub(crate) async fn run_stellar_relayer_inner(
             _ => {}
         }
 
-        // Phase 2: Elliptic KYT/AML screening (chain-scoped).
-        if let Some(ref elliptic) = elliptic_client {
-            phase_check_elliptic(
-                elliptic,
+        // Phase 2: AML/KYT screening (chain-scoped).
+        if let Some((aml, kyt)) = screening.as_ref() {
+            phase_check_kyt(
+                aml.as_ref(),
+                kyt.as_ref(),
                 &kyc_repo,
                 chain_id,
                 settings.kyt_backlog_warn_secs,
@@ -148,7 +140,7 @@ pub(crate) async fn run_stellar_relayer_inner(
             &whitelister,
             &kyc_repo,
             chain_id,
-            settings.elliptic_enabled,
+            settings.screening.is_on(),
             settings.batch_size,
         )
         .await;

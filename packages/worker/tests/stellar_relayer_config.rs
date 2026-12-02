@@ -75,7 +75,7 @@ fn stellar_relayer_settings_happy_path() {
     assert_eq!(s.rpc_url, "https://soroban-testnet.stellar.org");
     assert_eq!(s.network_passphrase, "Test SDF Network ; September 2015");
     assert!(
-        !s.elliptic_enabled,
+        !s.screening.is_on(),
         "Elliptic must be disabled by default on Stellar (ELLIPTIC_ENABLED not set)"
     );
     clear_chain_env(id);
@@ -109,7 +109,7 @@ fn stellar_elliptic_enabled_when_env_set() {
     }
     let s = StellarRelayerSettings::from_chain_env(id).expect("parses");
     assert!(
-        s.elliptic_enabled,
+        s.screening.is_on(),
         "Elliptic must be enabled when ELLIPTIC_ENABLED=true"
     );
     clear_chain_env(id);
@@ -148,14 +148,17 @@ fn stellar_elliptic_enabled_lenient_parse() {
     for truthy in ["1", "TRUE", "yes"] {
         unsafe { std::env::set_var("ELLIPTIC_ENABLED", truthy) };
         let s = StellarRelayerSettings::from_chain_env(id).expect("parses");
-        assert!(s.elliptic_enabled, "ELLIPTIC_ENABLED={truthy} must enable");
+        assert!(s.screening.is_on(), "ELLIPTIC_ENABLED={truthy} must enable");
     }
 
     // Non-truthy values disable (no startup error, unlike strict bool parsing).
     for falsy in ["0", "no", "false"] {
         unsafe { std::env::set_var("ELLIPTIC_ENABLED", falsy) };
         let s = StellarRelayerSettings::from_chain_env(id).expect("parses");
-        assert!(!s.elliptic_enabled, "ELLIPTIC_ENABLED={falsy} must disable");
+        assert!(
+            !s.screening.is_on(),
+            "ELLIPTIC_ENABLED={falsy} must disable"
+        );
     }
 
     clear_chain_env(id);

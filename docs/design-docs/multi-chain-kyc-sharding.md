@@ -95,11 +95,11 @@ EVM wallets are lowercased (existing behaviour). Stellar Strkey `G…` addresses
 
 ### Crystal KYT for Stellar
 
-Crystal does not provide KYT for Stellar addresses in the current integration; Stellar KYT is Elliptic, gated by `elliptic_enabled`. A dedicated Issue can wire Crystal Stellar support when Crystal adds Stellar coverage.
+Crystal does not provide KYT for Stellar addresses in the current integration; Stellar AML/KYT is Elliptic when the chain's `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` turn it on (default off, [provider registry](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#provider-registry)), and the registry refuses Crystal on a Stellar chain. A dedicated Issue can wire Crystal Stellar support when Crystal adds Stellar coverage.
 
 ### `/v1/requests` status per chain kind
 
-The feed gates each row on its own chain kind, matching the voucher endpoints: EVM rows are always gated (Crystal KYT is always on, #2322), Stellar rows follow `elliptic_enabled`. Rows from a `chain_id` absent from `CHAINS` are treated as EVM (the `parse_chain_type` default). Mapping for unclaimed Deposit/Withdraw rows (claimed and Stake/Unstake rows are always `Completed`):
+The feed gates each row on its own chain kind, matching the voucher endpoints: EVM rows are always gated (EVM screening is always on, #2322), Stellar rows follow their chain's screening config (`ScreeningConfig::gate`). Rows from a `chain_id` absent from `CHAINS` are treated as EVM (the `parse_chain_type` default). Mapping for unclaimed Deposit/Withdraw rows (claimed and Stake/Unstake rows are always `Completed`):
 
 | Gate for the row's kind | `kyt_status` | `on_chain_allowed` | Status |
 |---|---|---|---|
@@ -156,7 +156,7 @@ Phase 3 calls the SAC's `authorized(holder) -> bool` view via `simulateTransacti
 
 ### KYC and KYT switches
 
-KYC (Sumsub) and EVM KYT (Crystal) are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED` or `CRYSTAL_ENABLED`, and tests and dev use stubs instead of switching the checks off. Sumsub identity is wallet-scoped, so EVM-side reviews propagate to Stellar `lp_profiles` rows via the existing webhook handler. Crystal never runs on Stellar chains. Stellar KYT (Elliptic) keeps `ELLIPTIC_ENABLED` (default off) until #2261 is fixed, because switching it on starts on-chain revocations of KYT-failed Stellar profiles.
+KYC (Sumsub) and EVM KYT (Crystal) are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED` or `CRYSTAL_ENABLED`, and tests and dev use stubs instead of switching the checks off. Sumsub identity is wallet-scoped, so EVM-side reviews propagate to Stellar `lp_profiles` rows via the existing webhook handler. Crystal never runs on Stellar chains, and EVM screening cannot be set `off`. Stellar AML/KYT (Elliptic) stays switchable per chain through `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` (default `off`, #2363; these replace `ELLIPTIC_ENABLED`) until #2261 is fixed, because switching it on starts on-chain revocations of KYT-failed Stellar profiles.
 
 ## KYT no-downgrade rule
 

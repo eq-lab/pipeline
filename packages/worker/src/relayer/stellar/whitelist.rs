@@ -268,12 +268,12 @@ trait WhitelistStore: DisallowStore {
     async fn fetch_profiles_to_allow_stellar(
         &self,
         chain_id: i64,
-        elliptic_enabled: bool,
+        kyt_gate: bool,
     ) -> Result<Vec<WhitelistCandidate>>;
     async fn fetch_profiles_to_disallow_stellar(
         &self,
         chain_id: i64,
-        elliptic_enabled: bool,
+        kyt_gate: bool,
     ) -> Result<Vec<WhitelistCandidate>>;
     async fn set_on_chain_allowed(&self, chain_id: i64, wallet_address: &str) -> Result<()>;
 }
@@ -283,16 +283,16 @@ impl WhitelistStore for KycRepo {
     async fn fetch_profiles_to_allow_stellar(
         &self,
         chain_id: i64,
-        elliptic_enabled: bool,
+        kyt_gate: bool,
     ) -> Result<Vec<WhitelistCandidate>> {
-        KycRepo::fetch_profiles_to_allow_stellar(self, chain_id, elliptic_enabled).await
+        KycRepo::fetch_profiles_to_allow_stellar(self, chain_id, kyt_gate).await
     }
     async fn fetch_profiles_to_disallow_stellar(
         &self,
         chain_id: i64,
-        elliptic_enabled: bool,
+        kyt_gate: bool,
     ) -> Result<Vec<WhitelistCandidate>> {
-        KycRepo::fetch_profiles_to_disallow_stellar(self, chain_id, elliptic_enabled).await
+        KycRepo::fetch_profiles_to_disallow_stellar(self, chain_id, kyt_gate).await
     }
     async fn set_on_chain_allowed(&self, chain_id: i64, wallet_address: &str) -> Result<()> {
         KycRepo::set_on_chain_allowed(self, chain_id, wallet_address).await
@@ -305,36 +305,29 @@ impl WhitelistStore for KycRepo {
 /// on-chain authorization, and submits `access_manager.execute(set_authorized(addr, true))`
 /// for each candidate. On a confirmed tx, flips `lp_profiles.on_chain_allowed = TRUE`.
 ///
-/// When `elliptic_enabled` is true, only KYT-clear profiles (kyt_status = 1) are allowed,
+/// When `kyt_gate` is true, only KYT-clear profiles (kyt_status = 1) are allowed,
 /// and profiles with kyt_status = 2 (failed) are deauthorized on-chain, as are relinked-away
 /// settlement addresses (`crate::relayer::revoke`).
 pub async fn phase_sync_whitelist_stellar(
     whitelister: &StellarWhitelister,
     kyc_repo: &KycRepo,
     chain_id: i64,
-    elliptic_enabled: bool,
+    kyt_gate: bool,
     batch_size: usize,
 ) {
-    sync_whitelist(
-        whitelister,
-        kyc_repo,
-        chain_id,
-        elliptic_enabled,
-        batch_size,
-    )
-    .await;
+    sync_whitelist(whitelister, kyc_repo, chain_id, kyt_gate, batch_size).await;
 }
 
 async fn sync_whitelist(
     whitelister: &StellarWhitelister,
     kyc_repo: &dyn WhitelistStore,
     chain_id: i64,
-    elliptic_enabled: bool,
+    kyt_gate: bool,
     batch_size: usize,
 ) {
     // An allow-fetch error counts as zero candidates, so the disallow pass still runs (#2275).
     let candidates = match kyc_repo
-        .fetch_profiles_to_allow_stellar(chain_id, elliptic_enabled)
+        .fetch_profiles_to_allow_stellar(chain_id, kyt_gate)
         .await
     {
         Ok(c) => c,
@@ -349,7 +342,7 @@ async fn sync_whitelist(
         process_allows(whitelister, kyc_repo, chain_id, candidates, batch_size),
         async {
             let to_disallow = kyc_repo
-                .fetch_profiles_to_disallow_stellar(chain_id, elliptic_enabled)
+                .fetch_profiles_to_disallow_stellar(chain_id, kyt_gate)
                 .await;
             process_disallows(
                 whitelister,
@@ -535,7 +528,7 @@ mod tests {
         async fn fetch_profiles_to_allow_stellar(
             &self,
             _chain_id: i64,
-            _elliptic_enabled: bool,
+            _kyt_gate: bool,
         ) -> Result<Vec<WhitelistCandidate>> {
             if self.allow_fetch_fails {
                 anyhow::bail!("allow query failed");
@@ -545,7 +538,7 @@ mod tests {
         async fn fetch_profiles_to_disallow_stellar(
             &self,
             chain_id: i64,
-            _elliptic_enabled: bool,
+            _kyt_gate: bool,
         ) -> Result<Vec<WhitelistCandidate>> {
             self.disallow_fetches.lock().unwrap().push(chain_id);
             Ok(vec![WhitelistCandidate {
