@@ -1,0 +1,11 @@
+{
+  "toxicScore": 0.2,
+  "traits": [
+    {
+      "risk": 0.2,
+      "name": "non_kyc_transfers",
+      "txsCount": 74,
+      "description": "Engaging with crypto exchanges that lack KYC verification, exposing transactions to unverified counterparties."
+    }
+  ]
+}

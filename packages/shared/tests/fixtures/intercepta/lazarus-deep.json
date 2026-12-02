@@ -1,0 +1,32 @@
+{
+  "toxicScore": 100,
+  "traits": [
+    {
+      "risk": 100,
+      "name": "known_scammer",
+      "description": "The address has a confirmed history of malicious activity, including scams, phishing, or other harmful behavior."
+    },
+    {
+      "risk": 100,
+      "name": "sanction_address",
+      "description": "The address is officially listed as sanctioned and poses significant legal and financial risks."
+    },
+    {
+      "risk": 100,
+      "name": "blacklist",
+      "description": "The address appears on external or internal blacklist sources due to prior involvement in high‑risk or malicious activity."
+    },
+    {
+      "risk": 85,
+      "name": "sanction_address_communication",
+      "txsCount": 16,
+      "description": "The address has interacted with sanctioned entities, which may expose users to compliance or regulatory risks."
+    },
+    {
+      "risk": 0.53,
+      "name": "fake_phishing_transfer",
+      "txsCount": 19,
+      "description": "The address appears in transaction histories involving transfers linked to scam activity or phishing‑related operations."
+    }
+  ]
+}
