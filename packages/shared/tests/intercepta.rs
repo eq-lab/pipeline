@@ -322,5 +322,8 @@ fn config_defaults_and_startup_failures() {
     assert!(with("INTERCEPTA_HARD_FAIL_TRAITS", "sanction_address,sanctions").is_err());
     assert!(with("INTERCEPTA_SCORE_THRESHOLD", "high").is_err());
     assert!(with("INTERCEPTA_REQUESTS_PER_MINUTE", "0").is_err());
+    assert!(with("INTERCEPTA_REQUESTS_PER_MINUTE", "1e-300").is_err());
+    assert!(with("INTERCEPTA_CACHE_SECS", "1e30").is_err());
+    assert!(with("INTERCEPTA_TIMEOUT_SECS", "-1").is_err());
     assert!(InterceptaSettings::parse(|_| None).is_err());
 }

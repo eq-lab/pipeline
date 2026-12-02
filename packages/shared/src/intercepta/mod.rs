@@ -79,6 +79,9 @@ impl InterceptaSettings {
                 KNOWN_TRAITS.join(", ")
             );
         }
+        let secs = |key: &str, v: f64| {
+            Duration::try_from_secs_f64(v).with_context(|| format!("{key} is out of range"))
+        };
         let rate = num("INTERCEPTA_REQUESTS_PER_MINUTE", 30.0)?;
         if rate == 0.0 {
             bail!("INTERCEPTA_REQUESTS_PER_MINUTE must be above 0");
@@ -91,9 +94,15 @@ impl InterceptaSettings {
             threshold: num("INTERCEPTA_SCORE_THRESHOLD", 70.0)?,
             deep_scan_score: num("INTERCEPTA_DEEP_SCAN_SCORE", 30.0)?,
             hard_fail_traits,
-            timeout: Duration::from_secs_f64(num("INTERCEPTA_TIMEOUT_SECS", 60.0)?),
-            min_interval: Duration::from_secs_f64(60.0 / rate),
-            cache_ttl: Duration::from_secs_f64(num("INTERCEPTA_CACHE_SECS", 300.0)?),
+            timeout: secs(
+                "INTERCEPTA_TIMEOUT_SECS",
+                num("INTERCEPTA_TIMEOUT_SECS", 60.0)?,
+            )?,
+            min_interval: secs("INTERCEPTA_REQUESTS_PER_MINUTE", 60.0 / rate)?,
+            cache_ttl: secs(
+                "INTERCEPTA_CACHE_SECS",
+                num("INTERCEPTA_CACHE_SECS", 300.0)?,
+            )?,
             retries_429: 3,
             backoff_429: Duration::from_secs(15),
         })
