@@ -372,7 +372,11 @@ pub struct ScreeningRecord<'a> {
 
 pub const INSERT_SCREENING_SQL: &str = "INSERT INTO screenings
              (check_kind, provider, chain_id, subject, outcome, score, signals, raw_response, error_class)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)";
+             SELECT $1::text, $2::text, $3::bigint, $4::text, $5::text, $6::real, $7::jsonb, $8::text, $9::text
+             WHERE $5 <> 'unavailable' OR COALESCE((
+                 SELECT outcome FROM screenings
+                 WHERE chain_id = $3 AND subject = $4 AND check_kind = $1 AND provider = $2
+                 ORDER BY id DESC LIMIT 1), '') <> 'unavailable'";
 
 pub const EVM_ALLOW_CANDIDATES_SQL: &str = "SELECT p.wallet_address FROM lp_profiles p
              WHERE p.chain_id = $1

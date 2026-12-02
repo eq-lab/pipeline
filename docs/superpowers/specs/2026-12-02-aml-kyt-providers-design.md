@@ -98,7 +98,7 @@ Every provider call the relayer makes writes one `screenings` row (migration `20
 | `error_class` | the relayer's `error_class` when `unavailable`; never the error text, which can carry request URLs |
 | `screened_at` | insert time |
 
-A transfer without a sender makes no call and writes no row. A failed insert is logged (`failed to write screening record`) and the verdict is still applied, so a record outage never changes gating. Retried `unavailable` rows write one record per attempt. The record is the audit trail and the input to the manual review path of #2323; nothing reads it yet.
+A transfer without a sender makes no call and writes no row. A failed insert is logged (`failed to write screening record`) and the verdict is still applied, so a record outage never changes gating. An `unavailable` outcome is not written again while the subject's latest row for that check and provider is already `unavailable`, so an outage adds one row per subject, not one per tick (#2382). The record is the audit trail and the input to the manual review path of #2323; nothing reads it yet.
 
 ## Behavior pinned
 
