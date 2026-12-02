@@ -35,8 +35,8 @@ line, whichever section it lands in.
 - **Date:** 2026-12-01
 - **Location:** `shared::screening` (Stellar default `off`), `stellar_allow_candidates_sql` / `stellar_disallow_candidates_sql`, the API's Stellar voucher gate — Issues #2322, #2363.
 - **Gap:** #2322 made Sumsub and Crystal always on, but Stellar screening still defaults to `off` (`CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER`, which replaced `ELLIPTIC_ENABLED` in #2363), with its on/off SQL variants and the startup warning from #2263. Turning it on starts on-chain revocations, and #2261 (Elliptic may screen the wrong address) is still open.
-- **Impact:** Stellar LPs reach the whitelist without KYT unless an environment sets the Stellar chain's providers to `elliptic` (or the deprecated `ELLIPTIC_ENABLED=true`).
-- **Suggested fix:** after #2261, check the expected number of revocations per environment, then make `elliptic` the Stellar default, drop the `ELLIPTIC_ENABLED` mapping, and add an Elliptic stub to the e2e fakes.
+- **Impact:** Stellar LPs reach the whitelist without AML/KYT unless an environment sets the Stellar chain's providers to `intercepta` (AML) and `elliptic` (KYT). `ELLIPTIC_ENABLED` no longer switches anything on (#2368 dropped its mapping; it is ignored with a warning).
+- **Suggested fix:** after #2261, check the expected number of revocations per environment, then make `intercepta`/`elliptic` the Stellar default.
 
 ### TD-200: MCP audit counts 0 result bytes for streamed (SSE) responses
 
