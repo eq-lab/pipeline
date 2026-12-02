@@ -5,8 +5,9 @@ import evmAml from "./evm-aml";
 import evmLoan from "./evm-loan";
 import evmLp from "./evm-lp";
 import evmRisk from "./evm-risk";
+import stellarAml from "./stellar-aml";
 import stellarLoan from "./stellar-loan";
 import stellarLp from "./stellar-lp";
 import stellarRisk from "./stellar-risk";
 
-export const journeys: Journey[] = [stellarLp, stellarLoan, stellarRisk, evmLp, evmLoan, evmRisk, evmAml];
+export const journeys: Journey[] = [stellarLp, stellarLoan, stellarRisk, stellarAml, evmLp, evmLoan, evmRisk, evmAml];

@@ -83,7 +83,9 @@ pub(crate) async fn run_stellar_relayer_inner(
         None
     };
 
-    let screening = settings.screening.providers(settings.chain_id)?;
+    let screening = settings
+        .screening
+        .providers(settings.chain_id, shared::chains::ChainKind::Stellar)?;
 
     let chain_id = settings.chain_id;
 
