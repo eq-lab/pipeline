@@ -28,10 +28,10 @@ Both extend `ScreeningProvider` (`name()`, `profile_address(sender)`): the relay
 
 ## Adapters
 
-Provider-specific rules stay inside each adapter; `EllipticClient` implements `AmlProvider` and `KytProvider`, `CrystalClient` only `KytProvider` (its address check was removed in #2367), `InterceptaClient` only `AmlProvider`:
+Provider-specific rules stay inside each adapter; `CrystalClient` (its address check was removed in #2367) and `EllipticClient` (since #2368) implement only `KytProvider`, `InterceptaClient` only `AmlProvider`:
 
 - **Crystal** (`shared/src/crystal/client.rs`): deposit check via `type: "deposit"` with unidirectional tx signals (`is_risky_tx`); hard-fail signals and the strict `>` threshold from `CrystalSettings`; "no data = clear" with score 0 and null signals; profile address lowercased (EVM).
-- **Elliptic** (`shared/src/elliptic/client.rs`): address check via wallet exposure, deposit check via source-of-funds analysis with the sender as output address and customer reference; flagged on `score >= threshold` or non-empty `triggered_rules`; null score is 0; Strkey case preserved.
+- **Elliptic** (`shared/src/elliptic/client.rs`): deposit check via source-of-funds analysis (its wallet-exposure address check was removed in #2368) with the sender as output address and customer reference; flagged on `score >= threshold` or non-empty `triggered_rules`; null score is 0; Strkey case preserved.
 
 ## Relayer
 
@@ -43,7 +43,7 @@ Provider-specific rules stay inside each adapter; `EllipticClient` implements `A
 4. **KYT, deposits:** `DepositRequested` → `deposit_verdict` → tx fields of the log row.
 5. Backlog report.
 
-A flagged transfer marks the sender's profile (`set_profile_kyt_failed`, keyed by `profile_address`) in either step; the no-downgrade rule, whitelist gates and on-chain revocation read the same columns as before. A transfer without a sender errors before any provider call. `phase_check_kyt` takes the adapters as trait objects from the registry. `relayer::crystal_check` and `relayer::elliptic_check` are only aliases of `kyt_check`, kept so the #2256 characterization tests run unedited.
+A flagged transfer marks the sender's profile (`set_profile_kyt_failed`, keyed by `profile_address`) in either step; the no-downgrade rule, whitelist gates and on-chain revocation read the same columns as before. A transfer without a sender errors before any provider call. `phase_check_kyt` takes the adapters as trait objects from the registry. `relayer::crystal_check` is only an alias of `kyt_check`, kept so the #2256 characterization tests run unedited (the `elliptic_check` alias went with Elliptic address screening in #2368).
 
 ## Provider registry
 
@@ -51,15 +51,15 @@ A flagged transfer marks the sender's profile (`set_profile_kyt_failed`, keyed b
 
 | Key | Values | Default |
 |-----|--------|---------|
-| `CHAIN_<id>_AML_PROVIDER` | `elliptic` · `intercepta` · `off` | EVM `intercepta`, Stellar `off` |
+| `CHAIN_<id>_AML_PROVIDER` | `intercepta` · `off` | EVM `intercepta`, Stellar `off` |
 | `CHAIN_<id>_KYT_PROVIDER` | `crystal` · `elliptic` · `intercepta` · `off` | EVM `crystal`, Stellar `off` |
 
 The names follow the existing per-chain keys (`CHAIN_<id>_CRYSTAL_BLOCKCHAIN`). Values are trimmed and lowercased; blank is unset.
 
 - **Defaults.** EVM screens AML with Intercepta and KYT with Crystal (#2367; before it both were Crystal, reproducing the behavior before #2363); Stellar off, because `ELLIPTIC_ENABLED` defaulted to `false` and Stellar KYT stays switchable until #2261. The issue's "Elliptic for Stellar" is the provider a Stellar chain gets when switched on, not the default: an `elliptic` default would start Stellar revocations in every environment that never set the flag.
-- **Removed flags.** `ELLIPTIC_ENABLED` maps to the equivalent config with a startup warning: on a Stellar chain that sets neither key, truthy (`1`/`true`/`yes`) means `elliptic` for both checks, anything else `off`. An explicit key wins. `CRYSTAL_ENABLED` has had no effect since #2322 and is ignored with a warning; failing on it would break environments that still set it.
+- **Removed flags.** `ELLIPTIC_ENABLED` no longer maps to anything since #2368 (it used to map to `elliptic` for both checks, which Elliptic no longer offers for AML) and logs a startup warning. A truthy value (`1`/`true`/`yes`) on a Stellar chain that sets neither key fails startup, because ignoring it would silently turn that chain's screening off; with an explicit key, or falsy, it is ignored. `CRYSTAL_ENABLED` has had no effect since #2322 and is ignored with a warning; failing on it would break environments that still set it.
 - **Fail closed at startup** (#2323), in both the worker and the API:
-  - an unknown name; `crystal` as AML (it screens transactions only);
+  - an unknown name; `crystal` as AML (it screens transactions only, #2367); `elliptic` as AML (it screens transactions only, #2368);
   - a provider for a chain kind it does not screen (Crystal screens EVM, Elliptic Stellar, Intercepta both, for AML (#2366) and KYT (#2373); `profile_address` is per chain kind);
   - one check `off` and the other on: the whitelist, voucher and feed gates are per chain, not per check, so a chain with one check off would block its LPs for good;
   - `off` on an EVM chain: the EVM allow query, voucher gate and feed gate have no off variant (#2332).
@@ -72,7 +72,7 @@ The names follow the existing per-chain keys (`CHAIN_<id>_CRYSTAL_BLOCKCHAIN`). 
 
 **Stellar** (#2366). A Stellar chain switches its AML to it with `CHAIN_<id>_AML_PROVIDER=intercepta` and keeps `CHAIN_<id>_KYT_PROVIDER=elliptic` (KYT on Stellar stays Elliptic until #2375; AML and KYT are on or off together). The same Quick and Deep endpoints get the network as one query parameter, `INTERCEPTA_STELLAR_QUERY` (default `chainId=stellar`, the convention of the vendor's Screen Transaction method, confirmed 2026-12-02; `name=value`, anything else fails startup; blank is the default). Whether the address endpoints take exactly that parameter is checked in the manual real-key run (#2383): on 2026-12-02 they still answered 400 "The provided address/ENS is incorrect" to `G…` addresses with `chainId=stellar`, `chainId=110` and `network_id=110` while the vendor deploys Stellar address screening. Addresses are case-sensitive Strkeys: a `G…` account is sent as is, a muxed `M…` account as its `G…` account (also the profile a failed `M…` withdrawal sender marks); a `C…` contract, a lowercased Strkey or anything else is `Unavailable` with no call made, so a `C…` settlement address is never authorized while Stellar AML is on Intercepta (whether contracts are screened, blocked or exempt is a compliance decision, not made here). Linked Stellar settlement addresses are `lp_profiles` rows and get Deep Scan like any profile. The response shape is assumed to be the EVM one; the contract tests use `synthetic-stellar-*` fixtures in that shape until a real Stellar response is recorded. One client serves both kinds: the registry hands each chain job a clone for its kind, over the same queue and cache.
 
-**Scans.** `AmlProvider::profile_verdict` (default: `address_verdict`, so Elliptic is unchanged) is what the relayer calls for `lp_profiles`; Intercepta answers it with Deep Scan `GET /v2/extension/account/{address}/toxic-score`. Withdrawal senders get `address_verdict`: Quick Scan `GET …/quick-scan`, repeated as Deep Scan when the Quick result is clear and its `toxicScore >= INTERCEPTA_DEEP_SCAN_SCORE` (default 30). A Quick result that already fails is not repeated. The address is parsed for the chain's kind (an EVM address, or a Stellar account as above) before any call; anything else is `Unavailable` with no call made.
+**Scans.** `AmlProvider::profile_verdict` (default: `address_verdict`) is what the relayer calls for `lp_profiles`; Intercepta answers it with Deep Scan `GET /v2/extension/account/{address}/toxic-score`. Withdrawal senders get `address_verdict`: Quick Scan `GET …/quick-scan`, repeated as Deep Scan when the Quick result is clear and its `toxicScore >= INTERCEPTA_DEEP_SCAN_SCORE` (default 30). A Quick result that already fails is not repeated. The address is parsed for the chain's kind (an EVM address, or a Stellar account as above) before any call; anything else is `Unavailable` with no call made.
 
 **Verdict.** The response is `{"toxicScore": 0–100 (fractional), "traits": [{"name", "risk", "description", "txsCount"?}]}`. Flagged when `toxicScore >= INTERCEPTA_SCORE_THRESHOLD` (default 70, the vendor's "block" band; `>=` per #2323) or any trait name is in `INTERCEPTA_HARD_FAIL_TRAITS` (default `sanction_address`, `known_scammer`, `blacklist`), whatever its risk. Otherwise clear: background traits such as `non_kyc_transfers` (an ordinary wallet's Deep Scan scores 0.2) only count through the score, and the empty result `{"toxicScore":0,"traits":[]}` of a fresh address is clear (#2323 decision 5). A blank `INTERCEPTA_HARD_FAIL_TRAITS` is the default list (a blank value never switches the hard-fail off); a value with no names, or a configured trait name the adapter does not know, fails startup; the known names are those seen in the trial responses (`known_scammer`, `sanction_address`, `blacklist`, `sanction_address_communication`, `fake_phishing_transfer`, `non_kyc_transfers`) until the vendor publishes its list. `Screening.score` is `toxicScore`, `signals` is `{"scan": "quick"|"deep", "traits": [...]}`, `raw` the body as received. A body without `toxicScore` or `traits`, or a trait without a name, is `Unavailable`.
 

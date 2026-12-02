@@ -95,7 +95,7 @@ EVM wallets are lowercased (existing behaviour). Stellar Strkey `G…` addresses
 
 ### Crystal KYT for Stellar
 
-Crystal does not provide KYT for Stellar addresses in the current integration; Stellar AML/KYT is Elliptic when the chain's `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` turn it on (default off, [provider registry](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#provider-registry)), and the registry refuses Crystal on a Stellar chain. A dedicated Issue can wire Crystal Stellar support when Crystal adds Stellar coverage.
+Crystal does not provide KYT for Stellar addresses in the current integration; when the chain's `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` turn screening on, Stellar AML runs on Intercepta and KYT on Elliptic (Elliptic is KYT-only since #2368; default off, [provider registry](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#provider-registry)), and the registry refuses Crystal on a Stellar chain. A dedicated Issue can wire Crystal Stellar support when Crystal adds Stellar coverage.
 
 ### `/v1/requests` status per chain kind
 
@@ -128,7 +128,7 @@ There is no operation struct or salt: an immediate caller executes directly. See
 
 ### Linked settlement addresses (Issue #1889)
 
-A wire-only lender never emits `DepositRequested`, so Phase 0 alone never creates its `lp_profiles` row and the address is never PLUSD-authorised; `record_wire_in` then traps. Phase 0b (`populate_profiles_from_linked_settlement_addresses_stellar`) seeds an `lp_profiles` row, on every Stellar relayer chain, for the `lps.stellar_address` of every LP with `kyb_status = 'Passed'` whose `address_linked_at` is non-null, the same "linked" condition under which the Trustee mints to the address (legacy addresses with `stellar_signer_address IS NULL` included). The existing Elliptic address screen then screens the row like any other.
+A wire-only lender never emits `DepositRequested`, so Phase 0 alone never creates its `lp_profiles` row and the address is never PLUSD-authorised; `record_wire_in` then traps. Phase 0b (`populate_profiles_from_linked_settlement_addresses_stellar`) seeds an `lp_profiles` row, on every Stellar relayer chain, for the `lps.stellar_address` of every LP with `kyb_status = 'Passed'` whose `address_linked_at` is non-null, the same "linked" condition under which the Trustee mints to the address (legacy addresses with `stellar_signer_address IS NULL` included). The chain's AML address screen (Intercepta since #2366) then screens the row like any other.
 
 The candidate rule (`stellar_allow_candidates_sql`) admits a profile through either branch:
 
@@ -137,7 +137,7 @@ The candidate rule (`stellar_allow_candidates_sql`) admits a profile through eit
 
 Because the API's Stellar voucher gate reads only `lp_profiles.on_chain_allowed`, a linked address authorised through this branch also passes the deposit and withdrawal voucher check without wallet Sumsub; see [lp-onboarding.md](../product-specs/lp-onboarding.md) and open decision [#1890](https://github.com/eq-lab/pipeline/issues/1890).
 
-When Elliptic is enabled, `p.kyt_status = 1` applies to both branches. The whitelister accepts `G…` accounts and `C…` contracts as holders (`holder_scval`); the SAC creates the balance entry for a `C…` on `set_authorized`. Whether Elliptic screens a contract address is unverified; if it errors the profile never reaches `kyt_status = 1`, so it is never authorised while Elliptic is on (fails closed).
+When Elliptic is enabled, `p.kyt_status = 1` applies to both branches. The whitelister accepts `G…` accounts and `C…` contracts as holders (`holder_scval`); the SAC creates the balance entry for a `C…` on `set_authorized`. Intercepta, the Stellar AML provider, answers a `C…` contract as `Unavailable` with no call made (#2366), so the profile never reaches `kyt_status = 1` and is never authorised while screening is on (fails closed).
 
 ### Idempotency
 
@@ -156,7 +156,7 @@ Phase 3 calls the SAC's `authorized(holder) -> bool` view via `simulateTransacti
 
 ### KYC and KYT switches
 
-KYC (Sumsub) and EVM KYT (Crystal) are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED` or `CRYSTAL_ENABLED`, and tests and dev use stubs instead of switching the checks off. Sumsub identity is wallet-scoped, so EVM-side reviews propagate to Stellar `lp_profiles` rows via the existing webhook handler. Crystal never runs on Stellar chains, and EVM screening cannot be set `off`. Stellar AML/KYT (Elliptic) stays switchable per chain through `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` (default `off`, #2363; these replace `ELLIPTIC_ENABLED`) until #2261 is fixed, because switching it on starts on-chain revocations of KYT-failed Stellar profiles.
+KYC (Sumsub) and EVM KYT (Crystal) are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED` or `CRYSTAL_ENABLED`, and tests and dev use stubs instead of switching the checks off. Sumsub identity is wallet-scoped, so EVM-side reviews propagate to Stellar `lp_profiles` rows via the existing webhook handler. Crystal never runs on Stellar chains, and EVM screening cannot be set `off`. Stellar AML (Intercepta) and KYT (Elliptic) stay switchable per chain through `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` (default `off`, #2363; these replace `ELLIPTIC_ENABLED`, which since #2368 fails startup when truthy on a Stellar chain without those keys and is otherwise ignored) until #2261 is fixed, because switching it on starts on-chain revocations of KYT-failed Stellar profiles.
 
 ## KYT no-downgrade rule
 
