@@ -277,6 +277,13 @@ mod tests {
                 ],
             ),
             (
+                stellar,
+                vec![
+                    ("CHAIN_7_AML_PROVIDER", "elliptic"),
+                    ("CHAIN_7_KYT_PROVIDER", "elliptic"),
+                ],
+            ),
+            (
                 ChainKind::Evm,
                 vec![
                     ("CHAIN_7_AML_PROVIDER", "off"),
