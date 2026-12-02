@@ -119,6 +119,14 @@ describe("generated env", () => {
       assert.deepEqual(guard({ env, generated: env, postgresPort: PORTS.postgres }), []);
     }
   });
+
+  // Without INTERCEPTA_BASE_URL the adapter falls back to the real vendor URL, and the guard only checks URLs that are present.
+  it("points Intercepta at the local stand-in with a dummy key", () => {
+    assert.match(generated.INTERCEPTA_BASE_URL ?? "", /^http:\/\/localhost:\d+\/intercepta$/);
+    assert.ok(generated.INTERCEPTA_API_KEY);
+    assert.equal(generated.CHAIN_31337_AML_PROVIDER, "intercepta");
+    assert.equal(generated.CHAIN_31337_KYT_PROVIDER, "crystal");
+  });
 });
 
 describe("pipeline-contracts anvil values", () => {
