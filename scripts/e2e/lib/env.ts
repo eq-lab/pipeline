@@ -81,7 +81,6 @@ export function generateEnv({ ports: p, jwt, stellar, evm }: EnvInput): Record<s
     CRYSTAL_API_KEY: "e2e-crystal-key",
     CRYSTAL_BASE_URL: `${fakes}/crystal`,
     CRYSTAL_BLOCKCHAIN: "eth",
-    ELLIPTIC_ENABLED: "false",
     ELLIPTIC_BASE_URL: `${fakes}/elliptic`,
     SUMSUB_APP_TOKEN: "e2e-app-token",
     SUMSUB_SECRET_KEY: "e2e-secret-key",
@@ -139,6 +138,8 @@ function stellarEnv(p: Ports, { addresses: a, accounts: k, startLedger }: Stella
   return {
     JOB_INDEXER_STELLAR_ASSET_ID: a.usdc,
     [`CHAIN_${ID}_TYPE`]: "stellar",
+    [`CHAIN_${ID}_AML_PROVIDER`]: "off",
+    [`CHAIN_${ID}_KYT_PROVIDER`]: "off",
     [`${S}_RPC_URL`]: rpc,
     [`${S}_NETWORK_PASSPHRASE`]: STANDALONE_PASSPHRASE,
     [`${S}_START_BLOCK`]: String(startLedger),

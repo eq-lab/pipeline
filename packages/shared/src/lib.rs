@@ -53,6 +53,7 @@ pub mod pocket;
 pub mod pocket_repo;
 pub mod position_repo;
 pub mod price_provider;
+pub mod screening;
 pub mod security_marks;
 pub mod security_registry;
 pub mod security_registry_repo;

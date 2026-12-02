@@ -481,10 +481,13 @@ async fn deposit_voucher_stellar(
         }
     };
 
-    // Elliptic KYT: when enabled, the deposit must have passed screening
-    // (kyt_status = 1), mirroring the EVM Crystal gate. When Elliptic is disabled,
+    // When the chain screens, the deposit must have passed screening
+    // (kyt_status = 1), mirroring the EVM gate. When screening is off,
     // Stellar deposit rows have kyt_status = NULL, so this check is skipped.
-    if kyt_blocks_voucher(state.elliptic_enabled, req.kyt_status) {
+    if kyt_blocks_voucher(
+        state.screening.gate(chain_id, ChainKind::Stellar),
+        req.kyt_status,
+    ) {
         return (
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({"error": "KYT screening not passed"})),
@@ -565,10 +568,13 @@ async fn withdrawal_voucher_stellar(
         }
     };
 
-    // Elliptic KYT: when enabled, the withdrawal address must have passed
-    // screening (kyt_status = 1), mirroring the EVM Crystal gate. When Elliptic is
-    // disabled, Stellar withdrawal rows have kyt_status = NULL, so this is skipped.
-    if kyt_blocks_voucher(state.elliptic_enabled, req.kyt_status) {
+    // When the chain screens, the withdrawal address must have passed
+    // screening (kyt_status = 1), mirroring the EVM gate. When screening is
+    // off, Stellar withdrawal rows have kyt_status = NULL, so this is skipped.
+    if kyt_blocks_voucher(
+        state.screening.gate(chain_id, ChainKind::Stellar),
+        req.kyt_status,
+    ) {
         return (
             StatusCode::FORBIDDEN,
             Json(serde_json::json!({"error": "KYT screening not passed"})),

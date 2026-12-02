@@ -9,14 +9,12 @@ use alloy::providers::fillers::{ChainIdFiller, GasFiller, NonceFiller, SimpleNon
 use alloy::providers::ProviderBuilder;
 use alloy::signers::local::PrivateKeySigner;
 use anyhow::{Context, Result};
-use shared::crystal::client::CrystalClient;
-use shared::crystal::config::CrystalSettings;
 use shared::kyc_repo::KycRepo;
 use shared::lp_bank_deposit_repo::LpBankDepositRepo;
 
 use crate::relayer::config::EvmRelayerSettings;
-use crate::relayer::crystal_check::phase_check_crystal;
 use crate::relayer::evm::whitelist::{phase_sync_whitelist_evm, EvmWhitelister};
+use crate::relayer::kyt_check::phase_check_kyt;
 use crate::relayer::sumsub_check::phase_check_sumsub;
 use crate::relayer::wire_in_match::phase_match_wire_ins;
 
@@ -49,10 +47,7 @@ pub(crate) async fn run_evm_relayer_inner(
         signer_address,
     );
 
-    let crystal = CrystalClient::new(
-        CrystalSettings::from_env_for_chain(settings.chain_id)
-            .context("Crystal KYT is required but its settings are missing")?,
-    );
+    let screening = settings.screening.providers(settings.chain_id)?;
 
     let wire_in_matching = if let Some(minter_id) = settings.minter_id() {
         tracing::info!(
@@ -96,13 +91,16 @@ pub(crate) async fn run_evm_relayer_inner(
 
         phase_check_sumsub().await;
 
-        phase_check_crystal(
-            &crystal,
-            &kyc_repo,
-            chain_id,
-            settings.kyt_backlog_warn_secs,
-        )
-        .await;
+        if let Some((aml, kyt)) = screening.as_ref() {
+            phase_check_kyt(
+                aml.as_ref(),
+                kyt.as_ref(),
+                &kyc_repo,
+                chain_id,
+                settings.kyt_backlog_warn_secs,
+            )
+            .await;
+        }
 
         phase_sync_whitelist_evm(&whitelister, &kyc_repo, chain_id, settings.batch_size).await;
 
