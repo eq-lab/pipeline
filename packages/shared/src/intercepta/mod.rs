@@ -59,7 +59,8 @@ impl InterceptaSettings {
             }
             Ok(v)
         };
-        let hard_fail_traits: Vec<String> = match env("INTERCEPTA_HARD_FAIL_TRAITS") {
+        // Blank is unset (the default list): a blank value must not switch the sanction hard-fail off.
+        let hard_fail_traits: Vec<String> = match get("INTERCEPTA_HARD_FAIL_TRAITS") {
             Some(v) => v
                 .split(',')
                 .map(|s| s.trim().to_owned())
@@ -70,6 +71,9 @@ impl InterceptaSettings {
                 .map(|s| (*s).to_owned())
                 .collect(),
         };
+        if hard_fail_traits.is_empty() {
+            bail!("INTERCEPTA_HARD_FAIL_TRAITS must name at least one trait");
+        }
         if let Some(t) = hard_fail_traits
             .iter()
             .find(|t| !KNOWN_TRAITS.contains(&t.as_str()))

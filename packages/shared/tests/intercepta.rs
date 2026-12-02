@@ -319,6 +319,15 @@ fn config_defaults_and_startup_failures() {
         .hard_fail_traits,
         ["sanction_address_communication"]
     );
+    for blank in ["", "  "] {
+        assert_eq!(
+            with("INTERCEPTA_HARD_FAIL_TRAITS", blank)
+                .unwrap()
+                .hard_fail_traits,
+            ["sanction_address", "known_scammer", "blacklist"]
+        );
+    }
+    assert!(with("INTERCEPTA_HARD_FAIL_TRAITS", " , ").is_err());
     assert!(with("INTERCEPTA_HARD_FAIL_TRAITS", "sanction_address,sanctions").is_err());
     assert!(with("INTERCEPTA_SCORE_THRESHOLD", "high").is_err());
     assert!(with("INTERCEPTA_REQUESTS_PER_MINUTE", "0").is_err());

@@ -834,7 +834,7 @@ that chain's relayer at startup:
 | `INTERCEPTA_BASE_URL` | `https://api.web3antivirus.io/api/public` | |
 | `INTERCEPTA_SCORE_THRESHOLD` | `70` | flagged at `toxicScore >=` this |
 | `INTERCEPTA_DEEP_SCAN_SCORE` | `30` | a clear Quick Scan at or above it is repeated as Deep Scan |
-| `INTERCEPTA_HARD_FAIL_TRAITS` | `sanction_address,known_scammer,blacklist` | any of these traits flags; an unknown name fails startup |
+| `INTERCEPTA_HARD_FAIL_TRAITS` | `sanction_address,known_scammer,blacklist` | any of these traits flags; blank is the default; an unknown name or a list with no names fails startup |
 | `INTERCEPTA_TIMEOUT_SECS` | `60` | per request |
 | `INTERCEPTA_REQUESTS_PER_MINUTE` | `30` | one queue per worker process, shared by all chains |
 | `INTERCEPTA_CACHE_SECS` | `300` | per-address result cache |
