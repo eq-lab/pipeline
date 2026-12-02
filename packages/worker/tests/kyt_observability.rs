@@ -1,9 +1,23 @@
 // KYT backlog age and provider error classes (#2262).
 // spec: docs/RELIABILITY.md#kyt-screening-alerts
 use mockito::Server;
-use pipeline_worker::relayer::kyt_check::{backlog_age_secs, error_class, screen_profile};
+use pipeline_worker::relayer::kyt_check::{backlog_age_secs, error_class, kyt_transfer};
 use shared::crystal::client::CrystalClient;
 use shared::crystal::config::CrystalSettings;
+use shared::kyc_repo::UnverifiedTransfer;
+
+async fn deposit(c: &CrystalClient) -> anyhow::Result<shared::kyc_repo::KytTransferResult> {
+    let t = UnverifiedTransfer {
+        id: 7,
+        event_name: "DepositRequested".into(),
+        sender: Some("0x1".into()),
+        receiver: None,
+        amount: None,
+        tx_hash: "0xfeed".into(),
+        chain_id: 1,
+    };
+    kyt_transfer(c, &t, None).await
+}
 
 fn crystal(url: String) -> CrystalClient {
     CrystalClient::new(CrystalSettings {
@@ -32,7 +46,7 @@ async fn provider_errors_are_classified() {
         .with_status(401)
         .create_async()
         .await;
-    let e = screen_profile(&c, "0x1").await.unwrap_err();
+    let e = deposit(&c).await.unwrap_err();
     assert_eq!(error_class(&e), "provider");
     status.remove_async().await;
     server
@@ -40,9 +54,9 @@ async fn provider_errors_are_classified() {
         .with_body("not json")
         .create_async()
         .await;
-    let e = screen_profile(&c, "0x1").await.unwrap_err();
+    let e = deposit(&c).await.unwrap_err();
     assert_eq!(error_class(&e), "decode");
-    let e = screen_profile(&crystal("http://127.0.0.1:1".into()), "0x1")
+    let e = deposit(&crystal("http://127.0.0.1:1".into()))
         .await
         .unwrap_err();
     assert_eq!(error_class(&e), "connect");
