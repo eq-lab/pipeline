@@ -1,10 +1,10 @@
-// KytProvider profile-address keys (#2259): the relayer marks the risky sender's lp_profiles row by this key.
+// ScreeningProvider profile-address keys (#2259): the relayer marks the risky sender's lp_profiles row by this key.
 // spec: docs/superpowers/specs/2026-07-06-elliptic-stellar-kyt-design.md
 use shared::crystal::client::CrystalClient;
 use shared::crystal::config::CrystalSettings;
 use shared::elliptic::client::EllipticClient;
 use shared::elliptic::config::EllipticSettings;
-use shared::kyt::KytProvider;
+use shared::kyt::ScreeningProvider;
 
 const EVM_SENDER: &str = "0xAbC0000000000000000000000000000000000001";
 const STELLAR_SENDER: &str = "GA3D5KRYM6CB7OWQ6TWYRR3Z4T7GNZLKERYNZGGA5SOAOPIFY6YQHES5";

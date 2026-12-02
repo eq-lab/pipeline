@@ -3,7 +3,7 @@ use async_trait::async_trait;
 
 use super::config::CrystalSettings;
 use super::models::{CrystalResponse, RiskCheckRequest};
-use crate::kyt::{KytProvider, KytVerdict};
+use crate::kyt::{AmlProvider, KytProvider, ScreeningProvider, Verdict};
 
 pub struct CrystalClient {
     http: reqwest::Client,
@@ -108,17 +108,45 @@ fn verdict<S: serde::Serialize>(
     riskscore: f64,
     signals: Option<&S>,
     risky: bool,
-) -> Result<KytVerdict> {
-    Ok((riskscore as f32, serde_json::to_value(signals)?, risky))
+) -> Result<Verdict> {
+    Ok(Verdict::new(
+        riskscore as f32,
+        serde_json::to_value(signals)?,
+        risky,
+    ))
 }
 
-#[async_trait]
-impl KytProvider for CrystalClient {
+impl ScreeningProvider for CrystalClient {
     fn name(&self) -> &'static str {
         "Crystal"
     }
 
-    async fn address_verdict(&self, address: &str) -> Result<KytVerdict> {
+    // lp_profiles stores EVM addresses lowercased; the raw event field may not be.
+    fn profile_address(&self, sender: &str) -> String {
+        sender.to_lowercase()
+    }
+}
+
+#[async_trait]
+impl AmlProvider for CrystalClient {
+    async fn address_verdict(&self, address: &str) -> Verdict {
+        self.address_risk(address)
+            .await
+            .unwrap_or_else(Verdict::Unavailable)
+    }
+}
+
+#[async_trait]
+impl KytProvider for CrystalClient {
+    async fn deposit_verdict(&self, tx_hash: &str, sender: &str) -> Verdict {
+        self.deposit_risk(tx_hash, sender)
+            .await
+            .unwrap_or_else(Verdict::Unavailable)
+    }
+}
+
+impl CrystalClient {
+    async fn address_risk(&self, address: &str) -> Result<Verdict> {
         let resp = self.screen_address(address).await?;
         if resp.data.is_none() {
             tracing::info!(
@@ -140,7 +168,7 @@ impl KytProvider for CrystalClient {
         )
     }
 
-    async fn deposit_verdict(&self, tx_hash: &str, sender: &str) -> Result<KytVerdict> {
+    async fn deposit_risk(&self, tx_hash: &str, sender: &str) -> Result<Verdict> {
         let resp = self.screen_transaction("deposit", tx_hash, sender).await?;
         let (riskscore, signals) = match resp.data.as_ref() {
             Some(data) => (
@@ -154,10 +182,5 @@ impl KytProvider for CrystalClient {
             signals,
             self.settings.is_risky_tx(riskscore, signals),
         )
-    }
-
-    // lp_profiles stores EVM addresses lowercased; the raw event field may not be.
-    fn profile_address(&self, sender: &str) -> String {
-        sender.to_lowercase()
     }
 }

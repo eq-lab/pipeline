@@ -1,20 +1,28 @@
-// Relayer Phase 2: provider-agnostic KYT screening (2a profiles, 2b transfers).
-// spec: docs/superpowers/specs/2026-07-06-elliptic-stellar-kyt-design.md
+// Relayer Phase 2: AML step (profiles, withdrawal senders) and KYT step (deposit source of funds).
+// spec: docs/superpowers/specs/2026-12-02-aml-kyt-providers-design.md
 use chrono::Utc;
 use shared::kyc_repo::{KycRepo, KytTransferResult, UnverifiedTransfer, KYT_FAILED};
-use shared::kyt::{KytProvider, KytVerdict};
+use shared::kyt::{AmlProvider, KytProvider, ScreeningProvider};
 
 const BATCH_SIZE: i64 = 100;
 
-pub async fn phase_check_kyt<P: KytProvider>(
-    provider: &P,
+pub async fn phase_check_kyt<A: AmlProvider, K: KytProvider>(
+    aml: &A,
+    kyt: &K,
     kyc_repo: &KycRepo,
     chain_id: i64,
     backlog_warn_secs: i64,
 ) {
-    screen_addresses(provider, kyc_repo, chain_id).await;
-    screen_events(provider, kyc_repo, chain_id).await;
-    report_backlog(provider.name(), kyc_repo, chain_id, backlog_warn_secs).await;
+    screen_addresses(aml, kyc_repo, chain_id).await;
+    let transfers = fetch_transfers(kyt.name(), kyc_repo, chain_id).await;
+    let (deposits, others): (Vec<_>, Vec<_>) = transfers.iter().partition(|t| is_deposit(t));
+    for t in others {
+        record_transfer(aml, kyc_repo, t, aml_transfer(aml, t).await).await;
+    }
+    for t in deposits {
+        record_transfer(kyt, kyc_repo, t, kyt_transfer(kyt, t).await).await;
+    }
+    report_backlog(kyt.name(), kyc_repo, chain_id, backlog_warn_secs).await;
 }
 
 pub fn backlog_age_secs(oldest_ts: Option<i64>, now_ts: i64) -> i64 {
@@ -69,35 +77,59 @@ async fn report_backlog(provider: &str, kyc_repo: &KycRepo, chain_id: i64, warn_
     }
 }
 
-pub async fn screen_profile<P: KytProvider>(
-    provider: &P,
+pub async fn screen_profile<A: AmlProvider>(
+    aml: &A,
     wallet: &str,
-) -> anyhow::Result<KytVerdict> {
-    provider.address_verdict(wallet).await
+) -> anyhow::Result<(f32, serde_json::Value, bool)> {
+    aml.address_verdict(wallet).await.into_result()
 }
 
-pub async fn screen_transfer<P: KytProvider>(
+pub async fn screen_transfer<P: AmlProvider + KytProvider>(
     provider: &P,
     transfer: &UnverifiedTransfer,
 ) -> anyhow::Result<KytTransferResult> {
-    let sender = transfer.sender.as_deref().ok_or_else(|| {
+    if is_deposit(transfer) {
+        kyt_transfer(provider, transfer).await
+    } else {
+        aml_transfer(provider, transfer).await
+    }
+}
+
+fn is_deposit(transfer: &UnverifiedTransfer) -> bool {
+    transfer.event_name == "DepositRequested"
+}
+
+fn sender(transfer: &UnverifiedTransfer) -> anyhow::Result<&str> {
+    transfer.sender.as_deref().ok_or_else(|| {
         anyhow::anyhow!(
             "{} {} has no sender address, so it has no address to screen",
             transfer.event_name,
             transfer.id
         )
-    })?;
-    let deposit = transfer.event_name == "DepositRequested";
-    let (risk, signals, risky) = if deposit {
-        provider.deposit_verdict(&transfer.tx_hash, sender).await?
-    } else {
-        provider.address_verdict(sender).await?
-    };
-    Ok(KytTransferResult::screened(deposit, risky, risk, signals))
+    })
 }
 
-async fn screen_addresses<P: KytProvider>(provider: &P, kyc_repo: &KycRepo, chain_id: i64) {
-    let name = provider.name();
+async fn aml_transfer<A: AmlProvider>(
+    aml: &A,
+    transfer: &UnverifiedTransfer,
+) -> anyhow::Result<KytTransferResult> {
+    let (risk, signals, risky) = aml.address_verdict(sender(transfer)?).await.into_result()?;
+    Ok(KytTransferResult::screened(false, risky, risk, signals))
+}
+
+async fn kyt_transfer<K: KytProvider>(
+    kyt: &K,
+    transfer: &UnverifiedTransfer,
+) -> anyhow::Result<KytTransferResult> {
+    let (risk, signals, risky) = kyt
+        .deposit_verdict(&transfer.tx_hash, sender(transfer)?)
+        .await
+        .into_result()?;
+    Ok(KytTransferResult::screened(true, risky, risk, signals))
+}
+
+async fn screen_addresses<A: AmlProvider>(aml: &A, kyc_repo: &KycRepo, chain_id: i64) {
+    let name = aml.name();
     let profiles = match kyc_repo
         .fetch_unscreened_profiles(chain_id, BATCH_SIZE)
         .await
@@ -115,7 +147,7 @@ async fn screen_addresses<P: KytProvider>(provider: &P, kyc_repo: &KycRepo, chai
 
     for profile in &profiles {
         let wallet = profile.wallet_address.as_str();
-        let (risk, signals_json, is_risky) = match screen_profile(provider, wallet).await {
+        let (risk, signals_json, is_risky) = match screen_profile(aml, wallet).await {
             Ok(v) => v,
             Err(e) => {
                 tracing::error!(
@@ -148,8 +180,7 @@ async fn screen_addresses<P: KytProvider>(provider: &P, kyc_repo: &KycRepo, chai
     }
 }
 
-async fn screen_events<P: KytProvider>(provider: &P, kyc_repo: &KycRepo, chain_id: i64) {
-    let name = provider.name();
+async fn fetch_transfers(name: &str, kyc_repo: &KycRepo, chain_id: i64) -> Vec<UnverifiedTransfer> {
     let transfers = match kyc_repo
         .fetch_unverified_transfers_for_chain(chain_id, BATCH_SIZE)
         .await
@@ -157,40 +188,47 @@ async fn screen_events<P: KytProvider>(provider: &P, kyc_repo: &KycRepo, chain_i
         Ok(t) => t,
         Err(e) => {
             tracing::error!(provider = name, error = %e, "failed to fetch unverified events");
-            return;
+            return Vec::new();
         }
     };
 
     if !transfers.is_empty() {
         tracing::info!(count = transfers.len(), "screening events via {name}");
     }
-
-    for transfer in &transfers {
-        if let Err(e) = screen_single_event(provider, kyc_repo, transfer).await {
-            tracing::error!(
-                provider = name,
-                chain_id = transfer.chain_id,
-                kind = "transfer",
-                error_class = if transfer.sender.is_none() {
-                    "no_sender"
-                } else {
-                    error_class(&e)
-                },
-                log_id = transfer.id,
-                tx_hash = transfer.tx_hash,
-                error = format!("{e:#}"),
-                "kyt provider error, will retry next tick"
-            );
-        }
-    }
+    transfers
 }
 
-async fn screen_single_event<P: KytProvider>(
+async fn record_transfer<P: ScreeningProvider>(
     provider: &P,
     kyc_repo: &KycRepo,
     transfer: &UnverifiedTransfer,
+    screened: anyhow::Result<KytTransferResult>,
+) {
+    if let Err(e) = store_transfer(provider, kyc_repo, transfer, screened).await {
+        tracing::error!(
+            provider = provider.name(),
+            chain_id = transfer.chain_id,
+            kind = "transfer",
+            error_class = if transfer.sender.is_none() {
+                "no_sender"
+            } else {
+                error_class(&e)
+            },
+            log_id = transfer.id,
+            tx_hash = transfer.tx_hash,
+            error = format!("{e:#}"),
+            "kyt provider error, will retry next tick"
+        );
+    }
+}
+
+async fn store_transfer<P: ScreeningProvider>(
+    provider: &P,
+    kyc_repo: &KycRepo,
+    transfer: &UnverifiedTransfer,
+    screened: anyhow::Result<KytTransferResult>,
 ) -> anyhow::Result<()> {
-    let result = screen_transfer(provider, transfer).await?;
+    let result = screened?;
     kyc_repo
         .set_transfer_kyt_result(transfer.id, &result)
         .await?;

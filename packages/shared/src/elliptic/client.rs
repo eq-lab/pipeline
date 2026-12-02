@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::config::EllipticSettings;
 use super::models::EllipticResponse;
 use super::signing::sign_request;
-use crate::kyt::{KytProvider, KytVerdict};
+use crate::kyt::{AmlProvider, KytProvider, ScreeningProvider, Verdict};
 
 pub struct EllipticClient {
     http: reqwest::Client,
@@ -114,32 +114,42 @@ impl EllipticClient {
         Ok(resp)
     }
 
-    fn verdict(&self, resp: EllipticResponse) -> KytVerdict {
-        let risky = self.settings.is_risky(&resp);
-        (
-            resp.risk_score.unwrap_or(0.0) as f32,
-            resp.evaluation_detail,
-            risky,
-        )
+    fn verdict(&self, resp: Result<EllipticResponse>) -> Verdict {
+        match resp {
+            Ok(resp) => {
+                let risky = self.settings.is_risky(&resp);
+                Verdict::new(
+                    resp.risk_score.unwrap_or(0.0) as f32,
+                    resp.evaluation_detail,
+                    risky,
+                )
+            }
+            Err(e) => Verdict::Unavailable(e),
+        }
     }
 }
 
-#[async_trait]
-impl KytProvider for EllipticClient {
+impl ScreeningProvider for EllipticClient {
     fn name(&self) -> &'static str {
         "Elliptic"
-    }
-
-    async fn address_verdict(&self, address: &str) -> Result<KytVerdict> {
-        Ok(self.verdict(self.screen_wallet(address).await?))
-    }
-
-    async fn deposit_verdict(&self, tx_hash: &str, sender: &str) -> Result<KytVerdict> {
-        Ok(self.verdict(self.screen_transaction(tx_hash, sender, sender).await?))
     }
 
     // Stellar addresses are case-sensitive Strkeys — do NOT lowercase.
     fn profile_address(&self, sender: &str) -> String {
         sender.to_owned()
+    }
+}
+
+#[async_trait]
+impl AmlProvider for EllipticClient {
+    async fn address_verdict(&self, address: &str) -> Verdict {
+        self.verdict(self.screen_wallet(address).await)
+    }
+}
+
+#[async_trait]
+impl KytProvider for EllipticClient {
+    async fn deposit_verdict(&self, tx_hash: &str, sender: &str) -> Verdict {
+        self.verdict(self.screen_transaction(tx_hash, sender, sender).await)
     }
 }
