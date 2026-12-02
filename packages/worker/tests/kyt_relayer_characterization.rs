@@ -189,6 +189,48 @@ async fn elliptic_deposit_runs_source_of_funds_with_sender_as_output_address_ont
 }
 
 #[tokio::test]
+async fn elliptic_deposit_fails_at_the_threshold_or_on_triggered_rules() {
+    for body in [
+        r#"{"risk_score":0.5,"evaluation_detail":[],"process_status":"complete"}"#,
+        r#"{"risk_score":0.0,"triggered_rules":[{"rule_name":"Sanctions"}],"process_status":"complete"}"#,
+    ] {
+        let mut server = Server::new_async().await;
+        server
+            .mock("POST", "/v2/analyses/synchronous")
+            .with_body(body)
+            .create_async()
+            .await;
+        let r = kyt_check::kyt_transfer(
+            &elliptic(server.url()),
+            &transfer("DepositRequested", Some(STELLAR_SENDER)),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(r.kyt_status, KYT_FAILED, "{body}");
+        assert_eq!((r.sender_risk, r.sender_signals), (None, None), "{body}");
+    }
+}
+
+#[tokio::test]
+async fn elliptic_provider_error_is_unavailable_so_nothing_is_written() {
+    let mut server = Server::new_async().await;
+    let m = server
+        .mock("POST", "/v2/analyses/synchronous")
+        .with_status(500)
+        .create_async()
+        .await;
+    assert!(kyt_check::kyt_transfer(
+        &elliptic(server.url()),
+        &transfer("DepositRequested", Some(STELLAR_SENDER)),
+        None,
+    )
+    .await
+    .is_err());
+    m.assert_async().await;
+}
+
+#[tokio::test]
 async fn elliptic_incomplete_analysis_is_unavailable_so_nothing_is_written() {
     let mut server = Server::new_async().await;
     server
