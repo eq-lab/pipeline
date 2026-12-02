@@ -168,7 +168,7 @@ struct Cached {
 struct Inner {
     http: reqwest::Client,
     settings: InterceptaSettings,
-    next_call: tokio::sync::Mutex<Instant>,
+    next_call: Mutex<Instant>,
     cache: Mutex<HashMap<String, Cached>>,
 }
 
@@ -198,7 +198,7 @@ impl InterceptaClient {
             Arc::new(Inner {
                 http: crate::http_client::http_client_with(settings.timeout),
                 settings,
-                next_call: tokio::sync::Mutex::new(Instant::now()),
+                next_call: Mutex::new(Instant::now()),
                 cache: Mutex::default(),
             }),
             ChainKind::Evm,
@@ -292,7 +292,15 @@ impl InterceptaClient {
                 .await
                 .context("failed to read Intercepta response")?;
             if status == StatusCode::TOO_MANY_REQUESTS && retries < s.retries_429 {
-                tokio::time::sleep(s.backoff_429 * 2u32.pow(retries)).await;
+                // The key is rate-limited for every caller: push the shared queue, not just this task.
+                let until = Instant::now() + s.backoff_429 * 2u32.pow(retries);
+                let mut next = self
+                    .0
+                    .next_call
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                *next = (*next).max(until);
+                drop(next);
                 retries += 1;
                 continue;
             }
@@ -303,10 +311,24 @@ impl InterceptaClient {
         }
     }
 
+    // Re-checks after every sleep: a 429 from another caller may have pushed the next start out meanwhile.
     async fn wait_turn(&self) {
-        let mut next = self.0.next_call.lock().await;
-        tokio::time::sleep_until(*next).await;
-        *next = Instant::now() + self.0.settings.min_interval;
+        loop {
+            let at = {
+                let mut next = self
+                    .0
+                    .next_call
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                let now = Instant::now();
+                if *next <= now {
+                    *next = now + self.0.settings.min_interval;
+                    return;
+                }
+                *next
+            };
+            tokio::time::sleep_until(at).await;
+        }
     }
 }
 
