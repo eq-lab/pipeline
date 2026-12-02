@@ -2,8 +2,10 @@
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use shared::kyc_repo::{
-    stellar_disallow_candidates_sql, KycRepo, KytTransferResult, WhitelistCandidate,
+    stellar_disallow_candidates_sql, KycRepo, KytTransferResult, ScreeningRecord,
+    WhitelistCandidate,
 };
+use shared::kyt::Verdict;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -534,6 +536,64 @@ async fn transfer_kyt_result_lands_on_its_own_row_and_side() {
     assert_eq!(
         transfer(p, dep, clear.screened_at).await,
         (Some(1), Some(0.2), Some(sig), None, None, Some(true))
+    );
+}
+
+// An outage collapses to one `unavailable` row per subject, check and provider, but every
+// change of outcome is still recorded (#2382).
+#[tokio::test]
+async fn repeated_unavailable_screenings_collapse_and_outcome_changes_are_kept() {
+    let Some(pool) = pool().await else { return };
+    let repo = KycRepo::new(pool.clone());
+    let (p, c) = (&pool, chain());
+    let (a, b) = (evm(), evm());
+    let down = || Verdict::Unavailable(anyhow::anyhow!("provider down"));
+    let steps = [
+        ("aml", "fake", c, &a, down()),
+        ("aml", "fake", c, &a, down()),
+        ("aml", "other", c, &a, down()),
+        ("kyt", "fake", c, &a, down()),
+        ("aml", "fake", c, &b, down()),
+        ("aml", "fake", c + 1, &a, down()),
+        ("aml", "fake", c, &a, Verdict::new(0.3, json!({}), false)),
+        ("aml", "fake", c, &a, down()),
+        ("aml", "fake", c, &a, down()),
+        ("aml", "fake", c, &a, Verdict::new(0.9, json!({}), true)),
+    ];
+    for (check_kind, provider, chain_id, subject, verdict) in &steps {
+        let record = ScreeningRecord {
+            check_kind,
+            provider,
+            chain_id: *chain_id,
+            subject,
+            error_class: Some("timeout"),
+        };
+        repo.record_screening(&record, verdict).await.unwrap();
+    }
+
+    let rows: Vec<String> = sqlx::query_scalar(
+        "SELECT concat_ws(' ', check_kind, provider, chain_id - $1, \
+         CASE subject WHEN $2 THEN 'a' WHEN $3 THEN 'b' END, outcome) \
+         FROM screenings WHERE chain_id IN ($1, $1 + 1) ORDER BY id",
+    )
+    .bind(c)
+    .bind(&a)
+    .bind(&b)
+    .fetch_all(p)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        [
+            "aml fake 0 a unavailable",
+            "aml other 0 a unavailable",
+            "kyt fake 0 a unavailable",
+            "aml fake 0 b unavailable",
+            "aml fake 1 a unavailable",
+            "aml fake 0 a clear",
+            "aml fake 0 a unavailable",
+            "aml fake 0 a flagged",
+        ]
     );
 }
 
