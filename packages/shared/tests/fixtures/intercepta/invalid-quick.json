@@ -1,0 +1,13 @@
+{
+  "status": 400,
+  "response": {
+    "statusCode": 400,
+    "message": "Bad Request"
+  },
+  "errors": [
+    {
+      "message": "The provided address/ENS is incorrect",
+      "field": "address"
+    }
+  ]
+}

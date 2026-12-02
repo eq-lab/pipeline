@@ -1,0 +1,10 @@
+{
+  "status": 429,
+  "response": "API Key rate limit is reached",
+  "errors": [
+    {
+      "field": "",
+      "message": "API Key rate limit is reached"
+    }
+  ]
+}

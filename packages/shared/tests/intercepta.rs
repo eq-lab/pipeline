@@ -1,0 +1,326 @@
+// Intercepta AML adapter against the recorded trial responses (#2364); no live calls.
+// spec: docs/superpowers/specs/2026-12-02-aml-kyt-providers-design.md#intercepta-aml-adapter
+use std::time::{Duration, Instant};
+
+use shared::intercepta::{InterceptaClient, InterceptaSettings};
+use shared::kyt::{AmlProvider, Screening, Verdict};
+
+const KEY: &str = "test-key";
+const LAZARUS: &str = "0x098b716b8aaf21512996dc57eb0615e2383e2f96";
+const VITALIK: &str = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
+const FRESH: &str = "0xbd90e45e5eb44a8c1ad3f12524848872837ad673";
+
+fn fixture(name: &str) -> String {
+    std::fs::read_to_string(format!(
+        "{}/tests/fixtures/intercepta/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
+}
+
+fn defaults() -> InterceptaSettings {
+    InterceptaSettings::parse(|k| (k == "INTERCEPTA_API_KEY").then(|| KEY.to_owned())).unwrap()
+}
+
+fn client(url: String) -> InterceptaClient {
+    InterceptaClient::new(InterceptaSettings {
+        base_url: url,
+        min_interval: Duration::ZERO,
+        retries_429: 2,
+        backoff_429: Duration::from_millis(1),
+        ..defaults()
+    })
+}
+
+fn path(addr: &str, scan: &str) -> String {
+    format!("/v2/extension/account/{}/{scan}", addr.to_lowercase())
+}
+
+async fn serve(
+    server: &mut mockito::Server,
+    addr: &str,
+    scan: &str,
+    status: usize,
+    body: &str,
+) -> mockito::Mock {
+    server
+        .mock("GET", path(addr, scan).as_str())
+        .match_header("X-API-KEY", KEY)
+        .with_status(status)
+        .with_body(body)
+        .create_async()
+        .await
+}
+
+fn clear(v: Verdict) -> Screening {
+    match v {
+        Verdict::Clear(s) => s,
+        other => panic!("expected clear, got {other:?}"),
+    }
+}
+
+fn flagged(v: Verdict) -> Screening {
+    match v {
+        Verdict::Flagged(s) => s,
+        other => panic!("expected flagged, got {other:?}"),
+    }
+}
+
+fn unavailable(v: Verdict) -> anyhow::Error {
+    match v {
+        Verdict::Unavailable(e) => e,
+        other => panic!("expected unavailable, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn lazarus_fails_quick_for_senders_and_deep_for_profiles() {
+    let mut server = mockito::Server::new_async().await;
+    let quick = fixture("lazarus-quick.json");
+    let deep = fixture("lazarus-deep.json");
+    serve(&mut server, LAZARUS, "quick-scan", 200, &quick).await;
+    serve(&mut server, LAZARUS, "toxic-score", 200, &deep).await;
+    let c = client(server.url());
+    let s = flagged(c.address_verdict(LAZARUS).await);
+    assert!((s.score - 100.0).abs() < f32::EPSILON);
+    assert_eq!(s.raw.as_deref(), Some(quick.as_str()));
+    assert_eq!(s.signals["scan"], "quick");
+    let s = flagged(c.profile_verdict(LAZARUS).await);
+    assert_eq!(s.raw.as_deref(), Some(deep.as_str()));
+    assert_eq!(s.signals["traits"].as_array().unwrap().len(), 5);
+}
+
+#[tokio::test]
+async fn ordinary_wallet_is_clear_on_quick_and_on_deep_background_noise() {
+    let mut server = mockito::Server::new_async().await;
+    serve(
+        &mut server,
+        VITALIK,
+        "quick-scan",
+        200,
+        &fixture("probe-vitalik-quick.json"),
+    )
+    .await;
+    serve(
+        &mut server,
+        VITALIK,
+        "toxic-score",
+        200,
+        &fixture("vitalik-deep.json"),
+    )
+    .await;
+    let c = client(server.url());
+    assert!(clear(c.address_verdict(VITALIK).await).score.abs() < f32::EPSILON);
+    let s = clear(c.profile_verdict(VITALIK).await);
+    assert!((s.score - 0.2).abs() < 1e-6);
+    assert_eq!(s.signals["traits"][0]["name"], "non_kyc_transfers");
+}
+
+#[tokio::test]
+async fn fresh_address_without_data_is_clear() {
+    let mut server = mockito::Server::new_async().await;
+    serve(
+        &mut server,
+        FRESH,
+        "quick-scan",
+        200,
+        &fixture("fresh-quick.json"),
+    )
+    .await;
+    let s = clear(client(server.url()).address_verdict(FRESH).await);
+    assert!(s.score.abs() < f32::EPSILON);
+    assert_eq!(s.signals["traits"], serde_json::json!([]));
+}
+
+#[tokio::test]
+async fn client_errors_and_5xx_are_unavailable_without_retry_and_never_carry_the_key() {
+    let mut server = mockito::Server::new_async().await;
+    let cases = [
+        (LAZARUS, 400, fixture("invalid-quick.json")),
+        (VITALIK, 403, fixture("nokey-403.json")),
+        (FRESH, 503, "upstream down".to_owned()),
+    ];
+    for (addr, status, body) in &cases {
+        let m = serve(&mut server, addr, "quick-scan", *status, body)
+            .await
+            .expect(1);
+        let e = unavailable(client(server.url()).address_verdict(addr).await);
+        assert!(!format!("{e:#}").contains(KEY));
+        m.assert_async().await;
+    }
+}
+
+#[tokio::test]
+async fn rate_limit_is_retried_with_backoff_then_unavailable() {
+    let mut server = mockito::Server::new_async().await;
+    let m = serve(
+        &mut server,
+        LAZARUS,
+        "quick-scan",
+        429,
+        &fixture("addr-2659-deep.json"),
+    )
+    .await
+    .expect(3);
+    unavailable(client(server.url()).address_verdict(LAZARUS).await);
+    m.assert_async().await;
+}
+
+#[tokio::test]
+async fn timeout_is_unavailable() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("GET", path(FRESH, "quick-scan").as_str())
+        .with_chunked_body(|_| {
+            std::thread::sleep(Duration::from_millis(500));
+            Ok(())
+        })
+        .create_async()
+        .await;
+    let c = InterceptaClient::new(InterceptaSettings {
+        base_url: server.url(),
+        timeout: Duration::from_millis(100),
+        ..defaults()
+    });
+    let e = unavailable(c.address_verdict(FRESH).await);
+    assert!(e.chain().any(|c| c
+        .downcast_ref::<reqwest::Error>()
+        .is_some_and(reqwest::Error::is_timeout)));
+}
+
+#[tokio::test]
+async fn cache_serves_repeat_subjects_and_a_deep_result_covers_quick() {
+    let mut server = mockito::Server::new_async().await;
+    let quick = serve(
+        &mut server,
+        VITALIK,
+        "quick-scan",
+        200,
+        &fixture("probe-vitalik-quick.json"),
+    )
+    .await
+    .expect(1);
+    let deep = serve(
+        &mut server,
+        VITALIK,
+        "toxic-score",
+        200,
+        &fixture("vitalik-deep.json"),
+    )
+    .await
+    .expect(1);
+    let c = client(server.url());
+    clear(c.address_verdict(VITALIK).await);
+    clear(c.address_verdict(&VITALIK.to_lowercase()).await);
+    clear(c.profile_verdict(VITALIK).await);
+    clear(c.profile_verdict(VITALIK).await);
+    let s = clear(c.address_verdict(VITALIK).await);
+    assert_eq!(s.signals["scan"], "deep");
+    quick.assert_async().await;
+    deep.assert_async().await;
+}
+
+#[tokio::test]
+async fn unavailable_is_not_cached() {
+    let mut server = mockito::Server::new_async().await;
+    let m = serve(&mut server, FRESH, "quick-scan", 503, "")
+        .await
+        .expect(2);
+    let c = client(server.url());
+    unavailable(c.address_verdict(FRESH).await);
+    unavailable(c.address_verdict(FRESH).await);
+    m.assert_async().await;
+}
+
+#[tokio::test]
+async fn quick_score_at_the_deep_scan_level_escalates_to_deep() {
+    let mut server = mockito::Server::new_async().await;
+    let body = r#"{"toxicScore":30,"traits":[]}"#;
+    serve(&mut server, FRESH, "quick-scan", 200, body).await;
+    let deep = serve(
+        &mut server,
+        FRESH,
+        "toxic-score",
+        200,
+        &fixture("garantex-0c68-deep.json"),
+    )
+    .await
+    .expect(1);
+    let s = flagged(client(server.url()).address_verdict(FRESH).await);
+    assert_eq!(s.signals["scan"], "deep");
+    deep.assert_async().await;
+}
+
+#[tokio::test]
+async fn calls_are_spaced_by_the_configured_rate() {
+    let mut server = mockito::Server::new_async().await;
+    for a in [VITALIK, FRESH, LAZARUS] {
+        serve(
+            &mut server,
+            a,
+            "quick-scan",
+            200,
+            &fixture("fresh-quick.json"),
+        )
+        .await;
+    }
+    let c = InterceptaClient::new(InterceptaSettings {
+        base_url: server.url(),
+        min_interval: Duration::from_millis(150),
+        ..defaults()
+    });
+    let start = Instant::now();
+    for a in [VITALIK, FRESH, LAZARUS] {
+        clear(c.address_verdict(a).await);
+    }
+    assert!(start.elapsed() >= Duration::from_millis(300));
+}
+
+#[test]
+fn score_at_threshold_fails_and_hard_fail_traits_fail_at_any_score() {
+    let s = defaults();
+    let map = |body: &str| s.map(false, body.to_owned()).unwrap().0;
+    assert!(map(r#"{"toxicScore":70,"traits":[]}"#));
+    assert!(!map(r#"{"toxicScore":69.99,"traits":[]}"#));
+    for t in ["sanction_address", "known_scammer", "blacklist"] {
+        let body = format!(r#"{{"toxicScore":0,"traits":[{{"risk":1,"name":"{t}"}}]}}"#);
+        assert!(map(&body), "{t}");
+    }
+    assert!(!map(&fixture("vitalik-deep.json")));
+    assert!(map(&fixture("garantex-0c68-deep.json")));
+    assert!(s
+        .map(false, r#"{"toxicScore":0,"traits":[{}]}"#.into())
+        .is_err());
+    assert!(s.map(false, fixture("nokey-403.json")).is_err());
+}
+
+#[test]
+fn config_defaults_and_startup_failures() {
+    let s = defaults();
+    assert!((s.threshold - 70.0).abs() < f64::EPSILON);
+    assert_eq!(s.timeout, Duration::from_secs(60));
+    assert_eq!(
+        s.hard_fail_traits,
+        ["sanction_address", "known_scammer", "blacklist"]
+    );
+    let with = |k: &'static str, v: &'static str| {
+        InterceptaSettings::parse(move |key| match key {
+            "INTERCEPTA_API_KEY" => Some(KEY.to_owned()),
+            _ if key == k => Some(v.to_owned()),
+            _ => None,
+        })
+    };
+    assert_eq!(
+        with(
+            "INTERCEPTA_HARD_FAIL_TRAITS",
+            " sanction_address_communication "
+        )
+        .unwrap()
+        .hard_fail_traits,
+        ["sanction_address_communication"]
+    );
+    assert!(with("INTERCEPTA_HARD_FAIL_TRAITS", "sanction_address,sanctions").is_err());
+    assert!(with("INTERCEPTA_SCORE_THRESHOLD", "high").is_err());
+    assert!(with("INTERCEPTA_REQUESTS_PER_MINUTE", "0").is_err());
+    assert!(InterceptaSettings::parse(|_| None).is_err());
+}

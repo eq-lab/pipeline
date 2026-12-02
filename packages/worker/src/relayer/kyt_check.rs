@@ -86,7 +86,7 @@ pub async fn screen_profile<A: AmlProvider + ?Sized>(
     aml: &A,
     wallet: &str,
 ) -> anyhow::Result<(f32, serde_json::Value, bool)> {
-    aml.address_verdict(wallet).await.into_result()
+    aml.profile_verdict(wallet).await.into_result()
 }
 
 pub async fn screen_transfer<P: AmlProvider + KytProvider>(
@@ -198,7 +198,7 @@ async fn screen_addresses<A: AmlProvider + ?Sized>(aml: &A, kyc_repo: &KycRepo, 
 
     for profile in &profiles {
         let wallet = profile.wallet_address.as_str();
-        let verdict = aml.address_verdict(wallet).await;
+        let verdict = aml.profile_verdict(wallet).await;
         let (risk, signals_json, is_risky) =
             match recorded(Some(kyc_repo), "aml", name, chain_id, wallet, verdict).await {
                 Ok(v) => v,

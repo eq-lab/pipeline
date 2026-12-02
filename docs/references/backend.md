@@ -816,13 +816,28 @@ KYT gates.
 
 | Variable | Values | Default |
 |----------|--------|---------|
-| `CHAIN_<id>_AML_PROVIDER` | `crystal` (EVM) · `elliptic` (Stellar) · `off` | EVM `crystal`; Stellar `off` |
+| `CHAIN_<id>_AML_PROVIDER` | `crystal` (EVM) · `elliptic` (Stellar) · `intercepta` (EVM) · `off` | EVM `crystal`; Stellar `off` |
 | `CHAIN_<id>_KYT_PROVIDER` | `crystal` (EVM) · `elliptic` (Stellar) · `off` | EVM `crystal`; Stellar `off` |
 
 Values are trimmed and case-insensitive; blank is unset. Startup fails (in both the worker and
-the API) on an unknown name, on `intercepta` until its adapter lands (#2364), on a provider of the
+the API) on an unknown name, on `intercepta` as KYT (it screens addresses only), on a provider of the
 other chain kind, when one check is `off` and the other is not, and on `off` for an EVM chain (the
 EVM gates have no off variant).
+
+Intercepta AML settings (#2364; [design](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#intercepta-aml-adapter)),
+read by the worker when a chain sets `CHAIN_<id>_AML_PROVIDER=intercepta`; an invalid value fails
+that chain's relayer at startup:
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `INTERCEPTA_API_KEY` | — (required) | `X-API-KEY` header; never logged |
+| `INTERCEPTA_BASE_URL` | `https://api.web3antivirus.io/api/public` | |
+| `INTERCEPTA_SCORE_THRESHOLD` | `70` | flagged at `toxicScore >=` this |
+| `INTERCEPTA_DEEP_SCAN_SCORE` | `30` | a clear Quick Scan at or above it is repeated as Deep Scan |
+| `INTERCEPTA_HARD_FAIL_TRAITS` | `sanction_address,known_scammer,blacklist` | any of these traits flags; an unknown name fails startup |
+| `INTERCEPTA_TIMEOUT_SECS` | `60` | per request |
+| `INTERCEPTA_REQUESTS_PER_MINUTE` | `30` | one queue per worker process, shared by all chains |
+| `INTERCEPTA_CACHE_SECS` | `300` | per-address result cache |
 
 Removed: `ELLIPTIC_ENABLED` and `CRYSTAL_ENABLED`. A set `ELLIPTIC_ENABLED` still maps to
 `elliptic` (truthy) or `off` on Stellar chains that set neither key, and logs a deprecation
