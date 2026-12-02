@@ -26,7 +26,7 @@ impl EllipticClient {
     }
 
     /// Wallet exposure screening: `POST /v2/wallet/synchronous`.
-    pub async fn screen_wallet(&self, address: &str) -> Result<EllipticResponse> {
+    pub async fn screen_wallet(&self, address: &str) -> Result<(EllipticResponse, String)> {
         let body = json!({
             "subject": {
                 "asset": self.settings.asset,
@@ -47,7 +47,7 @@ impl EllipticClient {
         tx_hash: &str,
         output_address: &str,
         customer_reference: &str,
-    ) -> Result<EllipticResponse> {
+    ) -> Result<(EllipticResponse, String)> {
         let body = json!({
             "subject": {
                 "output_type": "address",
@@ -65,7 +65,11 @@ impl EllipticClient {
             .context("Elliptic transaction screening failed")
     }
 
-    async fn post(&self, path: &str, body: &serde_json::Value) -> Result<EllipticResponse> {
+    async fn post(
+        &self,
+        path: &str,
+        body: &serde_json::Value,
+    ) -> Result<(EllipticResponse, String)> {
         // Compact, no-space JSON — the exact bytes must match what is signed.
         let payload = serde_json::to_string(body).context("failed to serialize Elliptic body")?;
         let timestamp_ms = SystemTime::now()
@@ -100,9 +104,11 @@ impl EllipticClient {
             anyhow::bail!("Elliptic {path} returned {status}: {text}");
         }
 
-        let resp = response
-            .json::<EllipticResponse>()
+        let raw = response
+            .text()
             .await
+            .context("failed to read Elliptic response")?;
+        let resp = serde_json::from_str::<EllipticResponse>(&raw)
             .context("failed to parse Elliptic response")?;
         if !resp.is_complete() {
             anyhow::bail!(
@@ -111,18 +117,19 @@ impl EllipticClient {
                 resp.error
             );
         }
-        Ok(resp)
+        Ok((resp, raw))
     }
 
-    fn verdict(&self, resp: Result<EllipticResponse>) -> Verdict {
+    fn verdict(&self, resp: Result<(EllipticResponse, String)>) -> Verdict {
         match resp {
-            Ok(resp) => {
+            Ok((resp, raw)) => {
                 let risky = self.settings.is_risky(&resp);
                 Verdict::new(
                     resp.risk_score.unwrap_or(0.0) as f32,
                     resp.evaluation_detail,
                     risky,
                 )
+                .with_raw(raw)
             }
             Err(e) => Verdict::Unavailable(e),
         }

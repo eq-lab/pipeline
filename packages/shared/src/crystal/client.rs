@@ -22,8 +22,8 @@ impl CrystalClient {
         &self.settings
     }
 
-    /// Screen an address via `POST /risk-check` with `type: "address"`.
-    pub async fn screen_address(&self, address: &str) -> Result<CrystalResponse> {
+    /// Screen an address via `POST /risk-check` with `type: "address"`; returns the parsed and the raw body.
+    pub async fn screen_address(&self, address: &str) -> Result<(CrystalResponse, String)> {
         let body = RiskCheckRequest {
             check_type: "address".to_owned(),
             address: Some(address.to_owned()),
@@ -47,7 +47,7 @@ impl CrystalClient {
         direction: &str,
         tx_hash: &str,
         address: &str,
-    ) -> Result<CrystalResponse> {
+    ) -> Result<(CrystalResponse, String)> {
         let blockchain = self.settings.blockchain.clone().ok_or_else(|| {
             anyhow::anyhow!("CRYSTAL_BLOCKCHAIN must be set for transaction checks")
         })?;
@@ -65,7 +65,7 @@ impl CrystalClient {
             .with_context(|| format!("Crystal {direction} screening failed"))
     }
 
-    async fn risk_check(&self, body: &RiskCheckRequest) -> Result<CrystalResponse> {
+    async fn risk_check(&self, body: &RiskCheckRequest) -> Result<(CrystalResponse, String)> {
         let url = format!("{}/risk-check", self.settings.base_url);
 
         let response = self
@@ -83,9 +83,11 @@ impl CrystalClient {
             anyhow::bail!("Crystal risk-check returned {status}: {text}");
         }
 
-        let resp = response
-            .json::<CrystalResponse>()
+        let raw = response
+            .text()
             .await
+            .context("Failed to read Crystal risk-check response")?;
+        let resp = serde_json::from_str::<CrystalResponse>(&raw)
             .context("Failed to parse Crystal risk-check response")?;
 
         if resp.meta.error_code != 0 {
@@ -100,7 +102,7 @@ impl CrystalClient {
             tracing::debug!(calls_left = left, "Crystal API rate limit");
         }
 
-        Ok(resp)
+        Ok((resp, raw))
     }
 }
 
@@ -147,7 +149,7 @@ impl KytProvider for CrystalClient {
 
 impl CrystalClient {
     async fn address_risk(&self, address: &str) -> Result<Verdict> {
-        let resp = self.screen_address(address).await?;
+        let (resp, raw) = self.screen_address(address).await?;
         if resp.data.is_none() {
             tracing::info!(
                 wallet = address,
@@ -166,10 +168,11 @@ impl CrystalClient {
             signals,
             self.settings.is_risky_address(riskscore, signals),
         )
+        .map(|v| v.with_raw(raw))
     }
 
     async fn deposit_risk(&self, tx_hash: &str, sender: &str) -> Result<Verdict> {
-        let resp = self.screen_transaction("deposit", tx_hash, sender).await?;
+        let (resp, raw) = self.screen_transaction("deposit", tx_hash, sender).await?;
         let (riskscore, signals) = match resp.data.as_ref() {
             Some(data) => (
                 data.counterparty.riskscore.unwrap_or(0.0),
@@ -182,5 +185,6 @@ impl CrystalClient {
             signals,
             self.settings.is_risky_tx(riskscore, signals),
         )
+        .map(|v| v.with_raw(raw))
     }
 }

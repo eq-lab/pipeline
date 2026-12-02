@@ -25,10 +25,10 @@ line, whichever section it lands in.
 ### TD-202: Stellar KYT (Elliptic) can still be switched off
 
 - **Date:** 2026-12-01
-- **Location:** `shared::kyt::elliptic_enabled`, `stellar_allow_candidates_sql` / `stellar_disallow_candidates_sql`, the API's Stellar voucher gate — Issue #2322.
-- **Gap:** #2322 made Sumsub and Crystal always on, but `ELLIPTIC_ENABLED` (default `false`) still gates Stellar KYT, with its on/off SQL variants and the startup warning from #2263. Turning it on starts on-chain revocations, and #2261 (Elliptic may screen the wrong address) is still open.
-- **Impact:** Stellar LPs reach the whitelist without KYT unless an environment sets `ELLIPTIC_ENABLED=true`.
-- **Suggested fix:** after #2261, check the expected number of revocations per environment, then delete the flag and its `false` branches the way #2322 did for Crystal, and add an Elliptic stub to the e2e fakes.
+- **Location:** `shared::screening` (Stellar default `off`), `stellar_allow_candidates_sql` / `stellar_disallow_candidates_sql`, the API's Stellar voucher gate — Issues #2322, #2363.
+- **Gap:** #2322 made Sumsub and Crystal always on, but Stellar screening still defaults to `off` (`CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER`, which replaced `ELLIPTIC_ENABLED` in #2363), with its on/off SQL variants and the startup warning from #2263. Turning it on starts on-chain revocations, and #2261 (Elliptic may screen the wrong address) is still open.
+- **Impact:** Stellar LPs reach the whitelist without KYT unless an environment sets the Stellar chain's providers to `elliptic` (or the deprecated `ELLIPTIC_ENABLED=true`).
+- **Suggested fix:** after #2261, check the expected number of revocations per environment, then make `elliptic` the Stellar default, drop the `ELLIPTIC_ENABLED` mapping, and add an Elliptic stub to the e2e fakes.
 
 ### TD-200: MCP audit counts 0 result bytes for streamed (SSE) responses
 

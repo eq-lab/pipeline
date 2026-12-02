@@ -159,4 +159,26 @@ async fn phase_check_kyt_writes_screenings_and_marks_the_sender_of_a_failed_tran
     );
     assert_eq!(log_state(p, erroring).await, (None, None, None, false));
     assert_eq!(log_state(p, no_sender).await, (None, None, None, false));
+
+    let mut records: Vec<String> = sqlx::query_scalar(
+        "SELECT concat_ws(' ', s.check_kind, s.provider, COALESCE(l.id::text, s.subject), \
+         s.outcome, s.score, s.error_class) FROM screenings s \
+         LEFT JOIN contract_logs l ON l.chain_id = s.chain_id AND l.tx_hash = s.subject \
+         WHERE s.chain_id = $1",
+    )
+    .bind(c)
+    .fetch_all(p)
+    .await
+    .unwrap();
+    records.sort();
+    let mut expected = vec![
+        format!("aml fake {depositor} clear 0.1"),
+        format!("aml fake {risky} flagged 0.9"),
+        format!("aml fake {flaky} unavailable provider"),
+        format!("aml fake {withdrawer} clear 0.1"),
+        format!("kyt fake {failed_dep} flagged 0.9"),
+        format!("kyt fake {erroring} unavailable provider"),
+    ];
+    expected.sort();
+    assert_eq!(records, expected);
 }

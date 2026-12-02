@@ -7,6 +7,7 @@ use serde_json::Value;
 pub struct Screening {
     pub score: f32,
     pub signals: Value,
+    pub raw: Option<String>,
 }
 
 #[derive(Debug)]
@@ -18,12 +19,23 @@ pub enum Verdict {
 
 impl Verdict {
     pub fn new(score: f32, signals: Value, flagged: bool) -> Self {
-        let s = Screening { score, signals };
+        let s = Screening {
+            score,
+            signals,
+            raw: None,
+        };
         if flagged {
             Self::Flagged(s)
         } else {
             Self::Clear(s)
         }
+    }
+
+    pub fn with_raw(mut self, body: String) -> Self {
+        if let Self::Clear(s) | Self::Flagged(s) = &mut self {
+            s.raw = Some(body);
+        }
+        self
     }
 
     pub fn into_result(self) -> anyhow::Result<(f32, Value, bool)> {
@@ -50,15 +62,10 @@ pub trait KytProvider: ScreeningProvider {
     async fn deposit_verdict(&self, tx_hash: &str, sender: &str) -> Verdict;
 }
 
-fn parse_flag(raw: Option<&str>, default: bool) -> bool {
+pub(crate) fn parse_flag(raw: Option<&str>, default: bool) -> bool {
     raw.map_or(default, |v| {
         matches!(v.to_lowercase().as_str(), "1" | "true" | "yes")
     })
-}
-
-// shortcut: Stellar KYT stays switchable until #2261 (Elliptic may screen the wrong address) is fixed; then drop this flag as Crystal's was in #2322.
-pub fn elliptic_enabled() -> bool {
-    parse_flag(std::env::var("ELLIPTIC_ENABLED").ok().as_deref(), false)
 }
 
 #[cfg(test)]

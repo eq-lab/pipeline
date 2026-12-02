@@ -149,9 +149,13 @@ async fn main() -> anyhow::Result<()> {
         "security mark suggestions configured"
     );
 
-    let elliptic_enabled = shared::kyt::elliptic_enabled();
-    if !elliptic_enabled && !stellar_voucher_signers.is_empty() {
-        tracing::warn!("ELLIPTIC_ENABLED is off while Stellar is configured: linked settlement addresses of KYB LPs on Stellar are not screened (TD-184)");
+    let screening = shared::screening::ScreeningConfig::from_env(
+        chains_config.chains.iter().map(|c| (c.chain_id, c.kind)),
+    )?;
+    for c in &chains_config.chains {
+        if !screening.gate(c.chain_id, c.kind) {
+            tracing::warn!(chain_id = c.chain_id, "AML/KYT screening is off on this Stellar chain: linked settlement addresses of KYB LPs on Stellar are not screened (TD-184)");
+        }
     }
 
     let state = Arc::new(AppState {
@@ -179,7 +183,7 @@ async fn main() -> anyhow::Result<()> {
         security_record_nft_addresses,
         plusd_addresses,
         security_marks,
-        elliptic_enabled,
+        screening,
         auth_user_repo,
         submitted_loan_repo,
         loan_metadata_fetcher,
