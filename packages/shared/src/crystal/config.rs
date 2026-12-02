@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use std::env;
 
-use super::models::{DirectionalSignals, RiskSignals};
+use super::models::RiskSignals;
 
 const ALL_SIGNALS: &[&str] = &[
     "sanctions",               // OFAC/EU/UN sanctioned entities
@@ -86,23 +86,6 @@ impl CrystalSettings {
             risk_score_threshold,
             hard_fail_signals,
         })
-    }
-
-    /// Returns `true` if the risk score exceeds the threshold or any hard-fail
-    /// signal has a non-zero value in either direction (received or sent).
-    /// Use for address checks.
-    pub fn is_risky_address(&self, riskscore: f64, signals: Option<&DirectionalSignals>) -> bool {
-        if riskscore > self.risk_score_threshold {
-            return true;
-        }
-
-        if let Some(sig) = signals {
-            if self.has_hard_fail_signal(&sig.received) || self.has_hard_fail_signal(&sig.sent) {
-                return true;
-            }
-        }
-
-        false
     }
 
     /// Returns `true` if the risk score exceeds the threshold or any hard-fail

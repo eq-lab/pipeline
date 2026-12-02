@@ -62,9 +62,10 @@ async fn crystal_deposit_screens_the_transaction_and_scores_tx_signals_onto_tx_f
         ))
         .create_async()
         .await;
-    let r = crystal_check::screen_transfer(
+    let r = crystal_check::kyt_transfer(
         &crystal(server.url()),
         &transfer("DepositRequested", Some(EVM_SENDER)),
+        None,
     )
     .await
     .unwrap();
@@ -85,40 +86,14 @@ async fn crystal_deposit_fails_on_a_hard_fail_tx_signal() {
         ))
         .create_async()
         .await;
-    let r = crystal_check::screen_transfer(
+    let r = crystal_check::kyt_transfer(
         &crystal(server.url()),
         &transfer("DepositRequested", Some(EVM_SENDER)),
+        None,
     )
     .await
     .unwrap();
     assert_eq!(r.kyt_status, KYT_FAILED);
-}
-
-#[tokio::test]
-async fn crystal_withdrawal_screens_the_sender_address_onto_sender_fields() {
-    let mut server = Server::new_async().await;
-    let m = server
-        .mock("POST", "/risk-check")
-        .match_body(Matcher::Json(json!({"type": "address", "address": EVM_SENDER, "blockchain": "eth"})))
-        .with_body(format!(
-            r#"{{"data":{{"counterparty":{{"riskscore":0.71,"signals":{{"received":{{"atm":1.0}}}}}}}},{META}}}"#
-        ))
-        .create_async()
-        .await;
-    let r = crystal_check::screen_transfer(
-        &crystal(server.url()),
-        &transfer("WithdrawalRequested", Some(EVM_SENDER)),
-    )
-    .await
-    .unwrap();
-    m.assert_async().await;
-    assert_eq!(r.kyt_status, KYT_FAILED);
-    assert_eq!((r.tx_risk, r.tx_signals), (None, None));
-    assert_eq!(r.sender_risk, Some(0.71));
-    assert_eq!(
-        r.sender_signals,
-        Some(json!({"received": {"atm": 1.0}, "sent": {}}))
-    );
 }
 
 #[tokio::test]
@@ -129,86 +104,36 @@ async fn crystal_no_data_is_clear_with_zero_risk_and_null_signals() {
         .with_body(format!("{{{META}}}"))
         .create_async()
         .await;
-    let c = crystal(server.url());
-    for event in ["DepositRequested", "WithdrawalRequested"] {
-        let r = crystal_check::screen_transfer(&c, &transfer(event, Some(EVM_SENDER)))
-            .await
-            .unwrap();
-        assert_eq!(r.kyt_status, KYT_CLEAR, "{event}");
-        assert_eq!(r.tx_risk.or(r.sender_risk), Some(0.0), "{event}");
-        assert_eq!(
-            r.tx_signals.or(r.sender_signals),
-            Some(serde_json::Value::Null),
-            "{event}"
-        );
-    }
-    assert_eq!(
-        crystal_check::screen_profile(&c, EVM_SENDER).await.unwrap(),
-        (0.0, serde_json::Value::Null, false)
-    );
-}
-
-#[tokio::test]
-async fn crystal_profile_screening_is_address_screening_with_strict_threshold_and_bidirectional_signals(
-) {
-    let mut server = Server::new_async().await;
-    let c = crystal(server.url());
-    let at_threshold = server
-        .mock("POST", "/risk-check")
-        .match_body(Matcher::PartialJson(
-            json!({"type": "address", "address": EVM_SENDER}),
-        ))
-        .with_body(format!(
-            r#"{{"data":{{"counterparty":{{"riskscore":0.7}}}},{META}}}"#
-        ))
-        .create_async()
-        .await;
-    assert_eq!(
-        crystal_check::screen_profile(&c, EVM_SENDER).await.unwrap(),
-        (0.7, serde_json::Value::Null, false)
-    );
-    at_threshold.remove_async().await;
-    server
-        .mock("POST", "/risk-check")
-        .with_body(format!(
-            r#"{{"data":{{"counterparty":{{"riskscore":0.0,"signals":{{"received":{{"sanctions":0.5}}}}}}}},{META}}}"#
-        ))
-        .create_async()
-        .await;
-    assert!(
-        crystal_check::screen_profile(&c, EVM_SENDER)
-            .await
-            .unwrap()
-            .2
-    );
+    let r = crystal_check::kyt_transfer(
+        &crystal(server.url()),
+        &transfer("DepositRequested", Some(EVM_SENDER)),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.kyt_status, KYT_CLEAR);
+    assert_eq!(r.tx_risk, Some(0.0));
+    assert_eq!(r.tx_signals, Some(serde_json::Value::Null));
 }
 
 #[tokio::test]
 async fn crystal_provider_errors_return_err_so_nothing_is_written() {
     let mut server = Server::new_async().await;
     let c = crystal(server.url());
+    let t = transfer("DepositRequested", Some(EVM_SENDER));
     let http_500 = server
         .mock("POST", "/risk-check")
         .with_status(500)
-        .expect(3)
         .create_async()
         .await;
-    assert!(crystal_check::screen_profile(&c, EVM_SENDER).await.is_err());
-    for event in ["DepositRequested", "WithdrawalRequested"] {
-        assert!(
-            crystal_check::screen_transfer(&c, &transfer(event, Some(EVM_SENDER)))
-                .await
-                .is_err()
-        );
-    }
-    http_500.assert_async().await;
+    assert!(crystal_check::kyt_transfer(&c, &t, None).await.is_err());
     http_500.remove_async().await;
     server
         .mock("POST", "/risk-check")
         .with_body(r#"{"meta":{"error_code":42,"error_message":"quota"}}"#)
         .create_async()
         .await;
-    assert!(crystal_check::screen_profile(&c, EVM_SENDER).await.is_err());
+    assert!(crystal_check::kyt_transfer(&c, &t, None).await.is_err());
 }
 
 #[tokio::test]
@@ -219,10 +144,13 @@ async fn crystal_transfer_without_sender_errors_before_calling_the_provider() {
         .expect(0)
         .create_async()
         .await;
-    let err =
-        crystal_check::screen_transfer(&crystal(server.url()), &transfer("DepositRequested", None))
-            .await
-            .unwrap_err();
+    let err = crystal_check::kyt_transfer(
+        &crystal(server.url()),
+        &transfer("DepositRequested", None),
+        None,
+    )
+    .await
+    .unwrap_err();
     assert!(err.to_string().contains("has no sender address"), "{err}");
     m.assert_async().await;
 }

@@ -39,9 +39,9 @@ impl Provider {
         }
     }
 
-    fn aml(self, chain_id: i64, kind: ChainKind) -> Result<Box<dyn AmlProvider>> {
+    fn aml(self, kind: ChainKind) -> Result<Box<dyn AmlProvider>> {
         Ok(match self {
-            Self::Crystal => Box::new(crystal(chain_id)?),
+            Self::Crystal => bail!("Crystal screens transactions only, not AML"),
             Self::Elliptic => Box::new(elliptic()?),
             Self::Intercepta => Box::new(intercepta()?.for_chain(kind)),
         })
@@ -105,13 +105,13 @@ impl ChainScreening {
         kind: ChainKind,
         env: impl Fn(&str) -> Option<String>,
     ) -> Result<Self> {
-        let default = match kind {
-            ChainKind::Evm => Some(Provider::Crystal),
-            ChainKind::Stellar => {
-                parse_flag(env("ELLIPTIC_ENABLED").as_deref(), false).then_some(Provider::Elliptic)
-            }
+        let stellar_default =
+            parse_flag(env("ELLIPTIC_ENABLED").as_deref(), false).then_some(Provider::Elliptic);
+        let (aml_default, kyt_default) = match kind {
+            ChainKind::Evm => (Some(Provider::Intercepta), Some(Provider::Crystal)),
+            ChainKind::Stellar => (stellar_default, stellar_default),
         };
-        let read = |check: &str| {
+        let read = |check: &str, default| {
             let key = format!("CHAIN_{chain_id}_{check}_PROVIDER");
             match env(&key).map(|v| v.trim().to_lowercase()) {
                 Some(v) if !v.is_empty() => Provider::parse(&key, &v),
@@ -119,9 +119,12 @@ impl ChainScreening {
             }
         };
         let s = Self {
-            aml: read("AML")?,
-            kyt: read("KYT")?,
+            aml: read("AML", aml_default)?,
+            kyt: read("KYT", kyt_default)?,
         };
+        if s.aml == Some(Provider::Crystal) {
+            bail!("CHAIN_{chain_id}_AML_PROVIDER=crystal: Crystal screens transactions (KYT) only");
+        }
         for p in [s.aml, s.kyt].into_iter().flatten() {
             if !p.screens(kind) {
                 bail!(
@@ -151,7 +154,7 @@ impl ChainScreening {
 
     pub fn providers(&self, chain_id: i64, kind: ChainKind) -> Result<Option<ChainProviders>> {
         match (self.aml, self.kyt) {
-            (Some(a), Some(k)) => Ok(Some((a.aml(chain_id, kind)?, k.kyt(chain_id)?))),
+            (Some(a), Some(k)) => Ok(Some((a.aml(kind)?, k.kyt(chain_id)?))),
             _ => Ok(None),
         }
     }
@@ -195,11 +198,15 @@ mod tests {
     #[test]
     fn defaults_reproduce_today() {
         let (evm, stellar) = (ChainKind::Evm, ChainKind::Stellar);
-        assert_eq!(parse(evm, &[]).unwrap(), both(Some(Provider::Crystal)));
+        let evm_default = ChainScreening {
+            aml: Some(Provider::Intercepta),
+            kyt: Some(Provider::Crystal),
+        };
+        assert_eq!(parse(evm, &[]).unwrap(), evm_default);
         assert_eq!(parse(stellar, &[]).unwrap(), both(None));
         let on = [("ELLIPTIC_ENABLED", "true")];
         assert_eq!(parse(stellar, &on).unwrap(), both(Some(Provider::Elliptic)));
-        assert_eq!(parse(evm, &on).unwrap(), both(Some(Provider::Crystal)));
+        assert_eq!(parse(evm, &on).unwrap(), evm_default);
         let blank = [("CHAIN_7_AML_PROVIDER", " "), ("ELLIPTIC_ENABLED", "1")];
         assert_eq!(
             parse(stellar, &blank).unwrap(),
@@ -253,6 +260,7 @@ mod tests {
                     ("CHAIN_7_KYT_PROVIDER", "crystal"),
                 ],
             ),
+            (ChainKind::Evm, vec![("CHAIN_7_AML_PROVIDER", "crystal")]),
             (ChainKind::Evm, vec![("CHAIN_7_KYT_PROVIDER", "elliptic")]),
             (ChainKind::Evm, vec![("CHAIN_7_KYT_PROVIDER", "intercepta")]),
             (stellar, vec![("CHAIN_7_AML_PROVIDER", "intercepta")]),

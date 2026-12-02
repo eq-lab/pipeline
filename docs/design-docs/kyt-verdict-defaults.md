@@ -10,7 +10,7 @@ Epic [#2256](https://github.com/eq-lab/pipeline/issues/2256) (PR #2266) merged t
 
 Where the verdict is computed:
 
-- Crystal (EVM): `CrystalSettings::is_risky_address` / `is_risky_tx` in `packages/shared/src/crystal/config.rs`.
+- Crystal (EVM): `CrystalSettings::is_risky_tx` (the address check was removed in #2367) in `packages/shared/src/crystal/config.rs`.
 - Elliptic (Stellar): `EllipticSettings::is_risky` in `packages/shared/src/elliptic/config.rs`.
 - Profile status: `kyt_check::screen_addresses` and `store_transfer` (`packages/worker/src/relayer/kyt_check.rs`), `next_kyt_status`, `KYT_ADDRESS_SCREENING_SQL` and `PROFILE_KYT_FAILED_SQL` (`packages/shared/src/kyc_repo.rs`).
 - Pinned by `packages/shared/tests/kyt_characterization.rs` and `packages/shared/tests/kyt_no_downgrade.rs`; the SQL by `packages/shared/tests/kyt_whitelist_pg.rs` and the relayer write sequence by `packages/worker/tests/kyt_check_pg.rs` (Postgres tier, see `docs/RELIABILITY.md`).
@@ -35,7 +35,7 @@ The product spec already describes the target ([lp-onboarding.md](../product-spe
 
 ### 1. Crystal hard-fail signals default
 
-**Today.** If `CRYSTAL_HARD_FAIL_SIGNALS` is unset, all 25 entries of `ALL_SIGNALS` are hard-fail. Any value `> 0` of any of them, received or sent, fails the address or transaction, including `exchange_licensed`, `payment`, `wallet`, `atm`, `marketplace`, `miner` and `liquidity_pools`. Almost every used address has some exposure to a licensed exchange. The sample in `packages/shared/tests/crystal.rs` (`parse_address_check_response`: riskscore 0.12, `exchange_licensed` 0.989 received) fails. It also has `sanctions` 0.003 sent, so it still fails under (b) below with `> 0`, and passes under (c) with a minimum share above 0.003. A name in the env var that is not a Crystal signal (a typo) is silently ignored: that signal then never fails anything. Pinned by `defaults_crystal_threshold_0_7_all_signals_hard_fail_and_elliptic_threshold_0_5`.
+**Today.** If `CRYSTAL_HARD_FAIL_SIGNALS` is unset, all 25 entries of `ALL_SIGNALS` are hard-fail. Any value `> 0` of any of them fails the transaction, including `exchange_licensed`, `payment`, `wallet`, `atm`, `marketplace`, `miner` and `liquidity_pools`. A name in the env var that is not a Crystal signal (a typo) is silently ignored: that signal then never fails anything. Pinned by `defaults_crystal_threshold_0_7_all_signals_hard_fail_and_elliptic_threshold_0_5`.
 
 **Options.**
 
@@ -47,7 +47,7 @@ The product spec already describes the target ([lp-onboarding.md](../product-spe
 
 ### 2. Threshold comparison
 
-**Today.** Crystal is risky when `score > threshold` (default 0.7). Elliptic is risky when `score >= threshold` (default 0.5). Pinned by `crystal_tx_verdict_is_score_strictly_above_threshold_or_any_hard_fail_signal_above_zero` and `elliptic_verdict_is_triggered_rules_nonempty_or_score_at_or_above_threshold`, and for Crystal addresses by `exact_threshold_is_not_risky` in `packages/shared/tests/crystal.rs`.
+**Today.** Crystal is risky when `score > threshold` (default 0.7). Elliptic is risky when `score >= threshold` (default 0.5). Pinned by `crystal_tx_verdict_is_score_strictly_above_threshold_or_any_hard_fail_signal_above_zero` and `elliptic_verdict_is_triggered_rules_nonempty_or_score_at_or_above_threshold`.
 
 **Options.** (a) `>=` for both. (b) `>` for both.
 
@@ -98,7 +98,7 @@ Recorded by the owner on 2026-12-01 in [#2323](https://github.com/eq-lab/pipelin
 Implementation issues, one per change, matching the decisions above. The KYC/KYT enable flags are out of scope ([#2322](https://github.com/eq-lab/pipeline/issues/2322)), and so are retry and backoff limits (#2309, #2311, #2312, #2313).
 
 1. **Crystal default hard-fail set.** Replace the all-signals default with the illicit list and reject unknown names at startup. Update `defaults_crystal_threshold_0_7_all_signals_hard_fail_and_elliptic_threshold_0_5`. Behavior change: benign-category exposure no longer fails an EVM address or deposit.
-2. **One threshold rule.** Crystal uses `>=` for addresses and transactions. Update `crystal_tx_verdict_is_score_strictly_above_threshold_or_any_hard_fail_signal_above_zero` and `exact_threshold_is_not_risky` (`packages/shared/tests/crystal.rs`). Behavior change: a Crystal score equal to the threshold now fails.
+2. **One threshold rule.** Crystal uses `>=` for addresses and transactions. Update `crystal_tx_verdict_is_score_strictly_above_threshold_or_any_hard_fail_signal_above_zero`. Behavior change: a Crystal score equal to the threshold now fails.
 3. **Compliance review and unblock.** An operator-console action with an audit record that clears a failed profile and settles its failed requests. Add a Postgres-tier test (`packages/shared/tests/kyt_whitelist_pg.rs`, see `docs/RELIABILITY.md`) for the new reset SQL, and update `address_screening_and_event_failure_never_downgrade_a_failed_profile` only if the reset changes those statements; the automatic no-downgrade stays. Interim: a manual-reset runbook.
 4. **Periodic re-screening.** Extend `UNSCREENED_PROFILES_SQL` to profiles screened longer ago than `KYT_RESCREEN_INTERVAL` that are not failed. Update `unverified_transfers_and_unscreened_profiles_are_per_chain_ordered_and_limited` (`packages/shared/tests/kyt_whitelist_pg.rs`). Behavior change: profiles are screened again on that interval.
 5. **No data** needs no change: the address case is confirmed, and the deposit-transaction case stays as today with no issue for now.

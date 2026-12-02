@@ -159,7 +159,7 @@ async fn aml_transfer<A: AmlProvider + ?Sized>(
     Ok(KytTransferResult::screened(false, risky, risk, signals))
 }
 
-async fn kyt_transfer<K: KytProvider + ?Sized>(
+pub async fn kyt_transfer<K: KytProvider + ?Sized>(
     kyt: &K,
     transfer: &UnverifiedTransfer,
     kyc_repo: Option<&KycRepo>,

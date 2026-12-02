@@ -781,7 +781,7 @@ one (`docs/exec-plans/active/evm-relayer-v5.md`). Each tick:
   screening are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED`, `CRYSTAL_ENABLED` is
   ignored (a startup warning), the allow query always requires Sumsub green plus a clear profile
   and deposit, and the relayer refuses to run without the settings of its configured provider
-  (`CRYSTAL_API_KEY` by default). Dev and e2e point `CRYSTAL_BASE_URL` at a stub.
+  (`CRYSTAL_API_KEY` for EVM KYT, `INTERCEPTA_API_KEY` for EVM AML). Dev and e2e point `CRYSTAL_BASE_URL` at a stub.
 - **Phase 3 — whitelist.**
   - Signs `WhitelistRegistry.allow(addr)` until `JOB_RELAYER_EVM_BATCH_SIZE` allows (default 50)
     have succeeded; invalid, already-allowed and failed candidates do not count. The pass also
@@ -816,16 +816,17 @@ KYT gates.
 
 | Variable | Values | Default |
 |----------|--------|---------|
-| `CHAIN_<id>_AML_PROVIDER` | `crystal` (EVM) · `elliptic` (Stellar) · `intercepta` (EVM, Stellar) · `off` | EVM `crystal`; Stellar `off` |
+| `CHAIN_<id>_AML_PROVIDER` | `intercepta` (EVM, Stellar) · `elliptic` (Stellar) · `off` | EVM `intercepta`; Stellar `off` |
 | `CHAIN_<id>_KYT_PROVIDER` | `crystal` (EVM) · `elliptic` (Stellar) · `off` | EVM `crystal`; Stellar `off` |
 
 Values are trimmed and case-insensitive; blank is unset. Startup fails (in both the worker and
-the API) on an unknown name, on `intercepta` as KYT (it screens addresses only), on a provider of the
+the API) on an unknown name, on `intercepta` as KYT (it screens addresses only), on `crystal` as AML
+(it screens transactions only, since #2367), on a provider of the
 other chain kind, when one check is `off` and the other is not, and on `off` for an EVM chain (the
 EVM gates have no off variant).
 
 Intercepta AML settings (#2364; [design](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#intercepta-aml-adapter)),
-read by the worker when a chain sets `CHAIN_<id>_AML_PROVIDER=intercepta`; an invalid value fails
+read by the worker when a chain screens AML with `intercepta` (the EVM default); an invalid value fails
 that chain's relayer at startup:
 
 | Variable | Default | Meaning |

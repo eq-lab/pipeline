@@ -57,7 +57,6 @@ fn crystal_tx_verdict_is_score_strictly_above_threshold_or_any_hard_fail_signal_
 #[test]
 fn crystal_without_data_scores_zero_and_no_signals_which_is_clear() {
     let s = crystal(&["sanctions"]);
-    assert!(!s.is_risky_address(0.0, None));
     assert!(!s.is_risky_tx(0.0, None));
 }
 

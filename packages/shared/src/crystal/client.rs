@@ -3,7 +3,7 @@ use async_trait::async_trait;
 
 use super::config::CrystalSettings;
 use super::models::{CrystalResponse, RiskCheckRequest};
-use crate::kyt::{AmlProvider, KytProvider, ScreeningProvider, Verdict};
+use crate::kyt::{KytProvider, ScreeningProvider, Verdict};
 
 pub struct CrystalClient {
     http: reqwest::Client,
@@ -20,21 +20,6 @@ impl CrystalClient {
 
     pub fn settings(&self) -> &CrystalSettings {
         &self.settings
-    }
-
-    /// Screen an address via `POST /risk-check` with `type: "address"`; returns the parsed and the raw body.
-    pub async fn screen_address(&self, address: &str) -> Result<(CrystalResponse, String)> {
-        let body = RiskCheckRequest {
-            check_type: "address".to_owned(),
-            address: Some(address.to_owned()),
-            tx: None,
-            blockchain: self.settings.blockchain.clone(),
-            token_id: None,
-        };
-
-        self.risk_check(&body)
-            .await
-            .context("Crystal address screening failed")
     }
 
     /// Screen a transaction via `POST /risk-check` with `type: "deposit"` or `"withdrawal"`.
@@ -130,15 +115,6 @@ impl ScreeningProvider for CrystalClient {
 }
 
 #[async_trait]
-impl AmlProvider for CrystalClient {
-    async fn address_verdict(&self, address: &str) -> Verdict {
-        self.address_risk(address)
-            .await
-            .unwrap_or_else(Verdict::Unavailable)
-    }
-}
-
-#[async_trait]
 impl KytProvider for CrystalClient {
     async fn deposit_verdict(&self, tx_hash: &str, sender: &str) -> Verdict {
         self.deposit_risk(tx_hash, sender)
@@ -148,29 +124,6 @@ impl KytProvider for CrystalClient {
 }
 
 impl CrystalClient {
-    async fn address_risk(&self, address: &str) -> Result<Verdict> {
-        let (resp, raw) = self.screen_address(address).await?;
-        if resp.data.is_none() {
-            tracing::info!(
-                wallet = address,
-                "Crystal returned no data (address has no on-chain history), treating as clean"
-            );
-        }
-        let (riskscore, signals) = match resp.data.as_ref() {
-            Some(data) => (
-                data.counterparty.riskscore.unwrap_or(0.0),
-                data.counterparty.signals.as_ref(),
-            ),
-            None => (0.0, None),
-        };
-        verdict(
-            riskscore,
-            signals,
-            self.settings.is_risky_address(riskscore, signals),
-        )
-        .map(|v| v.with_raw(raw))
-    }
-
     async fn deposit_risk(&self, tx_hash: &str, sender: &str) -> Result<Verdict> {
         let (resp, raw) = self.screen_transaction("deposit", tx_hash, sender).await?;
         let (riskscore, signals) = match resp.data.as_ref() {
