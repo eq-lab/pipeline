@@ -268,11 +268,19 @@ struct Cached {
     screening: Screening,
 }
 
+impl Cached {
+    fn verdict(&self) -> Verdict {
+        verdict(self.flagged, self.screening.clone())
+    }
+}
+
+type Slot = Arc<tokio::sync::Mutex<Option<Cached>>>;
+
 struct Inner {
     http: reqwest::Client,
     settings: InterceptaSettings,
     next_call: Mutex<Instant>,
-    cache: Mutex<HashMap<String, Cached>>,
+    cache: Mutex<HashMap<String, Slot>>,
 }
 
 #[derive(Clone)]
@@ -329,47 +337,49 @@ impl InterceptaClient {
             Ok(a) => a,
             Err(e) => return Verdict::Unavailable(e),
         };
-        if let Some(v) = self.cached(&addr, deep) {
-            return v;
+        let slot = self.slot(&addr);
+        let mut slot = slot.lock().await;
+        if slot
+            .as_ref()
+            .is_some_and(|c| c.at.elapsed() >= self.0.settings.cache_ttl)
+        {
+            *slot = None;
         }
-        match self.screen_uncached(&addr, deep).await {
-            Ok((deep, flagged, s)) => {
-                let ttl = self.0.settings.cache_ttl;
-                let mut cache = self.0.cache.lock().unwrap_or_else(PoisonError::into_inner);
-                cache.retain(|_, c| c.at.elapsed() < ttl);
-                cache.insert(
-                    addr,
-                    Cached {
-                        at: Instant::now(),
-                        deep,
-                        flagged,
-                        screening: s.clone(),
-                    },
-                );
-                verdict(flagged, s)
+        if let Some(c) = slot
+            .as_ref()
+            .filter(|c| c.deep || !(deep || self.escalates(c)))
+        {
+            return c.verdict();
+        }
+        if !deep && slot.is_none() {
+            match self.scan(&addr, false).await {
+                Ok(c) if !self.escalates(&c) => return slot.insert(c).verdict(),
+                Ok(c) => *slot = Some(c),
+                Err(e) => return Verdict::Unavailable(e),
             }
+        }
+        match self.scan(&addr, true).await {
+            Ok(c) => slot.insert(c).verdict(),
             Err(e) => Verdict::Unavailable(e),
         }
     }
 
-    fn cached(&self, addr: &str, deep: bool) -> Option<Verdict> {
-        let cache = self.0.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        let c = cache
-            .get(addr)
-            .filter(|c| c.at.elapsed() < self.0.settings.cache_ttl && (c.deep || !deep))?;
-        Some(verdict(c.flagged, c.screening.clone()))
+    fn escalates(&self, c: &Cached) -> bool {
+        !c.flagged && f64::from(c.screening.score) >= self.0.settings.deep_scan_score
     }
 
-    async fn screen_uncached(&self, addr: &str, deep: bool) -> Result<(bool, bool, Screening)> {
-        let (flagged, s) = self.scan(addr, deep).await?;
-        if deep || flagged || f64::from(s.score) < self.0.settings.deep_scan_score {
-            return Ok((deep, flagged, s));
-        }
-        let (flagged, s) = self.scan(addr, true).await?;
-        Ok((true, flagged, s))
+    fn slot(&self, addr: &str) -> Slot {
+        let ttl = self.0.settings.cache_ttl;
+        let mut cache = self.0.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        cache.retain(|_, s| {
+            Arc::strong_count(s) > 1
+                || s.try_lock()
+                    .is_ok_and(|c| c.as_ref().is_some_and(|c| c.at.elapsed() < ttl))
+        });
+        Arc::clone(cache.entry(addr.to_owned()).or_default())
     }
 
-    async fn scan(&self, addr: &str, deep: bool) -> Result<(bool, Screening)> {
+    async fn scan(&self, addr: &str, deep: bool) -> Result<Cached> {
         let s = &self.0.settings;
         let path = if deep { "toxic-score" } else { "quick-scan" };
         let url = format!("{}/v2/extension/account/{addr}/{path}", s.base_url);
@@ -380,7 +390,13 @@ impl InterceptaClient {
         let (status, body) = self
             .call(path, || self.0.http.get(&url).query(network))
             .await?;
-        s.map(deep, success(path, status, body)?)
+        let (flagged, screening) = s.map(deep, success(path, status, body)?)?;
+        Ok(Cached {
+            at: Instant::now(),
+            deep,
+            flagged,
+            screening,
+        })
     }
 
     pub async fn screen_transaction(&self, chain: &str, hash: &str) -> Result<(bool, Screening)> {
