@@ -826,7 +826,7 @@ other chain kind, when one check is `off` and the other is not, and on `off` for
 EVM gates have no off variant).
 
 Intercepta AML settings (#2364; [design](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#intercepta-aml-adapter)),
-read by the worker when a chain sets `CHAIN_<id>_AML_PROVIDER=intercepta`; an invalid value fails
+read by the worker when a chain screens AML with `intercepta` (the EVM default); an invalid value fails
 that chain's relayer at startup:
 
 | Variable | Default | Meaning |
