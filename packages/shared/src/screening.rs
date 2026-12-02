@@ -31,18 +31,19 @@ impl Provider {
         }
     }
 
-    fn chain_kind(self) -> ChainKind {
+    fn screens(self, kind: ChainKind) -> bool {
         match self {
-            Self::Crystal | Self::Intercepta => ChainKind::Evm,
-            Self::Elliptic => ChainKind::Stellar,
+            Self::Crystal => kind == ChainKind::Evm,
+            Self::Elliptic => kind == ChainKind::Stellar,
+            Self::Intercepta => true,
         }
     }
 
-    fn aml(self, chain_id: i64) -> Result<Box<dyn AmlProvider>> {
+    fn aml(self, chain_id: i64, kind: ChainKind) -> Result<Box<dyn AmlProvider>> {
         Ok(match self {
             Self::Crystal => Box::new(crystal(chain_id)?),
             Self::Elliptic => Box::new(elliptic()?),
-            Self::Intercepta => Box::new(intercepta()?),
+            Self::Intercepta => Box::new(intercepta()?.for_chain(kind)),
         })
     }
 
@@ -122,11 +123,11 @@ impl ChainScreening {
             kyt: read("KYT")?,
         };
         for p in [s.aml, s.kyt].into_iter().flatten() {
-            if p.chain_kind() != kind {
+            if !p.screens(kind) {
                 bail!(
-                    "chain {chain_id} is {} but {p:?} screens {} chains only",
+                    "chain {chain_id} is {} but {p:?} does not screen {} chains",
                     kind.label(),
-                    p.chain_kind().label()
+                    kind.label()
                 );
             }
         }
@@ -148,9 +149,9 @@ impl ChainScreening {
         self.aml.is_some()
     }
 
-    pub fn providers(&self, chain_id: i64) -> Result<Option<ChainProviders>> {
+    pub fn providers(&self, chain_id: i64, kind: ChainKind) -> Result<Option<ChainProviders>> {
         match (self.aml, self.kyt) {
-            (Some(a), Some(k)) => Ok(Some((a.aml(chain_id)?, k.kyt(chain_id)?))),
+            (Some(a), Some(k)) => Ok(Some((a.aml(chain_id, kind)?, k.kyt(chain_id)?))),
             _ => Ok(None),
         }
     }
@@ -217,13 +218,24 @@ mod tests {
     }
 
     #[test]
-    fn intercepta_screens_evm_aml_only() {
+    fn intercepta_screens_aml_on_both_chain_kinds() {
         let vars = [("CHAIN_7_AML_PROVIDER", "intercepta")];
         assert_eq!(
             parse(ChainKind::Evm, &vars).unwrap(),
             ChainScreening {
                 aml: Some(Provider::Intercepta),
                 kyt: Some(Provider::Crystal)
+            }
+        );
+        let vars = [
+            ("CHAIN_7_AML_PROVIDER", "intercepta"),
+            ("CHAIN_7_KYT_PROVIDER", "elliptic"),
+        ];
+        assert_eq!(
+            parse(ChainKind::Stellar, &vars).unwrap(),
+            ChainScreening {
+                aml: Some(Provider::Intercepta),
+                kyt: Some(Provider::Elliptic)
             }
         );
     }
@@ -244,6 +256,13 @@ mod tests {
             (ChainKind::Evm, vec![("CHAIN_7_KYT_PROVIDER", "elliptic")]),
             (ChainKind::Evm, vec![("CHAIN_7_KYT_PROVIDER", "intercepta")]),
             (stellar, vec![("CHAIN_7_AML_PROVIDER", "intercepta")]),
+            (
+                stellar,
+                vec![
+                    ("CHAIN_7_AML_PROVIDER", "intercepta"),
+                    ("CHAIN_7_KYT_PROVIDER", "intercepta"),
+                ],
+            ),
             (stellar, vec![("CHAIN_7_AML_PROVIDER", "elliptic")]),
             (
                 ChainKind::Evm,

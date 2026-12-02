@@ -1,0 +1,10 @@
+{
+  "toxicScore": 100,
+  "traits": [
+    {
+      "risk": 100,
+      "name": "sanction_address",
+      "description": "The address is officially listed as sanctioned and poses significant legal and financial risks."
+    }
+  ]
+}
