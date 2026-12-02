@@ -13,7 +13,7 @@ Shortcuts, structural gaps, and deferred cleanup. Log here, don't fix inline.
 - **Suggested fix:** approach when we address it
 ```
 
-**Next free number: TD-204.**
+**Next free number: TD-205.**
 
 The whole file is one `TD-<N>` sequence: a new entry takes the next free number and bumps this
 line, whichever section it lands in.
@@ -21,6 +21,14 @@ line, whichever section it lands in.
 ---
 
 ## Known Gaps
+
+### TD-204: Intercepta KYT is tested against synthetic responses only
+
+- **Date:** 2026-12-02
+- **Location:** `packages/shared/tests/fixtures/intercepta/synthetic-kyt-*.json`, `InterceptaSettings::map_kyt` — Issue #2373.
+- **Gap:** the recorded 2026-12-02 Stellar 200 response and the vendor guide's EVM examples are not in the repository, so the contract tests use bodies built from the guide's field list, and a detector matches as a code string or any string field of an object because the detector shape is unconfirmed.
+- **Impact:** a real response whose nesting differs (e.g. `initiator` or `scanTransaction` missing, detectors keyed differently) is `Unavailable` or misses a detector until the mapping follows it; KYT on Intercepta must not be switched on (#2374, #2375) before this is closed.
+- **Suggested fix:** commit the recorded bodies as fixtures, replace the `synthetic-kyt-*` files, and narrow the detector match to the real field.
 
 ### TD-203: Intercepta known-trait list is only what the trial key returned
 

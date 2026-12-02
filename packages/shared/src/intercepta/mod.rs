@@ -1,20 +1,20 @@
-// Intercepta (Web3 Antivirus) AML adapter for EVM and Stellar addresses: Quick/Deep Scan, verdict mapping, one queue, short cache.
+// Intercepta (Web3 Antivirus) AML adapter for EVM and Stellar addresses and KYT adapter for EVM and Stellar transactions.
 // spec: docs/superpowers/specs/2026-12-02-aml-kyt-providers-design.md#intercepta-aml-adapter
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use alloy_primitives::Address;
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use async_trait::async_trait;
-use reqwest::StatusCode;
+use reqwest::{RequestBuilder, StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use stellar_strkey::{ed25519, Strkey};
 use tokio::time::Instant;
 
 use crate::chains::ChainKind;
-use crate::kyt::{AmlProvider, Screening, ScreeningProvider, Verdict};
+use crate::kyt::{AmlProvider, KytProvider, Screening, ScreeningProvider, Verdict};
 
 // shortcut: only the trait names seen in the 2026-12 trial responses; extend when the vendor publishes its list.
 pub const KNOWN_TRAITS: &[&str] = &[
@@ -26,6 +26,13 @@ pub const KNOWN_TRAITS: &[&str] = &[
     "non_kyc_transfers",
 ];
 const DEFAULT_HARD_FAIL_TRAITS: &[&str] = &["sanction_address", "known_scammer", "blacklist"];
+pub const KYT_DETECTORS: &[&str] = &[
+    "POISONING_ATTACK",
+    "TRANSFER_TO_POISONING_ADDRESS",
+    "MALICIOUS_ADDRESS",
+    "WALLET_DRAINER",
+    "WALLET_DRAINER_APPROVE",
+];
 
 #[derive(Clone)]
 pub struct InterceptaSettings {
@@ -40,6 +47,11 @@ pub struct InterceptaSettings {
     pub retries_429: u32,
     pub backoff_429: Duration,
     pub stellar_query: (String, String),
+    pub kyt_mode: String,
+    pub kyt_medium_flagged: bool,
+    pub kyt_detectors: Vec<String>,
+    pub kyt_not_indexed_window: Duration,
+    pub kyt_not_indexed_backoff: Duration,
 }
 
 impl InterceptaSettings {
@@ -62,30 +74,45 @@ impl InterceptaSettings {
             }
             Ok(v)
         };
-        // Blank is unset (the default list): a blank value must not switch the sanction hard-fail off.
-        let hard_fail_traits: Vec<String> = match get("INTERCEPTA_HARD_FAIL_TRAITS") {
-            Some(v) => v
-                .split(',')
-                .map(|s| s.trim().to_owned())
-                .filter(|s| !s.is_empty())
-                .collect(),
-            None => DEFAULT_HARD_FAIL_TRAITS
-                .iter()
-                .map(|s| (*s).to_owned())
-                .collect(),
+        // Blank is unset (the default list): a blank value must not switch a hard-fail list off.
+        let list = |key: &str, known: &[&str], default: &[&str]| -> Result<Vec<String>> {
+            let names: Vec<String> = match get(key) {
+                Some(v) => v
+                    .split(',')
+                    .map(|s| s.trim().to_owned())
+                    .filter(|s| !s.is_empty())
+                    .collect(),
+                None => default.iter().map(|s| (*s).to_owned()).collect(),
+            };
+            if names.is_empty() {
+                bail!("{key} must name at least one entry");
+            }
+            if let Some(t) = names.iter().find(|t| !known.contains(&t.as_str())) {
+                bail!(
+                    "{key}: unknown name {t}, expected any of {}",
+                    known.join(", ")
+                );
+            }
+            Ok(names)
         };
-        if hard_fail_traits.is_empty() {
-            bail!("INTERCEPTA_HARD_FAIL_TRAITS must name at least one trait");
-        }
-        if let Some(t) = hard_fail_traits
-            .iter()
-            .find(|t| !KNOWN_TRAITS.contains(&t.as_str()))
-        {
-            bail!(
-                "INTERCEPTA_HARD_FAIL_TRAITS: unknown trait {t}, expected any of {}",
-                KNOWN_TRAITS.join(", ")
-            );
-        }
+        let hard_fail_traits = list(
+            "INTERCEPTA_HARD_FAIL_TRAITS",
+            KNOWN_TRAITS,
+            DEFAULT_HARD_FAIL_TRAITS,
+        )?;
+        let kyt_detectors = list("INTERCEPTA_KYT_DETECTORS", KYT_DETECTORS, KYT_DETECTORS)?;
+        let kyt_mode = get("INTERCEPTA_KYT_MODE").map_or(Ok("quick".to_owned()), |v| {
+            match v.to_lowercase().as_str() {
+                m @ ("quick" | "deep") => Ok(m.to_owned()),
+                _ => Err(anyhow!("INTERCEPTA_KYT_MODE={v}: expected quick or deep")),
+            }
+        })?;
+        let kyt_medium_flagged = match get("INTERCEPTA_KYT_MEDIUM").map(|v| v.to_lowercase()) {
+            None => true,
+            Some(v) if v == "flagged" => true,
+            Some(v) if v == "clear" => false,
+            Some(v) => bail!("INTERCEPTA_KYT_MEDIUM={v}: expected flagged or clear"),
+        };
         let secs = |key: &str, v: f64| {
             Duration::try_from_secs_f64(v).with_context(|| format!("{key} is out of range"))
         };
@@ -121,7 +148,72 @@ impl InterceptaSettings {
             retries_429: 3,
             backoff_429: Duration::from_secs(15),
             stellar_query,
+            kyt_mode,
+            kyt_medium_flagged,
+            kyt_detectors,
+            kyt_not_indexed_window: secs(
+                "INTERCEPTA_KYT_NOT_INDEXED_SECS",
+                num("INTERCEPTA_KYT_NOT_INDEXED_SECS", 120.0)?,
+            )?,
+            kyt_not_indexed_backoff: Duration::from_secs(30),
         })
+    }
+
+    pub fn map_kyt(&self, raw: String) -> Result<(bool, Screening)> {
+        #[derive(Deserialize)]
+        struct Traits {
+            traits: Vec<Value>,
+        }
+        #[derive(Deserialize)]
+        struct Detectors {
+            detectors: Vec<Value>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct TxResult {
+            risk_level: String,
+            initiator: Traits,
+            scan_transaction: Detectors,
+        }
+        let r: TxResult =
+            serde_json::from_str(&raw).context("failed to parse Intercepta KYT response")?;
+        let (score, risky) = match r.risk_level.as_str() {
+            "Low" => (0.0, false),
+            "Medium" => (50.0, self.kyt_medium_flagged),
+            "High" => (100.0, true),
+            other => bail!("Intercepta KYT: unknown riskLevel {other}"),
+        };
+        let traits = trait_names(&r.initiator.traits)?;
+        // shortcut: the detector shape is not in a recorded response yet, so a detector matches as a plain
+        // code string or as any string field of an object; tighten when the guide's EVM examples are committed.
+        let detector_hit = r.scan_transaction.detectors.iter().any(|d| match d {
+            Value::String(code) => self.kyt_detectors.contains(code),
+            Value::Object(m) => m
+                .values()
+                .filter_map(Value::as_str)
+                .any(|v| self.kyt_detectors.iter().any(|c| c == v)),
+            _ => false,
+        });
+        let flagged = risky || detector_hit || self.hard_fail(&traits);
+        Ok((
+            flagged,
+            Screening {
+                score,
+                signals: json!({
+                    "mode": self.kyt_mode,
+                    "riskLevel": r.risk_level,
+                    "traits": r.initiator.traits,
+                    "detectors": r.scan_transaction.detectors,
+                }),
+                raw: Some(raw),
+            },
+        ))
+    }
+
+    fn hard_fail(&self, traits: &[&str]) -> bool {
+        traits
+            .iter()
+            .any(|n| self.hard_fail_traits.iter().any(|h| h == n))
     }
 
     pub fn map(&self, deep: bool, raw: String) -> Result<(bool, Screening)> {
@@ -133,19 +225,7 @@ impl InterceptaSettings {
         }
         let r: ScanResult =
             serde_json::from_str(&raw).context("failed to parse Intercepta response")?;
-        let names = r
-            .traits
-            .iter()
-            .map(|t| {
-                t["name"]
-                    .as_str()
-                    .context("Intercepta trait without a name")
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let flagged = r.toxic_score >= self.threshold
-            || names
-                .iter()
-                .any(|n| self.hard_fail_traits.iter().any(|h| h == n));
+        let flagged = r.toxic_score >= self.threshold || self.hard_fail(&trait_names(&r.traits)?);
         let scan = if deep { "deep" } else { "quick" };
         Ok((
             flagged,
@@ -156,6 +236,24 @@ impl InterceptaSettings {
             },
         ))
     }
+}
+
+fn success(path: &str, status: StatusCode, body: String) -> Result<String> {
+    if !status.is_success() {
+        bail!("Intercepta {path} returned {status}: {body}");
+    }
+    Ok(body)
+}
+
+fn trait_names(traits: &[Value]) -> Result<Vec<&str>> {
+    traits
+        .iter()
+        .map(|t| {
+            t["name"]
+                .as_str()
+                .context("Intercepta trait without a name")
+        })
+        .collect()
 }
 
 struct Cached {
@@ -274,14 +372,49 @@ impl InterceptaClient {
             ChainKind::Evm => &[],
             ChainKind::Stellar => std::slice::from_ref(&s.stellar_query),
         };
+        let (status, body) = self
+            .call(path, || self.0.http.get(&url).query(network))
+            .await?;
+        s.map(deep, success(path, status, body)?)
+    }
+
+    pub async fn screen_transaction(&self, chain: &str, hash: &str) -> Result<(bool, Screening)> {
+        let s = &self.0.settings;
+        let url = format!("{}/v2/extension/kyt/transaction", s.base_url);
+        let payload = json!({ "transactionHash": hash, "mode": s.kyt_mode });
+        let request = || {
+            self.0
+                .http
+                .post(&url)
+                .query(&[("chainId", chain)])
+                .json(&payload)
+        };
+        let path = "kyt/transaction";
+        let started = Instant::now();
+        let mut backoff = s.kyt_not_indexed_backoff;
+        loop {
+            let (status, body) = self.call(path, request).await?;
+            if status == StatusCode::CONFLICT
+                && started.elapsed() + backoff <= s.kyt_not_indexed_window
+            {
+                tokio::time::sleep(backoff).await;
+                backoff *= 2;
+                continue;
+            }
+            return s.map_kyt(success(path, status, body)?);
+        }
+    }
+
+    async fn call(
+        &self,
+        path: &str,
+        request: impl Fn() -> RequestBuilder,
+    ) -> Result<(StatusCode, String)> {
+        let s = &self.0.settings;
         let mut retries = 0;
         loop {
             self.wait_turn().await;
-            let resp = self
-                .0
-                .http
-                .get(&url)
-                .query(network)
+            let resp = request()
                 .header("X-API-KEY", &s.api_key)
                 .send()
                 .await
@@ -304,10 +437,7 @@ impl InterceptaClient {
                 retries += 1;
                 continue;
             }
-            if !status.is_success() {
-                bail!("Intercepta {path} returned {status}: {body}");
-            }
-            return s.map(deep, body);
+            return Ok((status, body));
         }
     }
 
@@ -353,5 +483,59 @@ impl AmlProvider for InterceptaClient {
 
     async fn profile_verdict(&self, address: &str) -> Verdict {
         self.screen(address, true).await
+    }
+}
+
+#[derive(Clone)]
+pub struct InterceptaKyt {
+    client: InterceptaClient,
+    kind: ChainKind,
+    chain: String,
+}
+
+impl InterceptaKyt {
+    pub fn new(client: InterceptaClient, chain_id: i64, kind: ChainKind) -> Self {
+        let chain = match kind {
+            ChainKind::Evm => chain_id.to_string(),
+            ChainKind::Stellar => "stellar".to_owned(),
+        };
+        Self {
+            client,
+            kind,
+            chain,
+        }
+    }
+}
+
+impl ScreeningProvider for InterceptaKyt {
+    fn name(&self) -> &'static str {
+        "Intercepta"
+    }
+
+    fn profile_address(&self, sender: &str) -> String {
+        match self.kind {
+            ChainKind::Evm => sender.to_lowercase(),
+            ChainKind::Stellar => sender.to_owned(),
+        }
+    }
+}
+
+#[async_trait]
+impl KytProvider for InterceptaKyt {
+    async fn deposit_verdict(&self, tx_hash: &str, _sender: &str) -> Verdict {
+        let hex = match self.kind {
+            ChainKind::Evm => tx_hash.strip_prefix("0x"),
+            ChainKind::Stellar => Some(tx_hash),
+        };
+        if !hex.is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())) {
+            return Verdict::Unavailable(anyhow!(
+                "Intercepta KYT: {tx_hash} is not a {} transaction hash",
+                self.kind.label()
+            ));
+        }
+        match self.client.screen_transaction(&self.chain, tx_hash).await {
+            Ok((flagged, s)) => verdict(flagged, s),
+            Err(e) => Verdict::Unavailable(e),
+        }
     }
 }

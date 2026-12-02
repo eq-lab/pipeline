@@ -1,0 +1,18 @@
+{
+  "riskLevel": "Low",
+  "transactionType": "payment",
+  "initiator": {
+    "address": "GCKFBEIYV2U22IO2BJ4KVJOIP7XPWQGQFKKWXR6DOSJBV7STMAQSMTGG",
+    "traits": []
+  },
+  "scanTransaction": {
+    "detectors": []
+  },
+  "assetsMovement": [],
+  "details": {
+    "ledger": 60000000,
+    "operations": [],
+    "transfers": [],
+    "participants": []
+  }
+}

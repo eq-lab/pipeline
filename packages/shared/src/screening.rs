@@ -8,7 +8,7 @@ use anyhow::{bail, Context, Result};
 use crate::chains::ChainKind;
 use crate::crystal::{client::CrystalClient, config::CrystalSettings};
 use crate::elliptic::{client::EllipticClient, config::EllipticSettings};
-use crate::intercepta::{InterceptaClient, InterceptaSettings};
+use crate::intercepta::{InterceptaClient, InterceptaKyt, InterceptaSettings};
 use crate::kyt::{parse_flag, AmlProvider, KytProvider};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,11 +47,11 @@ impl Provider {
         })
     }
 
-    fn kyt(self, chain_id: i64) -> Result<Box<dyn KytProvider>> {
+    fn kyt(self, chain_id: i64, kind: ChainKind) -> Result<Box<dyn KytProvider>> {
         Ok(match self {
             Self::Crystal => Box::new(crystal(chain_id)?),
             Self::Elliptic => Box::new(elliptic()?),
-            Self::Intercepta => bail!("Intercepta screens addresses only, not KYT"),
+            Self::Intercepta => Box::new(InterceptaKyt::new(intercepta()?, chain_id, kind)),
         })
     }
 }
@@ -62,7 +62,7 @@ fn intercepta() -> Result<InterceptaClient> {
         return Ok(c.clone());
     }
     let settings = InterceptaSettings::from_env()
-        .context("a chain screens AML with Intercepta but its settings are invalid")?;
+        .context("a chain screens with Intercepta but its settings are invalid")?;
     Ok(SHARED
         .get_or_init(|| InterceptaClient::new(settings))
         .clone())
@@ -134,11 +134,6 @@ impl ChainScreening {
                 );
             }
         }
-        if s.kyt == Some(Provider::Intercepta) {
-            bail!(
-                "CHAIN_{chain_id}_KYT_PROVIDER=intercepta: Intercepta screens addresses (AML) only"
-            );
-        }
         if s.aml.is_some() != s.kyt.is_some() {
             bail!("chain {chain_id}: AML and KYT must be both on or both off, because the whitelist and voucher gates are per chain, not per check");
         }
@@ -154,7 +149,7 @@ impl ChainScreening {
 
     pub fn providers(&self, chain_id: i64, kind: ChainKind) -> Result<Option<ChainProviders>> {
         match (self.aml, self.kyt) {
-            (Some(a), Some(k)) => Ok(Some((a.aml(kind)?, k.kyt(chain_id)?))),
+            (Some(a), Some(k)) => Ok(Some((a.aml(kind)?, k.kyt(chain_id, kind)?))),
             _ => Ok(None),
         }
     }
@@ -225,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn intercepta_screens_aml_on_both_chain_kinds() {
+    fn intercepta_screens_aml_and_kyt_on_both_chain_kinds() {
         let vars = [("CHAIN_7_AML_PROVIDER", "intercepta")];
         assert_eq!(
             parse(ChainKind::Evm, &vars).unwrap(),
@@ -233,6 +228,11 @@ mod tests {
                 aml: Some(Provider::Intercepta),
                 kyt: Some(Provider::Crystal)
             }
+        );
+        let vars = [("CHAIN_7_KYT_PROVIDER", "intercepta")];
+        assert_eq!(
+            parse(ChainKind::Evm, &vars).unwrap(),
+            both(Some(Provider::Intercepta))
         );
         let vars = [
             ("CHAIN_7_AML_PROVIDER", "intercepta"),
@@ -244,6 +244,25 @@ mod tests {
                 aml: Some(Provider::Intercepta),
                 kyt: Some(Provider::Elliptic)
             }
+        );
+        let vars = [
+            ("CHAIN_7_AML_PROVIDER", "elliptic"),
+            ("CHAIN_7_KYT_PROVIDER", "intercepta"),
+        ];
+        assert_eq!(
+            parse(ChainKind::Stellar, &vars).unwrap(),
+            ChainScreening {
+                aml: Some(Provider::Elliptic),
+                kyt: Some(Provider::Intercepta)
+            }
+        );
+        let vars = [
+            ("CHAIN_7_AML_PROVIDER", "intercepta"),
+            ("CHAIN_7_KYT_PROVIDER", "intercepta"),
+        ];
+        assert_eq!(
+            parse(ChainKind::Stellar, &vars).unwrap(),
+            both(Some(Provider::Intercepta))
         );
     }
 
@@ -262,15 +281,7 @@ mod tests {
             ),
             (ChainKind::Evm, vec![("CHAIN_7_AML_PROVIDER", "crystal")]),
             (ChainKind::Evm, vec![("CHAIN_7_KYT_PROVIDER", "elliptic")]),
-            (ChainKind::Evm, vec![("CHAIN_7_KYT_PROVIDER", "intercepta")]),
             (stellar, vec![("CHAIN_7_AML_PROVIDER", "intercepta")]),
-            (
-                stellar,
-                vec![
-                    ("CHAIN_7_AML_PROVIDER", "intercepta"),
-                    ("CHAIN_7_KYT_PROVIDER", "intercepta"),
-                ],
-            ),
             (stellar, vec![("CHAIN_7_AML_PROVIDER", "elliptic")]),
             (
                 ChainKind::Evm,
