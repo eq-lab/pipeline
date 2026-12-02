@@ -184,16 +184,21 @@ impl InterceptaSettings {
             other => bail!("Intercepta KYT: unknown riskLevel {other}"),
         };
         let traits = trait_names(&r.initiator.traits)?;
-        // shortcut: the detector shape is not in a recorded response yet, so a detector matches as a plain
-        // code string or as any string field of an object; tighten when the guide's EVM examples are committed.
-        let detector_hit = r.scan_transaction.detectors.iter().any(|d| match d {
-            Value::String(code) => self.kyt_detectors.contains(code),
-            Value::Object(m) => m
-                .values()
-                .filter_map(Value::as_str)
-                .any(|v| self.kyt_detectors.iter().any(|c| c == v)),
-            _ => false,
-        });
+        // A detector is `{"code": ..., "description": ...}` (vendor guide example, guide-evm-kyt-high.json).
+        // A detector without a code is a shape we do not know, so the result is unavailable, not clear.
+        let codes = r
+            .scan_transaction
+            .detectors
+            .iter()
+            .map(|d| {
+                d["code"]
+                    .as_str()
+                    .context("Intercepta detector without a code")
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let detector_hit = codes
+            .iter()
+            .any(|code| self.kyt_detectors.iter().any(|c| c == code));
         let flagged = risky || detector_hit || self.hard_fail(&traits);
         Ok((
             flagged,
