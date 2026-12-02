@@ -66,7 +66,7 @@ Analogous to Crystal's `risk_score_threshold` + `hard_fail_signals`. Exact thres
 
 ### 3. Config / env (`ELLIPTIC_*`)
 
-Superseded for the toggle by #2363: `ELLIPTIC_ENABLED` is replaced by `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` ([provider registry](./2026-12-02-aml-kyt-providers-design.md#provider-registry)); a set flag still maps to them with a warning. The `ELLIPTIC_*` settings below are unchanged.
+Superseded for the toggle by #2363: `ELLIPTIC_ENABLED` is replaced by `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` ([provider registry](./2026-12-02-aml-kyt-providers-design.md#provider-registry)). Since #2368 the flag maps to nothing: a truthy value on a Stellar chain that sets neither key fails startup, otherwise it is ignored with a warning. The `ELLIPTIC_ENABLED` row below is historical; the other `ELLIPTIC_*` settings are unchanged and configure the KYT (`source_of_funds`) client only.
 
 | Env var | Required | Default | Purpose |
 |---|---|---|---|

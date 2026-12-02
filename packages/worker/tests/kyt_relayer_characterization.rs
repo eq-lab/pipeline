@@ -1,14 +1,13 @@
 // Characterization of relayer KYT steps 2a/2b (#2257), pinned before the provider refactor.
 // spec: docs/design-docs/multi-chain-kyc-sharding.md
 use mockito::{Matcher, Server};
-use pipeline_worker::relayer::crystal_check;
+use pipeline_worker::relayer::{crystal_check, kyt_check};
 use serde_json::json;
 use shared::crystal::client::CrystalClient;
 use shared::crystal::config::CrystalSettings;
 use shared::elliptic::client::EllipticClient;
 use shared::elliptic::config::EllipticSettings;
 use shared::kyc_repo::{UnverifiedTransfer, KYT_CLEAR, KYT_FAILED};
-use shared::kyt::KytProvider;
 
 const EVM_SENDER: &str = "0xAbC0000000000000000000000000000000000001";
 const STELLAR_SENDER: &str = "GA3D5KRYM6CB7OWQ6TWYRR3Z4T7GNZLKERYNZGGA5SOAOPIFY6YQHES5";
@@ -175,14 +174,18 @@ async fn elliptic_deposit_runs_source_of_funds_with_sender_as_output_address_ont
         )
         .create_async()
         .await;
-    let v = elliptic(server.url())
-        .deposit_verdict(TX, STELLAR_SENDER)
-        .await;
+    let r = kyt_check::kyt_transfer(
+        &elliptic(server.url()),
+        &transfer("DepositRequested", Some(STELLAR_SENDER)),
+        None,
+    )
+    .await
+    .unwrap();
     m.assert_async().await;
-    assert_eq!(
-        v.into_result().unwrap(),
-        (0.1, json!([{"rule": "x"}]), false)
-    );
+    assert_eq!(r.kyt_status, KYT_CLEAR);
+    assert_eq!(r.tx_risk, Some(0.1));
+    assert_eq!(r.tx_signals, Some(json!([{"rule": "x"}])));
+    assert_eq!((r.sender_risk, r.sender_signals), (None, None));
 }
 
 #[tokio::test]
@@ -193,8 +196,11 @@ async fn elliptic_incomplete_analysis_is_unavailable_so_nothing_is_written() {
         .with_body(r#"{"risk_score":0.0,"process_status":"running"}"#)
         .create_async()
         .await;
-    let v = elliptic(server.url())
-        .deposit_verdict(TX, STELLAR_SENDER)
-        .await;
-    assert!(v.into_result().is_err());
+    assert!(kyt_check::kyt_transfer(
+        &elliptic(server.url()),
+        &transfer("DepositRequested", Some(STELLAR_SENDER)),
+        None,
+    )
+    .await
+    .is_err());
 }
