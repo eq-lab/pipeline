@@ -153,6 +153,8 @@ async fn phase_check_kyt_writes_screenings_and_marks_the_sender_of_a_failed_tran
     let no_sender = log(p, c, "DepositRequested", &unique(""), json!({})).await;
 
     phase_check_kyt(&Fake, &Fake, &repo, c, i64::MAX).await;
+    // A retry tick during an outage adds no second `unavailable` row (#2382).
+    phase_check_kyt(&Fake, &Fake, &repo, c, i64::MAX).await;
 
     assert_eq!(
         profile_state(p, c, &depositor).await,
