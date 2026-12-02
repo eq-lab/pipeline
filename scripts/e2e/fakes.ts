@@ -1,4 +1,4 @@
-// Local stand-ins for Sumsub, Crystal, Elliptic KYT, Intercepta, MetalpriceAPI and the IPFS gateway, plus the signed Sumsub webhook helper; see docs/e2e.md "Fakes".
+// Local stand-ins for Sumsub, Crystal, Elliptic KYT, Intercepta AML and KYT, MetalpriceAPI and the IPFS gateway, plus the signed Sumsub webhook helper; see docs/e2e.md "Fakes".
 
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Keypair } from "@stellar/stellar-sdk";
+import { PORTS } from "./lib/env";
+import { EVM_CHAIN_ID } from "./lib/guard";
 
 const json = (body: unknown) => ({ status: 200, body: JSON.stringify(body), type: "application/json" });
 
@@ -29,6 +31,10 @@ export const INTERCEPTA = {
   timeout: synthetic("504"),
   rateLimited: synthetic("429"),
   rateLimitedOnce: synthetic("4291"),
+  kytFlagged: "0x1c2f54a19c369737e9c8e24201adedf54bd75a4f",
+  kytClear: "0x75bbded46be059da7a3985f1d560c5629abefdf3",
+  kytNotFound: synthetic("404"),
+  kytServerError: synthetic("503"),
 } as const;
 
 const RECORDED: Record<string, [quick: string, deep: string]> = {
@@ -42,10 +48,33 @@ const RECORDED: Record<string, [quick: string, deep: string]> = {
 };
 const limitedOnce = new Set<string>();
 
+const fixture = (name: string, status = 200) => ({ status, body: readFileSync(join(INTERCEPTA_FIXTURES, `${name}.json`), "utf8"), type: "application/json" });
+
+async function anvilSender(hash: string): Promise<string | undefined> {
+  const call = { jsonrpc: "2.0", id: 1, method: "eth_getTransactionByHash", params: [hash] };
+  const r = await fetch(`http://localhost:${PORTS.evm}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(call) }).catch(() => undefined);
+  const tx = (await r?.json().catch(() => undefined)) as { result?: { from?: string } } | undefined;
+  return tx?.result?.from?.toLowerCase();
+}
+
+export async function interceptaKyt(method: string, path: string, apiKey: string | undefined, query: URLSearchParams, body: string, senderOf = anvilSender): Promise<Reply | undefined> {
+  if (method !== "POST" || path !== "/intercepta/v2/extension/kyt/transaction") return undefined;
+  if (!apiKey) return fixture("nokey-403", 403);
+  let hash: unknown;
+  try {
+    hash = JSON.parse(body).transactionHash;
+  } catch {}
+  if (query.get("chainId") !== EVM_CHAIN_ID || typeof hash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(hash))
+    return { ...json({ status: 400, response: { statusCode: 400, message: "Bad Request" }, errors: [{ field: "transactionHash", message: "invalid" }] }), status: 400 };
+  const sender = await senderOf(hash);
+  if (!sender || sender === INTERCEPTA.kytNotFound) return fixture("guide-kyt-404", 404);
+  if (sender === INTERCEPTA.kytServerError) return { ...json({ statusCode: 503, message: "INITIATOR_SCREENING_FAILED", code: "INITIATOR_SCREENING_FAILED" }), status: 503 };
+  return fixture(sender === INTERCEPTA.kytFlagged ? "guide-evm-kyt-high" : "guide-evm-kyt-low");
+}
+
 export function intercepta(method: string, path: string, apiKey: string | undefined, query = new URLSearchParams()): Reply | undefined {
   const m = /^\/intercepta\/v2\/extension\/account\/([^/]+)\/(quick-scan|toxic-score)$/.exec(path);
   if (method !== "GET" || !m) return undefined;
-  const fixture = (name: string, status = 200) => ({ status, body: readFileSync(join(INTERCEPTA_FIXTURES, `${name}.json`), "utf8"), type: "application/json" });
   if (!apiKey) return fixture("nokey-403", 403);
   const stellar = /^G[A-Z2-7]{55}$/.test(m[1]);
   const address = stellar ? m[1] : m[1].toLowerCase();
@@ -85,10 +114,13 @@ async function fromStore(store: string, path: string) {
 
 export function serve(port: number, ipfsDir: string, ipfsStore?: string): Server {
   return createServer((req, res) => {
-    req.resume().on("end", async () => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c)).on("end", async () => {
       const { pathname: path, searchParams } = new URL(req.url ?? "/", "http://x");
-      const key = req.headers["x-api-key"];
-      let r: Reply = intercepta(req.method ?? "GET", path, typeof key === "string" ? key : undefined, searchParams) ?? route(req.method ?? "GET", path, ipfsDir);
+      const method = req.method ?? "GET";
+      const key = typeof req.headers["x-api-key"] === "string" ? req.headers["x-api-key"] : undefined;
+      let r: Reply =
+        intercepta(method, path, key, searchParams) ?? (await interceptaKyt(method, path, key, searchParams, Buffer.concat(chunks).toString())) ?? route(method, path, ipfsDir);
       if (r.status === 404 && ipfsStore && path.startsWith("/ipfs/")) r = (await fromStore(ipfsStore, path)) ?? r;
       if (r.delayMs) await sleep(r.delayMs);
       console.log(`${req.method} ${req.url} -> ${r.status}`);
