@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, describe, it } from "node:test";
-import { INTERCEPTA, intercepta, route } from "./fakes";
+import { INTERCEPTA, intercepta, route, STELLAR_INTERCEPTA, stellarSubject } from "./fakes";
 import { EVM_CONTRACTS, generateEnv, PORTS, type Addresses, type EvmAddresses } from "./lib/env";
 import { guard } from "./lib/guard";
 import { findPasscode } from "./passcode";
@@ -455,6 +455,25 @@ describe("fakes", () => {
     assert.deepEqual([scan(INTERCEPTA.rateLimited).status, scan(INTERCEPTA.rateLimited).status], [429, 429]);
     assert.deepEqual([scan(INTERCEPTA.rateLimitedOnce).status, scan(INTERCEPTA.rateLimitedOnce).status], [429, 200]);
     assert.equal(intercepta("GET", `/intercepta/v2/extension/account/${INTERCEPTA.fresh}/quick-scan`, undefined)?.status, 403);
+  });
+
+  it("answers Stellar accounts only with chainId=stellar, and EVM ones only without it", () => {
+    const stellar = new URLSearchParams({ chainId: "stellar" });
+    const scan = (a: string, q = stellar) => intercepta("GET", `/intercepta/v2/extension/account/${a}/quick-scan`, "k", q)!;
+    const score = (a: string) => JSON.parse(String(scan(a).body)).toxicScore;
+    assert.equal(score(STELLAR_INTERCEPTA.flagged), 100);
+    assert.equal(score(STELLAR_INTERCEPTA.linkedClear), 0.2);
+    assert.equal(score(stellarSubject("anyone").publicKey()), 0);
+    assert.equal(scan(STELLAR_INTERCEPTA.serverError).status, 502);
+    assert.ok((scan(STELLAR_INTERCEPTA.timeout).delayMs ?? 0) > 2_000);
+    assert.equal(scan(STELLAR_INTERCEPTA.clear, new URLSearchParams()).status, 400);
+    assert.equal(scan(STELLAR_INTERCEPTA.clear, new URLSearchParams({ chainId: "110" })).status, 400);
+    assert.equal(scan(INTERCEPTA.clean).status, 400);
+  });
+
+  it("answers Elliptic transaction screening with a clean result and nothing else", () => {
+    assert.equal(JSON.parse(String(route("POST", "/elliptic/v2/analyses/synchronous", home).body)).process_status, "complete");
+    assert.equal(route("POST", "/elliptic/v2/wallet/synchronous", home).status, 404);
   });
 });
 

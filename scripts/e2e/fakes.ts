@@ -1,18 +1,24 @@
-// Local stand-ins for Sumsub, Crystal, Intercepta, MetalpriceAPI and the IPFS gateway, plus the signed Sumsub webhook helper; see docs/e2e.md "Fakes".
+// Local stand-ins for Sumsub, Crystal, Elliptic KYT, Intercepta, MetalpriceAPI and the IPFS gateway, plus the signed Sumsub webhook helper; see docs/e2e.md "Fakes".
 
-import { createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { Keypair } from "@stellar/stellar-sdk";
 
 const json = (body: unknown) => ({ status: 200, body: JSON.stringify(body), type: "application/json" });
 
 type Reply = { status: number; body: string | Buffer; type: string; delayMs?: number };
 
-const INTERCEPTA_FIXTURES = fileURLToPath(new URL("../../packages/shared/tests/fixtures/intercepta/", import.meta.url));
+const FIXTURES = fileURLToPath(new URL("../../packages/shared/tests/fixtures/", import.meta.url));
+const INTERCEPTA_FIXTURES = join(FIXTURES, "intercepta");
 const synthetic = (n: string) => `0xe2e${n.padStart(37, "0")}`;
+
+export const stellarSubject = (name: string) => Keypair.fromRawEd25519Seed(createHash("sha256").update(`pipeline-e2e-intercepta-${name}`).digest());
+const STELLAR_SUBJECTS = ["flagged", "clear", "linkedFlagged", "linkedClear", "serverError", "timeout"] as const;
+export const STELLAR_INTERCEPTA = Object.fromEntries(STELLAR_SUBJECTS.map((n) => [n, stellarSubject(n).publicKey()])) as Record<(typeof STELLAR_SUBJECTS)[number], string>;
 
 export const INTERCEPTA = {
   lazarus: "0x098b716b8aaf21512996dc57eb0615e2383e2f96",
@@ -29,18 +35,23 @@ const RECORDED: Record<string, [quick: string, deep: string]> = {
   [INTERCEPTA.lazarus]: ["lazarus-quick", "lazarus-deep"],
   [INTERCEPTA.garantex]: ["garantex-f437-deep", "garantex-f437-deep"],
   [INTERCEPTA.clean]: ["probe-vitalik-quick", "vitalik-deep"],
+  [STELLAR_INTERCEPTA.flagged]: ["synthetic-stellar-flagged", "synthetic-stellar-flagged"],
+  [STELLAR_INTERCEPTA.linkedFlagged]: ["synthetic-stellar-flagged", "synthetic-stellar-flagged"],
+  [STELLAR_INTERCEPTA.clear]: ["synthetic-stellar-clear", "synthetic-stellar-clear"],
+  [STELLAR_INTERCEPTA.linkedClear]: ["synthetic-stellar-clear", "synthetic-stellar-clear"],
 };
 const limitedOnce = new Set<string>();
 
-export function intercepta(method: string, path: string, apiKey: string | undefined): Reply | undefined {
+export function intercepta(method: string, path: string, apiKey: string | undefined, query = new URLSearchParams()): Reply | undefined {
   const m = /^\/intercepta\/v2\/extension\/account\/([^/]+)\/(quick-scan|toxic-score)$/.exec(path);
   if (method !== "GET" || !m) return undefined;
   const fixture = (name: string, status = 200) => ({ status, body: readFileSync(join(INTERCEPTA_FIXTURES, `${name}.json`), "utf8"), type: "application/json" });
   if (!apiKey) return fixture("nokey-403", 403);
-  const address = m[1].toLowerCase();
-  if (!/^0x[0-9a-f]{40}$/.test(address)) return fixture("invalid-quick", 400);
-  if (address === INTERCEPTA.serverError) return { status: 502, body: "Bad Gateway", type: "text/plain" };
-  if (address === INTERCEPTA.timeout) return { ...fixture("fresh-quick"), delayMs: 10_000 };
+  const stellar = /^G[A-Z2-7]{55}$/.test(m[1]);
+  const address = stellar ? m[1] : m[1].toLowerCase();
+  if (stellar ? query.get("chainId") !== "stellar" : !/^0x[0-9a-f]{40}$/.test(address) || query.size > 0) return fixture("invalid-quick", 400);
+  if (address === INTERCEPTA.serverError || address === STELLAR_INTERCEPTA.serverError) return { status: 502, body: "Bad Gateway", type: "text/plain" };
+  if (address === INTERCEPTA.timeout || address === STELLAR_INTERCEPTA.timeout) return { ...fixture("fresh-quick"), delayMs: 10_000 };
   const firstCall = address === INTERCEPTA.rateLimitedOnce && !limitedOnce.has(address);
   if (firstCall) limitedOnce.add(address);
   if (address === INTERCEPTA.rateLimited || firstCall) return fixture("addr-2659-deep", 429);
@@ -55,6 +66,8 @@ export function route(method: string, path: string, ipfsDir: string) {
   if (method === "GET" && sumsubOne) return json({ id: `applicant-${sumsubOne[1]}`, info: { firstName: "E2E", lastName: "Tester" } });
   if (method === "POST" && path === "/sumsub/resources/accessTokens/sdk") return json({ token: `e2e-token-${randomUUID()}` });
   if (method === "POST" && path === "/crystal/risk-check") return json({ data: null, meta: { error_code: 0 } });
+  if (method === "POST" && path === "/elliptic/v2/analyses/synchronous")
+    return { status: 200, body: readFileSync(join(FIXTURES, "elliptic_transaction_clean.json"), "utf8"), type: "application/json" };
   if (path.startsWith("/metalprice/")) return json({ success: true, base: "USD", rates: { XAU: 0.0004, XAG: 0.03, USDXAU: 2500, USDXAG: 30 } });
   if (path.startsWith("/ipfs/")) {
     const file = join(ipfsDir, path.slice("/ipfs/".length).replace(/[^A-Za-z0-9._-]/g, "_"));
@@ -73,9 +86,9 @@ async function fromStore(store: string, path: string) {
 export function serve(port: number, ipfsDir: string, ipfsStore?: string): Server {
   return createServer((req, res) => {
     req.resume().on("end", async () => {
-      const path = new URL(req.url ?? "/", "http://x").pathname;
+      const { pathname: path, searchParams } = new URL(req.url ?? "/", "http://x");
       const key = req.headers["x-api-key"];
-      let r: Reply = intercepta(req.method ?? "GET", path, typeof key === "string" ? key : undefined) ?? route(req.method ?? "GET", path, ipfsDir);
+      let r: Reply = intercepta(req.method ?? "GET", path, typeof key === "string" ? key : undefined, searchParams) ?? route(req.method ?? "GET", path, ipfsDir);
       if (r.status === 404 && ipfsStore && path.startsWith("/ipfs/")) r = (await fromStore(ipfsStore, path)) ?? r;
       if (r.delayMs) await sleep(r.delayMs);
       console.log(`${req.method} ${req.url} -> ${r.status}`);

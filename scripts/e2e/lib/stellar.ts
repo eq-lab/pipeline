@@ -47,6 +47,7 @@ export function stackKey(tag: string, name: string): Keypair {
 export async function friendbot(account: string): Promise<void> {
   const r = await fetch(`${HORIZON_URL}/friendbot?addr=${account}`);
   if (!r.ok) throw new Error(`friendbot ${account}: ${r.status}`);
+  for (let i = 0; i < 30 && (await fetch(`${HORIZON_URL}/accounts/${account}`)).status === 404; i++) await new Promise((r) => setTimeout(r, 1000));
 }
 
 export async function classic(source: Keypair, ops: xdr.Operation[], signers: Keypair[] = [source]): Promise<void> {

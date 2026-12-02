@@ -816,7 +816,7 @@ KYT gates.
 
 | Variable | Values | Default |
 |----------|--------|---------|
-| `CHAIN_<id>_AML_PROVIDER` | `crystal` (EVM) · `elliptic` (Stellar) · `intercepta` (EVM) · `off` | EVM `crystal`; Stellar `off` |
+| `CHAIN_<id>_AML_PROVIDER` | `crystal` (EVM) · `elliptic` (Stellar) · `intercepta` (EVM, Stellar) · `off` | EVM `crystal`; Stellar `off` |
 | `CHAIN_<id>_KYT_PROVIDER` | `crystal` (EVM) · `elliptic` (Stellar) · `off` | EVM `crystal`; Stellar `off` |
 
 Values are trimmed and case-insensitive; blank is unset. Startup fails (in both the worker and
@@ -838,6 +838,7 @@ that chain's relayer at startup:
 | `INTERCEPTA_TIMEOUT_SECS` | `60` | per request |
 | `INTERCEPTA_REQUESTS_PER_MINUTE` | `30` | one queue per worker process, shared by all chains |
 | `INTERCEPTA_CACHE_SECS` | `300` | per-address result cache |
+| `INTERCEPTA_STELLAR_QUERY` | `chainId=stellar` | the network as one `name=value` query parameter on Stellar calls (#2366; EVM calls send none); blank is the default, anything not `name=value` fails startup |
 
 Removed: `ELLIPTIC_ENABLED` and `CRYSTAL_ENABLED`. A set `ELLIPTIC_ENABLED` still maps to
 `elliptic` (truthy) or `off` on Stellar chains that set neither key, and logs a deprecation

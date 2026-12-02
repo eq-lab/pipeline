@@ -1,4 +1,4 @@
-// Intercepta (Web3 Antivirus) AML adapter for EVM addresses: Quick/Deep Scan, verdict mapping, one queue, short cache.
+// Intercepta (Web3 Antivirus) AML adapter for EVM and Stellar addresses: Quick/Deep Scan, verdict mapping, one queue, short cache.
 // spec: docs/superpowers/specs/2026-12-02-aml-kyt-providers-design.md#intercepta-aml-adapter
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -10,8 +10,10 @@ use async_trait::async_trait;
 use reqwest::StatusCode;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use stellar_strkey::{ed25519, Strkey};
 use tokio::time::Instant;
 
+use crate::chains::ChainKind;
 use crate::kyt::{AmlProvider, Screening, ScreeningProvider, Verdict};
 
 // shortcut: only the trait names seen in the 2026-12 trial responses; extend when the vendor publishes its list.
@@ -37,6 +39,7 @@ pub struct InterceptaSettings {
     pub cache_ttl: Duration,
     pub retries_429: u32,
     pub backoff_429: Duration,
+    pub stellar_query: (String, String),
 }
 
 impl InterceptaSettings {
@@ -90,6 +93,14 @@ impl InterceptaSettings {
         if rate == 0.0 {
             bail!("INTERCEPTA_REQUESTS_PER_MINUTE must be above 0");
         }
+        let stellar_query =
+            get("INTERCEPTA_STELLAR_QUERY").unwrap_or_else(|| "chainId=stellar".into());
+        let stellar_query = match stellar_query.split_once('=') {
+            Some((k, v)) if !k.trim().is_empty() && !v.trim().is_empty() => {
+                (k.trim().to_owned(), v.trim().to_owned())
+            }
+            _ => bail!("INTERCEPTA_STELLAR_QUERY must be name=value, e.g. chainId=stellar"),
+        };
         Ok(Self {
             api_key: get("INTERCEPTA_API_KEY")
                 .context("required env var INTERCEPTA_API_KEY is not set")?,
@@ -109,6 +120,7 @@ impl InterceptaSettings {
             )?,
             retries_429: 3,
             backoff_429: Duration::from_secs(15),
+            stellar_query,
         })
     }
 
@@ -157,11 +169,20 @@ struct Inner {
     http: reqwest::Client,
     settings: InterceptaSettings,
     next_call: tokio::sync::Mutex<Instant>,
-    cache: Mutex<HashMap<Address, Cached>>,
+    cache: Mutex<HashMap<String, Cached>>,
 }
 
 #[derive(Clone)]
-pub struct InterceptaClient(Arc<Inner>);
+pub struct InterceptaClient(Arc<Inner>, ChainKind);
+
+fn stellar_account(address: &str) -> Result<String> {
+    let key = match Strkey::from_string(address) {
+        Ok(Strkey::PublicKeyEd25519(k)) => k,
+        Ok(Strkey::MuxedAccountEd25519(m)) => ed25519::PublicKey(m.ed25519),
+        _ => bail!("Intercepta screens Stellar G… and M… accounts only, not {address}"),
+    };
+    Ok(key.to_string().as_str().to_owned())
+}
 
 fn verdict(flagged: bool, s: Screening) -> Verdict {
     if flagged {
@@ -173,22 +194,37 @@ fn verdict(flagged: bool, s: Screening) -> Verdict {
 
 impl InterceptaClient {
     pub fn new(settings: InterceptaSettings) -> Self {
-        Self(Arc::new(Inner {
-            http: crate::http_client::http_client_with(settings.timeout),
-            settings,
-            next_call: tokio::sync::Mutex::new(Instant::now()),
-            cache: Mutex::default(),
-        }))
+        Self(
+            Arc::new(Inner {
+                http: crate::http_client::http_client_with(settings.timeout),
+                settings,
+                next_call: tokio::sync::Mutex::new(Instant::now()),
+                cache: Mutex::default(),
+            }),
+            ChainKind::Evm,
+        )
+    }
+
+    pub fn for_chain(&self, kind: ChainKind) -> Self {
+        Self(Arc::clone(&self.0), kind)
+    }
+
+    fn subject(&self, address: &str) -> Result<String> {
+        match self.1 {
+            ChainKind::Evm => Ok(format!(
+                "{:#x}",
+                address
+                    .parse::<Address>()
+                    .context("Intercepta on an EVM chain screens EVM addresses only")?
+            )),
+            ChainKind::Stellar => stellar_account(address),
+        }
     }
 
     pub async fn screen(&self, address: &str, deep: bool) -> Verdict {
-        let addr = match address.parse::<Address>() {
+        let addr = match self.subject(address) {
             Ok(a) => a,
-            Err(e) => {
-                return Verdict::Unavailable(
-                    anyhow::Error::new(e).context("Intercepta screens EVM addresses only"),
-                )
-            }
+            Err(e) => return Verdict::Unavailable(e),
         };
         if let Some(v) = self.cached(&addr, deep) {
             return v;
@@ -213,7 +249,7 @@ impl InterceptaClient {
         }
     }
 
-    fn cached(&self, addr: &Address, deep: bool) -> Option<Verdict> {
+    fn cached(&self, addr: &str, deep: bool) -> Option<Verdict> {
         let cache = self.0.cache.lock().unwrap_or_else(PoisonError::into_inner);
         let c = cache
             .get(addr)
@@ -221,7 +257,7 @@ impl InterceptaClient {
         Some(verdict(c.flagged, c.screening.clone()))
     }
 
-    async fn screen_uncached(&self, addr: &Address, deep: bool) -> Result<(bool, bool, Screening)> {
+    async fn screen_uncached(&self, addr: &str, deep: bool) -> Result<(bool, bool, Screening)> {
         let (flagged, s) = self.scan(addr, deep).await?;
         if deep || flagged || f64::from(s.score) < self.0.settings.deep_scan_score {
             return Ok((deep, flagged, s));
@@ -230,10 +266,14 @@ impl InterceptaClient {
         Ok((true, flagged, s))
     }
 
-    async fn scan(&self, addr: &Address, deep: bool) -> Result<(bool, Screening)> {
+    async fn scan(&self, addr: &str, deep: bool) -> Result<(bool, Screening)> {
         let s = &self.0.settings;
         let path = if deep { "toxic-score" } else { "quick-scan" };
-        let url = format!("{}/v2/extension/account/{addr:#x}/{path}", s.base_url);
+        let url = format!("{}/v2/extension/account/{addr}/{path}", s.base_url);
+        let network: &[(String, String)] = match self.1 {
+            ChainKind::Evm => &[],
+            ChainKind::Stellar => std::slice::from_ref(&s.stellar_query),
+        };
         let mut retries = 0;
         loop {
             self.wait_turn().await;
@@ -241,6 +281,7 @@ impl InterceptaClient {
                 .0
                 .http
                 .get(&url)
+                .query(network)
                 .header("X-API-KEY", &s.api_key)
                 .send()
                 .await
@@ -275,7 +316,10 @@ impl ScreeningProvider for InterceptaClient {
     }
 
     fn profile_address(&self, sender: &str) -> String {
-        sender.to_lowercase()
+        match self.1 {
+            ChainKind::Evm => sender.to_lowercase(),
+            ChainKind::Stellar => stellar_account(sender).unwrap_or_else(|_| sender.to_owned()),
+        }
     }
 }
 

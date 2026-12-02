@@ -47,7 +47,9 @@ pub(crate) async fn run_evm_relayer_inner(
         signer_address,
     );
 
-    let screening = settings.screening.providers(settings.chain_id)?;
+    let screening = settings
+        .screening
+        .providers(settings.chain_id, shared::chains::ChainKind::Evm)?;
 
     let wire_in_matching = if let Some(minter_id) = settings.minter_id() {
         tracing::info!(
