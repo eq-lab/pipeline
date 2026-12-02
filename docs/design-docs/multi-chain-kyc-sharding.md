@@ -156,7 +156,7 @@ Phase 3 calls the SAC's `authorized(holder) -> bool` view via `simulateTransacti
 
 ### KYC and KYT switches
 
-KYC (Sumsub) and EVM KYT (Crystal) are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED` or `CRYSTAL_ENABLED`, and tests and dev use stubs instead of switching the checks off. Sumsub identity is wallet-scoped, so EVM-side reviews propagate to Stellar `lp_profiles` rows via the existing webhook handler. Crystal never runs on Stellar chains, and EVM screening cannot be set `off`. Stellar AML (Intercepta) and KYT (Elliptic) stay switchable per chain through `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` (default `off`, #2363; these replace `ELLIPTIC_ENABLED`, which is ignored since #2368) until #2261 is fixed, because switching it on starts on-chain revocations of KYT-failed Stellar profiles.
+KYC (Sumsub) and EVM KYT (Crystal) are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED` or `CRYSTAL_ENABLED`, and tests and dev use stubs instead of switching the checks off. Sumsub identity is wallet-scoped, so EVM-side reviews propagate to Stellar `lp_profiles` rows via the existing webhook handler. Crystal never runs on Stellar chains, and EVM screening cannot be set `off`. Stellar AML (Intercepta) and KYT (Elliptic) stay switchable per chain through `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` (default `off`, #2363; these replace `ELLIPTIC_ENABLED`, which since #2368 fails startup when truthy on a Stellar chain without those keys and is otherwise ignored) until #2261 is fixed, because switching it on starts on-chain revocations of KYT-failed Stellar profiles.
 
 ## KYT no-downgrade rule
 

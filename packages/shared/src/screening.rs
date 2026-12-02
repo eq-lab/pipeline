@@ -81,6 +81,10 @@ fn elliptic() -> Result<EllipticClient> {
     Ok(EllipticClient::new(settings))
 }
 
+fn legacy_elliptic_on(raw: Option<&str>) -> bool {
+    raw.is_some_and(|v| matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "yes"))
+}
+
 pub type ChainProviders = (Box<dyn AmlProvider>, Box<dyn KytProvider>);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,7 +96,7 @@ pub struct ChainScreening {
 impl ChainScreening {
     pub fn from_env(chain_id: i64, kind: ChainKind) -> Result<Self> {
         if std::env::var_os("ELLIPTIC_ENABLED").is_some() {
-            tracing::warn!(chain_id, "ELLIPTIC_ENABLED is ignored (removed in #2368); use CHAIN_<id>_AML_PROVIDER and CHAIN_<id>_KYT_PROVIDER");
+            tracing::warn!(chain_id, "ELLIPTIC_ENABLED is removed (#2368); use CHAIN_<id>_AML_PROVIDER and CHAIN_<id>_KYT_PROVIDER (a truthy value on a Stellar chain that sets neither fails startup)");
         }
         if std::env::var_os("CRYSTAL_ENABLED").is_some() {
             tracing::warn!(chain_id, "CRYSTAL_ENABLED is ignored (removed in #2322); use CHAIN_<id>_AML_PROVIDER and CHAIN_<id>_KYT_PROVIDER");
@@ -116,6 +120,18 @@ impl ChainScreening {
                 _ => Ok(default),
             }
         };
+        let unset = |check: &str| {
+            env(&format!("CHAIN_{chain_id}_{check}_PROVIDER")).is_none_or(|v| v.trim().is_empty())
+        };
+        // A truthy ELLIPTIC_ENABLED used to switch Stellar screening on (elliptic/elliptic).
+        // Elliptic no longer screens AML, so fail closed instead of silently turning it off.
+        if kind == ChainKind::Stellar
+            && legacy_elliptic_on(env("ELLIPTIC_ENABLED").as_deref())
+            && unset("AML")
+            && unset("KYT")
+        {
+            bail!("chain {chain_id}: ELLIPTIC_ENABLED is removed (#2368) and Elliptic no longer screens AML; set CHAIN_{chain_id}_AML_PROVIDER=intercepta and CHAIN_{chain_id}_KYT_PROVIDER=elliptic (or both off) and drop ELLIPTIC_ENABLED");
+        }
         let s = Self {
             aml: read("AML", aml_default)?,
             kyt: read("KYT", kyt_default)?,
@@ -202,9 +218,38 @@ mod tests {
         };
         assert_eq!(parse(evm, &[]).unwrap(), evm_default);
         assert_eq!(parse(stellar, &[]).unwrap(), both(None));
-        let removed = [("ELLIPTIC_ENABLED", "true")];
+        let removed = [("ELLIPTIC_ENABLED", "false")];
         assert_eq!(parse(stellar, &removed).unwrap(), both(None));
         assert_eq!(parse(evm, &removed).unwrap(), evm_default);
+    }
+
+    #[test]
+    fn truthy_elliptic_enabled_without_keys_fails_closed_on_stellar() {
+        for v in ["1", "true", " TRUE ", "Yes"] {
+            let err = parse(ChainKind::Stellar, &[("ELLIPTIC_ENABLED", v)]).unwrap_err();
+            assert!(err.to_string().contains("ELLIPTIC_ENABLED"), "{v}: {err}");
+            let blank = [("ELLIPTIC_ENABLED", v), ("CHAIN_7_AML_PROVIDER", " ")];
+            assert!(parse(ChainKind::Stellar, &blank).is_err(), "{v}");
+        }
+        assert!(parse(ChainKind::Evm, &[("ELLIPTIC_ENABLED", "true")]).is_ok());
+        let explicit = [
+            ("ELLIPTIC_ENABLED", "true"),
+            ("CHAIN_7_AML_PROVIDER", "intercepta"),
+            ("CHAIN_7_KYT_PROVIDER", "elliptic"),
+        ];
+        assert_eq!(
+            parse(ChainKind::Stellar, &explicit).unwrap(),
+            ChainScreening {
+                aml: Some(Provider::Intercepta),
+                kyt: Some(Provider::Elliptic)
+            }
+        );
+        let off = [
+            ("ELLIPTIC_ENABLED", "true"),
+            ("CHAIN_7_AML_PROVIDER", "off"),
+            ("CHAIN_7_KYT_PROVIDER", "off"),
+        ];
+        assert_eq!(parse(ChainKind::Stellar, &off).unwrap(), both(None));
     }
 
     #[test]
