@@ -2,30 +2,39 @@
 use pipeline_worker::relayer::kyt_check::phase_check_kyt;
 use serde_json::{json, Value};
 use shared::kyc_repo::KycRepo;
-use shared::kyt::{KytProvider, KytVerdict};
+use shared::kyt::{AmlProvider, KytProvider, ScreeningProvider, Verdict};
 use sqlx::PgPool;
 
 struct Fake;
 
-fn verdict(key: &str) -> anyhow::Result<KytVerdict> {
-    anyhow::ensure!(!key.contains("err"), "provider down");
+fn verdict(key: &str) -> Verdict {
+    if key.contains("err") {
+        return Verdict::Unavailable(anyhow::anyhow!("provider down"));
+    }
     let risky = key.contains("risky");
-    Ok((if risky { 0.9 } else { 0.1 }, json!({ "k": key }), risky))
+    Verdict::new(if risky { 0.9 } else { 0.1 }, json!({ "k": key }), risky)
+}
+
+impl ScreeningProvider for Fake {
+    fn name(&self) -> &'static str {
+        "fake"
+    }
+    fn profile_address(&self, sender: &str) -> String {
+        sender.to_lowercase()
+    }
+}
+
+#[async_trait::async_trait]
+impl AmlProvider for Fake {
+    async fn address_verdict(&self, address: &str) -> Verdict {
+        verdict(address)
+    }
 }
 
 #[async_trait::async_trait]
 impl KytProvider for Fake {
-    fn name(&self) -> &'static str {
-        "fake"
-    }
-    async fn address_verdict(&self, address: &str) -> anyhow::Result<KytVerdict> {
-        verdict(address)
-    }
-    async fn deposit_verdict(&self, tx_hash: &str, _sender: &str) -> anyhow::Result<KytVerdict> {
+    async fn deposit_verdict(&self, tx_hash: &str, _sender: &str) -> Verdict {
         verdict(tx_hash)
-    }
-    fn profile_address(&self, sender: &str) -> String {
-        sender.to_lowercase()
     }
 }
 
@@ -129,7 +138,7 @@ async fn phase_check_kyt_writes_screenings_and_marks_the_sender_of_a_failed_tran
     .await;
     let no_sender = log(p, c, "DepositRequested", &unique(""), json!({})).await;
 
-    phase_check_kyt(&Fake, &repo, c, i64::MAX).await;
+    phase_check_kyt(&Fake, &Fake, &repo, c, i64::MAX).await;
 
     assert_eq!(
         profile_state(p, c, &depositor).await,

@@ -12,7 +12,7 @@ Where the verdict is computed:
 
 - Crystal (EVM): `CrystalSettings::is_risky_address` / `is_risky_tx` in `packages/shared/src/crystal/config.rs`.
 - Elliptic (Stellar): `EllipticSettings::is_risky` in `packages/shared/src/elliptic/config.rs`.
-- Profile status: `kyt_check::screen_addresses` and `screen_single_event` (`packages/worker/src/relayer/kyt_check.rs`), `next_kyt_status`, `KYT_ADDRESS_SCREENING_SQL` and `PROFILE_KYT_FAILED_SQL` (`packages/shared/src/kyc_repo.rs`).
+- Profile status: `kyt_check::screen_addresses` and `store_transfer` (`packages/worker/src/relayer/kyt_check.rs`), `next_kyt_status`, `KYT_ADDRESS_SCREENING_SQL` and `PROFILE_KYT_FAILED_SQL` (`packages/shared/src/kyc_repo.rs`).
 - Pinned by `packages/shared/tests/kyt_characterization.rs` and `packages/shared/tests/kyt_no_downgrade.rs`; the SQL by `packages/shared/tests/kyt_whitelist_pg.rs` and the relayer write sequence by `packages/worker/tests/kyt_check_pg.rs` (Postgres tier, see `docs/RELIABILITY.md`).
 
 The product spec already describes the target ([lp-onboarding.md](../product-specs/lp-onboarding.md) "Passive Re-Screening and Revocation", "Manual Compliance Review"; [relayer-service.md](../product-specs/relayer-service.md)). Points 3 and 4 are about the gap between that spec and the code.

@@ -47,7 +47,7 @@ Loop (every JOB_RELAYER_INTERVAL_SECS):
 
 **Skipped entirely** when `JOB_RELAYER_CRYSTAL_ENABLED=false`.
 
-**Structure (#2259):** `phase_check_crystal` (`relayer/crystal_check.rs`) is thin wiring into the shared step `relayer/kyt_check.rs`, which drives any `shared::kyt::KytProvider`; `CrystalClient` implements that trait, so the verdict rules below live in `shared/src/crystal/`.
+**Structure (#2259):** `phase_check_crystal` (`relayer/crystal_check.rs`) is thin wiring into the shared step `relayer/kyt_check.rs`, which drives any `shared::kyt::AmlProvider` (addresses) and `shared::kyt::KytProvider` (deposits) — split in #2362, see [`2026-12-02-aml-kyt-providers-design.md`](./2026-12-02-aml-kyt-providers-design.md); `CrystalClient` implements both, so the verdict rules below live in `shared/src/crystal/`.
 
 **Two sub-tasks:**
 
@@ -250,8 +250,8 @@ Existing columns unchanged:
 | File | Change |
 |------|--------|
 | `packages/shared/src/crystal/config.rs` | **New** — CrystalSettings |
-| `packages/shared/src/crystal/client.rs` | **New** — CrystalClient; implements `KytProvider` (address/deposit verdicts, "no data = clear", EVM lowercasing of the profile address) |
-| `packages/shared/src/kyt.rs` | **New (#2259)** — `KytProvider` trait shared with Elliptic |
+| `packages/shared/src/crystal/client.rs` | **New** — CrystalClient; implements `AmlProvider` and `KytProvider` (address/deposit verdicts, "no data = clear", EVM lowercasing of the profile address) |
+| `packages/shared/src/kyt.rs` | **New (#2259), split in #2362** — `AmlProvider` / `KytProvider` traits and the common `Verdict`, shared with Elliptic |
 | `packages/shared/src/crystal/models.rs` | **New** — API response structs |
 | `packages/shared/src/crystal/mod.rs` | **New** — module export |
 | `packages/shared/src/lib.rs` | **Edit** — add `pub mod crystal` |
