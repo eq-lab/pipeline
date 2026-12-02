@@ -12,5 +12,5 @@ pub async fn phase_check_crystal(
     chain_id: i64,
     backlog_warn_secs: i64,
 ) {
-    phase_check_kyt(crystal, kyc_repo, chain_id, backlog_warn_secs).await;
+    phase_check_kyt(crystal, crystal, kyc_repo, chain_id, backlog_warn_secs).await;
 }
