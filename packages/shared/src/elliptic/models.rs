@@ -1,7 +1,8 @@
 use serde::Deserialize;
 
-/// Response from `POST /v2/wallet/synchronous` (wallet_exposure) and
-/// `POST /v2/analyses/synchronous` (source_of_funds).
+/// Response from `POST /v2/analyses/synchronous` (source_of_funds), the only Elliptic
+/// call since #2368 removed wallet (address) screening. The model also parses the old
+/// `POST /v2/wallet/synchronous` (wallet_exposure) shape, kept in the recorded fixtures.
 ///
 /// `triggered_rules` and `evaluation_detail` are kept as raw JSON: their inner
 /// shape differs by endpoint (`evaluation_detail` is an object `{source,destination}`

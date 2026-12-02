@@ -1,7 +1,7 @@
 // Characterization of relayer KYT steps 2a/2b (#2257), pinned before the provider refactor.
 // spec: docs/design-docs/multi-chain-kyc-sharding.md
 use mockito::{Matcher, Server};
-use pipeline_worker::relayer::{crystal_check, elliptic_check};
+use pipeline_worker::relayer::{crystal_check, kyt_check};
 use serde_json::json;
 use shared::crystal::client::CrystalClient;
 use shared::crystal::config::CrystalSettings;
@@ -174,9 +174,10 @@ async fn elliptic_deposit_runs_source_of_funds_with_sender_as_output_address_ont
         )
         .create_async()
         .await;
-    let r = elliptic_check::screen_transfer(
+    let r = kyt_check::kyt_transfer(
         &elliptic(server.url()),
         &transfer("DepositRequested", Some(STELLAR_SENDER)),
+        None,
     )
     .await
     .unwrap();
@@ -188,102 +189,60 @@ async fn elliptic_deposit_runs_source_of_funds_with_sender_as_output_address_ont
 }
 
 #[tokio::test]
-async fn elliptic_withdrawal_runs_wallet_exposure_on_the_sender_onto_sender_fields() {
+async fn elliptic_deposit_fails_at_the_threshold_or_on_triggered_rules() {
+    for body in [
+        r#"{"risk_score":0.5,"evaluation_detail":[],"process_status":"complete"}"#,
+        r#"{"risk_score":0.0,"triggered_rules":[{"rule_name":"Sanctions"}],"process_status":"complete"}"#,
+    ] {
+        let mut server = Server::new_async().await;
+        server
+            .mock("POST", "/v2/analyses/synchronous")
+            .with_body(body)
+            .create_async()
+            .await;
+        let r = kyt_check::kyt_transfer(
+            &elliptic(server.url()),
+            &transfer("DepositRequested", Some(STELLAR_SENDER)),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(r.kyt_status, KYT_FAILED, "{body}");
+        assert_eq!((r.sender_risk, r.sender_signals), (None, None), "{body}");
+    }
+}
+
+#[tokio::test]
+async fn elliptic_provider_error_is_unavailable_so_nothing_is_written() {
     let mut server = Server::new_async().await;
     let m = server
-        .mock("POST", "/v2/wallet/synchronous")
-        .match_body(Matcher::Json(json!({
-            "subject": {"asset": "holistic", "blockchain": "holistic", "type": "address", "hash": STELLAR_SENDER},
-            "type": "wallet_exposure"
-        })))
-        .with_body(r#"{"risk_score":0.5,"evaluation_detail":{"source":[]}}"#)
+        .mock("POST", "/v2/analyses/synchronous")
+        .with_status(500)
         .create_async()
         .await;
-    let r = elliptic_check::screen_transfer(
+    assert!(kyt_check::kyt_transfer(
         &elliptic(server.url()),
-        &transfer("WithdrawalRequested", Some(STELLAR_SENDER)),
+        &transfer("DepositRequested", Some(STELLAR_SENDER)),
+        None,
     )
     .await
-    .unwrap();
+    .is_err());
     m.assert_async().await;
-    assert_eq!(r.kyt_status, KYT_FAILED);
-    assert_eq!((r.tx_risk, r.tx_signals), (None, None));
-    assert_eq!(r.sender_risk, Some(0.5));
-    assert_eq!(r.sender_signals, Some(json!({"source": []})));
 }
 
 #[tokio::test]
-async fn elliptic_profile_screening_fails_on_triggered_rules_and_null_score_is_zero_and_clear() {
+async fn elliptic_incomplete_analysis_is_unavailable_so_nothing_is_written() {
     let mut server = Server::new_async().await;
-    let e = elliptic(server.url());
-    let rules = server
-        .mock("POST", "/v2/wallet/synchronous")
-        .with_body(r#"{"risk_score":0.0,"triggered_rules":[{"rule_name":"Sanctions"}]}"#)
-        .create_async()
-        .await;
-    assert_eq!(
-        elliptic_check::screen_profile(&e, STELLAR_SENDER)
-            .await
-            .unwrap(),
-        (0.0, serde_json::Value::Null, true)
-    );
-    rules.remove_async().await;
     server
-        .mock("POST", "/v2/wallet/synchronous")
-        .with_body(r#"{"risk_score":null}"#)
-        .create_async()
-        .await;
-    assert_eq!(
-        elliptic_check::screen_profile(&e, STELLAR_SENDER)
-            .await
-            .unwrap(),
-        (0.0, serde_json::Value::Null, false)
-    );
-}
-
-#[tokio::test]
-async fn elliptic_provider_errors_and_incomplete_analyses_return_err_so_nothing_is_written() {
-    let mut server = Server::new_async().await;
-    let e = elliptic(server.url());
-    let wallet_500 = server
-        .mock("POST", "/v2/wallet/synchronous")
-        .with_status(500)
-        .expect(2)
-        .create_async()
-        .await;
-    let tx_running = server
         .mock("POST", "/v2/analyses/synchronous")
         .with_body(r#"{"risk_score":0.0,"process_status":"running"}"#)
         .create_async()
         .await;
-    assert!(elliptic_check::screen_profile(&e, STELLAR_SENDER)
-        .await
-        .is_err());
-    for event in ["DepositRequested", "WithdrawalRequested"] {
-        assert!(
-            elliptic_check::screen_transfer(&e, &transfer(event, Some(STELLAR_SENDER)))
-                .await
-                .is_err()
-        );
-    }
-    wallet_500.assert_async().await;
-    tx_running.assert_async().await;
-}
-
-#[tokio::test]
-async fn elliptic_transfer_without_sender_errors_before_calling_the_provider() {
-    let mut server = Server::new_async().await;
-    let m = server
-        .mock("POST", Matcher::Any)
-        .expect(0)
-        .create_async()
-        .await;
-    let err = elliptic_check::screen_transfer(
+    assert!(kyt_check::kyt_transfer(
         &elliptic(server.url()),
-        &transfer("WithdrawalRequested", None),
+        &transfer("DepositRequested", Some(STELLAR_SENDER)),
+        None,
     )
     .await
-    .unwrap_err();
-    assert!(err.to_string().contains("has no address"), "{err}");
-    m.assert_async().await;
+    .is_err());
 }

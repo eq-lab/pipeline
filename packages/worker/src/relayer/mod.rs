@@ -8,4 +8,3 @@ pub mod sumsub_check;
 pub mod wire_in_match;
 
 pub use kyt_check as crystal_check;
-pub use kyt_check as elliptic_check;
