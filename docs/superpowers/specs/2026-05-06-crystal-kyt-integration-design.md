@@ -3,6 +3,8 @@
 **Date:** 2026-05-06
 **Branch:** `feat/relayer-job`
 
+> **KYT only since #2367.** Crystal screens deposit transactions (`type: "deposit"`) and nothing else. Address screening (AML) moved to Intercepta on EVM ([providers design](./2026-12-02-aml-kyt-providers-design.md)); `CrystalClient::screen_address`, `CrystalSettings::is_risky_address`, the bidirectional signals model and `CHAIN_<id>_AML_PROVIDER=crystal` are gone. The address-screening text below (sub-task 2a, the sender-address check in 2b, `AmlProvider`) is historical.
+
 ## Context
 
 The relayer job loop needs Crystal Intelligence Risk API integration to perform KYT (Know Your Transaction) and AML risk screening. Currently, `verify_transaction()` in `kyt.rs` is a stub that passes all transfers. The relayer must:
@@ -47,7 +49,7 @@ Loop (every JOB_RELAYER_INTERVAL_SECS):
 
 **Skipped entirely** when `JOB_RELAYER_CRYSTAL_ENABLED=false`.
 
-**Structure (#2259):** `phase_check_crystal` (`relayer/crystal_check.rs`) is thin wiring into the shared step `relayer/kyt_check.rs`, which drives any `shared::kyt::AmlProvider` (addresses) and `shared::kyt::KytProvider` (deposits) — split in #2362, see [`2026-12-02-aml-kyt-providers-design.md`](./2026-12-02-aml-kyt-providers-design.md); `CrystalClient` implements both, so the verdict rules below live in `shared/src/crystal/`.
+**Structure (#2259):** `phase_check_crystal` (`relayer/crystal_check.rs`) is thin wiring into the shared step `relayer/kyt_check.rs`, which drives any `shared::kyt::AmlProvider` (addresses) and `shared::kyt::KytProvider` (deposits) — split in #2362, see [`2026-12-02-aml-kyt-providers-design.md`](./2026-12-02-aml-kyt-providers-design.md); `CrystalClient` implements `KytProvider` only, so the deposit verdict rules live in `shared/src/crystal/`.
 
 **Two sub-tasks:**
 
@@ -250,7 +252,7 @@ Existing columns unchanged:
 | File | Change |
 |------|--------|
 | `packages/shared/src/crystal/config.rs` | **New** — CrystalSettings |
-| `packages/shared/src/crystal/client.rs` | **New** — CrystalClient; implements `AmlProvider` and `KytProvider` (address/deposit verdicts, "no data = clear", EVM lowercasing of the profile address) |
+| `packages/shared/src/crystal/client.rs` | **New** — CrystalClient; implements `KytProvider` (deposit verdicts, "no data = clear", EVM lowercasing of the profile address) |
 | `packages/shared/src/kyt.rs` | **New (#2259), split in #2362** — `AmlProvider` / `KytProvider` traits and the common `Verdict`, shared with Elliptic |
 | `packages/shared/src/crystal/models.rs` | **New** — API response structs |
 | `packages/shared/src/crystal/mod.rs` | **New** — module export |

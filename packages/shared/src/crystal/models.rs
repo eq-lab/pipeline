@@ -29,8 +29,7 @@ pub struct CrystalResponse {
 
 /// Response `data` from `POST /risk-check`.
 ///
-/// For address checks: `counterparty` contains the risk data.
-/// For transaction checks: `counterparty` plus top-level `signals` (unidirectional).
+/// `counterparty` plus top-level `signals` (unidirectional) for transaction checks.
 #[derive(Debug, Deserialize)]
 pub struct RiskCheckData {
     pub counterparty: Counterparty,
@@ -46,21 +45,12 @@ pub struct RiskCheckData {
 pub struct Counterparty {
     pub address: Option<String>,
     pub riskscore: Option<f64>,
-    pub signals: Option<DirectionalSignals>,
     #[serde(default)]
     pub blocklist: bool,
     #[serde(default)]
     pub tags: Vec<String>,
     #[serde(rename = "type")]
     pub counterparty_type: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct DirectionalSignals {
-    #[serde(default)]
-    pub received: RiskSignals,
-    #[serde(default)]
-    pub sent: RiskSignals,
 }
 
 #[derive(Debug, Deserialize)]

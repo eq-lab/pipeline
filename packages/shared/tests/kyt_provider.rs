@@ -4,7 +4,7 @@ use shared::crystal::client::CrystalClient;
 use shared::crystal::config::CrystalSettings;
 use shared::elliptic::client::EllipticClient;
 use shared::elliptic::config::EllipticSettings;
-use shared::kyt::{AmlProvider, ScreeningProvider, Verdict};
+use shared::kyt::{AmlProvider, KytProvider, ScreeningProvider, Verdict};
 
 const EVM_SENDER: &str = "0xAbC0000000000000000000000000000000000001";
 const STELLAR_SENDER: &str = "GA3D5KRYM6CB7OWQ6TWYRR3Z4T7GNZLKERYNZGGA5SOAOPIFY6YQHES5";
@@ -75,7 +75,7 @@ async fn both_adapters_keep_the_raw_provider_body_for_the_screening_record() {
         ..elliptic().settings().clone()
     });
     assert_eq!(
-        raw_of(c.address_verdict(EVM_SENDER).await).as_deref(),
+        raw_of(c.deposit_verdict("0xfeed", EVM_SENDER).await).as_deref(),
         Some(crystal_body)
     );
     assert_eq!(
