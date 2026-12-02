@@ -170,6 +170,34 @@ async fn rate_limit_is_retried_with_backoff_then_unavailable() {
 }
 
 #[tokio::test]
+async fn rate_limit_backoff_pauses_other_callers_too() {
+    let mut server = mockito::Server::new_async().await;
+    serve(&mut server, LAZARUS, "quick-scan", 429, "").await;
+    serve(
+        &mut server,
+        FRESH,
+        "quick-scan",
+        200,
+        &fixture("fresh-quick.json"),
+    )
+    .await;
+    let c = InterceptaClient::new(InterceptaSettings {
+        base_url: server.url(),
+        min_interval: Duration::from_millis(100),
+        retries_429: 1,
+        backoff_429: Duration::from_millis(400),
+        ..defaults()
+    });
+    let start = Instant::now();
+    let other = async {
+        clear(c.address_verdict(FRESH).await);
+        start.elapsed()
+    };
+    let (_, other) = tokio::join!(c.address_verdict(LAZARUS), other);
+    assert!(other >= Duration::from_millis(400), "{other:?}");
+}
+
+#[tokio::test]
 async fn timeout_is_unavailable() {
     let mut server = mockito::Server::new_async().await;
     server
