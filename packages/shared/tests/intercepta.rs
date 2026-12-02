@@ -264,6 +264,59 @@ async fn unavailable_is_not_cached() {
 }
 
 #[tokio::test]
+async fn concurrent_screens_of_one_address_make_one_call() {
+    let mut server = mockito::Server::new_async().await;
+    let m = serve(
+        &mut server,
+        FRESH,
+        "quick-scan",
+        200,
+        &fixture("fresh-quick.json"),
+    )
+    .await
+    .expect(1);
+    let c = client(server.url());
+    let (a, b) = tokio::join!(c.address_verdict(FRESH), c.address_verdict(FRESH));
+    clear(a);
+    clear(b);
+    m.assert_async().await;
+}
+
+#[tokio::test]
+async fn quick_result_is_kept_when_the_escalated_deep_call_fails() {
+    let mut server = mockito::Server::new_async().await;
+    let quick = serve(
+        &mut server,
+        FRESH,
+        "quick-scan",
+        200,
+        r#"{"toxicScore":30,"traits":[]}"#,
+    )
+    .await
+    .expect(1);
+    let down = serve(&mut server, FRESH, "toxic-score", 503, "")
+        .await
+        .expect(1);
+    let c = client(server.url());
+    unavailable(c.address_verdict(FRESH).await);
+    down.assert_async().await;
+    down.remove_async().await;
+    serve(
+        &mut server,
+        FRESH,
+        "toxic-score",
+        200,
+        &fixture("garantex-0c68-deep.json"),
+    )
+    .await;
+    assert_eq!(
+        flagged(c.address_verdict(FRESH).await).signals["scan"],
+        "deep"
+    );
+    quick.assert_async().await;
+}
+
+#[tokio::test]
 async fn quick_score_at_the_deep_scan_level_escalates_to_deep() {
     let mut server = mockito::Server::new_async().await;
     let body = r#"{"toxicScore":30,"traits":[]}"#;
