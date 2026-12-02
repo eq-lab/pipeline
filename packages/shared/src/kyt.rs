@@ -1,4 +1,4 @@
-// AML (address) and KYT (transaction) provider seams; Elliptic (Stellar) implements both, Intercepta (EVM) AML only, Crystal (EVM) KYT only.
+// AML (address) and KYT (transaction) provider seams; Intercepta (EVM and Stellar) AML only, Crystal (EVM) and Elliptic (Stellar) KYT only.
 // spec: docs/superpowers/specs/2026-12-02-aml-kyt-providers-design.md
 use async_trait::async_trait;
 use serde_json::Value;
@@ -64,27 +64,4 @@ pub trait AmlProvider: ScreeningProvider {
 #[async_trait]
 pub trait KytProvider: ScreeningProvider {
     async fn deposit_verdict(&self, tx_hash: &str, sender: &str) -> Verdict;
-}
-
-pub(crate) fn parse_flag(raw: Option<&str>, default: bool) -> bool {
-    raw.map_or(default, |v| {
-        matches!(v.to_lowercase().as_str(), "1" | "true" | "yes")
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::parse_flag;
-
-    #[test]
-    fn defaults_and_truthy_values() {
-        assert!(parse_flag(None, true));
-        assert!(!parse_flag(None, false));
-        for v in ["1", "true", "TRUE", "Yes"] {
-            assert!(parse_flag(Some(v), false), "{v}");
-        }
-        for v in ["0", "false", "no", "", "garbage"] {
-            assert!(!parse_flag(Some(v), true), "{v}");
-        }
-    }
 }

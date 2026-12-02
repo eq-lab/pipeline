@@ -845,9 +845,9 @@ read by the worker when a chain sets `CHAIN_<id>_AML_PROVIDER` (the EVM default)
 | `INTERCEPTA_KYT_DETECTORS` | all five documented codes | any of these detectors flags; blank is the default; an unknown name or a list with no names fails startup |
 | `INTERCEPTA_KYT_NOT_INDEXED_SECS` | `120` | 409 `TRANSACTION_NOT_INDEXED` is retried with backoff 30, 60 s within this window, then `unavailable` |
 
-Removed: `ELLIPTIC_ENABLED` and `CRYSTAL_ENABLED`. A set `ELLIPTIC_ENABLED` still maps to
-`elliptic` (truthy) or `off` on Stellar chains that set neither key, and logs a deprecation
-warning; `CRYSTAL_ENABLED` is ignored with a warning. Every provider call writes a row to
+Removed: `ELLIPTIC_ENABLED` and `CRYSTAL_ENABLED`; both are ignored with a startup warning (#2368
+dropped the `ELLIPTIC_ENABLED` mapping). Elliptic is a KYT provider only: `CHAIN_<id>_AML_PROVIDER=elliptic`
+fails startup, and Stellar AML runs on Intercepta. Every provider call writes a row to
 `screenings` (migration `20261202000001_screenings.sql`: check kind, provider, chain, subject, outcome, score, signals, raw body, error class,
 time).
 

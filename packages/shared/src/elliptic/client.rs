@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::config::EllipticSettings;
 use super::models::EllipticResponse;
 use super::signing::sign_request;
-use crate::kyt::{AmlProvider, KytProvider, ScreeningProvider, Verdict};
+use crate::kyt::{KytProvider, ScreeningProvider, Verdict};
 
 pub struct EllipticClient {
     http: reqwest::Client,
@@ -23,22 +23,6 @@ impl EllipticClient {
 
     pub fn settings(&self) -> &EllipticSettings {
         &self.settings
-    }
-
-    /// Wallet exposure screening: `POST /v2/wallet/synchronous`.
-    pub async fn screen_wallet(&self, address: &str) -> Result<(EllipticResponse, String)> {
-        let body = json!({
-            "subject": {
-                "asset": self.settings.asset,
-                "blockchain": self.settings.blockchain,
-                "type": "address",
-                "hash": address,
-            },
-            "type": "wallet_exposure",
-        });
-        self.post("/v2/wallet/synchronous", &body)
-            .await
-            .context("Elliptic wallet screening failed")
     }
 
     /// Source-of-funds transaction analysis: `POST /v2/analyses/synchronous`.
@@ -144,13 +128,6 @@ impl ScreeningProvider for EllipticClient {
     // Stellar addresses are case-sensitive Strkeys — do NOT lowercase.
     fn profile_address(&self, sender: &str) -> String {
         sender.to_owned()
-    }
-}
-
-#[async_trait]
-impl AmlProvider for EllipticClient {
-    async fn address_verdict(&self, address: &str) -> Verdict {
-        self.verdict(self.screen_wallet(address).await)
     }
 }
 

@@ -9,7 +9,7 @@ use crate::chains::ChainKind;
 use crate::crystal::{client::CrystalClient, config::CrystalSettings};
 use crate::elliptic::{client::EllipticClient, config::EllipticSettings};
 use crate::intercepta::{InterceptaClient, InterceptaKyt, InterceptaSettings};
-use crate::kyt::{parse_flag, AmlProvider, KytProvider};
+use crate::kyt::{AmlProvider, KytProvider};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Provider {
@@ -42,7 +42,7 @@ impl Provider {
     fn aml(self, kind: ChainKind) -> Result<Box<dyn AmlProvider>> {
         Ok(match self {
             Self::Crystal => bail!("Crystal screens transactions only, not AML"),
-            Self::Elliptic => Box::new(elliptic()?),
+            Self::Elliptic => bail!("Elliptic screens transactions (KYT) only, not addresses"),
             Self::Intercepta => Box::new(intercepta()?.for_chain(kind)),
         })
     }
@@ -92,7 +92,7 @@ pub struct ChainScreening {
 impl ChainScreening {
     pub fn from_env(chain_id: i64, kind: ChainKind) -> Result<Self> {
         if std::env::var_os("ELLIPTIC_ENABLED").is_some() {
-            tracing::warn!(chain_id, "ELLIPTIC_ENABLED is deprecated: on a Stellar chain that sets neither CHAIN_<id>_AML_PROVIDER nor CHAIN_<id>_KYT_PROVIDER it maps to elliptic (true) or off (false); set those instead");
+            tracing::warn!(chain_id, "ELLIPTIC_ENABLED is ignored (removed in #2368); use CHAIN_<id>_AML_PROVIDER and CHAIN_<id>_KYT_PROVIDER");
         }
         if std::env::var_os("CRYSTAL_ENABLED").is_some() {
             tracing::warn!(chain_id, "CRYSTAL_ENABLED is ignored (removed in #2322); use CHAIN_<id>_AML_PROVIDER and CHAIN_<id>_KYT_PROVIDER");
@@ -105,11 +105,9 @@ impl ChainScreening {
         kind: ChainKind,
         env: impl Fn(&str) -> Option<String>,
     ) -> Result<Self> {
-        let stellar_default =
-            parse_flag(env("ELLIPTIC_ENABLED").as_deref(), false).then_some(Provider::Elliptic);
         let (aml_default, kyt_default) = match kind {
             ChainKind::Evm => (Some(Provider::Intercepta), Some(Provider::Crystal)),
-            ChainKind::Stellar => (stellar_default, stellar_default),
+            ChainKind::Stellar => (None, None),
         };
         let read = |check: &str, default| {
             let key = format!("CHAIN_{chain_id}_{check}_PROVIDER");
@@ -133,6 +131,11 @@ impl ChainScreening {
                     kind.label()
                 );
             }
+        }
+        if s.aml == Some(Provider::Elliptic) {
+            bail!(
+                "CHAIN_{chain_id}_AML_PROVIDER=elliptic: Elliptic screens transactions (KYT) only"
+            );
         }
         if s.aml.is_some() != s.kyt.is_some() {
             bail!("chain {chain_id}: AML and KYT must be both on or both off, because the whitelist and voucher gates are per chain, not per check");
@@ -199,20 +202,14 @@ mod tests {
         };
         assert_eq!(parse(evm, &[]).unwrap(), evm_default);
         assert_eq!(parse(stellar, &[]).unwrap(), both(None));
-        let on = [("ELLIPTIC_ENABLED", "true")];
-        assert_eq!(parse(stellar, &on).unwrap(), both(Some(Provider::Elliptic)));
-        assert_eq!(parse(evm, &on).unwrap(), evm_default);
-        let blank = [("CHAIN_7_AML_PROVIDER", " "), ("ELLIPTIC_ENABLED", "1")];
-        assert_eq!(
-            parse(stellar, &blank).unwrap(),
-            both(Some(Provider::Elliptic))
-        );
+        let removed = [("ELLIPTIC_ENABLED", "true")];
+        assert_eq!(parse(stellar, &removed).unwrap(), both(None));
+        assert_eq!(parse(evm, &removed).unwrap(), evm_default);
     }
 
     #[test]
-    fn explicit_config_wins_over_the_legacy_flag() {
+    fn explicit_off_is_trimmed_and_case_insensitive() {
         let vars = [
-            ("ELLIPTIC_ENABLED", "true"),
             ("CHAIN_7_AML_PROVIDER", "off"),
             ("CHAIN_7_KYT_PROVIDER", " Off "),
         ];
@@ -246,17 +243,6 @@ mod tests {
             }
         );
         let vars = [
-            ("CHAIN_7_AML_PROVIDER", "elliptic"),
-            ("CHAIN_7_KYT_PROVIDER", "intercepta"),
-        ];
-        assert_eq!(
-            parse(ChainKind::Stellar, &vars).unwrap(),
-            ChainScreening {
-                aml: Some(Provider::Elliptic),
-                kyt: Some(Provider::Intercepta)
-            }
-        );
-        let vars = [
             ("CHAIN_7_AML_PROVIDER", "intercepta"),
             ("CHAIN_7_KYT_PROVIDER", "intercepta"),
         ];
@@ -283,6 +269,13 @@ mod tests {
             (ChainKind::Evm, vec![("CHAIN_7_KYT_PROVIDER", "elliptic")]),
             (stellar, vec![("CHAIN_7_AML_PROVIDER", "intercepta")]),
             (stellar, vec![("CHAIN_7_AML_PROVIDER", "elliptic")]),
+            (
+                stellar,
+                vec![
+                    ("CHAIN_7_AML_PROVIDER", "elliptic"),
+                    ("CHAIN_7_KYT_PROVIDER", "intercepta"),
+                ],
+            ),
             (
                 ChainKind::Evm,
                 vec![
