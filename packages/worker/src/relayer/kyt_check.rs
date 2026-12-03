@@ -4,7 +4,7 @@ use chrono::Utc;
 use shared::kyc_repo::{
     KycRepo, KytTransferResult, ScreeningRecord, UnverifiedTransfer, KYT_FAILED,
 };
-use shared::kyt::{AmlProvider, KytProvider, Permanent, ScreeningProvider, Verdict};
+use shared::kyt::{AmlProvider, KytProvider, NotIndexedYet, Permanent, ScreeningProvider, Verdict};
 
 const BATCH_SIZE: i64 = 100;
 
@@ -40,6 +40,9 @@ pub fn error_class(e: &anyhow::Error) -> &'static str {
     }
     if e.downcast_ref::<serde_json::Error>().is_some() {
         return "decode";
+    }
+    if e.downcast_ref::<NotIndexedYet>().is_some() {
+        return "not_indexed";
     }
     match e.downcast_ref::<reqwest::Error>() {
         Some(r) if r.is_timeout() => "timeout",
@@ -275,15 +278,27 @@ async fn record_transfer<P: ScreeningProvider + ?Sized>(
     screened: anyhow::Result<KytTransferResult>,
 ) {
     if let Err(e) = store_transfer(provider, kyc_repo, transfer, screened).await {
+        let class = if transfer.sender.is_none() {
+            "no_sender"
+        } else {
+            error_class(&e)
+        };
+        if class == "not_indexed" {
+            tracing::info!(
+                provider = provider.name(),
+                chain_id = transfer.chain_id,
+                log_id = transfer.id,
+                tx_hash = transfer.tx_hash,
+                error = format!("{e:#}"),
+                "deposit not indexed by the kyt provider yet, will retry next tick"
+            );
+            return;
+        }
         tracing::error!(
             provider = provider.name(),
             chain_id = transfer.chain_id,
             kind = "transfer",
-            error_class = if transfer.sender.is_none() {
-                "no_sender"
-            } else {
-                error_class(&e)
-            },
+            error_class = class,
             log_id = transfer.id,
             tx_hash = transfer.tx_hash,
             error = format!("{e:#}"),

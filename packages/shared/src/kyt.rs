@@ -16,6 +16,10 @@ pub struct Screening {
 )]
 pub struct Permanent;
 
+#[derive(Debug, thiserror::Error)]
+#[error("the provider has not indexed the transaction yet, retry due in {0:?}")]
+pub struct NotIndexedYet(pub std::time::Duration);
+
 #[derive(Debug)]
 pub enum Verdict {
     Clear(Screening),
