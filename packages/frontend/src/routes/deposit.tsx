@@ -379,7 +379,10 @@ function Deposit() {
     }
     // Stellar re-sign after the request queue moved (#2330): explain the
     // second wallet prompt on the pending toast.
-    if (flow.step2Tx.notice && flow.step2Tx.notice !== prevStep2Notice.current) {
+    if (
+      flow.step2Tx.notice &&
+      flow.step2Tx.notice !== prevStep2Notice.current
+    ) {
       toast.update(toastId, { tone: "pending", title: flow.step2Tx.notice });
     }
     prevStep2IsPending.current = flow.step2Tx.isPending;

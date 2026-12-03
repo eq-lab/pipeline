@@ -174,9 +174,12 @@ describe("widenRequestFootprint with network fee params", () => {
     const fresh = await import("./requestFootprint");
     const input = sim([key(contractId, "Request", 5n)]);
     input.transactionData.setResources(1_000_000, 200, 300);
-    const result = await fresh.widenRequestFootprint(server, input, contractId, [
-      "Request",
-    ]);
+    const result = await fresh.widenRequestFootprint(
+      server,
+      input,
+      contractId,
+      ["Request"],
+    );
     const built = result.transactionData.build();
     expect(built.resources().instructions()).toBe(1_100_000);
     // per key: (1000 + 2000 + 1024*90/1024 + 1024*512/1024) * 1.5 + 1 = 5404
