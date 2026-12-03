@@ -5,9 +5,13 @@ export type Chain = (typeof CHAINS)[number];
 
 export type Recorded = Record<string, unknown>;
 
+/** A stack without `network` is local; run.ts plays only the journeys of the stack's network. */
+export type Network = "local" | "mainnet";
+
 export interface StackState {
   tag?: string;
   chains?: Chain[];
+  network?: Network;
   contracts?: { stellar?: string; evm?: string };
   durations?: { up?: number };
   startedAt?: string;
@@ -39,6 +43,7 @@ export interface Check {
 export interface Journey {
   chain: Chain;
   name: string;
+  network?: Network;
   steps: Step[];
   checks: Check[];
 }
