@@ -4,7 +4,7 @@
 **Status:** Approved (design), pending implementation plan
 **Scope now: KYT only (#2368).** Address (AML) screening was removed from Elliptic: there is no `screen_wallet` / `wallet_exposure` call, Elliptic does not implement `AmlProvider`, and `CHAIN_<id>_AML_PROVIDER=elliptic` fails startup. Stellar AML runs on Intercepta ([providers design](./2026-12-02-aml-kyt-providers-design.md)). Every address-screening passage below (2a, withdrawal screening, `screen_wallet`, `wallet_exposure`) is historical; Elliptic keeps only `source_of_funds` deposit-transaction screening. `ELLIPTIC_ENABLED` is removed: a truthy value on a Stellar chain that sets neither `CHAIN_<id>_AML_PROVIDER` nor `CHAIN_<id>_KYT_PROVIDER` fails startup, otherwise it is ignored with a warning.
 **Author:** Elliptic KYT integration
-**Related:** [`2026-05-06-crystal-kyt-integration-design.md`](./2026-05-06-crystal-kyt-integration-design.md) (EVM/Crystal precedent)
+**Related:** EVM/Crystal precedent (removed in #2376)
 
 ## Problem
 

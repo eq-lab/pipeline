@@ -13,7 +13,6 @@ pub mod chains;
 pub mod collateral_valuation;
 pub mod collateral_valuation_repo;
 pub mod contract_logs_repo;
-pub mod crystal;
 pub mod db;
 pub mod eip712;
 pub mod elliptic;

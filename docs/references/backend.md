@@ -401,7 +401,7 @@ dashboard cumulative yield (#1533), which counts interest of non-carved-out loan
 
 #### HTTP client timeouts
 
-`shared::http_client::http_client()` is the one outbound reqwest client: 30 s per request, 5 s to connect. It backs the Stellar RPC client (indexer, price poller, relayer whitelist), the IPFS `MetadataFetcher` clients (worker and API), the Crystal, Elliptic, Sumsub and MetalpriceAPI clients, and, through `worker::evm_http::evm_rpc_client`, every worker alloy HTTP provider (indexer poller, LoanRegistry reader, SecurityRegistry views, EVM price poller, EVM relayer). SendGrid (10 s) and the captcha client (5 s) keep their own. BitGo is the deliberate exception: `POST /txrequests` has no idempotency key, so a timeout after acceptance could trigger a duplicate payout on retry (TD-194).
+`shared::http_client::http_client()` is the one outbound reqwest client: 30 s per request, 5 s to connect. It backs the Stellar RPC client (indexer, price poller, relayer whitelist), the IPFS `MetadataFetcher` clients (worker and API), the Elliptic, Sumsub and MetalpriceAPI clients, and, through `worker::evm_http::evm_rpc_client`, every worker alloy HTTP provider (indexer poller, LoanRegistry reader, SecurityRegistry views, EVM price poller, EVM relayer). SendGrid (10 s) and the captcha client (5 s) keep their own. BitGo is the deliberate exception: `POST /txrequests` has no idempotency key, so a timeout after acceptance could trigger a duplicate payout on retry (TD-194).
 
 A timed-out relayer send is safe to retry: the EVM relayer takes its nonce from `eth_getTransactionCount(pending)` and the Stellar relayer reads a fresh account sequence each attempt, both check the on-chain allow state before submitting, and a rejected resubmit is logged and retried on the next cycle. A hung IPFS gateway costs the mapper's three-retry backoff (about 156 s) instead of blocking the indexer forever.
 
@@ -778,11 +778,9 @@ Yield mint intents in the outbox carry the full `(YieldAttestation, bridgeSig, c
 one (`docs/exec-plans/active/evm-relayer-v5.md`). Each tick:
 
 - **Phases 0–2.** The KYC phases (profiles, Sumsub, AML/KYT) run unchanged. KYC and EVM
-  screening are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED`, `CRYSTAL_ENABLED` is
-  ignored (a startup warning), the allow query always requires Sumsub green plus a clear profile
+  screening are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED`, the allow query always requires Sumsub green plus a clear profile
   and deposit, and the relayer refuses to run without the settings of its configured provider
-  (`INTERCEPTA_API_KEY` for EVM AML and, with `CHAIN_<id>_KYT_PROVIDER=intercepta` as deployed chains
-  set since #2374, KYT; `CRYSTAL_API_KEY` only for a chain left on the `crystal` KYT default). The e2e
+  (`INTERCEPTA_API_KEY` for EVM AML and KYT). The e2e
   stack points `INTERCEPTA_BASE_URL` at a local stand-in.
 - **Phase 3 — whitelist.**
   - Signs `WhitelistRegistry.allow(addr)` until `JOB_RELAYER_EVM_BATCH_SIZE` allows (default 50)
@@ -805,9 +803,7 @@ Required env:
 - `CHAIN_<id>_RELAYER_REGISTRY_ADDRESS`.
 - An RPC URL: `CHAIN_<id>_RELAYER_ETH_RPC_URL`, falling back to `CHAIN_<id>_EVM_RPC_URL`.
 
-Optional env: `CHAIN_<id>_CRYSTAL_BLOCKCHAIN` — the Crystal blockchain name for that chain's
-transaction checks (e.g. `bsc`). Unset falls back to the global `CRYSTAL_BLOCKCHAIN`. Each EVM
-relayer screens only its own chain's `DepositRequested`/`WithdrawalRequested` rows (#2260).
+Each EVM relayer screens only its own chain's `DepositRequested`/`WithdrawalRequested` rows (#2260).
 
 #### AML/KYT provider config
 
@@ -819,12 +815,11 @@ KYT gates.
 | Variable | Values | Default |
 |----------|--------|---------|
 | `CHAIN_<id>_AML_PROVIDER` | `intercepta` (EVM, Stellar) · `off` | EVM `intercepta`; Stellar `off` |
-| `CHAIN_<id>_KYT_PROVIDER` | `crystal` (EVM) · `elliptic` (Stellar) · `intercepta` (EVM, Stellar) · `off` | EVM `crystal` (deployed EVM chains set `intercepta`, #2374; the default changes with #2376); Stellar `off` |
+| `CHAIN_<id>_KYT_PROVIDER` | `elliptic` (Stellar) · `intercepta` (EVM, Stellar) · `off` | EVM `intercepta`; Stellar `off` |
 
 Values are trimmed and case-insensitive; blank is unset. Startup fails (in both the worker and
-the API) on an unknown name, on `crystal` as AML (it screens transactions only, since #2367), on
-`elliptic` as AML (it screens transactions only, #2368), on a provider for a chain kind it does not
-screen (`crystal` on Stellar, `elliptic` on EVM), when one check is `off` and the other is not, and
+the API) on an unknown name, on `elliptic` as AML (it screens transactions only, #2368), on a
+provider for a chain kind it does not screen (`elliptic` on EVM), when one check is `off` and the other is not, and
 on `off` for an EVM chain (the EVM gates have no off variant).
 
 Intercepta settings (AML #2364, KYT #2373; [design](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#intercepta-aml-adapter)),
@@ -847,9 +842,9 @@ read by the worker when a chain sets `CHAIN_<id>_AML_PROVIDER` (the EVM default)
 | `INTERCEPTA_KYT_DETECTORS` | all five documented codes | any of these detectors flags; blank is the default; an unknown name or a list with no names fails startup |
 | `INTERCEPTA_KYT_NOT_INDEXED_SECS` | `120` | 409 `TRANSACTION_NOT_INDEXED` is retried with backoff 30, 60 s within this window, then `unavailable` |
 
-Removed: `ELLIPTIC_ENABLED` and `CRYSTAL_ENABLED`; both log a startup warning (#2368 dropped the
-`ELLIPTIC_ENABLED` mapping). A truthy `ELLIPTIC_ENABLED` (`1`/`true`/`yes`) on a Stellar chain that
-sets neither key fails startup instead of silently turning screening off; otherwise both are ignored. Elliptic is a KYT provider only: `CHAIN_<id>_AML_PROVIDER=elliptic`
+Removed: `ELLIPTIC_ENABLED`; it logs a startup warning (#2368 dropped the mapping). A truthy
+`ELLIPTIC_ENABLED` (`1`/`true`/`yes`) on a Stellar chain that
+sets neither key fails startup instead of silently turning screening off; otherwise it is ignored. Elliptic is a KYT provider only: `CHAIN_<id>_AML_PROVIDER=elliptic`
 fails startup, and Stellar AML runs on Intercepta. Every provider call writes a row to
 `screenings` (migration `20261202000001_screenings.sql`: check kind, provider, chain, subject, outcome, score, signals, raw body, error class,
 time).

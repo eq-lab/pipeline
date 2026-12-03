@@ -93,9 +93,9 @@ The `stellar-xdr` crate (v25) is used to reproduce the `to_xdr` output without p
 
 EVM wallets are lowercased (existing behaviour). Stellar Strkey `G…` addresses are passed verbatim — the CRC-16 checksum embedded in the Strkey makes the address case-sensitive and the indexer stores them uppercase. The `kyc_repo` lookup uses case-sensitive SQL (`params->>'user' = $3`) for Stellar chains via `get_deposit_request_case_sensitive` / `get_withdrawal_request_case_sensitive`.
 
-### Crystal KYT for Stellar
+### KYT for Stellar
 
-Crystal does not provide KYT for Stellar addresses in the current integration; when the chain's `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` turn screening on, Stellar AML runs on Intercepta and KYT on Elliptic (Elliptic is KYT-only since #2368; default off, [provider registry](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#provider-registry)), and the registry refuses Crystal on a Stellar chain. A dedicated Issue can wire Crystal Stellar support when Crystal adds Stellar coverage.
+When the chain's `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` turn screening on, Stellar AML runs on Intercepta and KYT on Elliptic (Elliptic is KYT-only since #2368; default off, [provider registry](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#provider-registry)).
 
 ### `/v1/requests` status per chain kind
 
@@ -156,8 +156,8 @@ Phase 3 calls the SAC's `authorized(holder) -> bool` view via `simulateTransacti
 
 ### KYC and KYT switches
 
-KYC (Sumsub) and EVM KYT (Crystal) are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED` or `CRYSTAL_ENABLED`, and tests and dev use stubs instead of switching the checks off. Sumsub identity is wallet-scoped, so EVM-side reviews propagate to Stellar `lp_profiles` rows via the existing webhook handler. Crystal never runs on Stellar chains, and EVM screening cannot be set `off`. Stellar AML (Intercepta) and KYT (Elliptic) stay switchable per chain through `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` (default `off`, #2363; these replace `ELLIPTIC_ENABLED`, which since #2368 fails startup when truthy on a Stellar chain without those keys and is otherwise ignored) until #2261 is fixed, because switching it on starts on-chain revocations of KYT-failed Stellar profiles.
+KYC (Sumsub) and EVM screening (Intercepta) are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED`, and tests and dev use stubs instead of switching the checks off. Sumsub identity is wallet-scoped, so EVM-side reviews propagate to Stellar `lp_profiles` rows via the existing webhook handler. EVM screening cannot be set `off`. Stellar AML (Intercepta) and KYT (Elliptic) stay switchable per chain through `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` (default `off`, #2363; these replace `ELLIPTIC_ENABLED`, which since #2368 fails startup when truthy on a Stellar chain without those keys and is otherwise ignored) until #2261 is fixed, because switching it on starts on-chain revocations of KYT-failed Stellar profiles.
 
 ## KYT no-downgrade rule
 
-`lp_profiles.kyt_status = 2` (failed) is sticky. The address screen (`set_kyt_address_screening`, Crystal and Elliptic) writes risk, signals, `kyt_screened_at` and `kyt_status` in one `UPDATE` (`kyt_status = CASE WHEN risky OR kyt_status = 2 THEN 2 ELSE 1 END`), so a clean address verdict never overwrites a failure recorded by event screening and a profile is never left screened without a status. Only the failed-setting path (`set_profile_kyt_failed`) and a manual DB reset can change a failed profile. No automated or API reset path exists. The pure rule is `shared::kyc_repo::next_kyt_status`. Per-request `contract_logs.kyt_status` is written once, only for rows where it is NULL (`fetch_unverified_transfers_for_chain`), so a re-screen cannot overwrite it.
+`lp_profiles.kyt_status = 2` (failed) is sticky. The address screen (`set_kyt_address_screening`) writes risk, signals, `kyt_screened_at` and `kyt_status` in one `UPDATE` (`kyt_status = CASE WHEN risky OR kyt_status = 2 THEN 2 ELSE 1 END`), so a clean address verdict never overwrites a failure recorded by event screening and a profile is never left screened without a status. Only the failed-setting path (`set_profile_kyt_failed`) and a manual DB reset can change a failed profile. No automated or API reset path exists. The pure rule is `shared::kyc_repo::next_kyt_status`. Per-request `contract_logs.kyt_status` is written once, only for rows where it is NULL (`fetch_unverified_transfers_for_chain`), so a re-screen cannot overwrite it.
