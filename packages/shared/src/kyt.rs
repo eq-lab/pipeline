@@ -20,6 +20,11 @@ pub struct Permanent;
 #[error("the provider has not indexed the transaction yet, retry due in {0:?}")]
 pub struct NotIndexedYet(pub std::time::Duration);
 
+// A 429 still inside its retry budget (#2444): retried on a later tick, outside the provider-failing alert.
+#[derive(Debug, thiserror::Error)]
+#[error("the provider rate-limited the request, retry due in {0:?}")]
+pub struct RateLimited(pub std::time::Duration);
+
 #[derive(Debug)]
 pub enum Verdict {
     Clear(Screening),

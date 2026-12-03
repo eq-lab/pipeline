@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use mockito::Matcher;
 use shared::chains::ChainKind;
 use shared::intercepta::{InterceptaClient, InterceptaSettings};
-use shared::kyt::{AmlProvider, Screening, ScreeningProvider, Verdict};
+use shared::kyt::{AmlProvider, RateLimited, Screening, ScreeningProvider, Verdict};
 use stellar_strkey::{ed25519, Contract};
 
 const KEY: &str = "test-key";
@@ -30,8 +30,7 @@ fn client(url: String) -> InterceptaClient {
     InterceptaClient::new(InterceptaSettings {
         base_url: url,
         min_interval: Duration::ZERO,
-        retries_429: 2,
-        backoff_429: Duration::from_millis(1),
+        backoff_429: Duration::from_millis(300),
         ..defaults()
     })
 }
@@ -155,25 +154,15 @@ async fn client_errors_and_5xx_are_unavailable_without_retry_and_never_carry_the
 }
 
 #[tokio::test]
-async fn rate_limit_is_retried_with_backoff_then_unavailable() {
+async fn rate_limit_does_not_sleep_or_block_others_and_is_retried_after_the_backoff() {
     let mut server = mockito::Server::new_async().await;
-    let m = serve(
-        &mut server,
-        LAZARUS,
-        "quick-scan",
-        429,
-        &fixture("addr-2659-deep.json"),
-    )
-    .await
-    .expect(3);
-    unavailable(client(server.url()).address_verdict(LAZARUS).await);
-    m.assert_async().await;
-}
-
-#[tokio::test]
-async fn rate_limit_backoff_pauses_other_callers_too() {
-    let mut server = mockito::Server::new_async().await;
-    serve(&mut server, LAZARUS, "quick-scan", 429, "").await;
+    let limited = server
+        .mock("GET", path(LAZARUS, "quick-scan").as_str())
+        .with_status(429)
+        .with_header("Retry-After", "1")
+        .expect(1)
+        .create_async()
+        .await;
     serve(
         &mut server,
         FRESH,
@@ -182,20 +171,53 @@ async fn rate_limit_backoff_pauses_other_callers_too() {
         &fixture("fresh-quick.json"),
     )
     .await;
+    let c = client(server.url());
+    let start = Instant::now();
+    for _ in 0..2 {
+        let e = unavailable(c.address_verdict(LAZARUS).await);
+        assert!(e.downcast_ref::<RateLimited>().is_some(), "{e:#}");
+    }
+    clear(c.address_verdict(FRESH).await);
+    assert!(start.elapsed() < Duration::from_millis(500));
+    limited.assert_async().await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let ok = serve(
+        &mut server,
+        LAZARUS,
+        "quick-scan",
+        200,
+        &fixture("lazarus-quick.json"),
+    )
+    .await;
+    flagged(c.address_verdict(LAZARUS).await);
+    ok.assert_async().await;
+}
+
+// The 429 after `retries_429` parked ones is a plain `Unavailable` (the provider-failing alert, as before
+// #2444); the parked ones wait backoff_429·2ⁿ and are `RateLimited`, outside the alert.
+#[tokio::test]
+async fn rate_limit_past_its_retries_is_a_plain_unavailable() {
+    let mut server = mockito::Server::new_async().await;
+    let m = serve(&mut server, LAZARUS, "quick-scan", 429, "")
+        .await
+        .expect(3);
     let c = InterceptaClient::new(InterceptaSettings {
         base_url: server.url(),
-        min_interval: Duration::from_millis(100),
-        retries_429: 1,
-        backoff_429: Duration::from_millis(400),
+        min_interval: Duration::ZERO,
+        retries_429: 2,
+        backoff_429: Duration::from_millis(50),
         ..defaults()
     });
-    let start = Instant::now();
-    let other = async {
-        clear(c.address_verdict(FRESH).await);
-        start.elapsed()
-    };
-    let (_, other) = tokio::join!(c.address_verdict(LAZARUS), other);
-    assert!(other >= Duration::from_millis(400), "{other:?}");
+    for wait in [50, 100] {
+        let e = unavailable(c.address_verdict(LAZARUS).await);
+        let r = e.downcast_ref::<RateLimited>().expect("rate limited");
+        assert_eq!(r.0, Duration::from_millis(wait));
+        tokio::time::sleep(r.0 + Duration::from_millis(20)).await;
+    }
+    let e = unavailable(c.address_verdict(LAZARUS).await);
+    assert!(e.downcast_ref::<RateLimited>().is_none(), "{e:#}");
+    assert!(format!("{e:#}").contains("429"), "{e:#}");
+    m.assert_async().await;
 }
 
 #[tokio::test]
