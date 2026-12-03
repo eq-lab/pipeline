@@ -10,6 +10,12 @@ pub struct Screening {
     pub raw: Option<String>,
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "the provider gives the same answer on every retry, so the transfer is left for manual review"
+)]
+pub struct Permanent;
+
 #[derive(Debug)]
 pub enum Verdict {
     Clear(Screening),

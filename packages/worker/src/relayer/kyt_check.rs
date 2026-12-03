@@ -4,7 +4,7 @@ use chrono::Utc;
 use shared::kyc_repo::{
     KycRepo, KytTransferResult, ScreeningRecord, UnverifiedTransfer, KYT_FAILED,
 };
-use shared::kyt::{AmlProvider, KytProvider, ScreeningProvider, Verdict};
+use shared::kyt::{AmlProvider, KytProvider, Permanent, ScreeningProvider, Verdict};
 
 const BATCH_SIZE: i64 = 100;
 
@@ -32,6 +32,9 @@ pub fn backlog_age_secs(oldest_ts: Option<i64>, now_ts: i64) -> i64 {
 }
 
 pub fn error_class(e: &anyhow::Error) -> &'static str {
+    if e.is::<Permanent>() {
+        return "permanent";
+    }
     if e.downcast_ref::<sqlx::Error>().is_some() {
         return "db";
     }
@@ -167,7 +170,7 @@ pub async fn kyt_transfer<K: KytProvider + ?Sized>(
     let verdict = kyt
         .deposit_verdict(&transfer.tx_hash, sender(transfer)?)
         .await;
-    let (risk, signals, risky) = recorded(
+    match recorded(
         kyc_repo,
         "kyt",
         kyt.name(),
@@ -175,8 +178,22 @@ pub async fn kyt_transfer<K: KytProvider + ?Sized>(
         &transfer.tx_hash,
         verdict,
     )
-    .await?;
-    Ok(KytTransferResult::screened(true, risky, risk, signals))
+    .await
+    {
+        Ok((risk, signals, risky)) => Ok(KytTransferResult::screened(true, risky, risk, signals)),
+        Err(e) if e.is::<Permanent>() => {
+            tracing::warn!(
+                provider = kyt.name(),
+                chain_id = transfer.chain_id,
+                log_id = transfer.id,
+                tx_hash = transfer.tx_hash,
+                error = format!("{e:#}"),
+                "kyt deposit left for manual review"
+            );
+            Ok(KytTransferResult::manual_review())
+        }
+        Err(e) => Err(e),
+    }
 }
 
 async fn screen_addresses<A: AmlProvider + ?Sized>(aml: &A, kyc_repo: &KycRepo, chain_id: i64) {
