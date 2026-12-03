@@ -236,7 +236,7 @@ async fn a_permanent_unavailable_is_recorded_after_a_transient_one_but_repeats_c
     let pool = PgPool::connect(&url).await.unwrap();
     shared::migrations::run(&pool, Some(1)).await.unwrap();
     let repo = KycRepo::new(pool.clone());
-    let chain = 2436_000 + i64::from(rand::random::<u16>());
+    let chain = 2_436_000 + i64::from(rand::random::<u16>());
     let subject = unique("a1");
     for class in ["provider", "provider", "permanent", "permanent"] {
         let record = shared::kyc_repo::ScreeningRecord {
@@ -250,12 +250,11 @@ async fn a_permanent_unavailable_is_recorded_after_a_transient_one_but_repeats_c
             .await
             .unwrap();
     }
-    let classes: Vec<String> = sqlx::query_scalar(
-        "SELECT error_class FROM screenings WHERE chain_id = $1 ORDER BY id",
-    )
-    .bind(chain)
-    .fetch_all(&pool)
-    .await
-    .unwrap();
+    let classes: Vec<String> =
+        sqlx::query_scalar("SELECT error_class FROM screenings WHERE chain_id = $1 ORDER BY id")
+            .bind(chain)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
     assert_eq!(classes, ["provider", "permanent"]);
 }
