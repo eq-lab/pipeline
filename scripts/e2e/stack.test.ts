@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, describe, it } from "node:test";
-import { INTERCEPTA, intercepta, route, STELLAR_INTERCEPTA, stellarSubject } from "./fakes";
+import { INTERCEPTA, intercepta, interceptaKyt, route, STELLAR_INTERCEPTA, stellarSubject } from "./fakes";
 import { EVM_CONTRACTS, generateEnv, PORTS, type Addresses, type EvmAddresses } from "./lib/env";
 import { guard } from "./lib/guard";
 import { findPasscode } from "./passcode";
@@ -125,7 +125,7 @@ describe("generated env", () => {
     assert.match(generated.INTERCEPTA_BASE_URL ?? "", /^http:\/\/localhost:\d+\/intercepta$/);
     assert.ok(generated.INTERCEPTA_API_KEY);
     assert.equal(generated.CHAIN_31337_AML_PROVIDER, "intercepta");
-    assert.equal(generated.CHAIN_31337_KYT_PROVIDER, "crystal");
+    assert.equal(generated.CHAIN_31337_KYT_PROVIDER, "intercepta");
   });
 });
 
@@ -469,6 +469,23 @@ describe("fakes", () => {
     assert.equal(scan(STELLAR_INTERCEPTA.clear, new URLSearchParams()).status, 400);
     assert.equal(scan(STELLAR_INTERCEPTA.clear, new URLSearchParams({ chainId: "110" })).status, 400);
     assert.equal(scan(INTERCEPTA.clean).status, 400);
+  });
+
+  it("screens EVM transactions by their sender: the guide's High and Low initiators, 404 and 503 senders, Low for anyone else", async () => {
+    const hash = `0x${"ab".repeat(32)}`;
+    const evm = new URLSearchParams({ chainId: "31337" });
+    const kyt = (sender: string | undefined, q = evm, h = hash, key = "k") =>
+      interceptaKyt("POST", "/intercepta/v2/extension/kyt/transaction", key, q, JSON.stringify({ transactionHash: h, mode: "quick" }), async () => sender);
+    const risk = async (sender: string) => JSON.parse(String((await kyt(sender))!.body)).riskLevel;
+    assert.equal(await risk(INTERCEPTA.kytFlagged), "High");
+    assert.equal(await risk(INTERCEPTA.kytClear), "Low");
+    assert.equal(await risk("0x1111111111111111111111111111111111111111"), "Low");
+    assert.equal((await kyt(INTERCEPTA.kytNotFound))?.status, 404);
+    assert.equal((await kyt(undefined))?.status, 404);
+    assert.equal((await kyt(INTERCEPTA.kytServerError))?.status, 503);
+    assert.equal((await kyt(INTERCEPTA.kytClear, new URLSearchParams({ chainId: "1" })))?.status, 400);
+    assert.equal((await kyt(INTERCEPTA.kytClear, evm, "ab".repeat(32)))?.status, 400);
+    assert.equal((await kyt(INTERCEPTA.kytClear, evm, hash, ""))?.status, 403);
   });
 
   it("answers Elliptic transaction screening with a clean result and nothing else", () => {

@@ -201,7 +201,7 @@ function evmEnv(p: Ports, { addresses: a, accounts: k, pricePollerStartBlock }: 
   const E = `${C}_EVM`;
   return {
     [`${C}_AML_PROVIDER`]: "intercepta",
-    [`${C}_KYT_PROVIDER`]: "crystal",
+    [`${C}_KYT_PROVIDER`]: "intercepta",
     [`${E}_RPC_URL`]: `http://localhost:${p.evm}`,
     [`${E}_INDEXER_DEPOSIT_MANAGER_ADDRESS`]: a.PipelineDepositManager,
     [`${E}_INDEXER_WITHDRAWAL_QUEUE_ADDRESS`]: a.PipelineWithdrawalQueue,
