@@ -46,7 +46,6 @@ pub struct InterceptaSettings {
     pub cache_ttl: Duration,
     pub retries_429: u32,
     pub backoff_429: Duration,
-    pub stellar_query: (String, String),
     pub kyt_mode: String,
     pub kyt_medium_flagged: bool,
     pub kyt_detectors: Vec<String>,
@@ -120,14 +119,9 @@ impl InterceptaSettings {
         if rate == 0.0 {
             bail!("INTERCEPTA_REQUESTS_PER_MINUTE must be above 0");
         }
-        let stellar_query =
-            get("INTERCEPTA_STELLAR_QUERY").unwrap_or_else(|| "chainId=stellar".into());
-        let stellar_query = match stellar_query.split_once('=') {
-            Some((k, v)) if !k.trim().is_empty() && !v.trim().is_empty() => {
-                (k.trim().to_owned(), v.trim().to_owned())
-            }
-            _ => bail!("INTERCEPTA_STELLAR_QUERY must be name=value, e.g. chainId=stellar"),
-        };
+        if get("INTERCEPTA_STELLAR_QUERY").is_some() {
+            bail!("INTERCEPTA_STELLAR_QUERY is no longer used: Stellar AML calls the vendor's /extension/stellar/account/ path with no network parameter (#2427); remove it");
+        }
         Ok(Self {
             api_key: get("INTERCEPTA_API_KEY")
                 .context("required env var INTERCEPTA_API_KEY is not set")?,
@@ -147,7 +141,6 @@ impl InterceptaSettings {
             )?,
             retries_429: 3,
             backoff_429: Duration::from_secs(15),
-            stellar_query,
             kyt_mode,
             kyt_medium_flagged,
             kyt_detectors,
@@ -227,16 +220,21 @@ impl InterceptaSettings {
         struct ScanResult {
             toxic_score: f64,
             traits: Vec<Value>,
+            details: Option<Value>,
         }
         let r: ScanResult =
             serde_json::from_str(&raw).context("failed to parse Intercepta response")?;
         let flagged = r.toxic_score >= self.threshold || self.hard_fail(&trait_names(&r.traits)?);
         let scan = if deep { "deep" } else { "quick" };
+        let mut signals = json!({ "scan": scan, "traits": r.traits });
+        if let Some(details) = r.details {
+            signals["details"] = details;
+        }
         Ok((
             flagged,
             Screening {
                 score: r.toxic_score as f32,
-                signals: json!({ "scan": scan, "traits": r.traits }),
+                signals,
                 raw: Some(raw),
             },
         ))
@@ -290,7 +288,8 @@ fn stellar_account(address: &str) -> Result<String> {
     let key = match Strkey::from_string(address) {
         Ok(Strkey::PublicKeyEd25519(k)) => k,
         Ok(Strkey::MuxedAccountEd25519(m)) => ed25519::PublicKey(m.ed25519),
-        _ => bail!("Intercepta screens Stellar G… and M… accounts only, not {address}"),
+        Ok(Strkey::Contract(c)) => return Ok(c.to_string().as_str().to_owned()),
+        _ => bail!("Intercepta screens Stellar G…, M… and C… addresses only, not {address}"),
     };
     Ok(key.to_string().as_str().to_owned())
 }
@@ -381,15 +380,14 @@ impl InterceptaClient {
 
     async fn scan(&self, addr: &str, deep: bool) -> Result<Cached> {
         let s = &self.0.settings;
-        let path = if deep { "toxic-score" } else { "quick-scan" };
-        let url = format!("{}/v2/extension/account/{addr}/{path}", s.base_url);
-        let network: &[(String, String)] = match self.1 {
-            ChainKind::Evm => &[],
-            ChainKind::Stellar => std::slice::from_ref(&s.stellar_query),
+        let (network, path) = match (self.1, deep) {
+            (ChainKind::Evm, false) => ("", "quick-scan"),
+            (ChainKind::Evm, true) => ("", "toxic-score"),
+            (ChainKind::Stellar, false) => ("stellar/", "quick-scan"),
+            (ChainKind::Stellar, true) => ("stellar/", "deep-scan"),
         };
-        let (status, body) = self
-            .call(path, || self.0.http.get(&url).query(network))
-            .await?;
+        let url = format!("{}/v2/extension/{network}account/{addr}/{path}", s.base_url);
+        let (status, body) = self.call(path, || self.0.http.get(&url)).await?;
         let (flagged, screening) = s.map(deep, success(path, status, body)?)?;
         Ok(Cached {
             at: Instant::now(),

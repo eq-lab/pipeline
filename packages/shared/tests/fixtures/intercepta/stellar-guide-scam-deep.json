@@ -1,0 +1,13 @@
+{
+  "toxicScore": 100,
+  "traits": [
+    {"risk": 100, "name": "known_scammer", "description": "The address has a confirmed history of malicious activity, including scams, phishing, or other harmful behavior."}
+  ],
+  "details": {
+    "address": "GA223OFHVKVAH2NBXP4AURJRVJTSOVHGBMKJNL6GRJWNN4SARVGSITYG",
+    "type": "account",
+    "exists": true,
+    "balances": [{"symbol": "XLM", "address": "native", "type": "Native", "amount": "4.9988509"}],
+    "lastActivity": 1749793163
+  }
+}

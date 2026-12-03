@@ -1,0 +1,15 @@
+{
+  "toxicScore": 0,
+  "traits": [],
+  "details": {
+    "address": "GAUA7XL5K54CC2DDGP77FJ2YBHRJLT36CPZDXWPM6MP7MANOGG77PNJU",
+    "type": "account",
+    "exists": true,
+    "balances": [
+      {"symbol": "XLM", "address": "native", "type": "Native", "amount": "2455175.2017793"},
+      {"symbol": "USDC", "address": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN", "type": "Token", "amount": "603629.7159702"},
+      {"symbol": "EURC", "address": "GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2", "type": "Token", "amount": "4804.3"}
+    ],
+    "lastActivity": 1796133615
+  }
+}
