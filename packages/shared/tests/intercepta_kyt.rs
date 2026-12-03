@@ -41,8 +41,10 @@ fn kyt(url: String, chain_id: i64, kind: ChainKind) -> InterceptaKyt {
         min_interval: Duration::ZERO,
         retries_429: 2,
         backoff_429: Duration::from_millis(1),
-        kyt_not_indexed_backoff: Duration::from_millis(20),
-        kyt_not_indexed_window: Duration::from_millis(100),
+        // Backoff doubles (100, 200, 400): exactly 3 calls need the 2nd call to finish by
+        // 250 ms (150 ms of slack) and the 3rd can never retry (>= 300 + 400 > 450).
+        kyt_not_indexed_backoff: Duration::from_millis(100),
+        kyt_not_indexed_window: Duration::from_millis(450),
         ..settings(&[])
     });
     InterceptaKyt::new(client, chain_id, kind)
