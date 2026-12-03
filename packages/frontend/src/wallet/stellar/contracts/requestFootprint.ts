@@ -59,7 +59,8 @@ async function loadFeeParams(server: SorobanRpc.Server): Promise<FeeParams> {
   );
   const ledgerCostExt = xdr.LedgerKey.configSetting(
     new xdr.LedgerKeyConfigSetting({
-      configSettingId: xdr.ConfigSettingId.configSettingContractLedgerCostExtV0(),
+      configSettingId:
+        xdr.ConfigSettingId.configSettingContractLedgerCostExtV0(),
     }),
   );
   const { entries } = await server.getLedgerEntries(
