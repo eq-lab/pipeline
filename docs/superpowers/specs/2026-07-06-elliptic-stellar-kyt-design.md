@@ -1,8 +1,8 @@
 # Elliptic KYT for Stellar — Design
 
 **Date:** 2026-07-06
-**Status:** Approved (design), pending implementation plan
-**Scope now: KYT only (#2368).** Address (AML) screening was removed from Elliptic: there is no `screen_wallet` / `wallet_exposure` call, Elliptic does not implement `AmlProvider`, and `CHAIN_<id>_AML_PROVIDER=elliptic` fails startup. Stellar AML runs on Intercepta ([providers design](./2026-12-02-aml-kyt-providers-design.md)). Every address-screening passage below (2a, withdrawal screening, `screen_wallet`, `wallet_exposure`) is historical; Elliptic keeps only `source_of_funds` deposit-transaction screening. `ELLIPTIC_ENABLED` is removed: a truthy value on a Stellar chain that sets neither `CHAIN_<id>_AML_PROVIDER` nor `CHAIN_<id>_KYT_PROVIDER` fails startup, otherwise it is ignored with a warning.
+**Status:** Historical. Elliptic was removed entirely in #2377 (AML in #2368, KYT in #2377).
+**Elliptic is gone.** There is no Elliptic client, `ELLIPTIC_*` setting or `elliptic` provider name; `CHAIN_<id>_AML_PROVIDER=elliptic` and `CHAIN_<id>_KYT_PROVIDER=elliptic` fail startup as unknown providers. Stellar AML and KYT run on Intercepta ([providers design](./2026-12-02-aml-kyt-providers-design.md)). Every Elliptic passage below (`EllipticClient`, `screen_wallet`, `wallet_exposure`, `source_of_funds`, the `ELLIPTIC_*` settings) is historical; the Stellar relayer phases, whitelist gate and voucher gate it describes still apply, with the configured provider in Elliptic's place. `ELLIPTIC_ENABLED` is retired: a truthy value on a Stellar chain that sets neither `CHAIN_<id>_AML_PROVIDER` nor `CHAIN_<id>_KYT_PROVIDER` fails startup, otherwise it is ignored.
 **Author:** Elliptic KYT integration
 **Related:** EVM/Crystal precedent (removed in #2376)
 

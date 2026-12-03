@@ -401,7 +401,7 @@ dashboard cumulative yield (#1533), which counts interest of non-carved-out loan
 
 #### HTTP client timeouts
 
-`shared::http_client::http_client()` is the one outbound reqwest client: 30 s per request, 5 s to connect. It backs the Stellar RPC client (indexer, price poller, relayer whitelist), the IPFS `MetadataFetcher` clients (worker and API), the Elliptic, Sumsub and MetalpriceAPI clients, and, through `worker::evm_http::evm_rpc_client`, every worker alloy HTTP provider (indexer poller, LoanRegistry reader, SecurityRegistry views, EVM price poller, EVM relayer). SendGrid (10 s) and the captcha client (5 s) keep their own. BitGo is the deliberate exception: `POST /txrequests` has no idempotency key, so a timeout after acceptance could trigger a duplicate payout on retry (TD-194).
+`shared::http_client::http_client()` is the one outbound reqwest client: 30 s per request, 5 s to connect. It backs the Stellar RPC client (indexer, price poller, relayer whitelist), the IPFS `MetadataFetcher` clients (worker and API), the Sumsub and MetalpriceAPI clients, and, through `worker::evm_http::evm_rpc_client`, every worker alloy HTTP provider (indexer poller, LoanRegistry reader, SecurityRegistry views, EVM price poller, EVM relayer). SendGrid (10 s) and the captcha client (5 s) keep their own. BitGo is the deliberate exception: `POST /txrequests` has no idempotency key, so a timeout after acceptance could trigger a duplicate payout on retry (TD-194).
 
 A timed-out relayer send is safe to retry: the EVM relayer takes its nonce from `eth_getTransactionCount(pending)` and the Stellar relayer reads a fresh account sequence each attempt, both check the on-chain allow state before submitting, and a rejected resubmit is logged and retried on the next cycle. A hung IPFS gateway costs the mapper's three-retry backoff (about 156 s) instead of blocking the indexer forever.
 
@@ -815,15 +815,13 @@ KYT gates.
 | Variable | Values | Default |
 |----------|--------|---------|
 | `CHAIN_<id>_AML_PROVIDER` | `intercepta` (EVM, Stellar) · `off` | EVM `intercepta`; Stellar `off` |
-| `CHAIN_<id>_KYT_PROVIDER` | `elliptic` (Stellar) · `intercepta` (EVM, Stellar) · `off` | EVM `intercepta`; Stellar `off` |
+| `CHAIN_<id>_KYT_PROVIDER` | `intercepta` (EVM, Stellar) · `off` | EVM `intercepta`; Stellar `off` |
 
 Values are trimmed and case-insensitive; blank is unset. Startup fails (in both the worker and
-the API) on an unknown name, on `elliptic` as AML (it screens transactions only, #2368), on a
-provider for a chain kind it does not screen (`elliptic` on EVM), when one check is `off` and the other is not, and
+the API) on an unknown name, when one check is `off` and the other is not, and
 on `off` for an EVM chain (the EVM gates have no off variant).
 
-A Stellar chain that screens sets both keys to `intercepta` (#2375); no Elliptic call is made
-then. Stellar KYT always sends `chainId=stellar` (mainnet, ~60 days of history by hash), so a
+A Stellar chain that screens sets both keys to `intercepta` (#2375). Stellar KYT always sends `chainId=stellar` (mainnet, ~60 days of history by hash), so a
 testnet chain switched before the vendor confirms testnet support is expected to get 404
 (`unavailable`) for every deposit, and so no deposit voucher.
 
@@ -847,10 +845,9 @@ read by the worker when a chain sets `CHAIN_<id>_AML_PROVIDER` (the EVM default)
 | `INTERCEPTA_KYT_DETECTORS` | all five documented codes | any of these detectors flags; blank is the default; an unknown name or a list with no names fails startup |
 | `INTERCEPTA_KYT_NOT_INDEXED_SECS` | `120` | 409 `TRANSACTION_NOT_INDEXED` is retried with backoff 30, 60 s within this window, then `unavailable` |
 
-Removed: `ELLIPTIC_ENABLED`; it logs a startup warning (#2368 dropped the mapping). A truthy
-`ELLIPTIC_ENABLED` (`1`/`true`/`yes`) on a Stellar chain that
-sets neither key fails startup instead of silently turning screening off; otherwise it is ignored. Elliptic is a KYT provider only: `CHAIN_<id>_AML_PROVIDER=elliptic`
-fails startup, and Stellar AML runs on Intercepta. Every provider call writes a row to
+Retired: `ELLIPTIC_ENABLED` (#2368; Elliptic removed in #2377). A truthy value (`1`/`true`/`yes`)
+on a Stellar chain that sets neither key fails startup instead of silently turning screening off;
+otherwise it is ignored. Every provider call writes a row to
 `screenings` (migration `20261202000001_screenings.sql`: check kind, provider, chain, subject, outcome, score, signals, raw body, error class,
 time).
 

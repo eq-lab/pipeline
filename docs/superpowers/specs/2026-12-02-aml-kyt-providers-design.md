@@ -6,7 +6,7 @@
 
 ## Problem
 
-Until #2362 one `KytProvider` trait (#2259) answered both questions: "is this address risky" and "is this deposit's source of funds risky". The epic moves address screening (AML) to Intercepta while transaction screening (KYT) stayed on Crystal (EVM, removed in #2376) and Elliptic (Stellar). Intercepta screened addresses only at the time (its transaction endpoint followed, #2373), so the two checks must be separable before any provider changes.
+Until #2362 one `KytProvider` trait (#2259) answered both questions: "is this address risky" and "is this deposit's source of funds risky". The epic moves address screening (AML) to Intercepta while transaction screening (KYT) stayed on Crystal (EVM, removed in #2376) and Elliptic (Stellar, removed in #2377). Intercepta screened addresses only at the time (its transaction endpoint followed, #2373), so the two checks must be separable before any provider changes.
 
 ## The split
 
@@ -21,16 +21,14 @@ Both extend `ScreeningProvider` (`name()`, `profile_address(sender)`): the relay
 
 `shared::kyt::Verdict` is the common result of both checks:
 
-- `Clear(Screening)` / `Flagged(Screening)`, where `Screening` holds the score and the signals JSON stored today (Elliptic: `evaluation_detail`);
-- `Unavailable(error)`: the provider could not answer (HTTP error, provider error code, incomplete Elliptic analysis, unparseable response). The adapter maps every error it returned before #2362 to `Unavailable` with the original error untouched, so the relayer's `error_class` log field is unchanged. `Unavailable` is never clean: nothing is written and the row is retried next tick, as before.
+- `Clear(Screening)` / `Flagged(Screening)`, where `Screening` holds the score and the signals JSON stored today;
+- `Unavailable(error)`: the provider could not answer (HTTP error, provider error code, unparseable response). The adapter maps every error it returned before #2362 to `Unavailable` with the original error untouched, so the relayer's `error_class` log field is unchanged. `Unavailable` is never clean: nothing is written and the row is retried next tick, as before.
 
 `Screening.raw` holds the provider's response body exactly as received (#2363, #2370). The adapters read the body as text and parse it with `serde_json`; the relayer's `error_class` maps a `serde_json` error to `decode`, so a non-JSON body is still classified `decode`. `Verdict::new` leaves `raw` empty (test fakes); adapters attach it with `with_raw`. `Unavailable` carries no body.
 
 ## Adapters
 
-Provider-specific rules stay inside each adapter; `EllipticClient` (since #2368) implements only `KytProvider`, `InterceptaClient` only `AmlProvider` (Crystal was removed in #2376):
-
-- **Elliptic** (`shared/src/elliptic/client.rs`): deposit check via source-of-funds analysis (its wallet-exposure address check was removed in #2368) with the sender as output address and customer reference; flagged on `score >= threshold` or non-empty `triggered_rules`; null score is 0; Strkey case preserved.
+Provider-specific rules stay inside each adapter: `InterceptaClient` implements `AmlProvider` and `InterceptaKyt` implements `KytProvider` (see the Intercepta sections below). Crystal was removed in #2376 and Elliptic in #2377.
 
 ## Relayer
 
@@ -50,17 +48,17 @@ A flagged transfer marks the sender's profile (`set_profile_kyt_failed`, keyed b
 | Key | Values | Default |
 |-----|--------|---------|
 | `CHAIN_<id>_AML_PROVIDER` | `intercepta` · `off` | EVM `intercepta`, Stellar `off` |
-| `CHAIN_<id>_KYT_PROVIDER` | `elliptic` · `intercepta` · `off` | EVM `intercepta`, Stellar `off` |
+| `CHAIN_<id>_KYT_PROVIDER` | `intercepta` · `off` | EVM `intercepta`, Stellar `off` |
 
 Values are trimmed and lowercased; blank is unset.
 
-- **Defaults.** EVM screens AML and KYT with Intercepta (#2367, #2376); Stellar off, because `ELLIPTIC_ENABLED` defaulted to `false` and Stellar KYT stays switchable until #2261. The issue's "Elliptic for Stellar" is the provider a Stellar chain gets when switched on, not the default: an `elliptic` default would start Stellar revocations in every environment that never set the flag.
-- **Removed flags.** `ELLIPTIC_ENABLED` no longer maps to anything since #2368 (it used to map to `elliptic` for both checks, which Elliptic no longer offers for AML) and logs a startup warning. A truthy value (`1`/`true`/`yes`) on a Stellar chain that sets neither key fails startup, because ignoring it would silently turn that chain's screening off; with an explicit key, or falsy, it is ignored.- **Fail closed at startup** (#2323), in both the worker and the API:
-  - an unknown name; `elliptic` as AML (it screens transactions only, #2368);
-  - a provider for a chain kind it does not screen (Elliptic screens Stellar, Intercepta both, for AML (#2366) and KYT (#2373); `profile_address` is per chain kind);
+- **Defaults.** EVM screens AML and KYT with Intercepta (#2367, #2376); Stellar off, because `ELLIPTIC_ENABLED` defaulted to `false` and Stellar screening stays switchable until #2261: an `intercepta` default would start Stellar revocations in every environment that never switched it on.
+- **Removed flags.** `ELLIPTIC_ENABLED` no longer maps to anything since #2368, and Elliptic itself is gone since #2377. A truthy value (`1`/`true`/`yes`) on a Stellar chain that sets neither key still fails startup, because ignoring it would silently turn that chain's screening off; with an explicit key, or falsy, it is ignored.
+- **Fail closed at startup** (#2323), in both the worker and the API:
+  - an unknown name (`elliptic` included, since #2377);
   - one check `off` and the other on: the whitelist, voucher and feed gates are per chain, not per check, so a chain with one check off would block its LPs for good;
   - `off` on an EVM chain: the EVM allow query, voucher gate and feed gate have no off variant (#2332).
-- **One place names vendors.** `Provider::aml`/`Provider::kyt` build the adapter with its settings (`EllipticSettings::from_env`, `InterceptaSettings::from_env`); the relayer jobs call `ChainScreening::providers(chain_id, kind)` and never name a vendor. A new vendor is an adapter plus one `Provider` variant.
+- **One place names vendors.** `Provider::aml`/`Provider::kyt` build the adapter with its settings (`InterceptaSettings::from_env`); the relayer jobs call `ChainScreening::providers(chain_id, kind)` and never name a vendor. A new vendor is an adapter plus one `Provider` variant.
 - **Gates.** `ChainScreening::is_on` is the chain's KYT gate. The worker passes it to the Stellar whitelist SQL; the API keeps a `ScreeningConfig` (one entry per configured chain) and asks `gate(chain_id, kind)` for the Stellar voucher gate and the `/v1/requests` feed status. A chain missing from the map falls back to its kind's default (EVM on, Stellar off). EVM vouchers still pass `true` (#2332).
 
 ## Intercepta AML adapter
@@ -113,4 +111,4 @@ A transfer without a sender makes no call and writes no row. A failed insert is 
 
 ## Behavior pinned
 
-#2362: no change in DB writes, statuses, verdicts, API responses or env vars. #2363 adds only the `screenings` rows and the new keys; with the default config statuses, verdicts, gates and API responses are unchanged. Pinned by `packages/shared/tests/kyt_characterization.rs`, `kyt_no_downgrade.rs`, `packages/worker/tests/kyt_relayer_characterization.rs`, `kyt_observability.rs` (all unedited by #2362) and the Postgres tier `packages/worker/tests/kyt_check_pg.rs`.
+#2362: no change in DB writes, statuses, verdicts, API responses or env vars. #2363 adds only the `screenings` rows and the new keys; with the default config statuses, verdicts, gates and API responses are unchanged. Pinned by `packages/shared/tests/kyt_characterization.rs`, `kyt_no_downgrade.rs`, `kyt_observability.rs` (all unedited by #2362; the Elliptic cases, and `kyt_relayer_characterization.rs` with them, went with Elliptic in #2377) and the Postgres tier `packages/worker/tests/kyt_check_pg.rs`.
