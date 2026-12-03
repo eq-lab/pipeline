@@ -75,20 +75,7 @@ const journey: Journey = {
       },
     },
     {
-      name: "withdrawal",
-      run: async ({ recorded }) => {
-        const wq = c.addresses.withdrawal_queue;
-        const plusdBefore = await balance(c.addresses.plusd);
-        const [id] = (await invoke(c.lp, wq, "request_withdrawal", [addr(lp()), i128(c.amounts.withdrawal)])) as [bigint, bigint];
-        const plusdDelta = (await balance(c.addresses.plusd)) - plusdBefore;
-        const v = await voucher("withdrawals", id);
-        const usdcBefore = await balance(c.addresses.usdc);
-        await invoke(c.lp, wq, "claim_request", claimArgs(id, v));
-        const req = await read<{ claimed: boolean }>(lp(), wq, "get_request", [u128(id)]);
-        recorded["mainnet.withdrawal"] = s({ id, amount: c.amounts.withdrawal, plusdDelta, rate: await read<bigint>(lp(), wq, "rate"), usdcDelta: (await balance(c.addresses.usdc)) - usdcBefore, claimedOnChain: req.claimed });
-      },
-    },
-    {
+      // Before the withdrawal: run.ts stops at the first failing step (e.g. TooEarly), and the screening evidence must survive that.
       name: "evidence",
       run: async ({ tag, recorded }) => {
         const deposits = `SELECT tx_hash, kyt_status FROM contract_logs WHERE chain_id = ${ID} AND event_name = 'DepositRequested' AND params->>'user' = '${lp()}'`;
@@ -101,6 +88,20 @@ const journey: Journey = {
           deposits: rows(tag, deposits),
           profileKytStatus: kyt === "" ? null : Number(kyt),
         };
+      },
+    },
+    {
+      name: "withdrawal",
+      run: async ({ recorded }) => {
+        const wq = c.addresses.withdrawal_queue;
+        const plusdBefore = await balance(c.addresses.plusd);
+        const [id] = (await invoke(c.lp, wq, "request_withdrawal", [addr(lp()), i128(c.amounts.withdrawal)])) as [bigint, bigint];
+        const plusdDelta = (await balance(c.addresses.plusd)) - plusdBefore;
+        const v = await voucher("withdrawals", id);
+        const usdcBefore = await balance(c.addresses.usdc);
+        await invoke(c.lp, wq, "claim_request", claimArgs(id, v));
+        const req = await read<{ claimed: boolean }>(lp(), wq, "get_request", [u128(id)]);
+        recorded["mainnet.withdrawal"] = s({ id, amount: c.amounts.withdrawal, plusdDelta, rate: await read<bigint>(lp(), wq, "rate"), usdcDelta: (await balance(c.addresses.usdc)) - usdcBefore, claimedOnChain: req.claimed });
       },
     },
   ],
