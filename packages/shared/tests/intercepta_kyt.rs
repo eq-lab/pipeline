@@ -43,10 +43,8 @@ fn kyt(url: String, chain_id: i64, kind: ChainKind) -> InterceptaKyt {
         base_url: url,
         min_interval: Duration::ZERO,
         backoff_429: Duration::from_millis(300),
-        // Backoff doubles (100, 200, 400): exactly 3 calls need the 2nd call to finish by
-        // 250 ms (150 ms of slack) and the 3rd can never retry (>= 300 + 400 > 450).
         kyt_not_indexed_backoff: Duration::from_millis(100),
-        kyt_not_indexed_window: Duration::from_millis(450),
+        kyt_not_indexed_window: Duration::from_millis(250),
         ..settings(&[])
     });
     InterceptaKyt::new(client, chain_id, kind)
@@ -327,6 +325,52 @@ async fn not_indexed_returns_at_once_and_is_retried_when_due_within_the_window_t
         other => panic!("expected unavailable, got {other:?}"),
     }
     m.assert_async().await;
+}
+
+#[tokio::test]
+async fn not_indexed_survives_a_tick_longer_than_the_backoff() {
+    let mut server = mockito::Server::new_async().await;
+    let conflict = serve(
+        &mut server,
+        "1",
+        EVM_TX,
+        409,
+        &error_body(409, "TRANSACTION_NOT_INDEXED"),
+    )
+    .await;
+    let k = InterceptaKyt::new(
+        InterceptaClient::new(InterceptaSettings {
+            base_url: server.url(),
+            min_interval: Duration::ZERO,
+            kyt_not_indexed_backoff: Duration::from_millis(30),
+            kyt_not_indexed_window: Duration::from_millis(120),
+            ..settings(&[])
+        }),
+        1,
+        ChainKind::Evm,
+    );
+    let tick = Duration::from_millis(60);
+    not_indexed_due(k.deposit_verdict(EVM_TX, "s").await);
+    tokio::time::sleep(tick).await;
+    not_indexed_due(k.deposit_verdict(EVM_TX, "s").await);
+    conflict.remove_async().await;
+    serve(
+        &mut server,
+        "1",
+        EVM_TX,
+        200,
+        &fixture("guide-evm-kyt-low.json"),
+    )
+    .await;
+    loop {
+        tokio::time::sleep(tick).await;
+        match k.deposit_verdict(EVM_TX, "s").await {
+            Verdict::Clear(_) => break,
+            other => {
+                not_indexed_due(other);
+            }
+        }
+    }
 }
 
 #[tokio::test]
