@@ -7,7 +7,7 @@ use mockito::Matcher;
 use serde_json::json;
 use shared::chains::ChainKind;
 use shared::intercepta::{InterceptaClient, InterceptaKyt, InterceptaSettings};
-use shared::kyt::{KytProvider, Verdict};
+use shared::kyt::{KytProvider, ScreeningProvider, Verdict};
 
 const KEY: &str = "test-key";
 const EVM_TX: &str = "0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060";
@@ -92,6 +92,23 @@ fn flagged(v: Verdict) -> bool {
         Verdict::Flagged(_) => true,
         Verdict::Unavailable(e) => panic!("expected a verdict, got {e:#}"),
     }
+}
+
+// lp_profiles stores EVM addresses lowercased and Stellar Strkeys as they are; a flagged
+// deposit marks the profile under this key, so a wrong key would leave the sender allowed.
+#[test]
+fn marks_the_lowercased_evm_profile_and_keeps_the_stellar_case() {
+    let evm = kyt("http://localhost".into(), 1, ChainKind::Evm);
+    assert_eq!(evm.name(), "Intercepta");
+    assert_eq!(
+        evm.profile_address("0xAbC0000000000000000000000000000000000001"),
+        "0xabc0000000000000000000000000000000000001"
+    );
+    let stellar_sender = "GA3D5KRYM6CB7OWQ6TWYRR3Z4T7GNZLKERYNZGGA5SOAOPIFY6YQHES5";
+    assert_eq!(
+        kyt("http://localhost".into(), 900, ChainKind::Stellar).profile_address(stellar_sender),
+        stellar_sender
+    );
 }
 
 #[tokio::test]
