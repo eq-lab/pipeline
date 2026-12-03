@@ -117,7 +117,6 @@ const journey: Journey = {
         );
         const fakes = readFileSync(join(stackDir(tag), "logs", "fakes.log"), "utf8").split("\n");
         recorded["evm.aml.vendor-calls"] = {
-          crystal: fakes.filter((l) => l.includes("/crystal/")).length,
           interceptaKyt: fakes.filter((l) => l.includes(`/intercepta/v2/extension/kyt/transaction?chainId=${EVM_CHAIN_ID} `)).length,
         };
       },
@@ -131,13 +130,13 @@ const outcomes = (x: { aml: { outcome: string }[] }) => x.aml.map((a) => a.outco
 const kytOutcomes = (x: { kyt: { outcome: string }[] }) => x.kyt.map((a) => a.outcome);
 
 journey.checks = [
-  check("evm.aml.providers", "On 31337 every AML and every KYT screening is Intercepta's, each recorded; no Crystal call reached the stand-in", (r) => {
+  check("evm.aml.providers", "On 31337 every AML and every KYT screening is Intercepta's, each recorded", (r) => {
     const p = r["evm.aml.providers"] as { check_kind: string; provider: string }[] | undefined;
     const calls = need(r, "evm.aml.vendor-calls");
     const aml = (p ?? []).filter((x) => x.check_kind === "aml");
     const kyt = (p ?? []).filter((x) => x.check_kind === "kyt");
     const good = aml.length > 0 && kyt.length > 0 && [...aml, ...kyt].every((x) => x.provider === "Intercepta");
-    return verdict(good && calls.crystal === 0 && calls.interceptaKyt > 0, `${JSON.stringify(p ?? null)}; vendor calls ${JSON.stringify(calls)}`);
+    return verdict(good && calls.interceptaKyt > 0, `${JSON.stringify(p ?? null)}; vendor calls ${JSON.stringify(calls)}`);
   }),
   check("evm.kyt.flagged", "A flagged deposit (the guide's High transaction) KYT-fails its sender, who is revoked on the WhitelistRegistry and gets no voucher", (r) => {
     const before = r["evm.kyt.flagged-allowed-before"] === true;

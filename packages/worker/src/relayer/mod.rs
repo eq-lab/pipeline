@@ -6,5 +6,3 @@ pub mod revoke;
 pub mod stellar;
 pub mod sumsub_check;
 pub mod wire_in_match;
-
-pub use kyt_check as crystal_check;
