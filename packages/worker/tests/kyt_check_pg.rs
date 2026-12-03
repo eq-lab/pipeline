@@ -2,10 +2,13 @@
 use pipeline_worker::relayer::kyt_check::phase_check_kyt;
 use serde_json::{json, Value};
 use shared::kyc_repo::KycRepo;
-use shared::kyt::{AmlProvider, KytProvider, ScreeningProvider, Verdict};
+use shared::kyt::{AmlProvider, KytProvider, Permanent, ScreeningProvider, Verdict};
 use sqlx::PgPool;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct Fake;
+
+static GONE_CALLS: AtomicUsize = AtomicUsize::new(0);
 
 fn verdict(key: &str) -> Verdict {
     scored(key, 0.1)
@@ -14,6 +17,10 @@ fn verdict(key: &str) -> Verdict {
 fn scored(key: &str, clear_score: f32) -> Verdict {
     if key.contains("err") {
         return Verdict::Unavailable(anyhow::anyhow!("provider down"));
+    }
+    if key.contains("gone") {
+        GONE_CALLS.fetch_add(1, Ordering::SeqCst);
+        return Verdict::Unavailable(anyhow::anyhow!(Permanent).context("422"));
     }
     let risky = key.contains("risky");
     Verdict::new(
@@ -120,9 +127,14 @@ async fn phase_check_kyt_writes_screenings_and_marks_the_sender_of_a_failed_tran
     let p = &pool;
     let c = rand::random::<u32>() as i64 + 1_000_000;
 
-    let (depositor, risky, flaky, withdrawer) =
-        (unique(""), unique("risky"), unique("err"), unique(""));
-    for w in [&depositor, &risky, &flaky] {
+    let (depositor, risky, flaky, withdrawer, contract) = (
+        unique(""),
+        unique("risky"),
+        unique("err"),
+        unique(""),
+        unique(""),
+    );
+    for w in [&depositor, &risky, &flaky, &contract] {
         profile(p, c, w).await;
     }
     let shouting = format!("0x{}", depositor[2..].to_uppercase());
@@ -151,10 +163,25 @@ async fn phase_check_kyt_writes_screenings_and_marks_the_sender_of_a_failed_tran
     )
     .await;
     let no_sender = log(p, c, "DepositRequested", &unique(""), json!({})).await;
+    let review = log(
+        p,
+        c,
+        "DepositRequested",
+        &unique("gone"),
+        json!({ "user": contract }),
+    )
+    .await;
 
     phase_check_kyt(&Fake, &Fake, &repo, c, i64::MAX).await;
     // A retry tick during an outage adds no second `unavailable` row (#2382).
     phase_check_kyt(&Fake, &Fake, &repo, c, i64::MAX).await;
+
+    assert_eq!(GONE_CALLS.load(Ordering::SeqCst), 1);
+    assert_eq!(log_state(p, review).await, (Some(3), None, None, true));
+    assert_eq!(
+        profile_state(p, c, &contract).await,
+        (Some(1), Some(0.3), true)
+    );
 
     assert_eq!(
         profile_state(p, c, &depositor).await,
@@ -194,6 +221,8 @@ async fn phase_check_kyt_writes_screenings_and_marks_the_sender_of_a_failed_tran
         format!("aml fake {withdrawer} clear 0.1"),
         format!("kyt fake {failed_dep} flagged 0.9"),
         format!("kyt fake {erroring} unavailable provider"),
+        format!("aml fake {contract} clear 0.3"),
+        format!("kyt fake {review} unavailable permanent"),
     ];
     expected.sort();
     assert_eq!(records, expected);

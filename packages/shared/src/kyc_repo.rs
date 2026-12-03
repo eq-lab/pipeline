@@ -105,6 +105,7 @@ pub fn kyt_gate_for_kind(kind: ChainKind, stellar_screened: bool) -> bool {
 
 pub const KYT_CLEAR: i16 = 1;
 pub const KYT_FAILED: i16 = 2;
+pub const KYT_MANUAL_REVIEW: i16 = 3;
 
 /// Profile-level KYT transition: a failed profile stays failed until a manual reset.
 pub fn next_kyt_status(current: Option<i16>, verdict: i16) -> i16 {
@@ -300,6 +301,17 @@ impl KytTransferResult {
             tx_signals,
             sender_risk,
             sender_signals,
+            screened_at: Utc::now(),
+        }
+    }
+
+    pub fn manual_review() -> Self {
+        Self {
+            kyt_status: KYT_MANUAL_REVIEW,
+            tx_risk: None,
+            tx_signals: None,
+            sender_risk: None,
+            sender_signals: None,
             screened_at: Utc::now(),
         }
     }
