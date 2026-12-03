@@ -7,7 +7,7 @@ use mockito::Matcher;
 use serde_json::json;
 use shared::chains::ChainKind;
 use shared::intercepta::{InterceptaClient, InterceptaKyt, InterceptaSettings};
-use shared::kyt::{KytProvider, ScreeningProvider, Verdict};
+use shared::kyt::{KytProvider, Permanent, ScreeningProvider, Verdict};
 
 const KEY: &str = "test-key";
 const EVM_TX: &str = "0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060";
@@ -250,6 +250,7 @@ async fn errors_are_unavailable_without_retry_and_never_carry_the_key() {
             Verdict::Unavailable(e) => {
                 let text = format!("{e:#}");
                 assert!(text.contains(code) && !text.contains(KEY), "{text}");
+                assert_eq!(e.is::<Permanent>(), matches!(status, 404 | 422), "{status}");
             }
             other => panic!("{status}: expected unavailable, got {other:?}"),
         }

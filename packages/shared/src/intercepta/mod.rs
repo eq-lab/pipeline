@@ -14,7 +14,7 @@ use stellar_strkey::{ed25519, Strkey};
 use tokio::time::Instant;
 
 use crate::chains::ChainKind;
-use crate::kyt::{AmlProvider, KytProvider, Screening, ScreeningProvider, Verdict};
+use crate::kyt::{AmlProvider, KytProvider, Permanent, Screening, ScreeningProvider, Verdict};
 
 // shortcut: only the trait names seen in the 2026-12 trial responses; extend when the vendor publishes its list.
 pub const KNOWN_TRAITS: &[&str] = &[
@@ -419,6 +419,13 @@ impl InterceptaClient {
                 tokio::time::sleep(backoff).await;
                 backoff *= 2;
                 continue;
+            }
+            if matches!(
+                status,
+                StatusCode::NOT_FOUND | StatusCode::UNPROCESSABLE_ENTITY
+            ) {
+                return Err(anyhow!(Permanent)
+                    .context(format!("Intercepta {path} returned {status}: {body}")));
             }
             return s.map_kyt(success(path, status, body)?);
         }
