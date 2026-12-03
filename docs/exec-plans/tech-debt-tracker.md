@@ -13,7 +13,7 @@ Shortcuts, structural gaps, and deferred cleanup. Log here, don't fix inline.
 - **Suggested fix:** approach when we address it
 ```
 
-**Next free number: TD-204.**
+**Next free number: TD-205.**
 
 The whole file is one `TD-<N>` sequence: a new entry takes the next free number and bumps this
 line, whichever section it lands in.
@@ -21,6 +21,14 @@ line, whichever section it lands in.
 ---
 
 ## Known Gaps
+
+### TD-204: Intercepta KYT on Stellar always asks for mainnet
+
+- **Date:** 2026-12-03
+- **Location:** `shared::intercepta::InterceptaKyt::new` (`chainId=stellar`) — Issues #2373, #2375.
+- **Gap:** the vendor guide lists only `stellar` mainnet (~60 days of history by hash), and the vendor has not said whether testnet is covered or under which `chainId`. The adapter has no setting for the Stellar network of Screen Transaction.
+- **Impact:** a testnet chain switched to `CHAIN_<id>_KYT_PROVIDER=intercepta` is expected to get 404 (`unavailable`) for every deposit, so no deposit gets a voucher. The test environment's Stellar KYT must not be switched until the vendor answers.
+- **Suggested fix:** once the vendor confirms testnet support, add a KYT-specific Stellar network setting (not `INTERCEPTA_STELLAR_QUERY`, which is AML's) and switch the test environment by config.
 
 ### TD-203: Intercepta known-trait list is only what the trial key returned
 

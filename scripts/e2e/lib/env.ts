@@ -141,7 +141,7 @@ function stellarEnv(p: Ports, { addresses: a, accounts: k, startLedger }: Stella
     JOB_INDEXER_STELLAR_ASSET_ID: a.usdc,
     [`CHAIN_${ID}_TYPE`]: "stellar",
     [`CHAIN_${ID}_AML_PROVIDER`]: "intercepta",
-    [`CHAIN_${ID}_KYT_PROVIDER`]: "elliptic",
+    [`CHAIN_${ID}_KYT_PROVIDER`]: "intercepta",
     [`${S}_RPC_URL`]: rpc,
     [`${S}_NETWORK_PASSPHRASE`]: STANDALONE_PASSPHRASE,
     [`${S}_START_BLOCK`]: String(startLedger),
