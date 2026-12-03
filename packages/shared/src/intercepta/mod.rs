@@ -248,6 +248,23 @@ fn success(path: &str, status: StatusCode, body: String) -> Result<String> {
     Ok(body)
 }
 
+// Only the vendor's own codes are permanent (#2404): a bare 404 or 422 (a wrong base URL, a proxy,
+// another validation error) is retried and alerts like any other `Unavailable`.
+fn is_permanent_kyt_error(status: StatusCode, body: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<Value>(body) else {
+        return false;
+    };
+    let code = v["response"]["code"].as_str().or(v["code"].as_str());
+    matches!(
+        (status, code),
+        (StatusCode::NOT_FOUND, Some("TRANSACTION_NOT_FOUND"))
+            | (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Some("INITIATOR_NOT_VERIFIED")
+            )
+    )
+}
+
 fn trait_names(traits: &[Value]) -> Result<Vec<&str>> {
     traits
         .iter()
@@ -420,10 +437,7 @@ impl InterceptaClient {
                 backoff *= 2;
                 continue;
             }
-            if matches!(
-                status,
-                StatusCode::NOT_FOUND | StatusCode::UNPROCESSABLE_ENTITY
-            ) {
+            if is_permanent_kyt_error(status, &body) {
                 return Err(anyhow!(Permanent)
                     .context(format!("Intercepta {path} returned {status}: {body}")));
             }

@@ -259,6 +259,34 @@ async fn errors_are_unavailable_without_retry_and_never_carry_the_key() {
     }
 }
 
+// A 404 or 422 without the vendor's own code (a wrong base URL, a proxy, another validation
+// error) must stay retryable, or one misconfiguration would park every deposit (#2404).
+#[tokio::test]
+async fn only_the_vendor_codes_make_404_and_422_permanent() {
+    let mut server = mockito::Server::new_async().await;
+    for (status, body) in [
+        (404, "not faked".to_owned()),
+        (404, "<html>404 Not Found</html>".to_owned()),
+        (404, error_body(404, "ROUTE_NOT_FOUND")),
+        (422, error_body(422, "INVALID_MODE")),
+        (422, String::new()),
+        (422, error_body(422, "TRANSACTION_NOT_FOUND")),
+    ] {
+        let m = serve(&mut server, "1", EVM_TX, status, &body)
+            .await
+            .expect(1);
+        match kyt(server.url(), 1, ChainKind::Evm)
+            .deposit_verdict(EVM_TX, "s")
+            .await
+        {
+            Verdict::Unavailable(e) => assert!(!e.is::<Permanent>(), "{status} {body}: {e:#}"),
+            other => panic!("{status} {body}: expected unavailable, got {other:?}"),
+        }
+        m.assert_async().await;
+        m.remove_async().await;
+    }
+}
+
 #[tokio::test]
 async fn not_indexed_is_retried_with_backoff_within_the_window_then_unavailable() {
     let mut server = mockito::Server::new_async().await;
