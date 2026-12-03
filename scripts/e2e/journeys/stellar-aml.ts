@@ -134,8 +134,6 @@ const journey: Journey = {
         recorded["stellar.aml.providers"] = rows(`SELECT check_kind, provider, outcome, count(*) AS n FROM screenings WHERE chain_id = ${ID} GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`);
         const fakes = readFileSync(join(stackDir(tag), "logs", "fakes.log"), "utf8").split("\n");
         recorded["stellar.aml.vendor-calls"] = {
-          ellipticWallet: fakes.filter((l) => l.includes("/elliptic/v2/wallet/")).length,
-          ellipticAnalyses: fakes.filter((l) => l.includes("/elliptic/v2/analyses/")).length,
           interceptaStellar: fakes.filter((l) => /\/intercepta\/v2\/extension\/account\/G[A-Z2-7]{55}\/[a-z-]+\?chainId=stellar /.test(l)).length,
           interceptaKytStellar: fakes.filter((l) => l.includes("POST /intercepta/v2/extension/kyt/transaction?chainId=stellar ")).length,
         };
@@ -151,13 +149,13 @@ const kytOutcomes = (x: { kyt: { outcome: string }[] }) => x.kyt.map((a) => a.ou
 const subject = (r: Recorded, s: Subject) => need(r, "stellar.aml.subjects")[s];
 
 journey.checks = [
-  check("stellar.aml.providers", `On ${ID} every AML and every KYT screening is Intercepta's, each recorded; no Elliptic call (wallet or transaction) reached the stand-in`, (r) => {
+  check("stellar.aml.providers", `On ${ID} every AML and every KYT screening is Intercepta's, each recorded`, (r) => {
     const p = (r["stellar.aml.providers"] as { check_kind: string; provider: string }[] | undefined) ?? [];
     const calls = need(r, "stellar.aml.vendor-calls");
     const aml = p.filter((x) => x.check_kind === "aml");
     const kyt = p.filter((x) => x.check_kind === "kyt");
     const good = aml.length > 0 && kyt.length > 0 && p.every((x) => x.provider === "Intercepta");
-    const vendors = calls.ellipticWallet === 0 && calls.ellipticAnalyses === 0 && calls.interceptaStellar > 0 && calls.interceptaKytStellar > 0;
+    const vendors = calls.interceptaStellar > 0 && calls.interceptaKytStellar > 0;
     return verdict(good && vendors, `${JSON.stringify(p)}; vendor calls ${JSON.stringify(calls)}`);
   }),
   check("stellar.kyt.flagged", "An AML-clear account whose deposit Intercepta KYT flags is KYT-failed, revoked by set_authorized(false) and gets no voucher", (r) => {

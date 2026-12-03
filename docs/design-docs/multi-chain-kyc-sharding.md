@@ -95,7 +95,7 @@ EVM wallets are lowercased (existing behaviour). Stellar Strkey `G…` addresses
 
 ### KYT for Stellar
 
-When the chain's `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` turn screening on, a Stellar chain runs AML and KYT on Intercepta, `CHAIN_<id>_AML_PROVIDER=intercepta` (#2366) and `CHAIN_<id>_KYT_PROVIDER=intercepta` (#2375), and makes no Elliptic call (default off, [provider registry](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#provider-registry); `elliptic` is still accepted for Stellar KYT, Elliptic being KYT-only since #2368).
+When the chain's `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` turn screening on, a Stellar chain runs AML and KYT on Intercepta, `CHAIN_<id>_AML_PROVIDER=intercepta` (#2366) and `CHAIN_<id>_KYT_PROVIDER=intercepta` (#2375) (default off, [provider registry](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#provider-registry)).
 
 ### `/v1/requests` status per chain kind
 
@@ -156,7 +156,7 @@ Phase 3 calls the SAC's `authorized(holder) -> bool` view via `simulateTransacti
 
 ### KYC and KYT switches
 
-KYC (Sumsub) and EVM screening (Intercepta) are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED`, and tests and dev use stubs instead of switching the checks off. Sumsub identity is wallet-scoped, so EVM-side reviews propagate to Stellar `lp_profiles` rows via the existing webhook handler. EVM screening cannot be set `off`. Stellar AML and KYT stay switchable per chain through `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` (default `off`, #2363; these replace `ELLIPTIC_ENABLED`, which since #2368 fails startup when truthy on a Stellar chain without those keys and is otherwise ignored) until #2261 is fixed, because switching it on starts on-chain revocations of KYT-failed Stellar profiles. A chain that switches it on uses Intercepta for both (#2366, #2375); Stellar KYT always asks Intercepta for `chainId=stellar` (mainnet), so a testnet chain is not switched until the vendor confirms testnet support (TD-204, #2421).
+KYC (Sumsub) and EVM screening (Intercepta) are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED`, and tests and dev use stubs instead of switching the checks off. Sumsub identity is wallet-scoped, so EVM-side reviews propagate to Stellar `lp_profiles` rows via the existing webhook handler. EVM screening cannot be set `off`. Stellar AML and KYT stay switchable per chain through `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` (default `off`, #2363) until #2261 is fixed, because switching it on starts on-chain revocations of KYT-failed Stellar profiles. A chain that switches it on uses Intercepta for both (#2366, #2375); Stellar KYT always asks Intercepta for `chainId=stellar` (mainnet), so a testnet chain is not switched until the vendor confirms testnet support (TD-204, #2421).
 
 ## KYT no-downgrade rule
 

@@ -38,13 +38,13 @@ line, whichever section it lands in.
 - **Impact:** a real vendor trait (e.g. a mixer or laundering trait) cannot be made hard-fail by config until its name is added in code; it still counts through `toxicScore`.
 - **Suggested fix:** replace the list with the vendor's trait catalogue once received (epic #2361 open question 1).
 
-### TD-202: Stellar KYT (Elliptic) can still be switched off
+### TD-202: Stellar screening can still be switched off
 
 - **Date:** 2026-12-01
 - **Location:** `shared::screening` (Stellar default `off`), `stellar_allow_candidates_sql` / `stellar_disallow_candidates_sql`, the API's Stellar voucher gate — Issues #2322, #2363.
-- **Gap:** #2322 made Sumsub and Crystal always on, but Stellar screening still defaults to `off` (`CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER`, which replaced `ELLIPTIC_ENABLED` in #2363), with its on/off SQL variants and the startup warning from #2263. Turning it on starts on-chain revocations, and #2261 (Elliptic may screen the wrong address) is still open.
-- **Impact:** Stellar LPs reach the whitelist without AML/KYT unless an environment sets the Stellar chain's providers to `intercepta` (AML) and `elliptic` (KYT). `ELLIPTIC_ENABLED` no longer switches anything on (#2368 dropped its mapping; a truthy value on a Stellar chain without provider keys fails startup, otherwise it is ignored with a warning).
-- **Suggested fix:** after #2261, check the expected number of revocations per environment, then make `intercepta`/`elliptic` the Stellar default.
+- **Gap:** #2322 made Sumsub and Crystal always on, but Stellar screening still defaults to `off` (`CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER`, which replaced `ELLIPTIC_ENABLED` in #2363), with its on/off SQL variants and the startup warning from #2263. Turning it on starts on-chain revocations.
+- **Impact:** Stellar LPs reach the whitelist without AML/KYT unless an environment sets both of the Stellar chain's providers to `intercepta` (#2375; Elliptic was removed in #2377). `ELLIPTIC_ENABLED` no longer switches anything on (#2368 dropped its mapping; a truthy value on a Stellar chain without provider keys fails startup, otherwise it is ignored).
+- **Suggested fix:** check the expected number of revocations per environment, then make `intercepta` the Stellar default.
 
 ### TD-200: MCP audit counts 0 result bytes for streamed (SSE) responses
 

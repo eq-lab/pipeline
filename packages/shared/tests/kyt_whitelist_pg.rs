@@ -185,10 +185,10 @@ async fn transfer(pool: &PgPool, id: i64, at: DateTime<Utc>) -> TransferState {
 }
 
 #[tokio::test]
-async fn stellar_allow_and_disallow_candidates_with_and_without_elliptic() {
+async fn stellar_allow_and_disallow_candidates_with_and_without_screening() {
     let Some(pool) = pool().await else { return };
     let repo = KycRepo::new(pool.clone());
-    for elliptic in [false, true] {
+    for screening in [false, true] {
         let c = chain();
         let p = &pool;
 
@@ -234,23 +234,23 @@ async fn stellar_allow_and_disallow_candidates_with_and_without_elliptic() {
 
         let mut allow = vec![&green, &linked];
         let mut disallow = vec![&relinked, &depositing_red];
-        if elliptic {
+        if screening {
             disallow.extend([&failed, &depositing_unscreened]);
         } else {
             allow.extend([&unscreened_deposit, &failed]);
         }
 
         let got_allow = sorted(wallets(
-            repo.fetch_profiles_to_allow_stellar(c, elliptic)
+            repo.fetch_profiles_to_allow_stellar(c, screening)
                 .await
                 .unwrap(),
         ));
         let got_disallow = sorted(wallets(
-            repo.fetch_profiles_to_disallow_stellar(c, elliptic)
+            repo.fetch_profiles_to_disallow_stellar(c, screening)
                 .await
                 .unwrap(),
         ));
-        let combo = format!("elliptic={elliptic}");
+        let combo = format!("screening={screening}");
         assert_eq!(
             got_allow,
             sorted(allow).into_iter().cloned().collect::<Vec<_>>(),
@@ -297,13 +297,13 @@ async fn stellar_disallow_takes_a_legacy_history_row_without_chain_id() {
         .await
         .unwrap();
     }
-    for elliptic in [false, true] {
-        let got: Vec<String> = sqlx::query_scalar(&stellar_disallow_candidates_sql(elliptic))
+    for screening in [false, true] {
+        let got: Vec<String> = sqlx::query_scalar(&stellar_disallow_candidates_sql(screening))
             .bind(c)
             .fetch_all(&mut *tx)
             .await
             .unwrap();
-        assert_eq!(got, vec![old.clone()], "elliptic={elliptic}");
+        assert_eq!(got, vec![old.clone()], "screening={screening}");
     }
     tx.rollback().await.unwrap();
 }
