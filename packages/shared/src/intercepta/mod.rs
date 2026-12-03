@@ -465,8 +465,9 @@ impl InterceptaClient {
         not_indexed.remove(&key);
         drop(not_indexed);
         if is_permanent_kyt_error(status, &body) {
-            return Err(anyhow!(Permanent)
-                .context(format!("Intercepta {path} returned {status}: {body}")));
+            return Err(
+                anyhow!(Permanent).context(format!("Intercepta {path} returned {status}: {body}"))
+            );
         }
         s.map_kyt(success(path, status, body)?)
     }
