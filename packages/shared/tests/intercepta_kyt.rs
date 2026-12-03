@@ -7,7 +7,7 @@ use mockito::Matcher;
 use serde_json::json;
 use shared::chains::ChainKind;
 use shared::intercepta::{InterceptaClient, InterceptaKyt, InterceptaSettings};
-use shared::kyt::{KytProvider, Permanent, ScreeningProvider, Verdict};
+use shared::kyt::{KytProvider, NotIndexedYet, Permanent, ScreeningProvider, Verdict};
 
 const KEY: &str = "test-key";
 const EVM_TX: &str = "0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060";
@@ -287,8 +287,15 @@ async fn only_the_vendor_codes_make_404_and_422_permanent() {
     }
 }
 
+fn not_indexed_due(v: Verdict) -> Duration {
+    match v {
+        Verdict::Unavailable(e) => e.downcast_ref::<NotIndexedYet>().expect("not indexed").0,
+        other => panic!("expected not indexed, got {other:?}"),
+    }
+}
+
 #[tokio::test]
-async fn not_indexed_is_retried_with_backoff_within_the_window_then_unavailable() {
+async fn not_indexed_returns_at_once_and_is_retried_when_due_within_the_window_then_unavailable() {
     let mut server = mockito::Server::new_async().await;
     let m = serve(
         &mut server,
@@ -299,10 +306,24 @@ async fn not_indexed_is_retried_with_backoff_within_the_window_then_unavailable(
     )
     .await
     .expect(3);
-    let v = kyt(server.url(), 1, ChainKind::Evm)
-        .deposit_verdict(EVM_TX, "s")
-        .await;
-    assert!(matches!(v, Verdict::Unavailable(_)), "{v:?}");
+    let k = kyt(server.url(), 1, ChainKind::Evm);
+    let first = not_indexed_due(k.deposit_verdict(EVM_TX, "s").await);
+    assert!(first <= Duration::from_millis(100), "{first:?}");
+    assert!(not_indexed_due(k.deposit_verdict(EVM_TX, "s").await) <= first);
+    tokio::time::sleep(first).await;
+    let second = not_indexed_due(k.deposit_verdict(EVM_TX, "s").await);
+    assert!(second > first, "{second:?}");
+    tokio::time::sleep(second).await;
+    match k.deposit_verdict(EVM_TX, "s").await {
+        Verdict::Unavailable(e) => {
+            assert!(e.downcast_ref::<NotIndexedYet>().is_none(), "{e:#}");
+            assert!(
+                format!("{e:#}").contains("TRANSACTION_NOT_INDEXED"),
+                "{e:#}"
+            );
+        }
+        other => panic!("expected unavailable, got {other:?}"),
+    }
     m.assert_async().await;
 }
 
@@ -327,11 +348,9 @@ async fn not_indexed_then_indexed_is_screened() {
     )
     .await
     .expect(1);
-    assert!(!flagged(
-        kyt(server.url(), 900, ChainKind::Stellar)
-            .deposit_verdict(STELLAR_TX, "s")
-            .await
-    ));
+    let k = kyt(server.url(), 900, ChainKind::Stellar);
+    tokio::time::sleep(not_indexed_due(k.deposit_verdict(STELLAR_TX, "s").await)).await;
+    assert!(!flagged(k.deposit_verdict(STELLAR_TX, "s").await));
     conflict.assert_async().await;
     ok.assert_async().await;
 }

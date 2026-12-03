@@ -19,4 +19,6 @@ fn errors_are_classified() {
     assert_eq!(error_class(&decode.into()), "decode");
     let db = anyhow::Error::from(sqlx::Error::PoolTimedOut).context("store");
     assert_eq!(error_class(&db), "db");
+    let pending = shared::kyt::NotIndexedYet(std::time::Duration::from_secs(30));
+    assert_eq!(error_class(&pending.into()), "not_indexed");
 }
