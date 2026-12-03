@@ -15,14 +15,21 @@ import {
   TransactionBuilder,
   type xdr,
 } from "@stellar/stellar-sdk";
-import { STANDALONE_PASSPHRASE } from "./guard";
-import { PORTS } from "./env";
+import { localStellar, PORTS, type StellarNetwork } from "./env";
 import { stackDir } from "./stack";
 
-const RPC_URL = `http://localhost:${PORTS.stellar}/rpc`;
-const HORIZON_URL = `http://localhost:${PORTS.stellar}`;
-export const soroban = new rpc.Server(RPC_URL, { allowHttp: true });
-const horizon = new Horizon.Server(HORIZON_URL, { allowHttp: true });
+let net = localStellar(PORTS);
+let chosen = false;
+let soroban = new rpc.Server(net.rpc, { allowHttp: true });
+let horizon = new Horizon.Server(net.horizon, { allowHttp: true });
+
+/** Points the chain access at another network (the stellar-mainnet journey); once per process, so a run never mixes networks. */
+export function useNetwork(n: StellarNetwork): void {
+  if (chosen && JSON.stringify(n) !== JSON.stringify(net)) throw new Error(`chain access already uses ${net.rpc}`);
+  [net, chosen] = [n, true];
+  soroban = new rpc.Server(n.rpc, { allowHttp: n.rpc.startsWith("http:") });
+  horizon = new Horizon.Server(n.horizon, { allowHttp: n.horizon.startsWith("http:") });
+}
 
 export const addr = (a: string) => nativeToScVal(a, { type: "address" });
 export const i128 = (n: bigint) => nativeToScVal(n, { type: "i128" });
@@ -45,14 +52,14 @@ export function stackKey(tag: string, name: string): Keypair {
 }
 
 export async function friendbot(account: string): Promise<void> {
-  const r = await fetch(`${HORIZON_URL}/friendbot?addr=${account}`);
+  const r = await fetch(`${net.horizon}/friendbot?addr=${account}`);
   if (!r.ok) throw new Error(`friendbot ${account}: ${r.status}`);
-  for (let i = 0; i < 30 && (await fetch(`${HORIZON_URL}/accounts/${account}`)).status === 404; i++) await new Promise((r) => setTimeout(r, 1000));
+  for (let i = 0; i < 30 && (await fetch(`${net.horizon}/accounts/${account}`)).status === 404; i++) await new Promise((r) => setTimeout(r, 1000));
 }
 
 export async function classic(source: Keypair, ops: xdr.Operation[], signers: Keypair[] = [source]): Promise<void> {
   const account = await horizon.loadAccount(source.publicKey());
-  const builder = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: STANDALONE_PASSPHRASE }).setTimeout(60);
+  const builder = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: net.passphrase }).setTimeout(60);
   for (const op of ops) builder.addOperation(op);
   const tx = builder.build();
   tx.sign(...signers);
@@ -71,7 +78,7 @@ let lastWrite = 0;
 const latestLedger = async () =>
   (
     (await (
-      await fetch(RPC_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getLatestLedger" }) })
+      await fetch(net.rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getLatestLedger" }) })
     ).json()) as { result: { sequence: number } }
   ).result.sequence;
 
@@ -83,7 +90,7 @@ export async function submit(signer: Keypair, op: xdr.Operation, fn: string): Pr
   // Simulated in the ledger of the previous write, a per-ledger key (sPLUSD's HolderCheckpoint) lands outside the footprint.
   while ((await latestLedger()) <= lastWrite) await new Promise((r) => setTimeout(r, 250));
   const account = await soroban.getAccount(signer.publicKey());
-  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: STANDALONE_PASSPHRASE }).addOperation(op).setTimeout(60).build();
+  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: net.passphrase }).addOperation(op).setTimeout(60).build();
   const sim = await soroban.simulateTransaction(tx);
   if (rpc.Api.isSimulationError(sim)) throw new Error(`${fn}: simulation failed: ${sim.error}`);
   const prepared = rpc.assembleTransaction(tx, sim).build();
@@ -98,7 +105,7 @@ export async function submit(signer: Keypair, op: xdr.Operation, fn: string): Pr
 
 export async function read<T>(source: string, contractId: string, fn: string, args: xdr.ScVal[] = []): Promise<T> {
   const account = await soroban.getAccount(source);
-  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: STANDALONE_PASSPHRASE })
+  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: net.passphrase })
     .addOperation(new Contract(contractId).call(fn, ...args))
     .setTimeout(60)
     .build();

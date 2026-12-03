@@ -1,6 +1,6 @@
 // The generated env of a local stack: every variable api, worker and the apps read; see docs/e2e.md "Local stack".
 
-import { E2E_DATABASE, EVM_CHAIN_ID, STANDALONE_PASSPHRASE, STELLAR_CHAIN_ID as ID } from "./guard";
+import { E2E_DATABASE, EVM_CHAIN_ID, STANDALONE_PASSPHRASE, STELLAR_CHAIN_ID } from "./guard";
 
 export const PORTS = { postgres: 54329, minio: 59000, stellar: 58000, fakes: 58090, api: 58080, lp: 55173, trustee: 55174, evm: 58545 };
 export type Ports = typeof PORTS;
@@ -62,25 +62,37 @@ export interface EvmDeployment {
   pricePollerStartBlock: number;
 }
 
+/** The Stellar network the stack's components talk to; the local quickstart unless the stellar-mainnet profile passes mainnet. */
+export interface StellarNetwork {
+  id: string;
+  passphrase: string;
+  rpc: string;
+  horizon: string;
+}
+
+export const localStellar = (p: Ports): StellarNetwork => ({ id: STELLAR_CHAIN_ID, passphrase: STANDALONE_PASSPHRASE, rpc: `http://localhost:${p.stellar}/rpc`, horizon: `http://localhost:${p.stellar}` });
+
 export interface EnvInput {
   ports: Ports;
   jwt: { privatePem: string; publicPem: string };
   stellar?: StellarDeployment;
   evm?: EvmDeployment;
+  network?: StellarNetwork;
+  /** The real vendor (stellar-mainnet profile); the local stand-in in fakes.ts otherwise. */
+  intercepta?: { key: string; url: string };
 }
 
-export function generateEnv({ ports: p, jwt, stellar, evm }: EnvInput): Record<string, string> {
+export function generateEnv({ ports: p, jwt, stellar, evm, network, intercepta }: EnvInput): Record<string, string> {
   if (!stellar && !evm) throw new Error("generateEnv needs at least one chain");
   const fakes = `http://localhost:${p.fakes}`;
   const db = `postgres://pipeline:pipeline@localhost:${p.postgres}/${E2E_DATABASE}`;
-  const chains = [...(stellar ? [ID] : []), ...(evm ? [EVM_CHAIN_ID] : [])];
+  const net = network ?? localStellar(p);
+  const chains = [...(stellar ? [net.id] : []), ...(evm ? [EVM_CHAIN_ID] : [])];
   return {
     DATABASE_URL: db,
     POSTGRES_URL: db,
     RUST_LOG: "info",
-    INTERCEPTA_API_KEY: "e2e-intercepta-key",
-    INTERCEPTA_BASE_URL: `${fakes}/intercepta`,
-    INTERCEPTA_TIMEOUT_SECS: "2",
+    ...(intercepta ? { INTERCEPTA_API_KEY: intercepta.key, INTERCEPTA_BASE_URL: intercepta.url } : { INTERCEPTA_API_KEY: "e2e-intercepta-key", INTERCEPTA_BASE_URL: `${fakes}/intercepta`, INTERCEPTA_TIMEOUT_SECS: "2" }),
     SUMSUB_APP_TOKEN: "e2e-app-token",
     SUMSUB_SECRET_KEY: "e2e-secret-key",
     SUMSUB_BASE_URL: `${fakes}/sumsub`,
@@ -121,18 +133,17 @@ export function generateEnv({ ports: p, jwt, stellar, evm }: EnvInput): Record<s
     // Without the EVM chain a dead local port, so the apps never fall back to the public Hoodi node.
     VITE_EVM_RPC_URL: `http://localhost:${p.evm}`,
     // Likewise without the Stellar chain: the apps would otherwise default to the public Stellar testnet.
-    VITE_STELLAR_NETWORK_PASSPHRASE: STANDALONE_PASSPHRASE,
-    VITE_STELLAR_CHAIN_ID: ID,
-    VITE_STELLAR_HORIZON_URL: `http://localhost:${p.stellar}`,
-    VITE_STELLAR_RPC_URL: `http://localhost:${p.stellar}/rpc`,
-    ...(stellar && stellarEnv(p, stellar)),
+    VITE_STELLAR_NETWORK_PASSPHRASE: net.passphrase,
+    VITE_STELLAR_CHAIN_ID: net.id,
+    VITE_STELLAR_HORIZON_URL: net.horizon,
+    VITE_STELLAR_RPC_URL: net.rpc,
+    ...(stellar && stellarEnv(net, stellar)),
     ...(evm && evmEnv(p, evm)),
   };
 }
 
-function stellarEnv(p: Ports, { addresses: a, accounts: k, startLedger }: StellarDeployment): Record<string, string> {
+function stellarEnv({ id: ID, passphrase, rpc }: StellarNetwork, { addresses: a, accounts: k, startLedger }: StellarDeployment): Record<string, string> {
   if (!Number.isInteger(startLedger) || startLedger < 1) throw new Error(`startLedger must be a positive ledger, got ${startLedger}`);
-  const rpc = `http://localhost:${p.stellar}/rpc`;
   const S = `CHAIN_${ID}_STELLAR`;
   return {
     JOB_INDEXER_STELLAR_ASSET_ID: a.usdc,
@@ -140,7 +151,7 @@ function stellarEnv(p: Ports, { addresses: a, accounts: k, startLedger }: Stella
     [`CHAIN_${ID}_AML_PROVIDER`]: "intercepta",
     [`CHAIN_${ID}_KYT_PROVIDER`]: "intercepta",
     [`${S}_RPC_URL`]: rpc,
-    [`${S}_NETWORK_PASSPHRASE`]: STANDALONE_PASSPHRASE,
+    [`${S}_NETWORK_PASSPHRASE`]: passphrase,
     [`${S}_START_BLOCK`]: String(startLedger),
     [`${S}_INDEXER_DEPOSIT_MANAGER_ADDRESS`]: a.deposit_manager,
     [`${S}_INDEXER_WITHDRAWAL_QUEUE_ADDRESS`]: a.withdrawal_queue,
@@ -156,24 +167,25 @@ function stellarEnv(p: Ports, { addresses: a, accounts: k, startLedger }: Stella
     [`${S}_INDEXER_POLLING_INTERVAL_MS`]: "500",
     [`${S}_PRICE_POLLER_STAKED_PLUSD_ADDRESS`]: a.staked_pl_usd,
     [`${S}_PRICE_POLLER_RPC_URL`]: rpc,
-    [`${S}_PRICE_POLLER_NETWORK_PASSPHRASE`]: STANDALONE_PASSPHRASE,
+    [`${S}_PRICE_POLLER_NETWORK_PASSPHRASE`]: passphrase,
     [`${S}_PRICE_POLLER_POLL_INTERVAL_SECS`]: "10",
     [`CHAIN_${ID}_RELAYER_STELLAR_ACCESS_MANAGER_ID`]: a.access_manager,
     [`CHAIN_${ID}_RELAYER_STELLAR_PLUSD_SAC_ID`]: a.plusd,
     [`CHAIN_${ID}_RELAYER_STELLAR_SIGNER_SECRET`]: k.relayerSecret,
     [`CHAIN_${ID}_RELAYER_STELLAR_RPC_URL`]: rpc,
-    [`CHAIN_${ID}_RELAYER_STELLAR_NETWORK_PASSPHRASE`]: STANDALONE_PASSPHRASE,
+    [`CHAIN_${ID}_RELAYER_STELLAR_NETWORK_PASSPHRASE`]: passphrase,
     STELLAR_VERIFIER_SECRET: k.verifierSecret,
     [`CHAIN_${ID}_API_STELLAR_DM_CONTRACT_ID`]: a.deposit_manager,
     [`CHAIN_${ID}_API_STELLAR_WQ_CONTRACT_ID`]: a.withdrawal_queue,
-    [`CHAIN_${ID}_API_STELLAR_NETWORK_PASSPHRASE`]: STANDALONE_PASSPHRASE,
+    [`CHAIN_${ID}_API_STELLAR_NETWORK_PASSPHRASE`]: passphrase,
     [`CHAIN_${ID}_API_STELLAR_WITHDRAWAL_QUEUE_WALLET_ID`]: k.withdrawalCustodian,
     [`${S}_API_LOAN_REGISTRY_ADDRESS`]: a.loan_registry,
     [`${S}_API_POCKET_ADDRESS`]: a.pocket,
     [`${S}_API_SECURITY_REGISTRY_ADDRESS`]: a.collateral_registry,
     [`${S}_API_PLUSD_ADDRESS`]: a.plusd,
     [`${S}_API_MINTER_ADDRESS`]: a.minter,
-    E2E_WALLET_SECRET: k.browserLpSecret,
+    // The apps' e2e test wallet runs on the standalone network only; on mainnet the browser uses a real wallet.
+    ...(k.browserLpSecret && { E2E_WALLET_SECRET: k.browserLpSecret, VITE_E2E_WALLET: "1" }),
     VITE_STELLAR_DEPOSIT_MANAGER_ID: a.deposit_manager,
     VITE_STELLAR_WITHDRAWAL_QUEUE_ID: a.withdrawal_queue,
     VITE_STELLAR_STAKED_PLUSD_ID: a.staked_pl_usd,
@@ -186,7 +198,6 @@ function stellarEnv(p: Ports, { addresses: a, accounts: k, startLedger }: Stella
     VITE_STELLAR_YIELD_MINTER_ID: a.minter,
     VITE_STELLAR_DEAL_TOKEN_FACTORY_ID: a.deal_token_factory,
     VITE_STELLAR_CAPITAL_WALLET_ID: k.capitalWallet,
-    VITE_E2E_WALLET: "1",
   };
 }
 
