@@ -39,8 +39,7 @@ fn kyt(url: String, chain_id: i64, kind: ChainKind) -> InterceptaKyt {
     let client = InterceptaClient::new(InterceptaSettings {
         base_url: url,
         min_interval: Duration::ZERO,
-        retries_429: 2,
-        backoff_429: Duration::from_millis(1),
+        backoff_429: Duration::from_millis(300),
         // Backoff doubles (100, 200, 400): exactly 3 calls need the 2nd call to finish by
         // 250 ms (150 ms of slack) and the 3rd can never retry (>= 300 + 400 > 450).
         kyt_not_indexed_backoff: Duration::from_millis(100),
@@ -356,15 +355,16 @@ async fn not_indexed_then_indexed_is_screened() {
 }
 
 #[tokio::test]
-async fn rate_limit_goes_through_the_shared_retry_then_unavailable() {
+async fn rate_limit_is_unavailable_at_once_and_not_called_again_before_the_backoff() {
     let mut server = mockito::Server::new_async().await;
     let m = serve(&mut server, "1", EVM_TX, 429, RATE_LIMITED)
         .await
-        .expect(3);
-    let v = kyt(server.url(), 1, ChainKind::Evm)
-        .deposit_verdict(EVM_TX, "s")
-        .await;
-    assert!(matches!(v, Verdict::Unavailable(_)), "{v:?}");
+        .expect(1);
+    let k = kyt(server.url(), 1, ChainKind::Evm);
+    for _ in 0..2 {
+        let v = k.deposit_verdict(EVM_TX, "s").await;
+        assert!(matches!(v, Verdict::Unavailable(_)), "{v:?}");
+    }
     m.assert_async().await;
 }
 

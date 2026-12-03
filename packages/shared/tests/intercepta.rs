@@ -30,8 +30,7 @@ fn client(url: String) -> InterceptaClient {
     InterceptaClient::new(InterceptaSettings {
         base_url: url,
         min_interval: Duration::ZERO,
-        retries_429: 2,
-        backoff_429: Duration::from_millis(1),
+        backoff_429: Duration::from_millis(300),
         ..defaults()
     })
 }
@@ -155,25 +154,15 @@ async fn client_errors_and_5xx_are_unavailable_without_retry_and_never_carry_the
 }
 
 #[tokio::test]
-async fn rate_limit_is_retried_with_backoff_then_unavailable() {
+async fn rate_limit_does_not_sleep_or_block_others_and_is_retried_after_the_backoff() {
     let mut server = mockito::Server::new_async().await;
-    let m = serve(
-        &mut server,
-        LAZARUS,
-        "quick-scan",
-        429,
-        &fixture("addr-2659-deep.json"),
-    )
-    .await
-    .expect(3);
-    unavailable(client(server.url()).address_verdict(LAZARUS).await);
-    m.assert_async().await;
-}
-
-#[tokio::test]
-async fn rate_limit_backoff_pauses_other_callers_too() {
-    let mut server = mockito::Server::new_async().await;
-    serve(&mut server, LAZARUS, "quick-scan", 429, "").await;
+    let limited = server
+        .mock("GET", path(LAZARUS, "quick-scan").as_str())
+        .with_status(429)
+        .with_header("Retry-After", "1")
+        .expect(1)
+        .create_async()
+        .await;
     serve(
         &mut server,
         FRESH,
@@ -182,20 +171,24 @@ async fn rate_limit_backoff_pauses_other_callers_too() {
         &fixture("fresh-quick.json"),
     )
     .await;
-    let c = InterceptaClient::new(InterceptaSettings {
-        base_url: server.url(),
-        min_interval: Duration::from_millis(100),
-        retries_429: 1,
-        backoff_429: Duration::from_millis(400),
-        ..defaults()
-    });
+    let c = client(server.url());
     let start = Instant::now();
-    let other = async {
-        clear(c.address_verdict(FRESH).await);
-        start.elapsed()
-    };
-    let (_, other) = tokio::join!(c.address_verdict(LAZARUS), other);
-    assert!(other >= Duration::from_millis(400), "{other:?}");
+    unavailable(c.address_verdict(LAZARUS).await);
+    unavailable(c.address_verdict(LAZARUS).await);
+    clear(c.address_verdict(FRESH).await);
+    assert!(start.elapsed() < Duration::from_millis(500));
+    limited.assert_async().await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let ok = serve(
+        &mut server,
+        LAZARUS,
+        "quick-scan",
+        200,
+        &fixture("lazarus-quick.json"),
+    )
+    .await;
+    flagged(c.address_verdict(LAZARUS).await);
+    ok.assert_async().await;
 }
 
 #[tokio::test]
