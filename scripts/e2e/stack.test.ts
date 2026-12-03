@@ -126,6 +126,8 @@ describe("generated env", () => {
     assert.ok(generated.INTERCEPTA_API_KEY);
     assert.equal(generated.CHAIN_31337_AML_PROVIDER, "intercepta");
     assert.equal(generated.CHAIN_31337_KYT_PROVIDER, "intercepta");
+    assert.equal(generated.CHAIN_99000001_AML_PROVIDER, "intercepta");
+    assert.equal(generated.CHAIN_99000001_KYT_PROVIDER, "intercepta");
   });
 });
 
@@ -480,6 +482,19 @@ describe("fakes", () => {
     assert.equal((await kyt(INTERCEPTA.kytClear, new URLSearchParams({ chainId: "1" })))?.status, 400);
     assert.equal((await kyt(INTERCEPTA.kytClear, evm, "ab".repeat(32)))?.status, 400);
     assert.equal((await kyt(INTERCEPTA.kytClear, evm, hash, ""))?.status, 403);
+  });
+
+  it("screens Stellar deposits by their source account, only with chainId=stellar", async () => {
+    const hash = "ab".repeat(32);
+    const kyt = (source: string | undefined, q = new URLSearchParams({ chainId: "stellar" }), body = JSON.stringify({ transactionHash: hash, mode: "quick" })) =>
+      interceptaKyt("POST", "/intercepta/v2/extension/kyt/transaction", "k", q, body, undefined, async (h) => (h === hash ? source : undefined));
+    const risk = async (source: string) => JSON.parse(String((await kyt(source))!.body)).riskLevel;
+    assert.equal(await risk(STELLAR_INTERCEPTA.kytFlagged), "High");
+    assert.equal(await risk(STELLAR_INTERCEPTA.clear), "Low");
+    assert.equal((await kyt(STELLAR_INTERCEPTA.kytServerError))?.status, 502);
+    assert.equal((await kyt(undefined))?.status, 404);
+    assert.equal((await kyt(STELLAR_INTERCEPTA.clear, new URLSearchParams({ chainId: "31337" })))?.status, 400);
+    assert.equal((await kyt(STELLAR_INTERCEPTA.clear, undefined, "not json"))?.status, 400);
   });
 
   it("answers Elliptic transaction screening with a clean result and nothing else", () => {

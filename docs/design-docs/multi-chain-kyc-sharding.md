@@ -95,7 +95,7 @@ EVM wallets are lowercased (existing behaviour). Stellar Strkey `G…` addresses
 
 ### KYT for Stellar
 
-When the chain's `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` turn screening on, Stellar AML runs on Intercepta and KYT on Elliptic (Elliptic is KYT-only since #2368; default off, [provider registry](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#provider-registry)).
+When the chain's `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` turn screening on, a Stellar chain runs AML and KYT on Intercepta, `CHAIN_<id>_AML_PROVIDER=intercepta` (#2366) and `CHAIN_<id>_KYT_PROVIDER=intercepta` (#2375), and makes no Elliptic call (default off, [provider registry](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#provider-registry); `elliptic` is still accepted for Stellar KYT, Elliptic being KYT-only since #2368).
 
 ### `/v1/requests` status per chain kind
 
@@ -132,12 +132,12 @@ A wire-only lender never emits `DepositRequested`, so Phase 0 alone never create
 
 The candidate rule (`stellar_allow_candidates_sql`) admits a profile through either branch:
 
-- **Deposit branch (unchanged).** The wallet has an indexed `DepositRequested` and the three Sumsub statuses at 2 (always required since #2322); with Elliptic enabled the deposit log needs `kyt_status = 1`.
+- **Deposit branch (unchanged).** The wallet has an indexed `DepositRequested` and the three Sumsub statuses at 2 (always required since #2322); with Stellar screening on the deposit log needs `kyt_status = 1`.
 - **Linked branch.** The wallet is the `stellar_address` of a KYB `Passed` LP with `address_linked_at` non-null (the Stellar link timestamp; the EVM link has its own `evm_address_linked_at`). KYB `Passed` replaces the wallet Sumsub checks (product decision 2026-11-12), so Sumsub does not apply to this branch.
 
 Because the API's Stellar voucher gate reads only `lp_profiles.on_chain_allowed`, a linked address authorised through this branch also passes the deposit and withdrawal voucher check without wallet Sumsub; see [lp-onboarding.md](../product-specs/lp-onboarding.md) and open decision [#1890](https://github.com/eq-lab/pipeline/issues/1890).
 
-When Elliptic is enabled, `p.kyt_status = 1` applies to both branches. The whitelister accepts `G…` accounts and `C…` contracts as holders (`holder_scval`); the SAC creates the balance entry for a `C…` on `set_authorized`. Intercepta, the Stellar AML provider, answers a `C…` contract as `Unavailable` with no call made (#2366), so the profile never reaches `kyt_status = 1` and is never authorised while screening is on (fails closed).
+When Stellar screening is on, `p.kyt_status = 1` applies to both branches. The whitelister accepts `G…` accounts and `C…` contracts as holders (`holder_scval`); the SAC creates the balance entry for a `C…` on `set_authorized`. Intercepta, the Stellar AML provider, answers a `C…` contract as `Unavailable` with no call made (#2366), so such a profile never reaches `kyt_status = 1` and is never authorised while screening is on (fails closed).
 
 ### Idempotency
 
@@ -156,7 +156,7 @@ Phase 3 calls the SAC's `authorized(holder) -> bool` view via `simulateTransacti
 
 ### KYC and KYT switches
 
-KYC (Sumsub) and EVM screening (Intercepta) are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED`, and tests and dev use stubs instead of switching the checks off. Sumsub identity is wallet-scoped, so EVM-side reviews propagate to Stellar `lp_profiles` rows via the existing webhook handler. EVM screening cannot be set `off`. Stellar AML (Intercepta) and KYT (Elliptic) stay switchable per chain through `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` (default `off`, #2363; these replace `ELLIPTIC_ENABLED`, which since #2368 fails startup when truthy on a Stellar chain without those keys and is otherwise ignored) until #2261 is fixed, because switching it on starts on-chain revocations of KYT-failed Stellar profiles.
+KYC (Sumsub) and EVM screening (Intercepta) are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED`, and tests and dev use stubs instead of switching the checks off. Sumsub identity is wallet-scoped, so EVM-side reviews propagate to Stellar `lp_profiles` rows via the existing webhook handler. EVM screening cannot be set `off`. Stellar AML and KYT stay switchable per chain through `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` (default `off`, #2363; these replace `ELLIPTIC_ENABLED`, which since #2368 fails startup when truthy on a Stellar chain without those keys and is otherwise ignored) until #2261 is fixed, because switching it on starts on-chain revocations of KYT-failed Stellar profiles. A chain that switches it on uses Intercepta for both (#2366, #2375); Stellar KYT always asks Intercepta for `chainId=stellar` (mainnet), so a testnet chain is not switched until the vendor confirms testnet support (TD-204, #2421).
 
 ## KYT no-downgrade rule
 

@@ -1,4 +1,4 @@
-// Local stand-ins for Sumsub, Elliptic KYT, Intercepta AML and KYT, MetalpriceAPI and the IPFS gateway, plus the signed Sumsub webhook helper; see docs/e2e.md "Fakes".
+// Local stand-ins for Sumsub, Elliptic KYT, Intercepta AML and KYT (EVM and Stellar), MetalpriceAPI and the IPFS gateway, plus the signed Sumsub webhook helper; see docs/e2e.md "Fakes".
 
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -19,7 +19,7 @@ const INTERCEPTA_FIXTURES = join(FIXTURES, "intercepta");
 const synthetic = (n: string) => `0xe2e${n.padStart(37, "0")}`;
 
 export const stellarSubject = (name: string) => Keypair.fromRawEd25519Seed(createHash("sha256").update(`pipeline-e2e-intercepta-${name}`).digest());
-const STELLAR_SUBJECTS = ["flagged", "clear", "linkedFlagged", "linkedClear", "serverError", "timeout"] as const;
+const STELLAR_SUBJECTS = ["flagged", "clear", "linkedFlagged", "linkedClear", "serverError", "timeout", "kytFlagged", "kytServerError"] as const;
 export const STELLAR_INTERCEPTA = Object.fromEntries(STELLAR_SUBJECTS.map((n) => [n, stellarSubject(n).publicKey()])) as Record<(typeof STELLAR_SUBJECTS)[number], string>;
 
 export const INTERCEPTA = {
@@ -45,9 +45,10 @@ const RECORDED: Record<string, [quick: string, deep: string]> = {
   [STELLAR_INTERCEPTA.linkedFlagged]: ["synthetic-stellar-flagged", "synthetic-stellar-flagged"],
   [STELLAR_INTERCEPTA.clear]: ["synthetic-stellar-clear", "synthetic-stellar-clear"],
   [STELLAR_INTERCEPTA.linkedClear]: ["synthetic-stellar-clear", "synthetic-stellar-clear"],
+  [STELLAR_INTERCEPTA.kytFlagged]: ["synthetic-stellar-clear", "synthetic-stellar-clear"],
+  [STELLAR_INTERCEPTA.kytServerError]: ["synthetic-stellar-clear", "synthetic-stellar-clear"],
 };
 const limitedOnce = new Set<string>();
-
 const fixture = (name: string, status = 200) => ({ status, body: readFileSync(join(INTERCEPTA_FIXTURES, `${name}.json`), "utf8"), type: "application/json" });
 
 async function anvilSender(hash: string): Promise<string | undefined> {
@@ -57,13 +58,36 @@ async function anvilSender(hash: string): Promise<string | undefined> {
   return tx?.result?.from?.toLowerCase();
 }
 
-export async function interceptaKyt(method: string, path: string, apiKey: string | undefined, query: URLSearchParams, body: string, senderOf = anvilSender): Promise<Reply | undefined> {
+const horizonSource = async (hash: string) => {
+  const r = await fetch(`http://localhost:${PORTS.stellar}/transactions/${hash}`).catch(() => undefined);
+  return r?.ok ? ((await r.json()) as { source_account?: string }).source_account : undefined;
+};
+
+/** Screen Transaction: `chainId=31337` answers by the anvil sender, `chainId=stellar` by the Horizon source account. */
+export async function interceptaKyt(
+  method: string,
+  path: string,
+  apiKey: string | undefined,
+  query: URLSearchParams,
+  body: string,
+  senderOf: (hash: string) => Promise<string | undefined> = anvilSender,
+  sourceOf: (hash: string) => Promise<string | undefined> = horizonSource,
+): Promise<Reply | undefined> {
   if (method !== "POST" || path !== "/intercepta/v2/extension/kyt/transaction") return undefined;
   if (!apiKey) return fixture("nokey-403", 403);
   let hash: unknown;
   try {
-    hash = JSON.parse(body).transactionHash;
-  } catch {}
+    hash = (JSON.parse(body) as { transactionHash?: unknown }).transactionHash;
+  } catch {
+    hash = undefined;
+  }
+  if (query.get("chainId") === "stellar") {
+    if (typeof hash !== "string" || !/^[0-9a-f]{64}$/i.test(hash)) return fixture("invalid-quick", 400);
+    const source = await sourceOf(hash);
+    if (!source) return fixture("guide-kyt-404", 404);
+    if (source === STELLAR_INTERCEPTA.kytServerError) return { status: 502, body: "Bad Gateway", type: "text/plain" };
+    return fixture(source === STELLAR_INTERCEPTA.kytFlagged ? "guide-evm-kyt-high" : "stellar-kyt-hash-low");
+  }
   if (query.get("chainId") !== EVM_CHAIN_ID || typeof hash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(hash))
     return { ...json({ status: 400, response: { statusCode: 400, message: "Bad Request" }, errors: [{ field: "transactionHash", message: "invalid" }] }), status: 400 };
   const sender = await senderOf(hash);
