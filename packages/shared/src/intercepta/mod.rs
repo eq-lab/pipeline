@@ -151,7 +151,10 @@ impl InterceptaSettings {
                 "INTERCEPTA_KYT_NOT_INDEXED_SECS",
                 num("INTERCEPTA_KYT_NOT_INDEXED_SECS", 120.0)?,
             )?,
-            kyt_not_indexed_backoff: Duration::from_secs(30),
+            kyt_not_indexed_backoff: secs(
+                "INTERCEPTA_KYT_NOT_INDEXED_BACKOFF_SECS",
+                num("INTERCEPTA_KYT_NOT_INDEXED_BACKOFF_SECS", 30.0)?,
+            )?,
         })
     }
 
@@ -468,7 +471,7 @@ impl InterceptaClient {
                 due: now,
                 backoff: s.kyt_not_indexed_backoff,
             });
-            if r.first.elapsed() + r.backoff <= s.kyt_not_indexed_window {
+            if r.first.elapsed() < s.kyt_not_indexed_window {
                 r.due = now + r.backoff;
                 r.backoff *= 2;
                 return Err(pending(r.due).into());

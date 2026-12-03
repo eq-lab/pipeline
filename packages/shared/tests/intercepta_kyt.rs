@@ -43,10 +43,8 @@ fn kyt(url: String, chain_id: i64, kind: ChainKind) -> InterceptaKyt {
         base_url: url,
         min_interval: Duration::ZERO,
         backoff_429: Duration::from_millis(300),
-        // Backoff doubles (100, 200, 400): exactly 3 calls need the 2nd call to finish by
-        // 250 ms (150 ms of slack) and the 3rd can never retry (>= 300 + 400 > 450).
         kyt_not_indexed_backoff: Duration::from_millis(100),
-        kyt_not_indexed_window: Duration::from_millis(450),
+        kyt_not_indexed_window: Duration::from_millis(250),
         ..settings(&[])
     });
     InterceptaKyt::new(client, chain_id, kind)
@@ -329,6 +327,63 @@ async fn not_indexed_returns_at_once_and_is_retried_when_due_within_the_window_t
     m.assert_async().await;
 }
 
+// #2443: the vendor answers 409 for about 3 minutes, then 200, at the default 60 s tick.
+#[tokio::test]
+async fn not_indexed_survives_a_tick_longer_than_the_backoff() {
+    let mut server = mockito::Server::new_async().await;
+    let conflict = serve(
+        &mut server,
+        "1",
+        EVM_TX,
+        409,
+        &error_body(409, "TRANSACTION_NOT_INDEXED"),
+    )
+    .await;
+    let k = InterceptaKyt::new(
+        InterceptaClient::new(InterceptaSettings {
+            base_url: server.url(),
+            min_interval: Duration::ZERO,
+            // The defaults (backoff 30 s, horizon 120 s, tick 60 s) scaled by 1/300: the second
+            // call must land before the 400 ms horizon, 200 ms of slack.
+            kyt_not_indexed_backoff: Duration::from_millis(100),
+            kyt_not_indexed_window: Duration::from_millis(400),
+            ..settings(&[])
+        }),
+        1,
+        ChainKind::Evm,
+    );
+    let tick = Duration::from_millis(200);
+    // t = 0 and 60 s: before the horizon, deferred.
+    not_indexed_due(k.deposit_verdict(EVM_TX, "s").await);
+    tokio::time::sleep(tick).await;
+    not_indexed_due(k.deposit_verdict(EVM_TX, "s").await);
+    // t = 120 s: the horizon is exhausted, a plain Unavailable.
+    tokio::time::sleep(tick).await;
+    match k.deposit_verdict(EVM_TX, "s").await {
+        Verdict::Unavailable(e) => assert!(e.downcast_ref::<NotIndexedYet>().is_none(), "{e:#}"),
+        other => panic!("expected unavailable at the horizon, got {other:?}"),
+    }
+    // Indexed after about 3 minutes: a later tick screens it.
+    conflict.remove_async().await;
+    serve(
+        &mut server,
+        "1",
+        EVM_TX,
+        200,
+        &fixture("guide-evm-kyt-low.json"),
+    )
+    .await;
+    loop {
+        tokio::time::sleep(tick).await;
+        match k.deposit_verdict(EVM_TX, "s").await {
+            Verdict::Clear(_) => break,
+            other => {
+                not_indexed_due(other);
+            }
+        }
+    }
+}
+
 #[tokio::test]
 async fn not_indexed_then_indexed_is_screened() {
     let mut server = mockito::Server::new_async().await;
@@ -505,6 +560,11 @@ fn kyt_config_defaults_and_startup_failures() {
     assert!(d.kyt_medium_flagged);
     assert_eq!(d.kyt_detectors.len(), 5);
     assert_eq!(d.kyt_not_indexed_window, Duration::from_secs(120));
+    assert_eq!(d.kyt_not_indexed_backoff, Duration::from_secs(30));
+    assert_eq!(
+        settings(&[("INTERCEPTA_KYT_NOT_INDEXED_BACKOFF_SECS", "5")]).kyt_not_indexed_backoff,
+        Duration::from_secs(5)
+    );
     assert_eq!(
         settings(&[("INTERCEPTA_KYT_MODE", "Deep")]).kyt_mode,
         "deep"
@@ -521,6 +581,7 @@ fn kyt_config_defaults_and_startup_failures() {
         ("INTERCEPTA_KYT_DETECTORS", "PHISHING"),
         ("INTERCEPTA_KYT_DETECTORS", " , "),
         ("INTERCEPTA_KYT_NOT_INDEXED_SECS", "-1"),
+        ("INTERCEPTA_KYT_NOT_INDEXED_BACKOFF_SECS", "-1"),
     ] {
         let parsed = InterceptaSettings::parse(|key| match key {
             "INTERCEPTA_API_KEY" => Some(KEY.to_owned()),
