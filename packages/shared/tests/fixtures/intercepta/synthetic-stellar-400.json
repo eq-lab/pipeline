@@ -1,0 +1,13 @@
+{
+  "status": 400,
+  "response": {
+    "statusCode": 400,
+    "message": "Bad Request"
+  },
+  "errors": [
+    {
+      "message": "address must be a Stellar account (G...), muxed account (M...) or contract (C...) address",
+      "field": "address"
+    }
+  ]
+}

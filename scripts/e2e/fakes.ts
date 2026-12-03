@@ -41,8 +41,8 @@ const RECORDED: Record<string, [quick: string, deep: string]> = {
   [INTERCEPTA.lazarus]: ["lazarus-quick", "lazarus-deep"],
   [INTERCEPTA.garantex]: ["garantex-f437-deep", "garantex-f437-deep"],
   [INTERCEPTA.clean]: ["probe-vitalik-quick", "vitalik-deep"],
-  [STELLAR_INTERCEPTA.flagged]: ["synthetic-stellar-flagged", "synthetic-stellar-flagged"],
-  [STELLAR_INTERCEPTA.linkedFlagged]: ["synthetic-stellar-flagged", "synthetic-stellar-flagged"],
+  [STELLAR_INTERCEPTA.flagged]: ["stellar-quick-scam", "stellar-quick-scam"],
+  [STELLAR_INTERCEPTA.linkedFlagged]: ["stellar-quick-scam", "stellar-quick-scam"],
   [STELLAR_INTERCEPTA.clear]: ["synthetic-stellar-clear", "synthetic-stellar-clear"],
   [STELLAR_INTERCEPTA.linkedClear]: ["synthetic-stellar-clear", "synthetic-stellar-clear"],
   [STELLAR_INTERCEPTA.kytFlagged]: ["synthetic-stellar-clear", "synthetic-stellar-clear"],
@@ -96,14 +96,18 @@ export async function interceptaKyt(
   return fixture(sender === INTERCEPTA.kytFlagged ? "guide-evm-kyt-high" : "guide-evm-kyt-low");
 }
 
+/** Address scans: EVM `account/{a}/quick-scan|toxic-score`, Stellar `stellar/account/{G|M|C…}/quick-scan|deep-scan`, neither with a query. */
 export function intercepta(method: string, path: string, apiKey: string | undefined, query = new URLSearchParams()): Reply | undefined {
-  const m = /^\/intercepta\/v2\/extension\/account\/([^/]+)\/(quick-scan|toxic-score)$/.exec(path);
+  const evm = /^\/intercepta\/v2\/extension\/account\/([^/]+)\/(quick-scan|toxic-score)$/.exec(path);
+  const stellar = /^\/intercepta\/v2\/extension\/stellar\/account\/([^/]+)\/(quick-scan|deep-scan)$/.exec(path);
+  const m = evm ?? stellar;
   if (method !== "GET" || !m) return undefined;
   if (!apiKey) return fixture("nokey-403", 403);
-  const stellar = /^G[A-Z2-7]{55}$/.test(m[1]);
   const address = stellar ? m[1] : m[1].toLowerCase();
-  if (stellar ? query.get("chainId") !== "stellar" : !/^0x[0-9a-f]{40}$/.test(address) || query.size > 0) return fixture("invalid-quick", 400);
-  if (address === INTERCEPTA.serverError || address === STELLAR_INTERCEPTA.serverError) return { status: 502, body: "Bad Gateway", type: "text/plain" };
+  if (stellar ? !/^([GC][A-Z2-7]{55}|M[A-Z2-7]{68})$/.test(address) || query.size > 0 : !/^0x[0-9a-f]{40}$/.test(address) || query.size > 0)
+    return fixture(stellar ? "synthetic-stellar-400" : "invalid-quick", 400);
+  if (address === INTERCEPTA.serverError) return { status: 502, body: "Bad Gateway", type: "text/plain" };
+  if (address === STELLAR_INTERCEPTA.serverError) return fixture("synthetic-stellar-503", 503);
   if (address === INTERCEPTA.timeout || address === STELLAR_INTERCEPTA.timeout) return { ...fixture("fresh-quick"), delayMs: 10_000 };
   const firstCall = address === INTERCEPTA.rateLimitedOnce && !limitedOnce.has(address);
   if (firstCall) limitedOnce.add(address);

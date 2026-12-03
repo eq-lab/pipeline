@@ -1,4 +1,4 @@
-// Intercepta AML adapter against the recorded trial responses (#2364) and synthetic-stellar-* fixtures (#2366); no live calls.
+// Intercepta AML adapter against the recorded trial responses (#2364, stellar-quick-scam #2427) and synthetic-stellar-* fixtures; no live calls.
 // spec: docs/superpowers/specs/2026-12-02-aml-kyt-providers-design.md#intercepta-aml-adapter
 use std::time::{Duration, Instant};
 
@@ -419,20 +419,33 @@ fn config_defaults_and_startup_failures() {
     assert!(with("INTERCEPTA_CACHE_SECS", "1e30").is_err());
     assert!(with("INTERCEPTA_TIMEOUT_SECS", "-1").is_err());
     assert!(InterceptaSettings::parse(|_| None).is_err());
-    assert_eq!(s.stellar_query, ("chainId".into(), "stellar".into()));
-    assert_eq!(
-        with("INTERCEPTA_STELLAR_QUERY", " network_id=110 ")
-            .unwrap()
-            .stellar_query,
-        ("network_id".into(), "110".into())
-    );
-    for bad in ["stellar", "=stellar", "chainId="] {
-        assert!(with("INTERCEPTA_STELLAR_QUERY", bad).is_err(), "{bad}");
-    }
+    assert!(with("INTERCEPTA_STELLAR_QUERY", "chainId=stellar").is_err());
+    assert!(with("INTERCEPTA_STELLAR_QUERY", " ").is_ok());
 }
 
 fn account() -> String {
     ed25519::PublicKey([7; 32]).to_string().as_str().to_owned()
+}
+
+async fn serve_stellar_at(
+    server: &mut mockito::Server,
+    addr: &str,
+    scan: &str,
+    status: usize,
+    fixture_name: &str,
+) -> mockito::Mock {
+    server
+        .mock(
+            "GET",
+            format!("/v2/extension/stellar/account/{addr}/{scan}").as_str(),
+        )
+        .match_query(Matcher::Exact(String::new()))
+        .match_header("X-API-KEY", KEY)
+        .with_status(status)
+        .with_body(fixture(fixture_name))
+        .expect(1)
+        .create_async()
+        .await
 }
 
 async fn serve_stellar(
@@ -440,24 +453,71 @@ async fn serve_stellar(
     scan: &str,
     fixture_name: &str,
 ) -> mockito::Mock {
-    server
-        .mock(
-            "GET",
-            format!("/v2/extension/account/{}/{scan}", account()).as_str(),
-        )
-        .match_query(Matcher::UrlEncoded("chainId".into(), "stellar".into()))
-        .match_header("X-API-KEY", KEY)
-        .with_body(fixture(fixture_name))
-        .expect(1)
-        .create_async()
-        .await
+    serve_stellar_at(server, &account(), scan, 200, fixture_name).await
 }
 
 #[tokio::test]
-async fn stellar_accounts_are_screened_with_the_network_and_muxed_as_their_account() {
+async fn stellar_recorded_scam_fails_on_known_scammer_and_keeps_the_details() {
+    let mut server = mockito::Server::new_async().await;
+    let scam = "GA223OFHVKVAH2NBXP4AURJRVJTSOVHGBMKJNL6GRJWNN4SARVGSITYG";
+    let m = serve_stellar_at(
+        &mut server,
+        scam,
+        "quick-scan",
+        200,
+        "stellar-quick-scam.json",
+    )
+    .await;
+    let c = client(server.url()).for_chain(ChainKind::Stellar);
+    let s = flagged(c.address_verdict(scam).await);
+    assert_eq!(s.signals["traits"][0]["name"], "known_scammer");
+    assert_eq!(s.signals["details"]["address"], scam);
+    assert_eq!(s.signals["details"]["balances"][0]["address"], "native");
+    assert_eq!(
+        s.raw.as_deref(),
+        Some(fixture("stellar-quick-scam.json").as_str())
+    );
+    m.assert_async().await;
+}
+
+#[tokio::test]
+async fn stellar_400_and_503_bodies_are_unavailable() {
+    let mut server = mockito::Server::new_async().await;
+    let c = client(server.url()).for_chain(ChainKind::Stellar);
+    for (status, body) in [
+        (400, "synthetic-stellar-400.json"),
+        (503, "synthetic-stellar-503.json"),
+    ] {
+        let m = serve_stellar_at(&mut server, &account(), "deep-scan", status, body).await;
+        unavailable(c.profile_verdict(&account()).await);
+        m.assert_async().await;
+        m.remove_async().await;
+    }
+}
+
+#[tokio::test]
+async fn stellar_contracts_are_screened_as_is() {
+    let mut server = mockito::Server::new_async().await;
+    let contract = Contract([7; 32]).to_string().as_str().to_owned();
+    let m = serve_stellar_at(
+        &mut server,
+        &contract,
+        "deep-scan",
+        200,
+        "synthetic-stellar-clear.json",
+    )
+    .await;
+    let c = client(server.url()).for_chain(ChainKind::Stellar);
+    clear(c.profile_verdict(&contract).await);
+    assert_eq!(c.profile_address(&contract), contract);
+    m.assert_async().await;
+}
+
+#[tokio::test]
+async fn stellar_accounts_are_screened_on_the_stellar_path_and_muxed_as_their_account() {
     let mut server = mockito::Server::new_async().await;
     let quick = serve_stellar(&mut server, "quick-scan", "synthetic-stellar-clear.json").await;
-    let deep = serve_stellar(&mut server, "toxic-score", "synthetic-stellar-flagged.json").await;
+    let deep = serve_stellar(&mut server, "deep-scan", "synthetic-stellar-flagged.json").await;
     let c = client(server.url()).for_chain(ChainKind::Stellar);
     let muxed = ed25519::MuxedAccount {
         ed25519: [7; 32],
@@ -476,7 +536,7 @@ async fn stellar_accounts_are_screened_with_the_network_and_muxed_as_their_accou
 }
 
 #[tokio::test]
-async fn non_account_stellar_addresses_are_unavailable_without_a_call() {
+async fn unscreenable_stellar_addresses_are_unavailable_without_a_call() {
     let mut server = mockito::Server::new_async().await;
     let any = server
         .mock("GET", Matcher::Any)
@@ -484,8 +544,11 @@ async fn non_account_stellar_addresses_are_unavailable_without_a_call() {
         .create_async()
         .await;
     let c = client(server.url()).for_chain(ChainKind::Stellar);
-    let contract = Contract([7; 32]).to_string().as_str().to_owned();
-    for a in [contract, account().to_lowercase(), LAZARUS.to_owned()] {
+    for a in [
+        account().to_lowercase(),
+        LAZARUS.to_owned(),
+        "alice*example.com".to_owned(),
+    ] {
         unavailable(c.address_verdict(&a).await);
     }
     unavailable(client(server.url()).address_verdict(&account()).await);

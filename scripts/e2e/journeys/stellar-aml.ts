@@ -134,7 +134,7 @@ const journey: Journey = {
         recorded["stellar.aml.providers"] = rows(`SELECT check_kind, provider, outcome, count(*) AS n FROM screenings WHERE chain_id = ${ID} GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`);
         const fakes = readFileSync(join(stackDir(tag), "logs", "fakes.log"), "utf8").split("\n");
         recorded["stellar.aml.vendor-calls"] = {
-          interceptaStellar: fakes.filter((l) => /\/intercepta\/v2\/extension\/account\/G[A-Z2-7]{55}\/[a-z-]+\?chainId=stellar /.test(l)).length,
+          interceptaStellar: fakes.filter((l) => /GET \/intercepta\/v2\/extension\/stellar\/account\/G[A-Z2-7]{55}\/(quick-scan|deep-scan) /.test(l)).length,
           interceptaKytStellar: fakes.filter((l) => l.includes("POST /intercepta/v2/extension/kyt/transaction?chainId=stellar ")).length,
         };
       },

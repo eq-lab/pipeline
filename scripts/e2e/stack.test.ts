@@ -453,18 +453,20 @@ describe("fakes", () => {
     assert.equal(intercepta("GET", `/intercepta/v2/extension/account/${INTERCEPTA.fresh}/quick-scan`, undefined)?.status, 403);
   });
 
-  it("answers Stellar accounts only with chainId=stellar, and EVM ones only without it", () => {
-    const stellar = new URLSearchParams({ chainId: "stellar" });
-    const scan = (a: string, q = stellar) => intercepta("GET", `/intercepta/v2/extension/account/${a}/quick-scan`, "k", q)!;
+  it("answers Stellar addresses on the stellar/ path with no query, and keeps them off the EVM path", () => {
+    const scan = (a: string, s = "deep-scan", q = new URLSearchParams()) => intercepta("GET", `/intercepta/v2/extension/stellar/account/${a}/${s}`, "k", q)!;
     const score = (a: string) => JSON.parse(String(scan(a).body)).toxicScore;
     assert.equal(score(STELLAR_INTERCEPTA.flagged), 100);
+    assert.equal(JSON.parse(String(scan(STELLAR_INTERCEPTA.flagged, "quick-scan").body)).traits[0].name, "known_scammer");
     assert.equal(score(STELLAR_INTERCEPTA.linkedClear), 0.2);
     assert.equal(score(stellarSubject("anyone").publicKey()), 0);
-    assert.equal(scan(STELLAR_INTERCEPTA.serverError).status, 502);
+    assert.equal(scan(STELLAR_INTERCEPTA.serverError).status, 503);
     assert.ok((scan(STELLAR_INTERCEPTA.timeout).delayMs ?? 0) > 2_000);
-    assert.equal(scan(STELLAR_INTERCEPTA.clear, new URLSearchParams()).status, 400);
-    assert.equal(scan(STELLAR_INTERCEPTA.clear, new URLSearchParams({ chainId: "110" })).status, 400);
+    assert.equal(scan(STELLAR_INTERCEPTA.clear, "deep-scan", new URLSearchParams({ chainId: "stellar" })).status, 400);
+    assert.equal(scan(STELLAR_INTERCEPTA.clear.toLowerCase()).status, 400);
     assert.equal(scan(INTERCEPTA.clean).status, 400);
+    assert.equal(intercepta("GET", `/intercepta/v2/extension/account/${STELLAR_INTERCEPTA.clear}/quick-scan`, "k")?.status, 400);
+    assert.equal(intercepta("GET", `/intercepta/v2/extension/stellar/account/${STELLAR_INTERCEPTA.clear}/toxic-score`, "k"), undefined);
   });
 
   it("screens EVM transactions by their sender: the guide's High and Low initiators, 404 and 503 senders, Low for anyone else", async () => {
