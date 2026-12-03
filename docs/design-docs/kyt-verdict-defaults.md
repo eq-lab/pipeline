@@ -11,7 +11,7 @@ Epic [#2256](https://github.com/eq-lab/pipeline/issues/2256) (PR #2266) merged t
 Where the verdict is computed:
 
 - Crystal (EVM): removed in #2376, EVM KYT is Intercepta; the Crystal points below (1, and the Crystal side of 2 and 5) are historical.
-- Elliptic (Stellar): `EllipticSettings::is_risky` in `packages/shared/src/elliptic/config.rs`.
+- Elliptic (Stellar): removed in #2377, Stellar KYT is Intercepta; the Elliptic side of points 2 and 5 is historical.
 - Profile status: `kyt_check::screen_addresses` and `store_transfer` (`packages/worker/src/relayer/kyt_check.rs`), `next_kyt_status`, `KYT_ADDRESS_SCREENING_SQL` and `PROFILE_KYT_FAILED_SQL` (`packages/shared/src/kyc_repo.rs`).
 - Pinned by `packages/shared/tests/kyt_characterization.rs` and `packages/shared/tests/kyt_no_downgrade.rs`; the SQL by `packages/shared/tests/kyt_whitelist_pg.rs` and the relayer write sequence by `packages/worker/tests/kyt_check_pg.rs` (Postgres tier, see `docs/RELIABILITY.md`).
 
