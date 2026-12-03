@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use mockito::Matcher;
 use shared::chains::ChainKind;
 use shared::intercepta::{InterceptaClient, InterceptaSettings};
-use shared::kyt::{AmlProvider, Screening, ScreeningProvider, Verdict};
+use shared::kyt::{AmlProvider, RateLimited, Screening, ScreeningProvider, Verdict};
 use stellar_strkey::{ed25519, Contract};
 
 const KEY: &str = "test-key";
@@ -173,8 +173,10 @@ async fn rate_limit_does_not_sleep_or_block_others_and_is_retried_after_the_back
     .await;
     let c = client(server.url());
     let start = Instant::now();
-    unavailable(c.address_verdict(LAZARUS).await);
-    unavailable(c.address_verdict(LAZARUS).await);
+    for _ in 0..2 {
+        let e = unavailable(c.address_verdict(LAZARUS).await);
+        assert!(e.downcast_ref::<RateLimited>().is_some(), "{e:#}");
+    }
     clear(c.address_verdict(FRESH).await);
     assert!(start.elapsed() < Duration::from_millis(500));
     limited.assert_async().await;
@@ -189,6 +191,33 @@ async fn rate_limit_does_not_sleep_or_block_others_and_is_retried_after_the_back
     .await;
     flagged(c.address_verdict(LAZARUS).await);
     ok.assert_async().await;
+}
+
+// The 429 after `retries_429` parked ones is a plain `Unavailable` (the provider-failing alert, as before
+// #2444); the parked ones wait backoff_429·2ⁿ and are `RateLimited`, outside the alert.
+#[tokio::test]
+async fn rate_limit_past_its_retries_is_a_plain_unavailable() {
+    let mut server = mockito::Server::new_async().await;
+    let m = serve(&mut server, LAZARUS, "quick-scan", 429, "")
+        .await
+        .expect(3);
+    let c = InterceptaClient::new(InterceptaSettings {
+        base_url: server.url(),
+        min_interval: Duration::ZERO,
+        retries_429: 2,
+        backoff_429: Duration::from_millis(50),
+        ..defaults()
+    });
+    for wait in [50, 100] {
+        let e = unavailable(c.address_verdict(LAZARUS).await);
+        let r = e.downcast_ref::<RateLimited>().expect("rate limited");
+        assert_eq!(r.0, Duration::from_millis(wait));
+        tokio::time::sleep(r.0 + Duration::from_millis(20)).await;
+    }
+    let e = unavailable(c.address_verdict(LAZARUS).await);
+    assert!(e.downcast_ref::<RateLimited>().is_none(), "{e:#}");
+    assert!(format!("{e:#}").contains("429"), "{e:#}");
+    m.assert_async().await;
 }
 
 #[tokio::test]

@@ -1,15 +1,18 @@
 // Intercepta KYT adapter (#2373) against the recorded 2026-12-02 Stellar response (stellar-kyt-hash-low.json)
 // and the vendor guide's examples (guide-*.json, not recorded by us; error shapes from the guide); no live calls.
 // spec: docs/superpowers/specs/2026-12-02-aml-kyt-providers-design.md#intercepta-kyt-adapter
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mockito::Matcher;
 use serde_json::json;
 use shared::chains::ChainKind;
 use shared::intercepta::{InterceptaClient, InterceptaKyt, InterceptaSettings};
-use shared::kyt::{KytProvider, NotIndexedYet, Permanent, ScreeningProvider, Verdict};
+use shared::kyt::{
+    AmlProvider, KytProvider, NotIndexedYet, Permanent, RateLimited, ScreeningProvider, Verdict,
+};
 
 const KEY: &str = "test-key";
+const FRESH: &str = "0xbd90e45e5eb44a8c1ad3f12524848872837ad673";
 const EVM_TX: &str = "0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060";
 // The hash of the recorded Stellar call.
 const STELLAR_TX: &str = "e5c1d06ef67a19252de1ac72297842ef7b5c9657364a99b53628448365b5748a";
@@ -363,9 +366,66 @@ async fn rate_limit_is_unavailable_at_once_and_not_called_again_before_the_backo
     let k = kyt(server.url(), 1, ChainKind::Evm);
     for _ in 0..2 {
         let v = k.deposit_verdict(EVM_TX, "s").await;
-        assert!(matches!(v, Verdict::Unavailable(_)), "{v:?}");
+        assert!(rate_limited(v), "rate limited");
     }
     m.assert_async().await;
+}
+
+fn rate_limited(v: Verdict) -> bool {
+    matches!(v, Verdict::Unavailable(e) if e.downcast_ref::<RateLimited>().is_some())
+}
+
+// #2444: one client per worker serves every chain and both check kinds. A 429 for one chain's deposit
+// parks only that request: the other chain's KYT and an AML screen queued with it finish at once, and
+// the parked one is screened after Retry-After.
+#[tokio::test]
+async fn rate_limit_on_one_chain_does_not_hold_up_the_other_chain_or_aml() {
+    let mut server = mockito::Server::new_async().await;
+    let limited = server
+        .mock("POST", "/v2/extension/kyt/transaction")
+        .match_query(Matcher::UrlEncoded("chainId".into(), "1".into()))
+        .with_status(429)
+        .with_header("Retry-After", "1")
+        .with_body(RATE_LIMITED)
+        .expect(1)
+        .create_async()
+        .await;
+    let low = fixture("guide-evm-kyt-low.json");
+    let other = serve(&mut server, "56", EVM_TX, 200, &low).await.expect(1);
+    let aml = server
+        .mock(
+            "GET",
+            format!("/v2/extension/account/{FRESH}/quick-scan").as_str(),
+        )
+        .with_status(200)
+        .with_body(r#"{"toxicScore":0,"traits":[]}"#)
+        .expect(1)
+        .create_async()
+        .await;
+    let client = InterceptaClient::new(InterceptaSettings {
+        base_url: server.url(),
+        min_interval: Duration::from_millis(20),
+        ..settings(&[])
+    });
+    let one = InterceptaKyt::new(client.clone(), 1, ChainKind::Evm);
+    let two = InterceptaKyt::new(client.clone(), 56, ChainKind::Evm);
+    let start = Instant::now();
+    let (a, b, c) = tokio::join!(
+        one.deposit_verdict(EVM_TX, "s"),
+        two.deposit_verdict(EVM_TX, "s"),
+        client.address_verdict(FRESH),
+    );
+    assert!(start.elapsed() < Duration::from_millis(500));
+    assert!(rate_limited(a), "rate limited");
+    assert!(!flagged(b));
+    assert!(matches!(c, Verdict::Clear(_)), "{c:?}");
+    limited.assert_async().await;
+    other.assert_async().await;
+    aml.assert_async().await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let ok = serve(&mut server, "1", EVM_TX, 200, &low).await.expect(1);
+    assert!(!flagged(one.deposit_verdict(EVM_TX, "s").await));
+    ok.assert_async().await;
 }
 
 #[test]

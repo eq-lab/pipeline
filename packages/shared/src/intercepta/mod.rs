@@ -15,7 +15,8 @@ use tokio::time::Instant;
 
 use crate::chains::ChainKind;
 use crate::kyt::{
-    AmlProvider, KytProvider, NotIndexedYet, Permanent, Screening, ScreeningProvider, Verdict,
+    AmlProvider, KytProvider, NotIndexedYet, Permanent, RateLimited, Screening, ScreeningProvider,
+    Verdict,
 };
 
 // shortcut: only the trait names seen in the 2026-12 trial responses; extend when the vendor publishes its list.
@@ -46,6 +47,7 @@ pub struct InterceptaSettings {
     pub timeout: Duration,
     pub min_interval: Duration,
     pub cache_ttl: Duration,
+    pub retries_429: u32,
     pub backoff_429: Duration,
     pub kyt_mode: String,
     pub kyt_medium_flagged: bool,
@@ -140,6 +142,7 @@ impl InterceptaSettings {
                 "INTERCEPTA_CACHE_SECS",
                 num("INTERCEPTA_CACHE_SECS", 300.0)?,
             )?,
+            retries_429: 3,
             backoff_429: Duration::from_secs(15),
             kyt_mode,
             kyt_medium_flagged,
@@ -299,11 +302,20 @@ struct NotIndexed {
     backoff: Duration,
 }
 
+// A request's 429 count; it resets on its next other answer, on the final 429, or when the request has
+// not come back within `RATE_LIMIT_FORGET` after its due time.
+struct RateLimit {
+    count: u32,
+    due: Instant,
+}
+
+const RATE_LIMIT_FORGET: Duration = Duration::from_secs(600);
+
 struct Inner {
     http: reqwest::Client,
     settings: InterceptaSettings,
     next_call: Mutex<Instant>,
-    rate_limited: Mutex<HashMap<String, Instant>>,
+    rate_limited: Mutex<HashMap<String, RateLimit>>,
     cache: Mutex<HashMap<String, Slot>>,
     not_indexed: Mutex<HashMap<String, NotIndexed>>,
 }
@@ -479,8 +491,9 @@ impl InterceptaClient {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    // A 429 never sleeps (#2444): the request key is parked until Retry-After (else `backoff_429`) and the
-    // call answers `Unavailable`; the relayer's next tick after that retries it. Other requests go on.
+    // A 429 never sleeps (#2444): the request key is parked until Retry-After (else `backoff_429`·2ⁿ) and
+    // the call answers a `RateLimited` `Unavailable` at once; the relayer's next tick after that retries it.
+    // Other requests go on. The 429 after `retries_429` parked ones is a plain `Unavailable`, as before.
     async fn call(
         &self,
         key: &str,
@@ -488,15 +501,9 @@ impl InterceptaClient {
         request: impl Fn() -> RequestBuilder,
     ) -> Result<(StatusCode, String)> {
         let s = &self.0.settings;
-        if let Some(until) = self
-            .rate_limited()
-            .get(key)
-            .filter(|u| **u > Instant::now())
-        {
-            bail!(
-                "Intercepta {path} rate limited, retry in {} s",
-                until.saturating_duration_since(Instant::now()).as_secs() + 1
-            );
+        let now = Instant::now();
+        if let Some(r) = self.rate_limited().get(key).filter(|r| r.due > now) {
+            return Err(RateLimited(r.due - now).into());
         }
         self.wait_turn().await;
         let resp = request()
@@ -509,26 +516,36 @@ impl InterceptaClient {
             .headers()
             .get(reqwest::header::RETRY_AFTER)
             .and_then(|v| v.to_str().ok()?.parse().ok())
-            .map_or(s.backoff_429, Duration::from_secs);
+            .map(Duration::from_secs);
         let body = resp
             .text()
             .await
             .context("failed to read Intercepta response")?;
         let mut limited = self.rate_limited();
-        if status == StatusCode::TOO_MANY_REQUESTS {
-            let now = Instant::now();
-            limited.retain(|_, u| *u > now);
-            limited.insert(key.to_owned(), now + retry_after);
-            bail!(
-                "Intercepta {path} returned {status}, retry in {} s: {body}",
-                retry_after.as_secs()
-            );
+        if status != StatusCode::TOO_MANY_REQUESTS {
+            limited.remove(key);
+            return Ok((status, body));
         }
-        limited.remove(key);
-        Ok((status, body))
+        let now = Instant::now();
+        limited.retain(|_, r| r.due + RATE_LIMIT_FORGET > now);
+        let count = limited.get(key).map_or(0, |r| r.count) + 1;
+        if count > s.retries_429 {
+            limited.remove(key);
+            bail!("Intercepta {path} returned {status} {count} times in a row: {body}");
+        }
+        let wait = retry_after.unwrap_or(s.backoff_429 * 2u32.pow(count - 1));
+        limited.insert(
+            key.to_owned(),
+            RateLimit {
+                count,
+                due: now + wait,
+            },
+        );
+        Err(anyhow!(RateLimited(wait))
+            .context(format!("Intercepta {path} returned {status}: {body}")))
     }
 
-    fn rate_limited(&self) -> std::sync::MutexGuard<'_, HashMap<String, Instant>> {
+    fn rate_limited(&self) -> std::sync::MutexGuard<'_, HashMap<String, RateLimit>> {
         self.0
             .rate_limited
             .lock()
