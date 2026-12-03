@@ -28,7 +28,7 @@ line, whichever section it lands in.
 - **Location:** `shared::intercepta::InterceptaKyt::new` (`chainId=stellar`) — Issues #2373, #2375; the test-environment switch and real run are #2421.
 - **Gap:** the vendor guide lists only `stellar` mainnet (~60 days of history by hash), and the vendor has not said whether testnet is covered or under which `chainId`. The adapter has no setting for the Stellar network of Screen Transaction.
 - **Impact:** a testnet chain switched to `CHAIN_<id>_KYT_PROVIDER=intercepta` is expected to get 404 (`unavailable`) for every deposit, so no deposit gets a voucher. The test environment's Stellar KYT must not be switched until the vendor answers.
-- **Suggested fix:** once the vendor confirms testnet support, add a KYT-specific Stellar network setting (not `INTERCEPTA_STELLAR_QUERY`, which is AML's) and switch the test environment by config.
+- **Suggested fix:** once the vendor confirms testnet support, add a KYT-specific Stellar network setting (Stellar AML needs none: it has its own path since #2427) and switch the test environment by config.
 
 ### TD-203: Intercepta known-trait list is only what the trial key returned
 

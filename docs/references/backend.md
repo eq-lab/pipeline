@@ -839,13 +839,14 @@ read by the worker when a chain sets `CHAIN_<id>_AML_PROVIDER` (the EVM default)
 | `INTERCEPTA_TIMEOUT_SECS` | `60` | per request |
 | `INTERCEPTA_REQUESTS_PER_MINUTE` | `30` | one queue per worker process, shared by all chains |
 | `INTERCEPTA_CACHE_SECS` | `300` | per-address result cache |
-| `INTERCEPTA_STELLAR_QUERY` | `chainId=stellar` | the network as one `name=value` query parameter on Stellar AML calls (#2366; EVM calls send none; KYT always sends `chainId`); blank is the default, anything not `name=value` fails startup |
 | `INTERCEPTA_KYT_MODE` | `quick` | `quick` or `deep` Screen Transaction |
 | `INTERCEPTA_KYT_MEDIUM` | `flagged` | `riskLevel: Medium` is `flagged` (manual review) or `clear` |
 | `INTERCEPTA_KYT_DETECTORS` | all five documented codes | any of these detectors flags; blank is the default; an unknown name or a list with no names fails startup |
 | `INTERCEPTA_KYT_NOT_INDEXED_SECS` | `120` | 409 `TRANSACTION_NOT_INDEXED` is retried with backoff 30, 60 s within this window, then `unavailable` |
 
-Retired: `ELLIPTIC_ENABLED` (#2368; Elliptic removed in #2377). A truthy value (`1`/`true`/`yes`)
+Retired: `INTERCEPTA_STELLAR_QUERY` (#2366, removed in #2427: Stellar AML calls the vendor's
+`/v2/extension/stellar/account/{address}/quick-scan|deep-scan` with no network parameter); a
+non-blank value fails startup. `ELLIPTIC_ENABLED` (#2368; Elliptic removed in #2377). A truthy value (`1`/`true`/`yes`)
 on a Stellar chain that sets neither key fails startup instead of silently turning screening off;
 otherwise it is ignored. Every provider call writes a row to
 `screenings` (migration `20261202000001_screenings.sql`: check kind, provider, chain, subject, outcome, score, signals, raw body, error class,
