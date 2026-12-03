@@ -25,6 +25,8 @@ scripts/e2e/up.sh --tag <tag> --reclaim         # first tear down the stack of a
 scripts/e2e/down.sh --tag <tag>                 # remove containers (anvil too), volumes, processes and stacks/<tag>/
 ```
 
+The `stellar-mainnet` profile (`--chains stellar --network mainnet`) runs the same local stack against Stellar mainnet instead of a quickstart: see [Stellar mainnet profile](#stellar-mainnet-profile).
+
 - `E2E_STELLAR_CONTRACTS_REF` (default `e9881ac`) and `E2E_CONTRACTS_REF` (default `3b74e98`, `eq-lab/pipeline-contracts`) pick the contracts refs; `E2E_HEALTH_TIMEOUT_MS` (default 180000) the health timeout.
 - The EVM chain: anvil runs with a mnemonic generated per run (never anvil's default one); its ten accounts are unlocked, and custody is plain EOAs among them. `up.sh` deploys the contracts' `test/mocks/USDCMock` as USDC, then runs `script/Deploy.s.sol`, `script/RoleSetup.s.sol` and `script/Configure.s.sol` (deployment tag `e2e`) with `forge script --unlocked` in a copy of the cached build under `stacks/<tag>/evm-contracts/`. The pinned scripts hard-code anvil's default-mnemonic accounts and mainnet USDC for chain `31337` (`script/base/ChainValues.sol`); the cache build rewrites each of those addresses to `vm.envAddress("E2E_EVM_<name>")` and stops if the ref's names differ from the expected set (`EVM_ROLES` in `scripts/e2e/stack.ts`: account 0 the admin, whitelist manager and relayer signer, 1 treasury, 2 custodian, 3 verifier and API voucher signer, 4 capital wallet, 5 loan registry manager, 6 mint caller, 7 minter ops, 8 collateral trustee, 9 collateral valuer). forge runs with only `PATH`, `HOME` and those variables. The indexer reads chain `31337` from block 0 with `CHAIN_31337_EVM_INDEXER_LOG_CONFIRMATIONS_DELAY=0`, the price poller from the last deploy block; the apps get `VITE_EVM_CHAIN_ID=31337`, `VITE_EVM_RPC_URL` and the deployed addresses.
 - `up.sh` also generates `lp-browser`, the key of the LP app's [E2E test wallet](../packages/frontend/src/wallet/README.md#e2e-test-wallet): funded by friendbot, a USDC trustline and 1000 USDC from the mock issuer (the app opens the PLUSD trustline itself). Its secret is `E2E_WALLET_SECRET` in `.env.e2e-frontend` only, next to the flag `VITE_E2E_WALLET=1`; `scripts/e2e/assert-prod-wallet.ts` (CI) proves a production build carries neither the module nor the secret. The Operations Console gets the same module with the stack's `trustee` key as its `E2E_WALLET_SECRET` (`.env.e2e-trustee`): the operator `run.ts` puts in `auth_users` signs in by wallet signature. With the EVM chain, `up.sh` likewise generates the EVM test wallet's key (`E2E_EVM_WALLET_KEY`, 100 ETH and 1000 USDC by `anvil_setBalance` / `anvil_dealERC20`), written to `.env.e2e-frontend` only.
@@ -54,7 +56,7 @@ The developer `.env` never reaches the stack. `api` and `worker` start with only
 
 ### Guard
 
-`scripts/e2e/lib/guard.ts` refuses an env unless every URL is `localhost` / `127.0.0.1` (the database on `54329/pipeline_e2e`), nothing points at `stage.eqlab.net`, the only chains are `99000001` (with the standalone passphrase) and `31337` (so mainnet ids and Hoodi `560048` are refused in `CHAINS`, `DEFAULT_CHAIN_ID`, `CHAIN_<id>_*` and `VITE_EVM_CHAIN_ID`), and every key comes from the tag's generated env. `up.sh` runs it on the generated env before starting anything.
+`scripts/e2e/lib/guard.ts` refuses an env unless every URL is `localhost` / `127.0.0.1` (the database on `54329/pipeline_e2e`), nothing points at `stage.eqlab.net`, the only chains are `99000001` (with the standalone passphrase) and `31337` (so mainnet ids and Hoodi `560048` are refused in `CHAINS`, `DEFAULT_CHAIN_ID`, `CHAIN_<id>_*` and `VITE_EVM_CHAIN_ID`), and every key comes from the tag's generated env. `up.sh` runs it on the generated env before starting anything. The [stellar-mainnet profile](#stellar-mainnet-profile) runs it with the Stellar chain `99000002`, the mainnet passphrase and exactly the hosts of the configured RPC, Horizon and Intercepta URLs; the database, MinIO and the fakes stay on `localhost`. The hook below always guards as local, so it refuses `99000002` and mainnet URLs on a command line.
 
 `scripts/e2e/guard-hook.ts` is a Claude Code PreToolUse hook running the same guard on `scripts/e2e/*` commands (inline variables and URL arguments); it exits `2` on a violation. It is wired in `.claude/settings.json` by:
 
@@ -276,6 +278,50 @@ The same as on Stellar: play it once per stack, after the EVM LP journey, whose 
 | `stellar.risk.default`, `evm.risk.default` | status Default on chain, in the loan book and in the loan detail; the defaulted attention count up by one; `at_risk_wl_and_default_senior` against the outstanding |
 | `stellar.risk.no-yield`, `evm.risk.no-yield` | vault assets, minted yield and cumulative yield unchanged after Default; no active loan in the weighted rate |
 | `stellar.risk.close`, `evm.risk.close` | after `write_down` and `close_defaulted`: Closed with reason Default on chain, Closed in the API, the defaulted count back |
+
+## Stellar mainnet profile
+
+Intercepta covers Stellar mainnet only (no testnet), so the Stellar AML and KYT path against the real vendor runs on mainnet: the owner deploys the contracts there, and this profile runs the local stack against them (the manual run is #2421). It never deploys, never starts quickstart, and its journey moves only the configured amounts.
+
+```bash
+E2E_MAINNET_CONFIRM=yes E2E_MAINNET_ENV_FILE=~/mainnet.env scripts/e2e/up.sh --tag <tag> --chains stellar --network mainnet --dry-run  # readiness only
+E2E_MAINNET_CONFIRM=yes E2E_MAINNET_ENV_FILE=~/mainnet.env scripts/e2e/up.sh --tag <tag> --chains stellar --network mainnet
+E2E_MAINNET_CONFIRM=yes E2E_MAINNET_ENV_FILE=~/mainnet.env npx tsx scripts/e2e/run.ts --tag <tag> --chains stellar --journeys mainnet
+npx tsx scripts/e2e/check.ts --tag <tag>
+scripts/e2e/down.sh --tag <tag>
+```
+
+- **Safety.** `up.sh` and the journey refuse to start unless `E2E_MAINNET_CONFIRM=yes` is in the process environment (the env file cannot set it). `--network mainnet` takes `--chains stellar` only; `--dry-run` belongs to it. The withdrawal may not exceed the deposit. `run.ts` plays only `network: "mainnet"` journeys on a stack whose `state.json` says `"network": "mainnet"`, and never them on a local stack (no `network`), so the local journeys (friendbot, mock issuer) cannot touch mainnet and the mainnet journey cannot run locally. Contract calls are not retried: a transaction that does not settle fails the step with its hash.
+- **Secrets.** Every value comes from the process environment, else from the dotenv file `E2E_MAINNET_ENV_FILE` (keep the file outside the repository, mode `600`; the guard hook refuses mainnet URLs inline on a command line, so put them in the file). A missing or malformed variable fails at once, every one named, no value echoed. The signer seeds and `INTERCEPTA_API_KEY` reach `api` and `worker` by their environment only: `env.json` leaves them out, and the apps get no test-wallet secret (the e2e wallet runs on the standalone network only; in the browser use a real wallet). `run.json` and the checks record only the LP's public key and amounts.
+- **What runs.** Postgres and MinIO in compose, the fakes (Sumsub, MetalpriceAPI, IPFS; not Intercepta), `api`, `worker` and both apps on the usual ports, all pointed at chain `99000002` with the passphrase `Public Global Stellar Network ; September 2015`, the given RPC and Horizon, the given contract ids, `CHAIN_99000002_AML_PROVIDER=intercepta`, `CHAIN_99000002_KYT_PROVIDER=intercepta` and the real Intercepta (AML on `stellar/account/{address}/quick-scan|deep-scan`, KYT `chainId=stellar`). The indexer starts at the latest mainnet ledger when the stack comes up, so the API knows only what happens from then on.
+- **Readiness** (every `up.sh --network mainnet`, alone with `--dry-run`), no transaction: the config; Soroban RPC `getHealth` and `getNetwork` on the mainnet passphrase; Horizon's root on the same passphrase; every contract id's instance on the network (`getLedgerEntries`); the LP account holds at least the deposit in the configured USDC, has a PLUSD trustline of `E2E_MAINNET_PLUSD_ISSUER` and 1 XLM above its reserve for fees; one Intercepta Quick Scan of the LP answers `200`. Each probe prints ✅ or ❌; any ❌ exits `2`.
+- **Costs.** Each readiness (so each `up.sh`) makes one billed Intercepta Quick Scan; the journey's screening adds the relayer's AML scans of the LP (Quick, Deep when the score asks for it) and one Screen Transaction per deposit, more when the vendor has not indexed the transaction yet (`409`, retried on later ticks). On chain: the deposit and withdrawal amounts (USDC out, USDC back at the queue rate) and the fees of four Soroban transactions from the LP; the relayer's `set_authorized` is paid by the relayer key.
+
+| Variable | What |
+|----------|------|
+| `E2E_MAINNET_CONFIRM` | `yes`, in the process environment only |
+| `E2E_MAINNET_ENV_FILE` | optional dotenv file with the variables below |
+| `E2E_MAINNET_RPC_URL`, `E2E_MAINNET_HORIZON_URL` | https Soroban RPC and Horizon of mainnet |
+| `E2E_MAINNET_USDC_ID`, `E2E_MAINNET_PLUSD_ID` | the USDC and PLUSD SACs (`C…`) |
+| `E2E_MAINNET_ACCESS_MANAGER_ID`, `E2E_MAINNET_DEPOSIT_MANAGER_ID`, `E2E_MAINNET_WITHDRAWAL_QUEUE_ID`, `E2E_MAINNET_STAKED_PLUSD_ID`, `E2E_MAINNET_POCKET_ID`, `E2E_MAINNET_LOAN_REGISTRY_ID`, `E2E_MAINNET_SECURITY_REGISTRY_ID`, `E2E_MAINNET_DEAL_TOKEN_FACTORY_ID`, `E2E_MAINNET_MINTER_ID` | the deployed contracts (`C…`) |
+| `E2E_MAINNET_PLUSD_ISSUER`, `E2E_MAINNET_DEPOSIT_CUSTODIAN`, `E2E_MAINNET_WITHDRAWAL_CUSTODIAN`, `E2E_MAINNET_CAPITAL_WALLET` | accounts (`G…`): the PLUSD issuer, the custodians and the capital wallet |
+| `E2E_MAINNET_VERIFIER_SECRET` | the voucher signer (`S…`): its `G…` must be the deposit manager's and queue's `verifier` |
+| `E2E_MAINNET_RELAYER_SECRET` | the relayer's signer (`S…`), holding the whitelist admin role on the access manager |
+| `E2E_MAINNET_LP_SECRET` | the funded LP's key (`S…`); its address is derived |
+| `INTERCEPTA_API_KEY` | the vendor key; `INTERCEPTA_BASE_URL` optional (default `https://api.web3antivirus.io/api/public`) |
+| `E2E_MAINNET_DEPOSIT_USDC`, `E2E_MAINNET_WITHDRAWAL_PLUSD` | amounts in whole units, up to 7 decimals; default `1` each; the deposit at least the deposit manager's `min_deposit`, the withdrawal at most the deposit |
+
+### Stellar mainnet journey
+
+`scripts/e2e/journeys/stellar-mainnet.ts` (`--journeys mainnet`): the LP calls `request_deposit` of `E2E_MAINNET_DEPOSIT_USDC`; Sumsub through the stub (`GREEN`); the relayer screens the LP on Intercepta (AML, by address) and the deposit (KYT, by transaction hash) and authorizes the LP on PLUSD (`set_authorized(true)`); the journey waits up to 15 minutes for that and for the voucher (the vendor may need a while to index a fresh transaction), claims the deposit, then `request_withdrawal` of `E2E_MAINNET_WITHDRAWAL_PLUSD`, its voucher and the claim. The withdrawal claim needs the queue funded by the withdrawal custodian (USDC and its allowance to the queue); otherwise it fails with `TooEarly` and the run stops there. An LP authorized by an earlier run stays authorized (`authorizedBefore` is recorded): use a fresh LP to see the `set_authorized(true)` transition.
+
+| Check | What it compares |
+|-------|------------------|
+| `stellar.mainnet.screenings` | the LP's AML rows and its deposit's KYT rows on `99000002`: at least one each, every one `Intercepta`, a `clear` one with the raw vendor body kept (`raw_response`), no `flagged`; profile and deposit `kyt_status = 1` |
+| `stellar.mainnet.clean-deposit` | USDC moved by the deposit amount, the LP authorized on PLUSD, the voucher's amount and user, PLUSD minted equals the deposit, the request claimed on chain |
+| `stellar.mainnet.withdrawal` | PLUSD burned by the withdrawal amount, USDC paid at the queue rate, the request claimed on chain |
+
+Unit tests (`yarn test:e2e-scripts`, `scripts/e2e/mainnet.test.ts`) cover the profile without mainnet: the confirm, the config listing, the mainnet guard, `env.json` without secrets, readiness against a local fake RPC, Horizon and Intercepta, and the network-matched journey selection.
 
 ## Result contract
 
