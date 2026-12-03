@@ -1,29 +1,14 @@
 // Characterization of relayer KYT steps 2a/2b (#2257), pinned before the provider refactor.
 // spec: docs/design-docs/multi-chain-kyc-sharding.md
 use mockito::{Matcher, Server};
-use pipeline_worker::relayer::{crystal_check, kyt_check};
+use pipeline_worker::relayer::kyt_check;
 use serde_json::json;
-use shared::crystal::client::CrystalClient;
-use shared::crystal::config::CrystalSettings;
 use shared::elliptic::client::EllipticClient;
 use shared::elliptic::config::EllipticSettings;
 use shared::kyc_repo::{UnverifiedTransfer, KYT_CLEAR, KYT_FAILED};
 
-const EVM_SENDER: &str = "0xAbC0000000000000000000000000000000000001";
 const STELLAR_SENDER: &str = "GA3D5KRYM6CB7OWQ6TWYRR3Z4T7GNZLKERYNZGGA5SOAOPIFY6YQHES5";
 const TX: &str = "0xfeed";
-const META: &str = r#""meta":{"error_code":0,"error_message":""}"#;
-
-fn crystal(url: String) -> CrystalClient {
-    CrystalClient::new(CrystalSettings {
-        api_key: "k".into(),
-        base_url: url,
-        blockchain: Some("eth".into()),
-        token_id: "0".into(),
-        risk_score_threshold: 0.7,
-        hard_fail_signals: vec!["sanctions".into()],
-    })
-}
 
 fn elliptic(url: String) -> EllipticClient {
     EllipticClient::new(EllipticSettings {
@@ -46,113 +31,6 @@ fn transfer(event: &str, sender: Option<&str>) -> UnverifiedTransfer {
         tx_hash: TX.into(),
         chain_id: 1,
     }
-}
-
-#[tokio::test]
-async fn crystal_deposit_screens_the_transaction_and_scores_tx_signals_onto_tx_fields() {
-    let mut server = Server::new_async().await;
-    let m = server
-        .mock("POST", "/risk-check")
-        .match_header("X-Auth-Apikey", "k")
-        .match_body(Matcher::Json(json!({
-            "type": "deposit", "address": EVM_SENDER, "tx": TX, "blockchain": "eth", "token_id": "0"
-        })))
-        .with_body(format!(
-            r#"{{"data":{{"counterparty":{{"riskscore":0.2,"signals":{{"sent":{{"sanctions":1.0}}}}}},"signals":{{"sanctions":0.0}}}},{META}}}"#
-        ))
-        .create_async()
-        .await;
-    let r = crystal_check::kyt_transfer(
-        &crystal(server.url()),
-        &transfer("DepositRequested", Some(EVM_SENDER)),
-        None,
-    )
-    .await
-    .unwrap();
-    m.assert_async().await;
-    assert_eq!(r.kyt_status, KYT_CLEAR);
-    assert_eq!(r.tx_risk, Some(0.2));
-    assert_eq!(r.tx_signals, Some(json!({"sanctions": 0.0})));
-    assert_eq!((r.sender_risk, r.sender_signals), (None, None));
-}
-
-#[tokio::test]
-async fn crystal_deposit_fails_on_a_hard_fail_tx_signal() {
-    let mut server = Server::new_async().await;
-    server
-        .mock("POST", "/risk-check")
-        .with_body(format!(
-            r#"{{"data":{{"counterparty":{{"riskscore":0.1}},"signals":{{"sanctions":0.01}}}},{META}}}"#
-        ))
-        .create_async()
-        .await;
-    let r = crystal_check::kyt_transfer(
-        &crystal(server.url()),
-        &transfer("DepositRequested", Some(EVM_SENDER)),
-        None,
-    )
-    .await
-    .unwrap();
-    assert_eq!(r.kyt_status, KYT_FAILED);
-}
-
-#[tokio::test]
-async fn crystal_no_data_is_clear_with_zero_risk_and_null_signals() {
-    let mut server = Server::new_async().await;
-    server
-        .mock("POST", "/risk-check")
-        .with_body(format!("{{{META}}}"))
-        .create_async()
-        .await;
-    let r = crystal_check::kyt_transfer(
-        &crystal(server.url()),
-        &transfer("DepositRequested", Some(EVM_SENDER)),
-        None,
-    )
-    .await
-    .unwrap();
-    assert_eq!(r.kyt_status, KYT_CLEAR);
-    assert_eq!(r.tx_risk, Some(0.0));
-    assert_eq!(r.tx_signals, Some(serde_json::Value::Null));
-}
-
-#[tokio::test]
-async fn crystal_provider_errors_return_err_so_nothing_is_written() {
-    let mut server = Server::new_async().await;
-    let c = crystal(server.url());
-    let t = transfer("DepositRequested", Some(EVM_SENDER));
-    let http_500 = server
-        .mock("POST", "/risk-check")
-        .with_status(500)
-        .create_async()
-        .await;
-    assert!(crystal_check::kyt_transfer(&c, &t, None).await.is_err());
-    http_500.remove_async().await;
-    server
-        .mock("POST", "/risk-check")
-        .with_body(r#"{"meta":{"error_code":42,"error_message":"quota"}}"#)
-        .create_async()
-        .await;
-    assert!(crystal_check::kyt_transfer(&c, &t, None).await.is_err());
-}
-
-#[tokio::test]
-async fn crystal_transfer_without_sender_errors_before_calling_the_provider() {
-    let mut server = Server::new_async().await;
-    let m = server
-        .mock("POST", Matcher::Any)
-        .expect(0)
-        .create_async()
-        .await;
-    let err = crystal_check::kyt_transfer(
-        &crystal(server.url()),
-        &transfer("DepositRequested", None),
-        None,
-    )
-    .await
-    .unwrap_err();
-    assert!(err.to_string().contains("has no sender address"), "{err}");
-    m.assert_async().await;
 }
 
 #[tokio::test]
@@ -245,4 +123,23 @@ async fn elliptic_incomplete_analysis_is_unavailable_so_nothing_is_written() {
     )
     .await
     .is_err());
+}
+
+#[tokio::test]
+async fn elliptic_transfer_without_sender_errors_before_calling_the_provider() {
+    let mut server = Server::new_async().await;
+    let m = server
+        .mock("POST", Matcher::Any)
+        .expect(0)
+        .create_async()
+        .await;
+    let err = kyt_check::kyt_transfer(
+        &elliptic(server.url()),
+        &transfer("DepositRequested", None),
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert!(err.to_string().contains("has no sender address"), "{err}");
+    m.assert_async().await;
 }

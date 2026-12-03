@@ -438,12 +438,6 @@ describe("fakes", () => {
     assert.equal(route("POST", "/sumsub/resources/accessTokens/sdk", home).status, 200);
   });
 
-  it("answers Crystal risk checks with a clean verdict", () => {
-    const r = route("POST", "/crystal/risk-check", home);
-    assert.equal(r.status, 200);
-    assert.deepEqual(JSON.parse(String(r.body)), { data: null, meta: { error_code: 0 } });
-  });
-
   it("replays the recorded Intercepta responses by address and fails the synthetic ones", () => {
     const scan = (a: string, s = "toxic-score") => intercepta("GET", `/intercepta/v2/extension/account/${a}/${s}`, "k")!;
     const score = (a: string, s?: string) => JSON.parse(String(scan(a, s).body)).toxicScore;

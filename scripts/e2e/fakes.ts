@@ -1,4 +1,4 @@
-// Local stand-ins for Sumsub, Crystal, Elliptic KYT, Intercepta AML and KYT, MetalpriceAPI and the IPFS gateway, plus the signed Sumsub webhook helper; see docs/e2e.md "Fakes".
+// Local stand-ins for Sumsub, Elliptic KYT, Intercepta AML and KYT, MetalpriceAPI and the IPFS gateway, plus the signed Sumsub webhook helper; see docs/e2e.md "Fakes".
 
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -94,7 +94,6 @@ export function route(method: string, path: string, ipfsDir: string) {
   if (method === "POST" && path === "/sumsub/resources/applicants") return json({ id: randomUUID(), createdAt: new Date().toISOString() });
   if (method === "GET" && sumsubOne) return json({ id: `applicant-${sumsubOne[1]}`, info: { firstName: "E2E", lastName: "Tester" } });
   if (method === "POST" && path === "/sumsub/resources/accessTokens/sdk") return json({ token: `e2e-token-${randomUUID()}` });
-  if (method === "POST" && path === "/crystal/risk-check") return json({ data: null, meta: { error_code: 0 } });
   if (method === "POST" && path === "/elliptic/v2/analyses/synchronous")
     return { status: 200, body: readFileSync(join(FIXTURES, "elliptic_transaction_clean.json"), "utf8"), type: "application/json" };
   if (path.startsWith("/metalprice/")) return json({ success: true, base: "USD", rates: { XAU: 0.0004, XAG: 0.03, USDXAU: 2500, USDXAG: 30 } });

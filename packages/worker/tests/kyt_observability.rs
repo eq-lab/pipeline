@@ -2,11 +2,11 @@
 // spec: docs/RELIABILITY.md#kyt-screening-alerts
 use mockito::Server;
 use pipeline_worker::relayer::kyt_check::{backlog_age_secs, error_class, kyt_transfer};
-use shared::crystal::client::CrystalClient;
-use shared::crystal::config::CrystalSettings;
+use shared::elliptic::client::EllipticClient;
+use shared::elliptic::config::EllipticSettings;
 use shared::kyc_repo::UnverifiedTransfer;
 
-async fn deposit(c: &CrystalClient) -> anyhow::Result<shared::kyc_repo::KytTransferResult> {
+async fn deposit(c: &EllipticClient) -> anyhow::Result<shared::kyc_repo::KytTransferResult> {
     let t = UnverifiedTransfer {
         id: 7,
         event_name: "DepositRequested".into(),
@@ -19,14 +19,14 @@ async fn deposit(c: &CrystalClient) -> anyhow::Result<shared::kyc_repo::KytTrans
     kyt_transfer(c, &t, None).await
 }
 
-fn crystal(url: String) -> CrystalClient {
-    CrystalClient::new(CrystalSettings {
+fn elliptic(url: String) -> EllipticClient {
+    EllipticClient::new(EllipticSettings {
         api_key: "k".into(),
+        api_secret: "cw==".into(),
         base_url: url,
-        blockchain: Some("eth".into()),
-        token_id: "0".into(),
-        risk_score_threshold: 0.7,
-        hard_fail_signals: vec![],
+        asset: "holistic".into(),
+        blockchain: "holistic".into(),
+        risk_threshold: 0.5,
     })
 }
 
@@ -40,9 +40,9 @@ fn backlog_age_is_zero_when_empty_and_never_negative() {
 #[tokio::test]
 async fn provider_errors_are_classified() {
     let mut server = Server::new_async().await;
-    let c = crystal(server.url());
+    let c = elliptic(server.url());
     let status = server
-        .mock("POST", "/risk-check")
+        .mock("POST", "/v2/analyses/synchronous")
         .with_status(401)
         .create_async()
         .await;
@@ -50,13 +50,13 @@ async fn provider_errors_are_classified() {
     assert_eq!(error_class(&e), "provider");
     status.remove_async().await;
     server
-        .mock("POST", "/risk-check")
+        .mock("POST", "/v2/analyses/synchronous")
         .with_body("not json")
         .create_async()
         .await;
     let e = deposit(&c).await.unwrap_err();
     assert_eq!(error_class(&e), "decode");
-    let e = deposit(&crystal("http://127.0.0.1:1".into()))
+    let e = deposit(&elliptic("http://127.0.0.1:1".into()))
         .await
         .unwrap_err();
     assert_eq!(error_class(&e), "connect");
