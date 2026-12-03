@@ -342,14 +342,16 @@ async fn not_indexed_survives_a_tick_longer_than_the_backoff() {
         InterceptaClient::new(InterceptaSettings {
             base_url: server.url(),
             min_interval: Duration::ZERO,
-            kyt_not_indexed_backoff: Duration::from_millis(30),
-            kyt_not_indexed_window: Duration::from_millis(120),
+            // The defaults (backoff 30 s, horizon 120 s, tick 60 s) scaled by 1/300: the second
+            // call must land before the 400 ms horizon, 200 ms of slack.
+            kyt_not_indexed_backoff: Duration::from_millis(100),
+            kyt_not_indexed_window: Duration::from_millis(400),
             ..settings(&[])
         }),
         1,
         ChainKind::Evm,
     );
-    let tick = Duration::from_millis(60);
+    let tick = Duration::from_millis(200);
     not_indexed_due(k.deposit_verdict(EVM_TX, "s").await);
     tokio::time::sleep(tick).await;
     not_indexed_due(k.deposit_verdict(EVM_TX, "s").await);
@@ -549,6 +551,11 @@ fn kyt_config_defaults_and_startup_failures() {
     assert!(d.kyt_medium_flagged);
     assert_eq!(d.kyt_detectors.len(), 5);
     assert_eq!(d.kyt_not_indexed_window, Duration::from_secs(120));
+    assert_eq!(d.kyt_not_indexed_backoff, Duration::from_secs(30));
+    assert_eq!(
+        settings(&[("INTERCEPTA_KYT_NOT_INDEXED_BACKOFF_SECS", "5")]).kyt_not_indexed_backoff,
+        Duration::from_secs(5)
+    );
     assert_eq!(
         settings(&[("INTERCEPTA_KYT_MODE", "Deep")]).kyt_mode,
         "deep"
@@ -565,6 +572,7 @@ fn kyt_config_defaults_and_startup_failures() {
         ("INTERCEPTA_KYT_DETECTORS", "PHISHING"),
         ("INTERCEPTA_KYT_DETECTORS", " , "),
         ("INTERCEPTA_KYT_NOT_INDEXED_SECS", "-1"),
+        ("INTERCEPTA_KYT_NOT_INDEXED_BACKOFF_SECS", "-1"),
     ] {
         let parsed = InterceptaSettings::parse(|key| match key {
             "INTERCEPTA_API_KEY" => Some(KEY.to_owned()),
