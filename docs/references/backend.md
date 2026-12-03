@@ -822,6 +822,11 @@ the API) on an unknown name, on `elliptic` as AML (it screens transactions only,
 provider for a chain kind it does not screen (`elliptic` on EVM), when one check is `off` and the other is not, and
 on `off` for an EVM chain (the EVM gates have no off variant).
 
+A Stellar chain that screens sets both keys to `intercepta` (#2375); no Elliptic call is made
+then. Stellar KYT always sends `chainId=stellar` (mainnet, ~60 days of history by hash), so a
+testnet chain switched before the vendor confirms testnet support is expected to get 404
+(`unavailable`) for every deposit, and so no deposit voucher.
+
 Intercepta settings (AML #2364, KYT #2373; [design](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#intercepta-aml-adapter)),
 read by the worker when a chain sets `CHAIN_<id>_AML_PROVIDER` (the EVM default) or
 `CHAIN_<id>_KYT_PROVIDER` to `intercepta`; an invalid value fails that chain's relayer at startup:
