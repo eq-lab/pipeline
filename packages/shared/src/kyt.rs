@@ -1,4 +1,4 @@
-// AML (address) and KYT (transaction) provider seams; Intercepta (EVM and Stellar) AML and KYT, Elliptic (Stellar) KYT only.
+// AML (address) and KYT (transaction) provider seams; Intercepta (EVM and Stellar) AML and KYT.
 // spec: docs/superpowers/specs/2026-12-02-aml-kyt-providers-design.md
 use async_trait::async_trait;
 use serde_json::Value;

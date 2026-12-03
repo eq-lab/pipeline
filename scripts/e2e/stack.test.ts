@@ -496,11 +496,6 @@ describe("fakes", () => {
     assert.equal((await kyt(STELLAR_INTERCEPTA.clear, new URLSearchParams({ chainId: "31337" })))?.status, 400);
     assert.equal((await kyt(STELLAR_INTERCEPTA.clear, undefined, "not json"))?.status, 400);
   });
-
-  it("answers Elliptic transaction screening with a clean result and nothing else", () => {
-    assert.equal(JSON.parse(String(route("POST", "/elliptic/v2/analyses/synchronous", home).body)).process_status, "complete");
-    assert.equal(route("POST", "/elliptic/v2/wallet/synchronous", home).status, 404);
-  });
 });
 
 // #1981: with the real CLI, a stack's keys stay out of the developer's ~/.config/stellar, where `keys generate --overwrite` would replace same-named identities.
