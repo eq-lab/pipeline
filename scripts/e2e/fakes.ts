@@ -105,9 +105,9 @@ export function intercepta(method: string, path: string, apiKey: string | undefi
   if (!apiKey) return fixture("nokey-403", 403);
   const address = stellar ? m[1] : m[1].toLowerCase();
   if (stellar ? !/^([GC][A-Z2-7]{55}|M[A-Z2-7]{68})$/.test(address) || query.size > 0 : !/^0x[0-9a-f]{40}$/.test(address) || query.size > 0)
-    return fixture(stellar ? "synthetic-stellar-400" : "invalid-quick", 400);
+    return fixture(stellar ? "stellar-guide-400" : "invalid-quick", 400);
   if (address === INTERCEPTA.serverError) return { status: 502, body: "Bad Gateway", type: "text/plain" };
-  if (address === STELLAR_INTERCEPTA.serverError) return fixture("synthetic-stellar-503", 503);
+  if (address === STELLAR_INTERCEPTA.serverError) return fixture("stellar-guide-503", 503);
   if (address === INTERCEPTA.timeout || address === STELLAR_INTERCEPTA.timeout) return { ...fixture("fresh-quick"), delayMs: 10_000 };
   const firstCall = address === INTERCEPTA.rateLimitedOnce && !limitedOnce.has(address);
   if (firstCall) limitedOnce.add(address);
