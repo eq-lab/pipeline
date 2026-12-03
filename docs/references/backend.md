@@ -842,7 +842,7 @@ read by the worker when a chain sets `CHAIN_<id>_AML_PROVIDER` (the EVM default)
 | `INTERCEPTA_KYT_MODE` | `quick` | `quick` or `deep` Screen Transaction |
 | `INTERCEPTA_KYT_MEDIUM` | `flagged` | `riskLevel: Medium` is `flagged` (manual review) or `clear` |
 | `INTERCEPTA_KYT_DETECTORS` | all five documented codes | any of these detectors flags; blank is the default; an unknown name or a list with no names fails startup |
-| `INTERCEPTA_KYT_NOT_INDEXED_SECS` | `120` | 409 `TRANSACTION_NOT_INDEXED` is retried with backoff 30, 60 s within this window, then `unavailable` |
+| `INTERCEPTA_KYT_NOT_INDEXED_SECS` | `120` | 409 `TRANSACTION_NOT_INDEXED` is retried with backoff 30, 60 s within this window, then `unavailable`; the relayer does not wait: it retries on its next tick once the backoff is due, logging `not_indexed` at info meanwhile |
 
 Retired: `INTERCEPTA_STELLAR_QUERY` (#2366, removed in #2427: Stellar AML calls the vendor's
 `/v2/extension/stellar/account/{address}/quick-scan|deep-scan` with no network parameter); a

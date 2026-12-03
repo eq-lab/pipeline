@@ -14,7 +14,9 @@ use stellar_strkey::{ed25519, Strkey};
 use tokio::time::Instant;
 
 use crate::chains::ChainKind;
-use crate::kyt::{AmlProvider, KytProvider, Permanent, Screening, ScreeningProvider, Verdict};
+use crate::kyt::{
+    AmlProvider, KytProvider, NotIndexedYet, Permanent, Screening, ScreeningProvider, Verdict,
+};
 
 // shortcut: only the trait names seen in the 2026-12 trial responses; extend when the vendor publishes its list.
 pub const KNOWN_TRAITS: &[&str] = &[
@@ -291,11 +293,20 @@ impl Cached {
 
 type Slot = Arc<tokio::sync::Mutex<Option<Cached>>>;
 
+// shortcut: an entry leaves only on the hash's next answer, so a deposit the relayer stops retrying
+// mid-window stays until restart; prune by age if deposits can leave the unverified queue unscreened.
+struct NotIndexed {
+    first: Instant,
+    due: Instant,
+    backoff: Duration,
+}
+
 struct Inner {
     http: reqwest::Client,
     settings: InterceptaSettings,
     next_call: Mutex<Instant>,
     cache: Mutex<HashMap<String, Slot>>,
+    not_indexed: Mutex<HashMap<String, NotIndexed>>,
 }
 
 #[derive(Clone)]
@@ -327,6 +338,7 @@ impl InterceptaClient {
                 settings,
                 next_call: Mutex::new(Instant::now()),
                 cache: Mutex::default(),
+                not_indexed: Mutex::default(),
             }),
             ChainKind::Evm,
         )
@@ -426,23 +438,45 @@ impl InterceptaClient {
                 .json(&payload)
         };
         let path = "kyt/transaction";
-        let started = Instant::now();
-        let mut backoff = s.kyt_not_indexed_backoff;
-        loop {
-            let (status, body) = self.call(path, request).await?;
-            if status == StatusCode::CONFLICT
-                && started.elapsed() + backoff <= s.kyt_not_indexed_window
-            {
-                tokio::time::sleep(backoff).await;
-                backoff *= 2;
-                continue;
-            }
-            if is_permanent_kyt_error(status, &body) {
-                return Err(anyhow!(Permanent)
-                    .context(format!("Intercepta {path} returned {status}: {body}")));
-            }
-            return s.map_kyt(success(path, status, body)?);
+        let key = format!("{chain}:{hash}");
+        let pending = |due: Instant| NotIndexedYet(due.saturating_duration_since(Instant::now()));
+        if let Some(r) = self
+            .not_indexed()
+            .get(&key)
+            .filter(|r| r.due > Instant::now())
+        {
+            return Err(pending(r.due).into());
         }
+        let (status, body) = self.call(path, request).await?;
+        let mut not_indexed = self.not_indexed();
+        if status == StatusCode::CONFLICT {
+            let now = Instant::now();
+            let r = not_indexed.entry(key.clone()).or_insert(NotIndexed {
+                first: now,
+                due: now,
+                backoff: s.kyt_not_indexed_backoff,
+            });
+            if r.first.elapsed() + r.backoff <= s.kyt_not_indexed_window {
+                r.due = now + r.backoff;
+                r.backoff *= 2;
+                return Err(pending(r.due).into());
+            }
+        }
+        not_indexed.remove(&key);
+        drop(not_indexed);
+        if is_permanent_kyt_error(status, &body) {
+            return Err(
+                anyhow!(Permanent).context(format!("Intercepta {path} returned {status}: {body}"))
+            );
+        }
+        s.map_kyt(success(path, status, body)?)
+    }
+
+    fn not_indexed(&self) -> std::sync::MutexGuard<'_, HashMap<String, NotIndexed>> {
+        self.0
+            .not_indexed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     async fn call(

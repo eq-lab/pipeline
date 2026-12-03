@@ -13,7 +13,7 @@ Shortcuts, structural gaps, and deferred cleanup. Log here, don't fix inline.
 - **Suggested fix:** approach when we address it
 ```
 
-**Next free number: TD-205.**
+**Next free number: TD-206.**
 
 The whole file is one `TD-<N>` sequence: a new entry takes the next free number and bumps this
 line, whichever section it lands in.
@@ -21,6 +21,14 @@ line, whichever section it lands in.
 ---
 
 ## Known Gaps
+
+### TD-205: Intercepta KYT not-indexed retry state is in memory and pruned only by an answer
+
+- **Date:** 2026-12-03
+- **Location:** `shared::intercepta::InterceptaClient` (`not_indexed` map) — Issue #2407.
+- **Gap:** the per-hash 409 retry state (first 409, next try due) lives in the worker process, and an entry leaves only when that hash gets its next answer (a result, another error, or a 409 after the window).
+- **Impact:** a restart starts the window again for every pending deposit; a deposit that leaves the unverified queue mid-window without being screened again keeps a small entry until restart.
+- **Suggested fix:** prune entries older than the window plus a few relayer ticks when one is inserted, if deposits can leave the queue unscreened.
 
 ### TD-204: Intercepta KYT on Stellar always asks for mainnet
 
