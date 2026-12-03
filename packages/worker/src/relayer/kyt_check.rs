@@ -4,7 +4,9 @@ use chrono::Utc;
 use shared::kyc_repo::{
     KycRepo, KytTransferResult, ScreeningRecord, UnverifiedTransfer, KYT_FAILED,
 };
-use shared::kyt::{AmlProvider, KytProvider, NotIndexedYet, Permanent, ScreeningProvider, Verdict};
+use shared::kyt::{
+    AmlProvider, KytProvider, NotIndexedYet, Permanent, RateLimited, ScreeningProvider, Verdict,
+};
 
 const BATCH_SIZE: i64 = 100;
 
@@ -43,6 +45,9 @@ pub fn error_class(e: &anyhow::Error) -> &'static str {
     }
     if e.downcast_ref::<NotIndexedYet>().is_some() {
         return "not_indexed";
+    }
+    if e.downcast_ref::<RateLimited>().is_some() {
+        return "rate_limited";
     }
     match e.downcast_ref::<reqwest::Error>() {
         Some(r) if r.is_timeout() => "timeout",
@@ -222,6 +227,17 @@ async fn screen_addresses<A: AmlProvider + ?Sized>(aml: &A, kyc_repo: &KycRepo, 
         let (risk, signals_json, is_risky) =
             match recorded(Some(kyc_repo), "aml", name, chain_id, wallet, verdict).await {
                 Ok(v) => v,
+                Err(e) if e.is::<RateLimited>() => {
+                    tracing::info!(
+                        provider = name,
+                        chain_id,
+                        kind = "profile",
+                        wallet,
+                        error = format!("{e:#}"),
+                        "rate limited by the kyt provider, will retry next tick"
+                    );
+                    continue;
+                }
                 Err(e) => {
                     tracing::error!(
                         provider = name,
@@ -291,6 +307,17 @@ async fn record_transfer<P: ScreeningProvider + ?Sized>(
                 tx_hash = transfer.tx_hash,
                 error = format!("{e:#}"),
                 "deposit not indexed by the kyt provider yet, will retry next tick"
+            );
+            return;
+        }
+        if class == "rate_limited" {
+            tracing::info!(
+                provider = provider.name(),
+                chain_id = transfer.chain_id,
+                log_id = transfer.id,
+                tx_hash = transfer.tx_hash,
+                error = format!("{e:#}"),
+                "rate limited by the kyt provider, will retry next tick"
             );
             return;
         }

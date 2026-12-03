@@ -21,4 +21,8 @@ fn errors_are_classified() {
     assert_eq!(error_class(&db), "db");
     let pending = shared::kyt::NotIndexedYet(std::time::Duration::from_secs(30));
     assert_eq!(error_class(&pending.into()), "not_indexed");
+    // The 429 keeps the vendor's text as context, as the Intercepta client returns it (#2444).
+    let limited = anyhow::Error::from(shared::kyt::RateLimited(std::time::Duration::from_secs(15)))
+        .context("Intercepta quick-scan returned 429 Too Many Requests");
+    assert_eq!(error_class(&limited), "rate_limited");
 }

@@ -15,7 +15,8 @@ use tokio::time::Instant;
 
 use crate::chains::ChainKind;
 use crate::kyt::{
-    AmlProvider, KytProvider, NotIndexedYet, Permanent, Screening, ScreeningProvider, Verdict,
+    AmlProvider, KytProvider, NotIndexedYet, Permanent, RateLimited, Screening, ScreeningProvider,
+    Verdict,
 };
 
 // shortcut: only the trait names seen in the 2026-12 trial responses; extend when the vendor publishes its list.
@@ -301,10 +302,20 @@ struct NotIndexed {
     backoff: Duration,
 }
 
+// A request's 429 count; it resets on its next other answer, on the final 429, or when the request has
+// not come back within `RATE_LIMIT_FORGET` after its due time.
+struct RateLimit {
+    count: u32,
+    due: Instant,
+}
+
+const RATE_LIMIT_FORGET: Duration = Duration::from_secs(600);
+
 struct Inner {
     http: reqwest::Client,
     settings: InterceptaSettings,
     next_call: Mutex<Instant>,
+    rate_limited: Mutex<HashMap<String, RateLimit>>,
     cache: Mutex<HashMap<String, Slot>>,
     not_indexed: Mutex<HashMap<String, NotIndexed>>,
 }
@@ -337,6 +348,7 @@ impl InterceptaClient {
                 http: crate::http_client::http_client_with(settings.timeout),
                 settings,
                 next_call: Mutex::new(Instant::now()),
+                rate_limited: Mutex::default(),
                 cache: Mutex::default(),
                 not_indexed: Mutex::default(),
             }),
@@ -416,7 +428,7 @@ impl InterceptaClient {
             (ChainKind::Stellar, true) => ("stellar/", "deep-scan"),
         };
         let url = format!("{}/v2/extension/{network}account/{addr}/{path}", s.base_url);
-        let (status, body) = self.call(path, || self.0.http.get(&url)).await?;
+        let (status, body) = self.call(&url, path, || self.0.http.get(&url)).await?;
         let (flagged, screening) = s.map(deep, success(path, status, body)?)?;
         Ok(Cached {
             at: Instant::now(),
@@ -447,7 +459,7 @@ impl InterceptaClient {
         {
             return Err(pending(r.due).into());
         }
-        let (status, body) = self.call(path, request).await?;
+        let (status, body) = self.call(&key, path, request).await?;
         let mut not_indexed = self.not_indexed();
         if status == StatusCode::CONFLICT {
             let now = Instant::now();
@@ -479,60 +491,79 @@ impl InterceptaClient {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    // A 429 never sleeps (#2444): the request key is parked until Retry-After (else `backoff_429`·2ⁿ) and
+    // the call answers a `RateLimited` `Unavailable` at once; the relayer's next tick after that retries it.
+    // Other requests go on. The 429 after `retries_429` parked ones is a plain `Unavailable`, as before.
     async fn call(
         &self,
+        key: &str,
         path: &str,
         request: impl Fn() -> RequestBuilder,
     ) -> Result<(StatusCode, String)> {
         let s = &self.0.settings;
-        let mut retries = 0;
-        loop {
-            self.wait_turn().await;
-            let resp = request()
-                .header("X-API-KEY", &s.api_key)
-                .send()
-                .await
-                .with_context(|| format!("Intercepta {path} request failed"))?;
-            let status = resp.status();
-            let body = resp
-                .text()
-                .await
-                .context("failed to read Intercepta response")?;
-            if status == StatusCode::TOO_MANY_REQUESTS && retries < s.retries_429 {
-                // The key is rate-limited for every caller: push the shared queue, not just this task.
-                let until = Instant::now() + s.backoff_429 * 2u32.pow(retries);
-                let mut next = self
-                    .0
-                    .next_call
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                *next = (*next).max(until);
-                drop(next);
-                retries += 1;
-                continue;
-            }
+        let now = Instant::now();
+        if let Some(r) = self.rate_limited().get(key).filter(|r| r.due > now) {
+            return Err(RateLimited(r.due - now).into());
+        }
+        self.wait_turn().await;
+        let resp = request()
+            .header("X-API-KEY", &s.api_key)
+            .send()
+            .await
+            .with_context(|| format!("Intercepta {path} request failed"))?;
+        let status = resp.status();
+        let retry_after = resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok()?.parse().ok())
+            .map(Duration::from_secs);
+        let body = resp
+            .text()
+            .await
+            .context("failed to read Intercepta response")?;
+        let mut limited = self.rate_limited();
+        if status != StatusCode::TOO_MANY_REQUESTS {
+            limited.remove(key);
             return Ok((status, body));
         }
+        let now = Instant::now();
+        limited.retain(|_, r| r.due + RATE_LIMIT_FORGET > now);
+        let count = limited.get(key).map_or(0, |r| r.count) + 1;
+        if count > s.retries_429 {
+            limited.remove(key);
+            bail!("Intercepta {path} returned {status} {count} times in a row: {body}");
+        }
+        let wait = retry_after.unwrap_or(s.backoff_429 * 2u32.pow(count - 1));
+        limited.insert(
+            key.to_owned(),
+            RateLimit {
+                count,
+                due: now + wait,
+            },
+        );
+        Err(anyhow!(RateLimited(wait))
+            .context(format!("Intercepta {path} returned {status}: {body}")))
     }
 
-    // Re-checks after every sleep: a 429 from another caller may have pushed the next start out meanwhile.
+    fn rate_limited(&self) -> std::sync::MutexGuard<'_, HashMap<String, RateLimit>> {
+        self.0
+            .rate_limited
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     async fn wait_turn(&self) {
-        loop {
-            let at = {
-                let mut next = self
-                    .0
-                    .next_call
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                let now = Instant::now();
-                if *next <= now {
-                    *next = now + self.0.settings.min_interval;
-                    return;
-                }
-                *next
-            };
-            tokio::time::sleep_until(at).await;
-        }
+        let at = {
+            let mut next = self
+                .0
+                .next_call
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let at = (*next).max(Instant::now());
+            *next = at + self.0.settings.min_interval;
+            at
+        };
+        tokio::time::sleep_until(at).await;
     }
 }
 
