@@ -227,3 +227,35 @@ async fn phase_check_kyt_writes_screenings_and_marks_the_sender_of_a_failed_tran
     expected.sort();
     assert_eq!(records, expected);
 }
+
+#[tokio::test]
+async fn a_permanent_unavailable_is_recorded_after_a_transient_one_but_repeats_collapse() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let repo = KycRepo::new(pool.clone());
+    let chain = 2436_000 + i64::from(rand::random::<u16>());
+    let subject = unique("a1");
+    for class in ["provider", "provider", "permanent", "permanent"] {
+        let record = shared::kyc_repo::ScreeningRecord {
+            check_kind: "kyt",
+            provider: "fake",
+            chain_id: chain,
+            subject: &subject,
+            error_class: Some(class),
+        };
+        repo.record_screening(&record, &Verdict::Unavailable(anyhow::anyhow!("x")))
+            .await
+            .unwrap();
+    }
+    let classes: Vec<String> = sqlx::query_scalar(
+        "SELECT error_class FROM screenings WHERE chain_id = $1 ORDER BY id",
+    )
+    .bind(chain)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(classes, ["provider", "permanent"]);
+}
