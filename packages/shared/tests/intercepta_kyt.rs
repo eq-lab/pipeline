@@ -327,6 +327,7 @@ async fn not_indexed_returns_at_once_and_is_retried_when_due_within_the_window_t
     m.assert_async().await;
 }
 
+// #2443: the vendor answers 409 for about 3 minutes, then 200, at the default 60 s tick.
 #[tokio::test]
 async fn not_indexed_survives_a_tick_longer_than_the_backoff() {
     let mut server = mockito::Server::new_async().await;
@@ -352,9 +353,17 @@ async fn not_indexed_survives_a_tick_longer_than_the_backoff() {
         ChainKind::Evm,
     );
     let tick = Duration::from_millis(200);
+    // t = 0 and 60 s: before the horizon, deferred.
     not_indexed_due(k.deposit_verdict(EVM_TX, "s").await);
     tokio::time::sleep(tick).await;
     not_indexed_due(k.deposit_verdict(EVM_TX, "s").await);
+    // t = 120 s: the horizon is exhausted, a plain Unavailable.
+    tokio::time::sleep(tick).await;
+    match k.deposit_verdict(EVM_TX, "s").await {
+        Verdict::Unavailable(e) => assert!(e.downcast_ref::<NotIndexedYet>().is_none(), "{e:#}"),
+        other => panic!("expected unavailable at the horizon, got {other:?}"),
+    }
+    // Indexed after about 3 minutes: a later tick screens it.
     conflict.remove_async().await;
     serve(
         &mut server,
