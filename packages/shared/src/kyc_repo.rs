@@ -320,8 +320,10 @@ impl KytTransferResult {
 }
 
 pub const UNSCREENED_PROFILES_SQL: &str = "SELECT wallet_address FROM lp_profiles
-             WHERE chain_id = $1 AND kyt_screened_at IS NULL
-             ORDER BY created_at
+             WHERE chain_id = $1
+               AND (kyt_screened_at IS NULL
+                    OR (kyt_status <> 2 AND kyt_screened_at < NOW() - make_interval(secs => $3::bigint::float8)))
+             ORDER BY kyt_screened_at NULLS FIRST, created_at
              LIMIT $2";
 
 pub const KYT_ADDRESS_SCREENING_SQL: &str = "UPDATE lp_profiles
@@ -837,10 +839,12 @@ impl KycRepo {
         &self,
         chain_id: i64,
         batch_size: i64,
+        rescreen_secs: i64,
     ) -> anyhow::Result<Vec<WhitelistCandidate>> {
         let rows = sqlx::query_as::<_, WhitelistCandidate>(UNSCREENED_PROFILES_SQL)
             .bind(chain_id)
             .bind(batch_size)
+            .bind(rescreen_secs)
             .fetch_all(&self.pool)
             .await?;
         Ok(rows)

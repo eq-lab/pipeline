@@ -135,6 +135,7 @@ pub(crate) async fn run_stellar_relayer_inner(
                 &kyc_repo,
                 chain_id,
                 settings.kyt_backlog_warn_secs,
+                settings.kyt_rescreen_secs,
             )
             .await;
         }

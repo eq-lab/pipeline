@@ -19,8 +19,9 @@ pub async fn phase_check_kyt<A: AmlProvider + ?Sized, K: KytProvider + ?Sized>(
     kyc_repo: &KycRepo,
     chain_id: i64,
     backlog_warn_secs: i64,
+    rescreen_secs: i64,
 ) {
-    let fresh = screen_addresses(aml, kyc_repo, chain_id).await;
+    let fresh = screen_addresses(aml, kyc_repo, chain_id, rescreen_secs).await;
     let transfers = fetch_transfers(kyt.name(), kyc_repo, chain_id).await;
     let (deposits, others): (Vec<_>, Vec<_>) = transfers.iter().partition(|t| is_deposit(t));
     for t in others {
@@ -246,11 +247,12 @@ async fn screen_addresses<A: AmlProvider + ?Sized>(
     aml: &A,
     kyc_repo: &KycRepo,
     chain_id: i64,
+    rescreen_secs: i64,
 ) -> Fresh {
     let mut fresh = Fresh::new();
     let name = aml.name();
     let profiles = match kyc_repo
-        .fetch_unscreened_profiles(chain_id, BATCH_SIZE)
+        .fetch_unscreened_profiles(chain_id, BATCH_SIZE, rescreen_secs)
         .await
     {
         Ok(p) => p,
