@@ -18,7 +18,7 @@
 - **GitHub repo:** eq-lab/pipeline
 - **Backend language:** Rust (packages/api + packages/worker)
 - **Frontend:** TypeScript/React (packages/frontend, main.ts scaffold)
-- **Monorepo:** pnpm workspaces (frontend) + Cargo workspace (api, worker)
+- **Monorepo:** Yarn workspaces (frontend) + Cargo workspace (api, worker)
 - **Lint command:** TBD — see TD-1 in tech-debt-tracker.md
 - **Doc lint:** `npx tsx scripts/lint-docs.ts`
 
