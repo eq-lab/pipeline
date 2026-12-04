@@ -93,13 +93,13 @@ The `stellar-xdr` crate (v25) is used to reproduce the `to_xdr` output without p
 
 EVM wallets are lowercased (existing behaviour). Stellar Strkey `G…` addresses are passed verbatim — the CRC-16 checksum embedded in the Strkey makes the address case-sensitive and the indexer stores them uppercase. The `kyc_repo` lookup uses case-sensitive SQL (`params->>'user' = $3`) for Stellar chains via `get_deposit_request_case_sensitive` / `get_withdrawal_request_case_sensitive`.
 
-### Crystal KYT for Stellar
+### KYT for Stellar
 
-Crystal does not provide KYT for Stellar addresses in the current integration; Stellar KYT is Elliptic, gated by `elliptic_enabled`. A dedicated Issue can wire Crystal Stellar support when Crystal adds Stellar coverage.
+When the chain's `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` turn screening on, a Stellar chain runs AML and KYT on Intercepta, `CHAIN_<id>_AML_PROVIDER=intercepta` (#2366) and `CHAIN_<id>_KYT_PROVIDER=intercepta` (#2375) (default off, [provider registry](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#provider-registry)).
 
 ### `/v1/requests` status per chain kind
 
-The feed gates each row on its own chain kind, matching the voucher endpoints: EVM rows are always gated (Crystal KYT is always on, #2322), Stellar rows follow `elliptic_enabled`. Rows from a `chain_id` absent from `CHAINS` are treated as EVM (the `parse_chain_type` default). Mapping for unclaimed Deposit/Withdraw rows (claimed and Stake/Unstake rows are always `Completed`):
+The feed gates each row on its own chain kind, matching the voucher endpoints: EVM rows are always gated (EVM screening is always on, #2322), Stellar rows follow their chain's screening config (`ScreeningConfig::gate`). Rows from a `chain_id` absent from `CHAINS` are treated as EVM (the `parse_chain_type` default). Mapping for unclaimed Deposit/Withdraw rows (claimed and Stake/Unstake rows are always `Completed`):
 
 | Gate for the row's kind | `kyt_status` | `on_chain_allowed` | Status |
 |---|---|---|---|
@@ -128,16 +128,16 @@ There is no operation struct or salt: an immediate caller executes directly. See
 
 ### Linked settlement addresses (Issue #1889)
 
-A wire-only lender never emits `DepositRequested`, so Phase 0 alone never creates its `lp_profiles` row and the address is never PLUSD-authorised; `record_wire_in` then traps. Phase 0b (`populate_profiles_from_linked_settlement_addresses_stellar`) seeds an `lp_profiles` row, on every Stellar relayer chain, for the `lps.stellar_address` of every LP with `kyb_status = 'Passed'` whose `address_linked_at` is non-null, the same "linked" condition under which the Trustee mints to the address (legacy addresses with `stellar_signer_address IS NULL` included). The existing Elliptic address screen then screens the row like any other.
+A wire-only lender never emits `DepositRequested`, so Phase 0 alone never creates its `lp_profiles` row and the address is never PLUSD-authorised; `record_wire_in` then traps. Phase 0b (`populate_profiles_from_linked_settlement_addresses_stellar`) seeds an `lp_profiles` row, on every Stellar relayer chain, for the `lps.stellar_address` of every LP with `kyb_status = 'Passed'` whose `address_linked_at` is non-null, the same "linked" condition under which the Trustee mints to the address (legacy addresses with `stellar_signer_address IS NULL` included). The chain's AML address screen (Intercepta since #2366) then screens the row like any other.
 
 The candidate rule (`stellar_allow_candidates_sql`) admits a profile through either branch:
 
-- **Deposit branch (unchanged).** The wallet has an indexed `DepositRequested` and the three Sumsub statuses at 2 (always required since #2322); with Elliptic enabled the deposit log needs `kyt_status = 1`.
+- **Deposit branch (unchanged).** The wallet has an indexed `DepositRequested` and the three Sumsub statuses at 2 (always required since #2322); with Stellar screening on the deposit log needs `kyt_status = 1`.
 - **Linked branch.** The wallet is the `stellar_address` of a KYB `Passed` LP with `address_linked_at` non-null (the Stellar link timestamp; the EVM link has its own `evm_address_linked_at`). KYB `Passed` replaces the wallet Sumsub checks (product decision 2026-11-12), so Sumsub does not apply to this branch.
 
 Because the API's Stellar voucher gate reads only `lp_profiles.on_chain_allowed`, a linked address authorised through this branch also passes the deposit and withdrawal voucher check without wallet Sumsub; see [lp-onboarding.md](../product-specs/lp-onboarding.md) and open decision [#1890](https://github.com/eq-lab/pipeline/issues/1890).
 
-When Elliptic is enabled, `p.kyt_status = 1` applies to both branches. The whitelister accepts `G…` accounts and `C…` contracts as holders (`holder_scval`); the SAC creates the balance entry for a `C…` on `set_authorized`. Whether Elliptic screens a contract address is unverified; if it errors the profile never reaches `kyt_status = 1`, so it is never authorised while Elliptic is on (fails closed).
+When Stellar screening is on, `p.kyt_status = 1` applies to both branches. The whitelister accepts `G…` accounts and `C…` contracts as holders (`holder_scval`); the SAC creates the balance entry for a `C…` on `set_authorized`. Intercepta, the Stellar AML provider, answers a `C…` contract as `Unavailable` with no call made (#2366), so such a profile never reaches `kyt_status = 1` and is never authorised while screening is on (fails closed).
 
 ### Idempotency
 
@@ -156,8 +156,8 @@ Phase 3 calls the SAC's `authorized(holder) -> bool` view via `simulateTransacti
 
 ### KYC and KYT switches
 
-KYC (Sumsub) and EVM KYT (Crystal) are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED` or `CRYSTAL_ENABLED`, and tests and dev use stubs instead of switching the checks off. Sumsub identity is wallet-scoped, so EVM-side reviews propagate to Stellar `lp_profiles` rows via the existing webhook handler. Crystal never runs on Stellar chains. Stellar KYT (Elliptic) keeps `ELLIPTIC_ENABLED` (default off) until #2261 is fixed, because switching it on starts on-chain revocations of KYT-failed Stellar profiles.
+KYC (Sumsub) and EVM screening (Intercepta) are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED`, and tests and dev use stubs instead of switching the checks off. Sumsub identity is wallet-scoped, so EVM-side reviews propagate to Stellar `lp_profiles` rows via the existing webhook handler. EVM screening cannot be set `off`. Stellar AML and KYT stay switchable per chain through `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` (default `off`, #2363) until #2261 is fixed, because switching it on starts on-chain revocations of KYT-failed Stellar profiles. A chain that switches it on uses Intercepta for both (#2366, #2375); Stellar KYT always asks Intercepta for `chainId=stellar` (mainnet), so a testnet chain is not switched until the vendor confirms testnet support (TD-204, #2421).
 
 ## KYT no-downgrade rule
 
-`lp_profiles.kyt_status = 2` (failed) is sticky. The address screen (`set_kyt_address_screening`, Crystal and Elliptic) writes risk, signals, `kyt_screened_at` and `kyt_status` in one `UPDATE` (`kyt_status = CASE WHEN risky OR kyt_status = 2 THEN 2 ELSE 1 END`), so a clean address verdict never overwrites a failure recorded by event screening and a profile is never left screened without a status. Only the failed-setting path (`set_profile_kyt_failed`) and a manual DB reset can change a failed profile. No automated or API reset path exists. The pure rule is `shared::kyc_repo::next_kyt_status`. Per-request `contract_logs.kyt_status` is written once, only for rows where it is NULL (`fetch_unverified_transfers_for_chain`), so a re-screen cannot overwrite it.
+`lp_profiles.kyt_status = 2` (failed) is sticky. The address screen (`set_kyt_address_screening`) writes risk, signals, `kyt_screened_at` and `kyt_status` in one `UPDATE` (`kyt_status = CASE WHEN risky OR kyt_status = 2 THEN 2 ELSE 1 END`), so a clean address verdict never overwrites a failure recorded by event screening and a profile is never left screened without a status. Only the failed-setting path (`set_profile_kyt_failed`) and a manual DB reset can change a failed profile. No automated or API reset path exists. The pure rule is `shared::kyc_repo::next_kyt_status`. Per-request `contract_logs.kyt_status` is written once, only for rows where it is NULL (`fetch_unverified_transfers_for_chain`), so a re-screen cannot overwrite it.

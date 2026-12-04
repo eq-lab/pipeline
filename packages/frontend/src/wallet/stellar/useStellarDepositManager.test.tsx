@@ -24,6 +24,7 @@ import {
   clearInflightDeposit,
 } from "./useStellarDepositManager";
 import * as mockModule from "./mock";
+import { toUserError } from "@/utils/userError";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -172,7 +173,11 @@ vi.mock("@stellar/stellar-sdk", async () => {
       Server: MockRpcServer,
       Api: {
         isSimulationError: vi.fn(() => false),
-        GetTransactionStatus: { SUCCESS: "SUCCESS", FAILED: "FAILED" },
+        GetTransactionStatus: {
+          SUCCESS: "SUCCESS",
+          FAILED: "FAILED",
+          NOT_FOUND: "NOT_FOUND",
+        },
       },
     },
     Horizon: {
@@ -508,6 +513,45 @@ describe("useStellarClaim", () => {
       sig64,
       deadline,
       expect.anything(),
+    );
+  });
+
+  // #2470: a claim that expires without being included must not surface as
+  // "request could not be found / already processed".
+  it("claim tx expires without inclusion → not-accepted error, not 'not found'", async () => {
+    const { TransactionBuilder } = await import("@stellar/stellar-sdk");
+    vi.mocked(TransactionBuilder.fromXDR).mockReturnValueOnce({
+      toXDR: () => "signed-xdr",
+      hash: "txhash",
+      timeBounds: { minTime: "0", maxTime: "1" },
+    } as never);
+    mockBuildClaimRequest.mockResolvedValue("assembled-xdr");
+    mockGetAccount.mockResolvedValue({ id: "GADDR", sequence: "100" });
+    mockSignTransaction.mockResolvedValue({ signedTxXdr: "signed-xdr" });
+    mockSendTransaction.mockResolvedValue({
+      hash: "claim-hash",
+      status: "PENDING",
+    });
+    // Once: the expired tx makes pollUntilFinal throw after the first poll, and
+    // a lingering NOT_FOUND would spin later tests' unexpired txs forever.
+    mockPollTransaction.mockResolvedValueOnce({ status: "NOT_FOUND" });
+
+    const { result } = renderHook(() => useStellarClaim(), {
+      wrapper: makeWrapper(),
+    });
+
+    act(() => {
+      result.current.write(42n, sig64, deadline);
+    });
+
+    await waitFor(() => expect(result.current.isPending).toBe(false), {
+      timeout: 2000,
+    });
+
+    expect(result.current.isSuccess).toBe(false);
+    expect(result.current.error?.message).toMatch(/was not included/);
+    expect(toUserError(result.current.error).message).toBe(
+      "The network did not accept the transaction. Please try again.",
     );
   });
 });

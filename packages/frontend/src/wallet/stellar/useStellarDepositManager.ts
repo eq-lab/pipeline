@@ -56,6 +56,7 @@ import {
   networkPassphrase,
   horizonUrl,
 } from "./chain";
+import { INCLUSION_FEE_STROOPS } from "./inclusionFee";
 import { useStellarDepositManagerAddresses } from "./useStellarDepositManagerAddresses";
 import { useStellarSacToken } from "./useStellarSacToken";
 import { pollTrustlineUntilPresent } from "./pollTrustline";
@@ -479,7 +480,11 @@ export function useStellarClaim(): StellarClaimResult {
           }
 
           // 5. Poll until terminal status.
-          const finalResult = await server.pollTransaction(sendResult.hash);
+          const finalResult = await pollUntilFinal(
+            server,
+            sendResult.hash,
+            signedTx as Transaction,
+          );
 
           if (finalResult.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
             throw new Error(
@@ -647,7 +652,7 @@ export function useChangeTrust(): UseChangeTrustResult {
         // 2. Build the changeTrust transaction.
         const asset = new Asset(plusdAsset.code, plusdAsset.issuer);
         const tx = new TransactionBuilder(account, {
-          fee: "100",
+          fee: INCLUSION_FEE_STROOPS,
           networkPassphrase: networkPassphrase as string,
         })
           .addOperation(Operation.changeTrust({ asset }))

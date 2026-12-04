@@ -94,9 +94,8 @@ pub struct AppState {
     pub security_record_nft_addresses: HashMap<i64, String>,
     pub plusd_addresses: HashMap<i64, String>,
     pub security_marks: shared::security_marks::MarkSettings,
-    /// Stellar KYT (Elliptic) toggle — gates the Stellar voucher KYT check.
-    /// Mirrors the worker's `ELLIPTIC_ENABLED`; defaults to false.
-    pub elliptic_enabled: bool,
+    /// Per-chain AML/KYT config, read like the worker's; decides the voucher and feed KYT gates.
+    pub screening: shared::screening::ScreeningConfig,
     /// Allow-list of addresses authorized to authenticate (signature-based login).
     pub auth_user_repo: AuthUserRepo,
     /// Originator-submitted loan applications awaiting trustee review.

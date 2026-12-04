@@ -16,6 +16,8 @@ import React from "react";
 import {
   useStellarNetworkFeeEstimate,
   formatFeeXlm,
+  feeSimulationAmount,
+  REPRESENTATIVE_AMOUNT,
 } from "./useStellarNetworkFeeEstimate";
 import { installSameTabMockBridge } from "../evm/mock";
 
@@ -144,6 +146,22 @@ describe("formatFeeXlm", () => {
   });
 });
 
+// ── Tests: feeSimulationAmount (#2470) ────────────────────────────────────────
+
+describe("feeSimulationAmount", () => {
+  it("caps the simulated amount at a balance below 1000 tokens", () => {
+    expect(feeSimulationAmount(20_000_000n)).toBe(20_000_000n);
+  });
+
+  it("keeps 1000 tokens when the balance is larger, zero or unknown", () => {
+    expect(feeSimulationAmount(REPRESENTATIVE_AMOUNT * 5n)).toBe(
+      REPRESENTATIVE_AMOUNT,
+    );
+    expect(feeSimulationAmount(0n)).toBe(REPRESENTATIVE_AMOUNT);
+    expect(feeSimulationAmount(undefined)).toBe(REPRESENTATIVE_AMOUNT);
+  });
+});
+
 // ── Tests: mock-key fast path ─────────────────────────────────────────────────
 
 describe("useStellarNetworkFeeEstimate — mock key path", () => {
@@ -252,6 +270,28 @@ describe("useStellarNetworkFeeEstimate — real query path (no mock key)", () =>
     });
     expect(result.current.error).toBeNull();
     expect(result.current.isLoading).toBe(false);
+  });
+
+  // #2470: an LP holding less than 1000 USDC must still see a fee — the
+  // simulation runs at the balance, not at an amount the transfer rejects.
+  it("deposit: simulates at the input balance when it is below 1000 tokens", async () => {
+    mockGetAccount.mockResolvedValue({ id: "G...", sequence: "1" });
+    mockBuildRequestDeposit.mockResolvedValue("fake-assembled-xdr");
+    mockFromXDR.mockReturnValue({ fee: "62000" });
+
+    const { result } = renderHook(
+      () => useStellarNetworkFeeEstimate("deposit", 20_000_000n),
+      { wrapper: makeWrapper() },
+    );
+
+    await waitFor(() => {
+      expect(result.current.feeXlm).toBe("~0.0062 XLM");
+    });
+    expect(mockBuildRequestDeposit).toHaveBeenCalledWith(
+      mockStellarWalletState.address,
+      20_000_000n,
+      expect.anything(),
+    );
   });
 
   it("withdraw: surfaces query error (not undefined-rejection) when simulation fails", async () => {

@@ -18,7 +18,6 @@ use crate::routes::common::{stellar_minter, ChainScope, LenientChainFilter};
 use crate::routes::loan_book::loan_key;
 use crate::AppState;
 use shared::chains::ChainKind;
-use shared::kyc_repo::kyt_gate_for_kind;
 use shared::pocket_repo::{PocketClaimRow, PocketRepo};
 
 pub fn router() -> Router<Arc<AppState>> {
@@ -347,7 +346,7 @@ async fn get_requests(
             .find(|c| c.chain_id == id)
             .map(|c| c.kind)
     };
-    let kyt_gate = |kind: ChainKind| kyt_gate_for_kind(kind, state.elliptic_enabled);
+    let kyt_gate = |id: i64, kind: ChainKind| state.screening.gate(id, kind);
 
     let claims_wanted = includes_pocket_claims(query.status.as_deref());
     let wire_in_wallet = wallet.to_uppercase();

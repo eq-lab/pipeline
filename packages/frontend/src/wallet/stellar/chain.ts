@@ -99,12 +99,8 @@ export const plusdIssuerId: string = ENV.STELLAR_PLUSD_ISSUER_ID;
 export const usdcId: string = ENV.STELLAR_USDC_ID;
 
 /**
- * G-address of the account holding Pipeline's USDC in custody.
- * Read via `usdc.balance(usdcCustodyId)` for the "Cash — stablecoins" row on
- * the Balance Sheet panel. This is NOT the total USDC supply — it is only the
- * USDC held in Pipeline's custody account.
- *
- * Futurenet: GDH66JAF6T5MD45GUGR7T7ITDRDX3Z5OMISPQZKK6LHJ3CW3VPC53KIU
+ * G-address of wallet 1 (clean funds, the only backing), read via
+ * `usdc.balance(usdcCustodyId)` for the "Cash — stablecoins" row.
  * Empty string means "unconfigured" — hook short-circuits to `undefined`.
  */
-export const usdcCustodyId: string = ENV.STELLAR_USDC_CUSTODY_ID;
+export const usdcCustodyId: string = ENV.STELLAR_CLEAN_WALLET_ID;

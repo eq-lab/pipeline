@@ -3,6 +3,8 @@ use std::env;
 use alloy::primitives::Address;
 use anyhow::{Context, Result};
 use ed25519_dalek::SigningKey;
+use shared::chains::ChainKind;
+use shared::screening::ChainScreening;
 use stellar_strkey::Contract;
 
 use crate::indexer::config::{
@@ -20,6 +22,7 @@ pub struct EvmRelayerSettings {
     pub minter_address: Option<Address>,
     pub kyt_backlog_warn_secs: i64,
     pub batch_size: usize,
+    pub screening: ChainScreening,
 }
 
 const KYT_BACKLOG_WARN_SECS: &str = "JOB_RELAYER_KYT_BACKLOG_WARN_SECS";
@@ -41,6 +44,7 @@ impl EvmRelayerSettings {
             ))?,
             kyt_backlog_warn_secs: env_parse(KYT_BACKLOG_WARN_SECS, KYT_BACKLOG_WARN_SECS_DEFAULT)?,
             batch_size: env_parse("JOB_RELAYER_EVM_BATCH_SIZE", 50usize)?,
+            screening: ChainScreening::from_env(chain_id, ChainKind::Evm)?,
         })
     }
 
@@ -52,11 +56,11 @@ impl EvmRelayerSettings {
 // ─── Stellar relayer settings ────────────────────────────────────────────────
 
 /// Settings for the Stellar/Soroban relayer — Phase 0 (profile population),
-/// Phase 2 (Elliptic KYT, when enabled), and Phase 3 (whitelist sync via
+/// Phase 2 (AML/KYT screening, when configured), and Phase 3 (whitelist sync via
 /// `access_manager.execute(set_authorized)`) run.
 ///
-/// Sumsub KYC is always required. Elliptic KYT is toggled by `ELLIPTIC_ENABLED`
-/// (default `false`) until #2261 is fixed.
+/// Sumsub KYC is always required. Screening is off by default on Stellar until
+/// #2261 is fixed (`shared::screening`).
 pub struct StellarRelayerSettings {
     pub chain_id: i64,
     pub interval_secs: u64,
@@ -71,8 +75,7 @@ pub struct StellarRelayerSettings {
     /// configured apart.
     pub minter_id: Option<String>,
     pub signing_key: SigningKey,
-    /// KYT via Elliptic. Enabled with ELLIPTIC_ENABLED=true.
-    pub elliptic_enabled: bool,
+    pub screening: ChainScreening,
     pub kyt_backlog_warn_secs: i64,
     /// Maximum addresses processed per Phase 3 cycle.
     pub batch_size: usize,
@@ -149,7 +152,7 @@ impl StellarRelayerSettings {
         };
 
         let interval_secs = env_parse("JOB_RELAYER_INTERVAL_SECS", 60)?;
-        let elliptic_enabled = shared::kyt::elliptic_enabled();
+        let screening = ChainScreening::from_env(chain_id, ChainKind::Stellar)?;
         let batch_size = env_parse("JOB_RELAYER_STELLAR_BATCH_SIZE", 50usize)?;
         let legacy_env_keys = legacy_stellar_relayer_keys(&p, |k| env::var_os(k).is_some());
 
@@ -162,7 +165,7 @@ impl StellarRelayerSettings {
             plusd_sac_id,
             minter_id,
             signing_key,
-            elliptic_enabled,
+            screening,
             kyt_backlog_warn_secs: env_parse(KYT_BACKLOG_WARN_SECS, KYT_BACKLOG_WARN_SECS_DEFAULT)?,
             batch_size,
             legacy_env_keys,
@@ -203,6 +206,13 @@ impl RelayerSettings {
         match self {
             RelayerSettings::Evm(s) => s.chain_id,
             RelayerSettings::Stellar(s) => s.chain_id,
+        }
+    }
+
+    pub fn kind(&self) -> ChainKind {
+        match self {
+            RelayerSettings::Evm(_) => ChainKind::Evm,
+            RelayerSettings::Stellar(_) => ChainKind::Stellar,
         }
     }
 }

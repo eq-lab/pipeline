@@ -8,12 +8,12 @@ fn voucher_allows(gate: bool, kyt: Option<i16>) -> bool {
 
 #[test]
 fn feed_matches_voucher_for_every_flag_kind_and_kyt_combination() {
-    for elliptic in [false, true] {
+    for screening in [false, true] {
         for kind in [ChainKind::Evm, ChainKind::Stellar] {
-            let gate = kyt_gate_for_kind(kind, elliptic);
+            let gate = kyt_gate_for_kind(kind, screening);
             let expected_gate = match kind {
                 ChainKind::Evm => true,
-                ChainKind::Stellar => elliptic,
+                ChainKind::Stellar => screening,
             };
             assert_eq!(gate, expected_gate);
             for kyt in [None, Some(1), Some(2), Some(0)] {
@@ -38,7 +38,7 @@ fn feed_matches_voucher_for_every_flag_kind_and_kyt_combination() {
 }
 
 #[test]
-fn evm_row_is_always_gated_and_stellar_row_follows_elliptic() {
+fn evm_row_is_always_gated_and_stellar_row_follows_screening() {
     let evm = kyt_gate_for_kind(ChainKind::Evm, false);
     assert_eq!(
         feed_status("DepositRequested", false, true, None, evm),

@@ -1,0 +1,10 @@
+{
+  "toxicScore": 100,
+  "traits": [
+    {
+      "risk": 100,
+      "name": "sanction_address_communication",
+      "description": "The address has interacted with sanctioned entities, which may expose users to compliance or regulatory risks."
+    }
+  ]
+}

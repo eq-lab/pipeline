@@ -145,6 +145,19 @@ describe("toUserError — wallet / user rejection (checked first)", () => {
   });
 });
 
+describe("toUserError — transaction not included", () => {
+  it.each([
+    "Transaction abc was not included before it expired.",
+    "[requestDeposit] sendTransaction failed: status=ERROR hash=abc",
+  ])("%s → the network-did-not-accept copy", (raw) => {
+    const result = toUserError(new Error(raw));
+    expect(result.message).toBe(
+      "The network did not accept the transaction. Please try again.",
+    );
+    expect(result.isSpecific).toBe(true);
+  });
+});
+
 describe("toUserError — HTTP / API failure", () => {
   it("Not Found → the not-found copy", () => {
     const result = toUserError(new Error("Not Found"));

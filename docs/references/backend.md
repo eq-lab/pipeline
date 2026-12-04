@@ -401,7 +401,7 @@ dashboard cumulative yield (#1533), which counts interest of non-carved-out loan
 
 #### HTTP client timeouts
 
-`shared::http_client::http_client()` is the one outbound reqwest client: 30 s per request, 5 s to connect. It backs the Stellar RPC client (indexer, price poller, relayer whitelist), the IPFS `MetadataFetcher` clients (worker and API), the Crystal, Elliptic, Sumsub and MetalpriceAPI clients, and, through `worker::evm_http::evm_rpc_client`, every worker alloy HTTP provider (indexer poller, LoanRegistry reader, SecurityRegistry views, EVM price poller, EVM relayer). SendGrid (10 s) and the captcha client (5 s) keep their own. BitGo is the deliberate exception: `POST /txrequests` has no idempotency key, so a timeout after acceptance could trigger a duplicate payout on retry (TD-194).
+`shared::http_client::http_client()` is the one outbound reqwest client: 30 s per request, 5 s to connect. It backs the Stellar RPC client (indexer, price poller, relayer whitelist), the IPFS `MetadataFetcher` clients (worker and API), the Sumsub and MetalpriceAPI clients, and, through `worker::evm_http::evm_rpc_client`, every worker alloy HTTP provider (indexer poller, LoanRegistry reader, SecurityRegistry views, EVM price poller, EVM relayer). SendGrid (10 s) and the captcha client (5 s) keep their own. BitGo is the deliberate exception: `POST /txrequests` has no idempotency key, so a timeout after acceptance could trigger a duplicate payout on retry (TD-194).
 
 A timed-out relayer send is safe to retry: the EVM relayer takes its nonce from `eth_getTransactionCount(pending)` and the Stellar relayer reads a fresh account sequence each attempt, both check the on-chain allow state before submitting, and a rejected resubmit is logged and retried on the next cycle. A hung IPFS gateway costs the mapper's three-retry backoff (about 156 s) instead of blocking the indexer forever.
 
@@ -777,10 +777,11 @@ Yield mint intents in the outbox carry the full `(YieldAttestation, bridgeSig, c
 `packages/worker/src/relayer/evm/` mirrors the Soroban relayer's chain-facing modules, one for
 one (`docs/exec-plans/active/evm-relayer-v5.md`). Each tick:
 
-- **Phases 0–2.** The KYC phases (profiles, Sumsub, Crystal) run unchanged. KYC and Crystal KYT
-  are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED` or `CRYSTAL_ENABLED`, the allow
-  query always requires Sumsub green plus a clear profile and deposit, and the relayer refuses to
-  run without `CRYSTAL_API_KEY`. Dev and e2e point `CRYSTAL_BASE_URL` at a stub.
+- **Phases 0–2.** The KYC phases (profiles, Sumsub, AML/KYT) run unchanged. KYC and EVM
+  screening are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED`, the allow query always requires Sumsub green plus a clear profile
+  and deposit, and the relayer refuses to run without the settings of its configured provider
+  (`INTERCEPTA_API_KEY` for EVM AML and KYT). The e2e
+  stack points `INTERCEPTA_BASE_URL` at a local stand-in.
 - **Phase 3 — whitelist.**
   - Signs `WhitelistRegistry.allow(addr)` until `JOB_RELAYER_EVM_BATCH_SIZE` allows (default 50)
     have succeeded; invalid, already-allowed and failed candidates do not count. The pass also
@@ -802,9 +803,53 @@ Required env:
 - `CHAIN_<id>_RELAYER_REGISTRY_ADDRESS`.
 - An RPC URL: `CHAIN_<id>_RELAYER_ETH_RPC_URL`, falling back to `CHAIN_<id>_EVM_RPC_URL`.
 
-Optional env: `CHAIN_<id>_CRYSTAL_BLOCKCHAIN` — the Crystal blockchain name for that chain's
-transaction checks (e.g. `bsc`). Unset falls back to the global `CRYSTAL_BLOCKCHAIN`. Each EVM
-relayer screens only its own chain's `DepositRequested`/`WithdrawalRequested` rows (#2260).
+Each EVM relayer screens only its own chain's `DepositRequested`/`WithdrawalRequested` rows (#2260).
+
+#### AML/KYT provider config
+
+The worker and the API read the same per-chain keys through `shared::screening` (#2363;
+[design](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#provider-registry)). The
+worker builds its adapters only from them; the API reads them for the voucher and `/v1/requests`
+KYT gates.
+
+| Variable | Values | Default |
+|----------|--------|---------|
+| `CHAIN_<id>_AML_PROVIDER` | `intercepta` (EVM, Stellar) · `off` | EVM `intercepta`; Stellar `off` |
+| `CHAIN_<id>_KYT_PROVIDER` | `intercepta` (EVM, Stellar) · `off` | EVM `intercepta`; Stellar `off` |
+
+Values are trimmed and case-insensitive; blank is unset. Startup fails (in both the worker and
+the API) on an unknown name, when one check is `off` and the other is not, and
+on `off` for an EVM chain (the EVM gates have no off variant).
+
+A Stellar chain that screens sets both keys to `intercepta` (#2375). Stellar KYT always sends `chainId=stellar` (mainnet, ~60 days of history by hash), so a
+testnet chain switched before the vendor confirms testnet support is expected to get 404
+(`unavailable`) for every deposit, and so no deposit voucher.
+
+Intercepta settings (AML #2364, KYT #2373; [design](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#intercepta-aml-adapter)),
+read by the worker when a chain sets `CHAIN_<id>_AML_PROVIDER` (the EVM default) or
+`CHAIN_<id>_KYT_PROVIDER` to `intercepta`; an invalid value fails that chain's relayer at startup:
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `INTERCEPTA_API_KEY` | — (required) | `X-API-KEY` header; never logged |
+| `INTERCEPTA_BASE_URL` | `https://api.web3antivirus.io/api/public` | |
+| `INTERCEPTA_SCORE_THRESHOLD` | `70` | flagged at `toxicScore >=` this |
+| `INTERCEPTA_HARD_FAIL_TRAITS` | `sanction_address,known_scammer,blacklist` | any of these traits flags; blank is the default; an unknown name or a list with no names fails startup |
+| `INTERCEPTA_TIMEOUT_SECS` | `60` | per request |
+| `INTERCEPTA_REQUESTS_PER_MINUTE` | `30` | one queue per worker process, shared by all chains |
+| `INTERCEPTA_CACHE_SECS` | `300` | per-address result cache |
+| `INTERCEPTA_KYT_MEDIUM` | `flagged` | `riskLevel: Medium` is `flagged` (manual review) or `clear` |
+| `INTERCEPTA_KYT_DETECTORS` | all five documented codes | any of these detectors flags; blank is the default; an unknown name or a list with no names fails startup |
+| `INTERCEPTA_KYT_NOT_INDEXED_SECS` | `120` | horizon: a 409 `TRANSACTION_NOT_INDEXED` seen while the first 409 is younger than this is retried, whatever the relayer tick (at the default 60 s tick: t=0, 60, then 120 s gives the verdict); a 409 at or after it is `unavailable`; the relayer does not wait: it retries on its next tick once the backoff is due, logging `not_indexed` at info meanwhile |
+| `INTERCEPTA_KYT_NOT_INDEXED_BACKOFF_SECS` | `30` | first not-indexed backoff step, doubling (30, 60, … s); no vendor call is made before the step is due |
+
+Retired: `INTERCEPTA_STELLAR_QUERY` (#2366, removed in #2427: Stellar AML calls the vendor's
+`/v2/extension/stellar/account/{address}/deep-scan` with no network parameter); a
+non-blank value fails startup. `INTERCEPTA_DEEP_SCAN_SCORE` (#2454: address screening is Deep Scan only, no Quick Scan, no escalation band); a value still set is ignored. `ELLIPTIC_ENABLED` (#2368; Elliptic removed in #2377). A truthy value (`1`/`true`/`yes`)
+on a Stellar chain that sets neither key fails startup instead of silently turning screening off;
+otherwise it is ignored. Every provider call writes a row to
+`screenings` (migration `20261202000001_screenings.sql`: check kind, provider, chain, subject, outcome, score, signals, raw body, error class,
+time).
 
 **No Stellar yield-mint phase.** There is no Stellar yield-mint phase either: `minter.repay` mints
 interest and fees in the same call (`pipeline-stellar-contracts` #33), and the phase was removed
@@ -855,6 +900,72 @@ The statements are shared between the chains, so the EVM indexer's Minter group 
 
 Known gap: `WireInReturned` is not indexed, so a wire returned to the bank keeps
 `is_minted = false` and reads the same as one still awaiting assignment (TD-116).
+
+#### Custody transfers (Fordefi)
+
+`shared::custody::CustodyTransfer` (#2465) is the provider-neutral seam for moving tokens out of an
+MPC vault: `send_transfer(Transfer { chain_id, from_vault, to_address, asset, amount, idempotency_key })`
+returns the provider's transfer id; `get_transfer(id)` returns `Pending`, `Completed { tx_hash }` or
+`Failed { reason }`. Status is polled; there are no webhooks. Errors are `Rejected` (definitive, not
+retried), `Unavailable` (nothing was created; retry later) or `Ambiguous` (the create's outcome is
+unknown; see Idempotency).
+`shared::fordefi::FordefiClient` implements it against the [Fordefi API](https://docs.fordefi.com/developers/program-overview).
+The relayer's deposit routing step (#2466) calls it: each chain with
+`CHAIN_<id>_DEPOSIT_ROUTING_ENABLED=true` gets its own client (on Stellar with that chain's RPC as
+the sequence source) and sends from `CHAIN_<id>_FORDEFI_VAULT_ID`, the temporary vault. Behaviour,
+routing rows and the voucher gate: [deposit-routing.md](../product-specs/deposit-routing.md).
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `CHAIN_<id>_DEPOSIT_ROUTING_ENABLED` | `false` | Route screened deposits out of the temporary vault. Needs the chain's Fordefi vault and AML/KYT screening on, else relayer startup fails. The first enabled start records the cut-over (`deposit_routing_cutovers`); a disabled start deletes it |
+| `CHAIN_<id>_DEPOSIT_ROUTING_ASSET` | — | USDC: the ERC-20 address on EVM, `USDC:<issuer G…>` on Stellar |
+| `CHAIN_<id>_DEPOSIT_ROUTING_CLEAN_WALLET` | — | Wallet 1 (clean, backing) |
+| `CHAIN_<id>_DEPOSIT_ROUTING_FLAGGED_WALLET` | — | Wallet 2 (flagged, not backing); must differ from wallet 1 |
+
+- `from_vault` must be the chain's configured `CHAIN_<id>_FORDEFI_VAULT_ID`; any other vault is
+  `Rejected`.
+- `asset`: EVM is the ERC-20 contract address (`evm_transfer`, `erc20` asset, medium gas
+  priority). Stellar is `CODE:ISSUER`: the client builds an unsigned classic `Payment` envelope
+  itself (source = `CHAIN_<id>_FORDEFI_VAULT_ADDRESS`, sequence = the vault's current sequence + 1
+  from the worker's Stellar RPC through `shared::custody::StellarSequence`, fee 0.001 XLM, valid
+  for 180 s) and sends it as `stellar_raw_transaction` with `push_mode: auto`; Fordefi signs and
+  broadcasts. `amount` is an integer of base units (USDC: 6 decimals on EVM, 7 on Stellar classic).
+- `note`: the caller's `idempotency_key` (e.g. `deposit:<chain>:<request_id>`), for
+  reconciliation in the Fordefi console.
+- Requests: `POST /api/v1/transactions` with `Authorization: Bearer <API User token>`,
+  `x-timestamp` (Unix seconds) and `x-signature` = base64 DER ECDSA-P256/SHA-256 over
+  `<path>|<timestamp>|<body>`; `signer_type: api_signer`, so an API Signer paired with the API
+  User must be running. `GET /api/v1/transactions/{id}` uses only the bearer token.
+- Idempotency: `x-idempotence-id` is `shared::custody::idempotence_id(idempotency_key)`, a
+  deterministic UUID the caller stores with its record before the send. Until a live run confirms
+  that Fordefi answers a repeated id without a second transfer, a create whose outcome is unknown
+  (timeout or dropped connection after sending, 5xx, 409, a 2xx without a readable id) is **not**
+  re-sent: it returns `Ambiguous { idempotence_id }` and logs ERROR
+  `custody transfer outcome unknown, not re-sent` (`provider=Fordefi`). The caller marks the
+  transfer `unknown` and reconciles by the note in the Fordefi console.
+- States: `completed` → `Completed` (with `hash`). `aborted`, `failed`, `cancelled`, `dropped`,
+  `error_signing`, `error_pushing_to_blockchain`, `mined_reverted`, `completed_reverted` and
+  `insufficient_funds` → `Failed`. Every other documented state is `Pending`, including `mined`
+  (not final yet) and `stuck`, which Fordefi can still accelerate or cancel. An unknown state is
+  `Unavailable`.
+- Retries: a refused connection and 429 (honouring `Retry-After`, capped at 60 s) on create, and
+  5xx, 429, transport errors or timeouts (30 s) on status polls, are retried 3 times with 2, 4, 8 s
+  backoff. Then the call is `Unavailable` and logs `custody provider error, retries exhausted`
+  (ERROR, `provider=Fordefi`). Any other 4xx, including a policy block, is `Rejected` at once.
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `FORDEFI_API_USER_TOKEN` | — | API User bearer token; never logged |
+| `FORDEFI_API_SIGNING_KEY` | — | API User signing key as a PKCS#8 P-256 PEM (`\n` escapes allowed). Convert an `EC PRIVATE KEY` with `openssl pkcs8 -topk8 -nocrypt`. Never logged |
+| `FORDEFI_BASE_URL` | `https://api.fordefi.com` | |
+| `CHAIN_<id>_FORDEFI_VAULT_ID` | — | source vault UUID for this chain |
+| `CHAIN_<id>_FORDEFI_VAULT_ADDRESS` | — | that vault's address (`0x…` on EVM, `G…` on Stellar, where it is the payment source) |
+| `CHAIN_<id>_FORDEFI_CHAIN` | — | Fordefi chain id: `evm_…` (e.g. `evm_ethereum_hoodi`) on EVM chains, `stellar_mainnet` / `stellar_testnet` on Stellar |
+
+If none of these is set, custody is off. If some are set, relayer startup fails. Custody needs the
+token, the key and at least one chain with all three per-chain keys set. Ops prerequisites belong to the
+Fordefi workspace: the policy lets the API User's vaults send only to the routing wallets'
+address-book entries, and the vaults hold gas (ETH, XLM).
 
 ### Data Pipeline
 

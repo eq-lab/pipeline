@@ -142,6 +142,26 @@ fn chain_not_configured_response(chain_id: i64) -> axum::response::Response {
         .into_response()
 }
 
+fn pending_response(msg: &str, reason: &str) -> axum::response::Response {
+    (
+        StatusCode::TOO_EARLY,
+        Json(serde_json::json!({ "error": msg, "reason": reason })),
+    )
+        .into_response()
+}
+
+/// Refused (`flagged`, 403, permanent) vs still screening (`kyt_pending`, 425).
+pub fn kyt_gate_response(kyt_status: Option<i16>) -> axum::response::Response {
+    if kyt_status == Some(shared::kyc_repo::KYT_FAILED) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({"error": "KYT screening not passed", "reason": "flagged"})),
+        )
+            .into_response();
+    }
+    pending_response("KYT screening pending", "kyt_pending")
+}
+
 fn internal_error_response(msg: &str) -> axum::response::Response {
     (
         StatusCode::INTERNAL_SERVER_ERROR,
@@ -164,7 +184,8 @@ fn internal_error_response(msg: &str) -> axum::response::Response {
         (status = 200, description = "Voucher with signature", body = VoucherResponse),
         (status = 400, description = "Missing, malformed, or unknown chain_id; voucher signing not configured for the chain; or invalid wallet"),
         (status = 404, description = "Deposit request not found"),
-        (status = 403, description = "KYT screening not passed or profile not allowed"),
+        (status = 403, description = "KYT screening refused (reason: flagged)"),
+        (status = 425, description = "Pending (reason: kyt_pending | not_allowed_on_chain)"),
         (status = 409, description = "Already claimed"),
     ),
     tag = "Vouchers"
@@ -203,7 +224,8 @@ async fn deposit_voucher(
         (status = 200, description = "Voucher with signature", body = VoucherResponse),
         (status = 400, description = "Missing, malformed, or unknown chain_id; voucher signing not configured for the chain; or invalid wallet"),
         (status = 404, description = "Withdrawal request not found"),
-        (status = 403, description = "KYT screening not passed"),
+        (status = 403, description = "KYT screening refused (reason: flagged)"),
+        (status = 425, description = "Pending (reason: kyt_pending | not_allowed_on_chain)"),
         (status = 409, description = "Already claimed"),
     ),
     tag = "Vouchers"
@@ -267,21 +289,13 @@ async fn deposit_voucher_evm(
     };
 
     if kyt_blocks_voucher(true, req.kyt_status) {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(serde_json::json!({"error": "KYT screening not passed"})),
-        )
-            .into_response();
+        return kyt_gate_response(req.kyt_status);
     }
 
     match state.kyc_repo.is_on_chain_allowed(chain_id, wallet).await {
         Ok(true) => {}
         Ok(false) => {
-            return (
-                StatusCode::FORBIDDEN,
-                Json(serde_json::json!({"error": "profile not yet allowed on-chain"})),
-            )
-                .into_response();
+            return pending_response("profile not yet allowed on-chain", "not_allowed_on_chain");
         }
         Err(e) => {
             tracing::error!(error = %e, "failed to check on_chain_allowed");
@@ -381,11 +395,7 @@ async fn withdrawal_voucher_evm(
     };
 
     if kyt_blocks_voucher(true, req.kyt_status) {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(serde_json::json!({"error": "KYT screening not passed"})),
-        )
-            .into_response();
+        return kyt_gate_response(req.kyt_status);
     }
 
     let wq_address = domain.verifying_contract.to_checksum(None);
@@ -481,15 +491,14 @@ async fn deposit_voucher_stellar(
         }
     };
 
-    // Elliptic KYT: when enabled, the deposit must have passed screening
-    // (kyt_status = 1), mirroring the EVM Crystal gate. When Elliptic is disabled,
+    // When the chain screens, the deposit must have passed screening
+    // (kyt_status = 1), mirroring the EVM gate. When screening is off,
     // Stellar deposit rows have kyt_status = NULL, so this check is skipped.
-    if kyt_blocks_voucher(state.elliptic_enabled, req.kyt_status) {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(serde_json::json!({"error": "KYT screening not passed"})),
-        )
-            .into_response();
+    if kyt_blocks_voucher(
+        state.screening.gate(chain_id, ChainKind::Stellar),
+        req.kyt_status,
+    ) {
+        return kyt_gate_response(req.kyt_status);
     }
 
     // is_on_chain_allowed: same SQL as EVM (Decision #4 in the exec plan).
@@ -497,11 +506,7 @@ async fn deposit_voucher_stellar(
     match state.kyc_repo.is_on_chain_allowed(chain_id, wallet).await {
         Ok(true) => {}
         Ok(false) => {
-            return (
-                StatusCode::FORBIDDEN,
-                Json(serde_json::json!({"error": "profile not yet allowed on-chain"})),
-            )
-                .into_response();
+            return pending_response("profile not yet allowed on-chain", "not_allowed_on_chain");
         }
         Err(e) => {
             tracing::error!(error = %e, "failed to check on_chain_allowed");
@@ -565,26 +570,21 @@ async fn withdrawal_voucher_stellar(
         }
     };
 
-    // Elliptic KYT: when enabled, the withdrawal address must have passed
-    // screening (kyt_status = 1), mirroring the EVM Crystal gate. When Elliptic is
-    // disabled, Stellar withdrawal rows have kyt_status = NULL, so this is skipped.
-    if kyt_blocks_voucher(state.elliptic_enabled, req.kyt_status) {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(serde_json::json!({"error": "KYT screening not passed"})),
-        )
-            .into_response();
+    // When the chain screens, the withdrawal address must have passed
+    // screening (kyt_status = 1), mirroring the EVM gate. When screening is
+    // off, Stellar withdrawal rows have kyt_status = NULL, so this is skipped.
+    if kyt_blocks_voucher(
+        state.screening.gate(chain_id, ChainKind::Stellar),
+        req.kyt_status,
+    ) {
+        return kyt_gate_response(req.kyt_status);
     }
 
     // is_on_chain_allowed: same SQL as EVM (Decision #4).
     match state.kyc_repo.is_on_chain_allowed(chain_id, wallet).await {
         Ok(true) => {}
         Ok(false) => {
-            return (
-                StatusCode::FORBIDDEN,
-                Json(serde_json::json!({"error": "profile not yet allowed on-chain"})),
-            )
-                .into_response();
+            return pending_response("profile not yet allowed on-chain", "not_allowed_on_chain");
         }
         Err(e) => {
             tracing::error!(error = %e, "failed to check on_chain_allowed");

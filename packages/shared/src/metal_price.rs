@@ -18,7 +18,7 @@
 //! The URL builders and response parser are pure functions so they are unit-testable without
 //! network or environment access (see `packages/shared/tests/metal_price_provider.rs`); the async
 //! trait methods are thin HTTP wrappers around them, mirroring the client style in
-//! [`crate::crystal`].
+//! [`crate::sumsub`].
 
 use std::str::FromStr;
 
@@ -37,7 +37,7 @@ const DEFAULT_BASE_URL: &str = "https://api.metalpriceapi.com/v1";
 /// Configuration for [`MetalPricePriceProvider`], read from the environment.
 ///
 /// Mirrors the `from_env` style of the other external integrations (e.g.
-/// [`crate::crystal`]).
+/// [`crate::sumsub`]).
 #[derive(Clone)]
 pub struct MetalPriceSettings {
     /// MetalpriceAPI API key, sent as the `api_key` query parameter.

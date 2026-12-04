@@ -13,7 +13,7 @@ Shortcuts, structural gaps, and deferred cleanup. Log here, don't fix inline.
 - **Suggested fix:** approach when we address it
 ```
 
-**Next free number: TD-203.**
+**Next free number: TD-207.**
 
 The whole file is one `TD-<N>` sequence: a new entry takes the next free number and bumps this
 line, whichever section it lands in.
@@ -22,13 +22,45 @@ line, whichever section it lands in.
 
 ## Known Gaps
 
-### TD-202: Stellar KYT (Elliptic) can still be switched off
+### TD-206: Deposit routing thresholds are constants and `unknown` rows need a manual fix
+
+- **Date:** 2026-12-04
+- **Location:** `packages/worker/src/relayer/deposit_routing.rs` (`STALE_SENDING_SECS` 15 min, `STUCK_PENDING_SECS` 30 min) — Issue #2466.
+- **Gap:** The stale-`sending` and stuck-`pending` thresholds are not configurable. An `unknown` routing (ambiguous send or a worker that died mid-send) is never re-sent: an operator reconciles it in the Fordefi console and updates the `deposit_routings` row by hand (to `pending` with the transfer id, or back to `new`).
+- **Impact:** The stuck alert fires on every tick after 30 minutes; the clean deposit's voucher waits for the manual fix.
+- **Suggested fix:** env-configurable thresholds; once Fordefi's repeat behaviour for an `x-idempotence-id` is confirmed (#2465), re-send `unknown` rows with the stored `idempotence_id` instead of alerting.
+
+### TD-205: Intercepta KYT not-indexed retry state is in memory and pruned only by an answer
+
+- **Date:** 2026-12-03
+- **Location:** `shared::intercepta::InterceptaClient` (`not_indexed` map) — Issue #2407.
+- **Gap:** the per-hash 409 retry state (first 409, next try due) lives in the worker process, and an entry leaves only when that hash gets its next answer (a result, another error, or a 409 after the window).
+- **Impact:** a restart starts the window again for every pending deposit; a deposit that leaves the unverified queue mid-window without being screened again keeps a small entry until restart.
+- **Suggested fix:** prune entries older than the window plus a few relayer ticks when one is inserted, if deposits can leave the queue unscreened.
+
+### TD-204: Intercepta KYT on Stellar always asks for mainnet
+
+- **Date:** 2026-12-03
+- **Location:** `shared::intercepta::InterceptaKyt::new` (`chainId=stellar`) — Issues #2373, #2375; the test-environment switch and real run are #2421.
+- **Gap:** the vendor guide lists only `stellar` mainnet (~60 days of history by hash), and the vendor has not said whether testnet is covered or under which `chainId`. The adapter has no setting for the Stellar network of Screen Transaction.
+- **Impact:** a testnet chain switched to `CHAIN_<id>_KYT_PROVIDER=intercepta` is expected to get 404 (`unavailable`) for every deposit, so no deposit gets a voucher. The test environment's Stellar KYT must not be switched until the vendor answers.
+- **Suggested fix:** once the vendor confirms testnet support, add a KYT-specific Stellar network setting (Stellar AML needs none: it has its own path since #2427) and switch the test environment by config.
+
+### TD-203: Intercepta known-trait list is only what the trial key returned
+
+- **Date:** 2026-12-02
+- **Location:** `shared::intercepta::KNOWN_TRAITS` — Issue #2364.
+- **Gap:** `INTERCEPTA_HARD_FAIL_TRAITS` is checked against the six trait names seen in the 2026-12 trial responses, not the vendor's full list (not published yet).
+- **Impact:** a real vendor trait (e.g. a mixer or laundering trait) cannot be made hard-fail by config until its name is added in code; it still counts through `toxicScore`.
+- **Suggested fix:** replace the list with the vendor's trait catalogue once received (epic #2361 open question 1).
+
+### TD-202: Stellar screening can still be switched off
 
 - **Date:** 2026-12-01
-- **Location:** `shared::kyt::elliptic_enabled`, `stellar_allow_candidates_sql` / `stellar_disallow_candidates_sql`, the API's Stellar voucher gate — Issue #2322.
-- **Gap:** #2322 made Sumsub and Crystal always on, but `ELLIPTIC_ENABLED` (default `false`) still gates Stellar KYT, with its on/off SQL variants and the startup warning from #2263. Turning it on starts on-chain revocations, and #2261 (Elliptic may screen the wrong address) is still open.
-- **Impact:** Stellar LPs reach the whitelist without KYT unless an environment sets `ELLIPTIC_ENABLED=true`.
-- **Suggested fix:** after #2261, check the expected number of revocations per environment, then delete the flag and its `false` branches the way #2322 did for Crystal, and add an Elliptic stub to the e2e fakes.
+- **Location:** `shared::screening` (Stellar default `off`), `stellar_allow_candidates_sql` / `stellar_disallow_candidates_sql`, the API's Stellar voucher gate — Issues #2322, #2363.
+- **Gap:** #2322 made Sumsub and Crystal always on, but Stellar screening still defaults to `off` (`CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER`, which replaced `ELLIPTIC_ENABLED` in #2363), with its on/off SQL variants and the startup warning from #2263. Turning it on starts on-chain revocations.
+- **Impact:** Stellar LPs reach the whitelist without AML/KYT unless an environment sets both of the Stellar chain's providers to `intercepta` (#2375; Elliptic was removed in #2377). `ELLIPTIC_ENABLED` no longer switches anything on (#2368 dropped its mapping; a truthy value on a Stellar chain without provider keys fails startup, otherwise it is ignored).
+- **Suggested fix:** check the expected number of revocations per environment, then make `intercepta` the Stellar default.
 
 ### TD-200: MCP audit counts 0 result bytes for streamed (SSE) responses
 

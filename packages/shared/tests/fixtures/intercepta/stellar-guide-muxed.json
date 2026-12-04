@@ -1,0 +1,15 @@
+{
+  "toxicScore": 0,
+  "traits": [],
+  "details": {
+    "address": "GAHK7EEG2WWHVKDNT4CEQFZGKF2LGDSW2IVM4S5DP42RBW3K6BTODB4A",
+    "muxedId": "123456789",
+    "type": "account",
+    "exists": true,
+    "balances": [
+      {"symbol": "XLM", "address": "native", "type": "Native", "amount": "10.5254631"},
+      {"symbol": "USDC", "address": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN", "type": "Token", "amount": "3.205464"}
+    ],
+    "lastActivity": 1793289703
+  }
+}

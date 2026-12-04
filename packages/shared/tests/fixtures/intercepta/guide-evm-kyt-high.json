@@ -1,0 +1,22 @@
+{
+  "riskLevel": "High",
+  "mode": "deep",
+  "initiator": {
+    "address": "0x1c2f54a19c369737e9c8e24201adedf54bd75a4f",
+    "traits": [
+      {"risk": 14.68, "name": "mixer_transfers", "txsCount": 7, "description": "The address has used crypto mixers (e.g., Tornado Cash) to obscure transaction history, which may raise compliance concerns."}
+    ]
+  },
+  "scanTransaction": {
+    "to": "0xd90e2f925da726b50c4ed8d0fb90ad053324f31b",
+    "from": "0x1c2f54a19c369737e9c8e24201adedf54bd75a4f",
+    "detectors": [
+      {"code": "MALICIOUS_ADDRESS", "description": "The transaction recipient is a sanctioned address, a terrorist financing address or a mixer."}
+    ],
+    "assetsMovement": {
+      "send": [{"symbol": "ETH", "address": "0x0000000000000000000000000000000000000000", "type": "Native", "amount": "100.002882382762729884"}],
+      "receive": []
+    },
+    "transactionType": "transfer"
+  }
+}

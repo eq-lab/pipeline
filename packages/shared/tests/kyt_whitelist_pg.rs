@@ -2,8 +2,10 @@
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use shared::kyc_repo::{
-    stellar_disallow_candidates_sql, KycRepo, KytTransferResult, WhitelistCandidate,
+    stellar_disallow_candidates_sql, KycRepo, KytTransferResult, ScreeningRecord,
+    WhitelistCandidate,
 };
+use shared::kyt::Verdict;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -183,10 +185,10 @@ async fn transfer(pool: &PgPool, id: i64, at: DateTime<Utc>) -> TransferState {
 }
 
 #[tokio::test]
-async fn stellar_allow_and_disallow_candidates_with_and_without_elliptic() {
+async fn stellar_allow_and_disallow_candidates_with_and_without_screening() {
     let Some(pool) = pool().await else { return };
     let repo = KycRepo::new(pool.clone());
-    for elliptic in [false, true] {
+    for screening in [false, true] {
         let c = chain();
         let p = &pool;
 
@@ -232,23 +234,23 @@ async fn stellar_allow_and_disallow_candidates_with_and_without_elliptic() {
 
         let mut allow = vec![&green, &linked];
         let mut disallow = vec![&relinked, &depositing_red];
-        if elliptic {
+        if screening {
             disallow.extend([&failed, &depositing_unscreened]);
         } else {
             allow.extend([&unscreened_deposit, &failed]);
         }
 
         let got_allow = sorted(wallets(
-            repo.fetch_profiles_to_allow_stellar(c, elliptic)
+            repo.fetch_profiles_to_allow_stellar(c, screening)
                 .await
                 .unwrap(),
         ));
         let got_disallow = sorted(wallets(
-            repo.fetch_profiles_to_disallow_stellar(c, elliptic)
+            repo.fetch_profiles_to_disallow_stellar(c, screening)
                 .await
                 .unwrap(),
         ));
-        let combo = format!("elliptic={elliptic}");
+        let combo = format!("screening={screening}");
         assert_eq!(
             got_allow,
             sorted(allow).into_iter().cloned().collect::<Vec<_>>(),
@@ -295,13 +297,13 @@ async fn stellar_disallow_takes_a_legacy_history_row_without_chain_id() {
         .await
         .unwrap();
     }
-    for elliptic in [false, true] {
-        let got: Vec<String> = sqlx::query_scalar(&stellar_disallow_candidates_sql(elliptic))
+    for screening in [false, true] {
+        let got: Vec<String> = sqlx::query_scalar(&stellar_disallow_candidates_sql(screening))
             .bind(c)
             .fetch_all(&mut *tx)
             .await
             .unwrap();
-        assert_eq!(got, vec![old.clone()], "elliptic={elliptic}");
+        assert_eq!(got, vec![old.clone()], "screening={screening}");
     }
     tx.rollback().await.unwrap();
 }
@@ -534,6 +536,64 @@ async fn transfer_kyt_result_lands_on_its_own_row_and_side() {
     assert_eq!(
         transfer(p, dep, clear.screened_at).await,
         (Some(1), Some(0.2), Some(sig), None, None, Some(true))
+    );
+}
+
+// An outage collapses to one `unavailable` row per subject, check and provider, but every
+// change of outcome is still recorded (#2382).
+#[tokio::test]
+async fn repeated_unavailable_screenings_collapse_and_outcome_changes_are_kept() {
+    let Some(pool) = pool().await else { return };
+    let repo = KycRepo::new(pool.clone());
+    let (p, c) = (&pool, chain());
+    let (a, b) = (evm(), evm());
+    let down = || Verdict::Unavailable(anyhow::anyhow!("provider down"));
+    let steps = [
+        ("aml", "fake", c, &a, down()),
+        ("aml", "fake", c, &a, down()),
+        ("aml", "other", c, &a, down()),
+        ("kyt", "fake", c, &a, down()),
+        ("aml", "fake", c, &b, down()),
+        ("aml", "fake", c + 1, &a, down()),
+        ("aml", "fake", c, &a, Verdict::new(0.3, json!({}), false)),
+        ("aml", "fake", c, &a, down()),
+        ("aml", "fake", c, &a, down()),
+        ("aml", "fake", c, &a, Verdict::new(0.9, json!({}), true)),
+    ];
+    for (check_kind, provider, chain_id, subject, verdict) in &steps {
+        let record = ScreeningRecord {
+            check_kind,
+            provider,
+            chain_id: *chain_id,
+            subject,
+            error_class: Some("timeout"),
+        };
+        repo.record_screening(&record, verdict).await.unwrap();
+    }
+
+    let rows: Vec<String> = sqlx::query_scalar(
+        "SELECT concat_ws(' ', check_kind, provider, chain_id - $1, \
+         CASE subject WHEN $2 THEN 'a' WHEN $3 THEN 'b' END, outcome) \
+         FROM screenings WHERE chain_id IN ($1, $1 + 1) ORDER BY id",
+    )
+    .bind(c)
+    .bind(&a)
+    .bind(&b)
+    .fetch_all(p)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        [
+            "aml fake 0 a unavailable",
+            "aml other 0 a unavailable",
+            "kyt fake 0 a unavailable",
+            "aml fake 0 b unavailable",
+            "aml fake 1 a unavailable",
+            "aml fake 0 a clear",
+            "aml fake 0 a unavailable",
+            "aml fake 0 a flagged",
+        ]
     );
 }
 

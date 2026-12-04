@@ -2,6 +2,8 @@ use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
 use crate::chains::ChainKind;
+use crate::deposit_routing::deposit_kyt_status_sql;
+use crate::kyt::Verdict;
 use crate::sumsub::models::{AmlStatus, KycReviewStatus, KycStatus};
 use crate::withdrawal_rate::{convert_to_assets, rate_one};
 use bigdecimal::BigDecimal;
@@ -94,16 +96,17 @@ pub struct GroupedRequest {
     pub usdc_paid: Option<String>,
 }
 
-/// Whether the KYT gate applies to a chain kind: always on EVM (Crystal), Stellar follows Elliptic.
-pub fn kyt_gate_for_kind(kind: ChainKind, elliptic_enabled: bool) -> bool {
+/// Whether the KYT gate applies to a chain kind: always on EVM, Stellar follows its screening config.
+pub fn kyt_gate_for_kind(kind: ChainKind, stellar_screened: bool) -> bool {
     match kind {
         ChainKind::Evm => true,
-        ChainKind::Stellar => elliptic_enabled,
+        ChainKind::Stellar => stellar_screened,
     }
 }
 
 pub const KYT_CLEAR: i16 = 1;
 pub const KYT_FAILED: i16 = 2;
+pub const KYT_MANUAL_REVIEW: i16 = 3;
 
 /// Profile-level KYT transition: a failed profile stays failed until a manual reset.
 pub fn next_kyt_status(current: Option<i16>, verdict: i16) -> i16 {
@@ -209,6 +212,7 @@ pub fn all_requests_sql(chain_scoped: bool, pending_only: bool) -> String {
         r.params->>'owner',
         CASE WHEN r.event_name = 'StakingDeposit' THEN r.params->>'from' END
     )";
+    let kyt_status = deposit_kyt_status_sql("r");
     let chain_clause = if chain_scoped {
         " AND r.chain_id = $2"
     } else {
@@ -224,7 +228,7 @@ pub fn all_requests_sql(chain_scoped: bool, pending_only: bool) -> String {
                        ) AS amount,
                        (r.params->>'assets')::numeric AS assets,
                        (r.params->>'shares')::numeric AS shares,
-                       r.kyt_status,
+                       {kyt_status} AS kyt_status,
                        r.block_timestamp,
                        (claim.block_number IS NOT NULL) AS is_claimed,
                        COALESCE(p.on_chain_allowed, FALSE) AS on_chain_allowed,
@@ -302,6 +306,17 @@ impl KytTransferResult {
             screened_at: Utc::now(),
         }
     }
+
+    pub fn manual_review() -> Self {
+        Self {
+            kyt_status: KYT_MANUAL_REVIEW,
+            tx_risk: None,
+            tx_signals: None,
+            sender_risk: None,
+            sender_signals: None,
+            screened_at: Utc::now(),
+        }
+    }
 }
 
 pub const UNSCREENED_PROFILES_SQL: &str = "SELECT wallet_address FROM lp_profiles
@@ -361,6 +376,24 @@ pub const TRANSFER_KYT_RESULT_SQL: &str = "UPDATE contract_logs
                  kyt_screened_at = $7
              WHERE id = $1";
 
+pub struct ScreeningRecord<'a> {
+    pub check_kind: &'static str,
+    pub provider: &'a str,
+    pub chain_id: i64,
+    pub subject: &'a str,
+    pub error_class: Option<&'static str>,
+}
+
+pub const INSERT_SCREENING_SQL: &str = "INSERT INTO screenings
+             (check_kind, provider, chain_id, subject, outcome, score, signals, raw_response, error_class)
+             SELECT $1::text, $2::text, $3::bigint, $4::text, $5::text, $6::real, $7::jsonb, $8::text, $9::text
+             WHERE $5 <> 'unavailable' OR NOT COALESCE((
+                 SELECT outcome = 'unavailable'
+                        AND (COALESCE(error_class, '') = 'permanent') = (COALESCE($9, '') = 'permanent')
+                 FROM screenings
+                 WHERE chain_id = $3 AND subject = $4 AND check_kind = $1 AND provider = $2
+                 ORDER BY id DESC LIMIT 1), FALSE)";
+
 pub const EVM_ALLOW_CANDIDATES_SQL: &str = "SELECT p.wallet_address FROM lp_profiles p
              WHERE p.chain_id = $1
                AND p.on_chain_allowed = FALSE
@@ -383,8 +416,8 @@ pub const POPULATE_PROFILES_FROM_LINKED_STELLAR_SQL: &str =
        AND l.address_linked_at IS NOT NULL
      ON CONFLICT (chain_id, wallet_address) DO NOTHING";
 
-fn stellar_depositor_branch(elliptic_enabled: bool) -> String {
-    let deposit_kyt = if elliptic_enabled {
+fn stellar_depositor_branch(kyt_gate: bool) -> String {
+    let deposit_kyt = if kyt_gate {
         " AND c.kyt_status = 1"
     } else {
         ""
@@ -402,13 +435,13 @@ fn stellar_depositor_branch(elliptic_enabled: bool) -> String {
 pub const KYT_FAILED_DISALLOW_CANDIDATES_SQL: &str =
     "SELECT wallet_address FROM lp_profiles WHERE chain_id = $1 AND kyt_status = 2";
 
-pub fn stellar_disallow_candidates_sql(elliptic_enabled: bool) -> String {
-    let kyt_failed = if elliptic_enabled {
+pub fn stellar_disallow_candidates_sql(kyt_gate: bool) -> String {
+    let kyt_failed = if kyt_gate {
         "p.kyt_status = 2"
     } else {
         "FALSE"
     };
-    let depositor = stellar_depositor_branch(elliptic_enabled);
+    let depositor = stellar_depositor_branch(kyt_gate);
     format!(
         "SELECT p.wallet_address FROM lp_profiles p
          WHERE p.chain_id = $1
@@ -430,13 +463,13 @@ pub fn stellar_disallow_candidates_sql(elliptic_enabled: bool) -> String {
     )
 }
 
-pub fn stellar_allow_candidates_sql(elliptic_enabled: bool) -> String {
-    let profile_kyt = if elliptic_enabled {
+pub fn stellar_allow_candidates_sql(kyt_gate: bool) -> String {
+    let profile_kyt = if kyt_gate {
         " AND p.kyt_status = 1"
     } else {
         ""
     };
-    let depositor = stellar_depositor_branch(elliptic_enabled);
+    let depositor = stellar_depositor_branch(kyt_gate);
     format!(
         "SELECT p.wallet_address FROM lp_profiles p
          WHERE p.chain_id = $1
@@ -641,9 +674,9 @@ impl KycRepo {
     pub async fn fetch_profiles_to_allow_stellar(
         &self,
         chain_id: i64,
-        elliptic_enabled: bool,
+        kyt_gate: bool,
     ) -> anyhow::Result<Vec<WhitelistCandidate>> {
-        let sql = stellar_allow_candidates_sql(elliptic_enabled);
+        let sql = stellar_allow_candidates_sql(kyt_gate);
         let rows = sqlx::query_as::<_, WhitelistCandidate>(&sql)
             .bind(chain_id)
             .fetch_all(&self.pool)
@@ -665,9 +698,9 @@ impl KycRepo {
     pub async fn fetch_profiles_to_disallow_stellar(
         &self,
         chain_id: i64,
-        elliptic_enabled: bool,
+        kyt_gate: bool,
     ) -> anyhow::Result<Vec<WhitelistCandidate>> {
-        let sql = stellar_disallow_candidates_sql(elliptic_enabled);
+        let sql = stellar_disallow_candidates_sql(kyt_gate);
         let rows = sqlx::query_as::<_, WhitelistCandidate>(&sql)
             .bind(chain_id)
             .fetch_all(&self.pool)
@@ -859,6 +892,31 @@ impl KycRepo {
         Ok(())
     }
 
+    pub async fn record_screening(
+        &self,
+        record: &ScreeningRecord<'_>,
+        verdict: &Verdict,
+    ) -> anyhow::Result<()> {
+        let (outcome, screening, error_class) = match verdict {
+            Verdict::Clear(s) => ("clear", Some(s), None),
+            Verdict::Flagged(s) => ("flagged", Some(s), None),
+            Verdict::Unavailable(_) => ("unavailable", None, record.error_class),
+        };
+        sqlx::query(INSERT_SCREENING_SQL)
+            .bind(record.check_kind)
+            .bind(record.provider)
+            .bind(record.chain_id)
+            .bind(record.subject)
+            .bind(outcome)
+            .bind(screening.map(|s| s.score))
+            .bind(screening.map(|s| &s.signals))
+            .bind(screening.and_then(|s| s.raw.as_deref()))
+            .bind(error_class)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     /// Check if a profile is on-chain allowed for a specific chain.
     pub async fn is_on_chain_allowed(
         &self,
@@ -885,11 +943,11 @@ impl KycRepo {
         request_id: &str,
         wallet: &str,
     ) -> anyhow::Result<Option<RequestInfo>> {
-        let row = sqlx::query_as::<_, RequestInfo>(
+        let row = sqlx::query_as::<_, RequestInfo>(&format!(
             "SELECT (params->>'request_id')::numeric AS request_id,
                     params->>'user' AS sender,
                     (params->>'amount')::numeric AS amount,
-                    kyt_status,
+                    {} AS kyt_status,
                     block_timestamp
              FROM contract_logs
              WHERE chain_id = $1
@@ -897,7 +955,8 @@ impl KycRepo {
                AND params->>'request_id' = $2
                AND LOWER(params->>'user') = $3
              LIMIT 1",
-        )
+            deposit_kyt_status_sql("contract_logs")
+        ))
         .bind(chain_id)
         .bind(request_id)
         .bind(wallet)
@@ -917,11 +976,11 @@ impl KycRepo {
         request_id: &str,
         wallet: &str,
     ) -> anyhow::Result<Option<RequestInfo>> {
-        let row = sqlx::query_as::<_, RequestInfo>(
+        let row = sqlx::query_as::<_, RequestInfo>(&format!(
             "SELECT (params->>'request_id')::numeric AS request_id,
                     params->>'user' AS sender,
                     (params->>'amount')::numeric AS amount,
-                    kyt_status,
+                    {} AS kyt_status,
                     block_timestamp
              FROM contract_logs
              WHERE chain_id = $1
@@ -929,7 +988,8 @@ impl KycRepo {
                AND params->>'request_id' = $2
                AND params->>'user' = $3
              LIMIT 1",
-        )
+            deposit_kyt_status_sql("contract_logs")
+        ))
         .bind(chain_id)
         .bind(request_id)
         .bind(wallet)
@@ -1035,7 +1095,7 @@ impl KycRepo {
         wallet: &str,
         pending_only: bool,
         chain_kind: impl Fn(i64) -> Option<ChainKind>,
-        kyt_gate_for_kind: impl Fn(ChainKind) -> bool,
+        kyt_gate: impl Fn(i64, ChainKind) -> bool,
         chain_id: Option<i64>,
     ) -> anyhow::Result<Vec<GroupedRequest>> {
         let query = all_requests_sql(chain_id.is_some(), pending_only);
@@ -1049,7 +1109,7 @@ impl KycRepo {
             .into_iter()
             .map(|row| {
                 let kind = chain_kind(row.chain_id);
-                let gate = kyt_gate_for_kind(kind.unwrap_or(ChainKind::Evm));
+                let gate = kyt_gate(row.chain_id, kind.unwrap_or(ChainKind::Evm));
                 GroupedRequest::from_row(row, gate, kind)
             })
             .collect())

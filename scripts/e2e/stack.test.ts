@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, describe, it } from "node:test";
-import { route } from "./fakes";
+import { INTERCEPTA, intercepta, interceptaKyt, route, STELLAR_INTERCEPTA, stellarSubject } from "./fakes";
 import { EVM_CONTRACTS, generateEnv, PORTS, type Addresses, type EvmAddresses } from "./lib/env";
 import { guard } from "./lib/guard";
 import { findPasscode } from "./passcode";
@@ -118,6 +118,16 @@ describe("generated env", () => {
       assert.equal(env.VITE_STELLAR_NETWORK_PASSPHRASE, "Standalone Network ; February 2017");
       assert.deepEqual(guard({ env, generated: env, postgresPort: PORTS.postgres }), []);
     }
+  });
+
+  // Without INTERCEPTA_BASE_URL the adapter falls back to the real vendor URL, and the guard only checks URLs that are present.
+  it("points Intercepta at the local stand-in with a dummy key", () => {
+    assert.match(generated.INTERCEPTA_BASE_URL ?? "", /^http:\/\/localhost:\d+\/intercepta$/);
+    assert.ok(generated.INTERCEPTA_API_KEY);
+    assert.equal(generated.CHAIN_31337_AML_PROVIDER, "intercepta");
+    assert.equal(generated.CHAIN_31337_KYT_PROVIDER, "intercepta");
+    assert.equal(generated.CHAIN_99000001_AML_PROVIDER, "intercepta");
+    assert.equal(generated.CHAIN_99000001_KYT_PROVIDER, "intercepta");
   });
 });
 
@@ -430,10 +440,64 @@ describe("fakes", () => {
     assert.equal(route("POST", "/sumsub/resources/accessTokens/sdk", home).status, 200);
   });
 
-  it("answers Crystal risk checks with a clean verdict", () => {
-    const r = route("POST", "/crystal/risk-check", home);
-    assert.equal(r.status, 200);
-    assert.deepEqual(JSON.parse(String(r.body)), { data: null, meta: { error_code: 0 } });
+  it("replays the recorded Intercepta responses by address and fails the synthetic ones", () => {
+    const scan = (a: string) => intercepta("GET", `/intercepta/v2/extension/account/${a}/toxic-score`, "k")!;
+    const score = (a: string) => JSON.parse(String(scan(a).body)).toxicScore;
+    assert.equal(score(INTERCEPTA.lazarus), 100);
+    assert.equal(intercepta("GET", `/intercepta/v2/extension/account/${INTERCEPTA.lazarus}/quick-scan`, "k"), undefined);
+    assert.equal(score(INTERCEPTA.clean), 0.2);
+    assert.equal(score("0x1111111111111111111111111111111111111111"), 0);
+    assert.equal(scan(INTERCEPTA.serverError).status, 502);
+    assert.ok((scan(INTERCEPTA.timeout).delayMs ?? 0) > 2_000);
+    assert.deepEqual([scan(INTERCEPTA.rateLimited).status, scan(INTERCEPTA.rateLimited).status], [429, 429]);
+    assert.deepEqual([scan(INTERCEPTA.rateLimitedOnce).status, scan(INTERCEPTA.rateLimitedOnce).status], [429, 200]);
+    assert.equal(intercepta("GET", `/intercepta/v2/extension/account/${INTERCEPTA.fresh}/toxic-score`, undefined)?.status, 403);
+  });
+
+  it("answers Stellar addresses on the stellar/ path with no query, and keeps them off the EVM path", () => {
+    const scan = (a: string, s = "deep-scan", q = new URLSearchParams()) => intercepta("GET", `/intercepta/v2/extension/stellar/account/${a}/${s}`, "k", q)!;
+    const score = (a: string) => JSON.parse(String(scan(a).body)).toxicScore;
+    assert.equal(score(STELLAR_INTERCEPTA.flagged), 100);
+    assert.equal(JSON.parse(String(scan(STELLAR_INTERCEPTA.flagged).body)).traits[0].name, "known_scammer");
+    assert.equal(score(STELLAR_INTERCEPTA.linkedClear), 0.2);
+    assert.equal(score(stellarSubject("anyone").publicKey()), 0);
+    assert.equal(scan(STELLAR_INTERCEPTA.serverError).status, 503);
+    assert.ok((scan(STELLAR_INTERCEPTA.timeout).delayMs ?? 0) > 2_000);
+    assert.equal(scan(STELLAR_INTERCEPTA.clear, "deep-scan", new URLSearchParams({ chainId: "stellar" })).status, 400);
+    assert.equal(scan(STELLAR_INTERCEPTA.clear.toLowerCase()).status, 400);
+    assert.equal(scan(INTERCEPTA.clean).status, 400);
+    assert.equal(intercepta("GET", `/intercepta/v2/extension/account/${STELLAR_INTERCEPTA.clear}/toxic-score`, "k")?.status, 400);
+    assert.equal(intercepta("GET", `/intercepta/v2/extension/stellar/account/${STELLAR_INTERCEPTA.clear}/toxic-score`, "k"), undefined);
+  });
+
+  it("screens EVM transactions by their sender: the guide's High and Low initiators, 404 and 503 senders, Low for anyone else", async () => {
+    const hash = `0x${"ab".repeat(32)}`;
+    const evm = new URLSearchParams({ chainId: "31337" });
+    const kyt = (sender: string | undefined, q = evm, h = hash, key = "k") =>
+      interceptaKyt("POST", "/intercepta/v2/extension/kyt/transaction", key, q, JSON.stringify({ transactionHash: h, mode: "deep" }), async () => sender);
+    const risk = async (sender: string) => JSON.parse(String((await kyt(sender))!.body)).riskLevel;
+    assert.equal(await risk(INTERCEPTA.kytFlagged), "High");
+    assert.equal(await risk(INTERCEPTA.kytClear), "Low");
+    assert.equal(await risk("0x1111111111111111111111111111111111111111"), "Low");
+    assert.equal((await kyt(INTERCEPTA.kytNotFound))?.status, 404);
+    assert.equal((await kyt(undefined))?.status, 404);
+    assert.equal((await kyt(INTERCEPTA.kytServerError))?.status, 503);
+    assert.equal((await kyt(INTERCEPTA.kytClear, new URLSearchParams({ chainId: "1" })))?.status, 400);
+    assert.equal((await kyt(INTERCEPTA.kytClear, evm, "ab".repeat(32)))?.status, 400);
+    assert.equal((await kyt(INTERCEPTA.kytClear, evm, hash, ""))?.status, 403);
+  });
+
+  it("screens Stellar deposits by their source account, only with chainId=stellar", async () => {
+    const hash = "ab".repeat(32);
+    const kyt = (source: string | undefined, q = new URLSearchParams({ chainId: "stellar" }), body = JSON.stringify({ transactionHash: hash, mode: "deep" })) =>
+      interceptaKyt("POST", "/intercepta/v2/extension/kyt/transaction", "k", q, body, undefined, async (h) => (h === hash ? source : undefined));
+    const risk = async (source: string) => JSON.parse(String((await kyt(source))!.body)).riskLevel;
+    assert.equal(await risk(STELLAR_INTERCEPTA.kytFlagged), "High");
+    assert.equal(await risk(STELLAR_INTERCEPTA.clear), "Low");
+    assert.equal((await kyt(STELLAR_INTERCEPTA.kytServerError))?.status, 502);
+    assert.equal((await kyt(undefined))?.status, 404);
+    assert.equal((await kyt(STELLAR_INTERCEPTA.clear, new URLSearchParams({ chainId: "31337" })))?.status, 400);
+    assert.equal((await kyt(STELLAR_INTERCEPTA.clear, undefined, "not json"))?.status, 400);
   });
 });
 

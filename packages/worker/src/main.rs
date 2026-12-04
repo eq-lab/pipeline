@@ -10,6 +10,7 @@ use pipeline_worker::price_poller::{
     run_evm_price_poller_job, run_stellar_price_poller_job, PricePollerSettings,
 };
 use pipeline_worker::relayer::config::RelayerSettings;
+use pipeline_worker::relayer::deposit_routing::DepositRouter;
 use pipeline_worker::relayer::relayer_job::run_relayer_job;
 use shared::collateral_valuation_repo::CollateralValuationRepo;
 use shared::kyc_repo::KycRepo;
@@ -105,12 +106,22 @@ async fn main() -> anyhow::Result<()> {
 
     if env_bool("JOB_RELAYER_ENABLED") {
         let settings_per_chain = RelayerSettings::all_from_env()?;
+        let chains: Vec<_> = settings_per_chain
+            .iter()
+            .map(|s| (s.chain_id(), s.kind()))
+            .collect();
+        let fordefi = shared::fordefi::FordefiSettings::from_env(&chains)?;
+        if let Some(f) = &fordefi {
+            let custody_chains: Vec<_> = f.chains.keys().collect();
+            tracing::info!(?custody_chains, "fordefi custody configured");
+        }
 
         for s in settings_per_chain {
             let kyc_repo = Arc::new(KycRepo::new(pool.clone()));
+            let router = DepositRouter::from_env(&s, fordefi.as_ref(), pool.clone()).await?;
             tracing::info!(chain_id = s.chain_id(), "relayer job started");
             tokio::spawn(async move {
-                if let Err(e) = run_relayer_job(s, kyc_repo).await {
+                if let Err(e) = run_relayer_job(s, kyc_repo, router).await {
                     tracing::error!("relayer job exited with error: {e:?}");
                 }
             });

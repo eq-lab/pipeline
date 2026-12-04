@@ -9,7 +9,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { keccak256, toFunctionSelector, toHex } from "viem";
 import { english, generateMnemonic, generatePrivateKey, mnemonicToAccount, privateKeyToAccount } from "viem/accounts";
 import { EVM_CONTRACTS, generateEnv, PORTS, SPACES, type Accounts, type Addresses, type EvmDeployment } from "./lib/env";
-import { EVM_CHAIN_ID, guard, STANDALONE_PASSPHRASE } from "./lib/guard";
+import { EVM_CHAIN_ID, guard, STANDALONE_PASSPHRASE, type GuardNetwork } from "./lib/guard";
+import { guardNetwork, loadMainnetConfig, mainnetSecrets, readiness, type MainnetConfig } from "./lib/mainnet";
 import { e2eHome, errorMessage, readJson, stackDir } from "./lib/stack";
 import { stackKey, stackStellarEnv } from "./lib/stellar";
 
@@ -107,13 +108,13 @@ const jsonRpc = async <T>(url: string, method: string, params?: unknown[]): Prom
   });
   return ((await r.json()) as { result?: T }).result;
 };
-const stellarRpc = <T>(method: string) => jsonRpc<T>(`http://localhost:${PORTS.stellar}/rpc`, method);
-const stellarHealthy = async () => (await stellarRpc<{ status?: string }>("getHealth"))?.status === "healthy";
+const LOCAL_RPC = `http://localhost:${PORTS.stellar}/rpc`;
+const stellarHealthy = async () => (await jsonRpc<{ status?: string }>(LOCAL_RPC, "getHealth"))?.status === "healthy";
 const anvilHealthy = async () => Number(await jsonRpc<string>(`http://localhost:${PORTS.evm}`, "eth_chainId", [])) === Number(EVM_CHAIN_ID);
 
-/** The ledger the indexer starts from: the latest one before the deploy, so it sees every deploy and role-grant event. */
-export async function deployStartLedger(): Promise<number> {
-  const seq = (await stellarRpc<{ sequence?: number }>("getLatestLedger"))?.sequence;
+/** The ledger the indexer starts from: the latest one before the deploy (on mainnet: before the stack starts), so it sees every event after it. */
+export async function deployStartLedger(rpc = LOCAL_RPC): Promise<number> {
+  const seq = (await jsonRpc<{ sequence?: number }>(rpc, "getLatestLedger"))?.sequence;
   if (!Number.isInteger(seq) || seq! < 1) throw new E2EError(`stellar getLatestLedger returned no ledger (${seq})`);
   return seq!;
 }
@@ -433,8 +434,8 @@ function jwtPair() {
   };
 }
 
-export function assertGuarded(env: Record<string, string>) {
-  const violations = guard({ env, generated: env, postgresPort: PORTS.postgres });
+export function assertGuarded(env: Record<string, string>, network?: GuardNetwork) {
+  const violations = guard({ env, generated: env, postgresPort: PORTS.postgres, network });
   if (violations.length) throw new E2EError(`guard refused the generated env:\n  ${violations.join("\n  ")}`);
 }
 
@@ -442,10 +443,17 @@ export function viteArgs(tag: string, app: "frontend" | "trustee", port: number)
   return [join(REPO, "node_modules/.bin/vite"), "--config", join(HERE,"vite.e2e.config.mts"), "--port", String(port), "--strictPort", "--mode", `e2e-${app}`];
 }
 
-export async function up(tag: string, reclaim: boolean, chains: readonly Chain[] = CHAINS) {
+/** stacks/<tag>/env.json; on mainnet without the signer seeds and the vendor key, which reach api and worker by their environment only. */
+export function envJson(env: Record<string, string>, mainnet?: MainnetConfig): Record<string, string> {
+  const secrets = mainnet ? mainnetSecrets(mainnet) : [];
+  return Object.fromEntries(Object.entries(env).filter(([, v]) => !secrets.includes(v)));
+}
+
+/** stellar-mainnet: no quickstart and no deploy; the stack points at the contracts the owner deployed on mainnet. */
+export async function up(tag: string, reclaim: boolean, chains: readonly Chain[] = CHAINS, mainnet?: MainnetConfig) {
   const t0 = Date.now();
   const dir = stackDir(tag);
-  const stellar = chains.includes("stellar");
+  const stellar = chains.includes("stellar") && !mainnet;
   const evm = chains.includes("evm");
   acquireStackLock(tag, reclaim);
   assertPortsFree();
@@ -468,12 +476,14 @@ export async function up(tag: string, reclaim: boolean, chains: readonly Chain[]
   for (const [svc, probe] of infra) await waitFor(svc, join(dir, "logs", `${svc}.log`), probe).catch((e) => (containerLog(svc), Promise.reject(e)));
   sh("docker", ["compose", "-f", COMPOSE, "exec", "-T", "minio", "sh", "-c", `mc alias set l http://localhost:9000 ${SPACES.key} ${SPACES.secret} && mc mb -p l/${SPACES.bucket} && mc anonymous set download l/${SPACES.bucket}/ipfs`], { env: composeEnv(tag) });
 
-  const startLedger = stellar ? await deployStartLedger() : 0;
-  const stellarDeployment = stellar ? { ...(await deployContracts(tag, contracts, startLedger)), startLedger } : undefined;
+  const startLedger = stellar ? await deployStartLedger() : mainnet ? await deployStartLedger(mainnet.network.rpc) : 0;
+  const stellarDeployment = stellar
+    ? { ...(await deployContracts(tag, contracts, startLedger)), startLedger }
+    : mainnet && { addresses: mainnet.addresses, accounts: mainnet.accounts, startLedger };
   const evmDeployment = evm ? await deployEvmContracts(tag, evmContracts, mnemonic) : undefined;
-  const env = generateEnv({ ports: PORTS, jwt: jwtPair(), stellar: stellarDeployment, evm: evmDeployment });
-  assertGuarded(env);
-  fs.writeFileSync(join(dir, "env.json"), JSON.stringify(env, null, 2), { mode: 0o600 });
+  const env = generateEnv({ ports: PORTS, jwt: jwtPair(), stellar: stellarDeployment, evm: evmDeployment, network: mainnet?.network, intercepta: mainnet?.intercepta });
+  assertGuarded(env, mainnet && guardNetwork(mainnet));
+  fs.writeFileSync(join(dir, "env.json"), JSON.stringify(envJson(env, mainnet), null, 2), { mode: 0o600 });
   const vite = Object.entries(env).filter(([k]) => k.startsWith("VITE_"));
   const wallet = Object.entries(env).filter(([k]) => k === "E2E_WALLET_SECRET" || k === "E2E_EVM_WALLET_KEY");
   // The console's test wallet signs as the stack's `trustee` key, the operator run.ts puts in auth_users.
@@ -502,6 +512,7 @@ export async function up(tag: string, reclaim: boolean, chains: readonly Chain[]
   const state = {
     tag,
     chains,
+    ...(mainnet && { network: "mainnet" }),
     contracts: { ...(stellar && { stellar: STELLAR_CONTRACTS.ref }), ...(evm && { evm: EVM_CONTRACTS_SOURCE.ref }) },
     durations: { up: Math.round((Date.now() - t0) / 1000) },
     startedAt: new Date(t0).toISOString(),
@@ -541,16 +552,20 @@ export function down(tag: string) {
 
 export function parseArgs(argv: string[]) {
   const [cmd, ...rest] = argv;
-  const flags = new Set(rest.filter((a) => a.startsWith("--") && a !== "--tag" && a !== "--chains"));
+  const flags = new Set(rest.filter((a) => a.startsWith("--") && !["--tag", "--chains", "--network"].includes(a)));
   const value = (flag: string) => (rest.includes(flag) ? rest[rest.indexOf(flag) + 1] : undefined);
   const tag = value("--tag");
-  const known = new Set(["--reclaim", "--prepare"]);
+  const known = new Set(["--reclaim", "--prepare", "--dry-run"]);
   for (const f of flags) if (!known.has(f)) throw new E2EError(`unknown flag ${f}`);
-  if (cmd !== "up" && cmd !== "down") throw new E2EError("usage: stack.ts up|down [--tag <tag>] [--chains stellar,evm] [--reclaim] [--prepare]");
+  if (cmd !== "up" && cmd !== "down") throw new E2EError("usage: stack.ts up|down [--tag <tag>] [--chains stellar,evm] [--network local|mainnet] [--dry-run] [--reclaim] [--prepare]");
   if (!flags.has("--prepare") && !tag) throw new E2EError("--tag <tag> is required");
   const chains = rest.includes("--chains") ? (value("--chains") ?? "").split(",").map((c) => c.trim()) : [...CHAINS];
   for (const c of chains) if (!(CHAINS as readonly string[]).includes(c)) throw new E2EError(`--chains takes ${CHAINS.join(",")}; got "${c}"`);
-  return { cmd, tag, reclaim: flags.has("--reclaim"), prepare: flags.has("--prepare"), chains: CHAINS.filter((c) => chains.includes(c)) };
+  const network = rest.includes("--network") ? value("--network") : "local";
+  if (network !== "local" && network !== "mainnet") throw new E2EError(`--network takes local or mainnet; got "${network}"`);
+  if (network === "mainnet" && chains.join() !== "stellar") throw new E2EError("--network mainnet runs the Stellar chain only: pass --chains stellar");
+  if (flags.has("--dry-run") && network !== "mainnet") throw new E2EError("--dry-run is the readiness check of --network mainnet");
+  return { cmd, tag, reclaim: flags.has("--reclaim"), prepare: flags.has("--prepare"), chains: CHAINS.filter((c) => chains.includes(c)), network, dryRun: flags.has("--dry-run") };
 }
 
 async function main() {
@@ -558,8 +573,14 @@ async function main() {
   if (a.tag) stackDir(a.tag);
   if (a.prepare) return prepare();
   if (a.cmd === "down") return down(a.tag!);
+  const mainnet = a.network === "mainnet" ? loadMainnetConfig() : undefined;
+  if (mainnet) {
+    const failures = await readiness(mainnet);
+    if (failures.length) throw new E2EError(`stellar-mainnet is not ready:\n  ${failures.join("\n  ")}`);
+    if (a.dryRun) return console.log("stellar-mainnet ready; no stack started (--dry-run)");
+  }
   try {
-    await up(a.tag!, a.reclaim, a.chains);
+    await up(a.tag!, a.reclaim, a.chains, mainnet);
   } catch (e) {
     if (e instanceof E2EError && /holds|is taken/.test(e.message)) throw e;
     console.error(`up failed; the partial stack is left for inspection — tear it down with: scripts/e2e/down.sh --tag ${a.tag}`);

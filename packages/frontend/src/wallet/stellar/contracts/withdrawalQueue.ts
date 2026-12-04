@@ -32,6 +32,7 @@ import {
   networkPassphrase,
   READ_SIMULATION_SOURCE,
 } from "../chain";
+import { INCLUSION_FEE_STROOPS } from "../inclusionFee";
 import { widenRequestFootprint } from "./requestFootprint";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -207,7 +208,7 @@ export class WithdrawalQueueClient {
     );
 
     const tx = new TransactionBuilder(sourceAccount, {
-      fee: BASE_FEE,
+      fee: INCLUSION_FEE_STROOPS,
       networkPassphrase,
     })
       .addOperation(op)
@@ -265,7 +266,7 @@ export class WithdrawalQueueClient {
     );
 
     const tx = new TransactionBuilder(sourceAccount, {
-      fee: BASE_FEE,
+      fee: INCLUSION_FEE_STROOPS,
       networkPassphrase,
     })
       .addOperation(op)

@@ -1,9 +1,10 @@
 # Elliptic KYT for Stellar — Design
 
 **Date:** 2026-07-06
-**Status:** Approved (design), pending implementation plan
+**Status:** Historical. Elliptic was removed entirely in #2377 (AML in #2368, KYT in #2377).
+**Elliptic is gone.** There is no Elliptic client, `ELLIPTIC_*` setting or `elliptic` provider name; `CHAIN_<id>_AML_PROVIDER=elliptic` and `CHAIN_<id>_KYT_PROVIDER=elliptic` fail startup as unknown providers. Stellar AML and KYT run on Intercepta ([providers design](./2026-12-02-aml-kyt-providers-design.md)). Every Elliptic passage below (`EllipticClient`, `screen_wallet`, `wallet_exposure`, `source_of_funds`, the `ELLIPTIC_*` settings) is historical; the Stellar relayer phases, whitelist gate and voucher gate it describes still apply, with the configured provider in Elliptic's place. `ELLIPTIC_ENABLED` is retired: a truthy value on a Stellar chain that sets neither `CHAIN_<id>_AML_PROVIDER` nor `CHAIN_<id>_KYT_PROVIDER` fails startup, otherwise it is ignored.
 **Author:** Elliptic KYT integration
-**Related:** [`2026-05-06-crystal-kyt-integration-design.md`](./2026-05-06-crystal-kyt-integration-design.md) (EVM/Crystal precedent)
+**Related:** EVM/Crystal precedent (removed in #2376)
 
 ## Problem
 
@@ -65,6 +66,8 @@ Analogous to Crystal's `risk_score_threshold` + `hard_fail_signals`. Exact thres
 
 ### 3. Config / env (`ELLIPTIC_*`)
 
+Superseded for the toggle by #2363: `ELLIPTIC_ENABLED` is replaced by `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` ([provider registry](./2026-12-02-aml-kyt-providers-design.md#provider-registry)). Since #2368 the flag maps to nothing: a truthy value on a Stellar chain that sets neither key fails startup, otherwise it is ignored with a warning. The `ELLIPTIC_ENABLED` row below is historical; the other `ELLIPTIC_*` settings are unchanged and configure the KYT (`source_of_funds`) client only.
+
 | Env var | Required | Default | Purpose |
 |---|---|---|---|
 | `ELLIPTIC_ENABLED` | no | `false` | Master toggle for the Stellar KYT phase |
@@ -97,7 +100,7 @@ All references updated: `kyc_repo.rs` (queries, `CrystalTransferResult`, `Reques
 
 ### 5. Relayer wiring — Stellar Phase 2
 
-**Structure (#2259):** one provider-agnostic step, `packages/worker/src/relayer/kyt_check.rs`, does 2a/2b for both providers through the `shared::kyt::KytProvider` trait (`packages/shared/src/kyt.rs`: address verdict, deposit/source-of-funds verdict, profile-address normalization). `EllipticClient` implements it in `shared/src/elliptic/client.rs` (verdict via `EllipticSettings::is_risky`, i.e. threshold or non-empty `triggered_rules`; Strkey case preserved), as `CrystalClient` does for EVM. `packages/worker/src/relayer/elliptic_check.rs` is thin wiring: `phase_check_elliptic` runs that step with Elliptic over the chain-scoped `fetch_unverified_transfers_for_chain`; `crystal_check.rs` is wired the same way over the same chain-scoped fetch with its own chain (TD-30, #2260; the unscoped fetch is deleted).
+**Structure (#2259):** one provider-agnostic step, `packages/worker/src/relayer/kyt_check.rs`, does 2a/2b for both providers through the `shared::kyt` traits (`packages/shared/src/kyt.rs`; split in #2362 into `AmlProvider` for the address verdict and `KytProvider` for the deposit/source-of-funds verdict, both with profile-address normalization, see [`2026-12-02-aml-kyt-providers-design.md`](./2026-12-02-aml-kyt-providers-design.md)). `EllipticClient` implements both in `shared/src/elliptic/client.rs` (verdict via `EllipticSettings::is_risky`, i.e. threshold or non-empty `triggered_rules`; Strkey case preserved), as `CrystalClient` does for EVM. `packages/worker/src/relayer/elliptic_check.rs` is thin wiring: `phase_check_elliptic` runs that step with Elliptic over the chain-scoped `fetch_unverified_transfers_for_chain`; `crystal_check.rs` is wired the same way over the same chain-scoped fetch with its own chain (TD-30, #2260; the unscoped fetch is deleted).
 
 - `phase_check_elliptic(elliptic, kyc_repo, chain_id)`:
   - **2a — addresses:** `fetch_unscreened_profiles(chain_id)` → `screen_wallet` → store `kyt_address_risk`/`kyt_address_signals`/`kyt_screened_at` → set profile `kyt_status` clear/failed.

@@ -188,20 +188,19 @@ export const ENV = Object.freeze({
   STELLAR_USDC_ID: readString("VITE_STELLAR_USDC_ID", ""),
 
   /**
-   * G-address of the account that holds Pipeline's USDC in custody.
-   * Used by `useStellarUsdcCustodyBalance` as the argument to `usdc.balance()`:
-   *   `usdc_SAC.balance(STELLAR_USDC_CUSTODY_ID)` → custody USDC balance.
-   *
-   * This is a classic Stellar G-account (not a contract address) that Pipeline
-   * uses to hold USDC assets. Only the custody account balance is reported on
-   * the balance sheet — NOT the total USDC supply in circulation.
-   *
-   * Futurenet: GDH66JAF6T5MD45GUGR7T7ITDRDX3Z5OMISPQZKK6LHJ3CW3VPC53KIU
-   *
-   * Defaults to the empty string — when empty the hook short-circuits to
-   * `undefined` (row shows `—`).
+   * G-address of wallet 1 (clean funds, the only backing). Argument to
+   * `usdc_SAC.balance()` in `useStellarUsdcCustodyBalance`. Empty → row `—`.
    */
-  STELLAR_USDC_CUSTODY_ID: readString("VITE_STELLAR_USDC_CUSTODY_ID", ""),
+  STELLAR_CLEAN_WALLET_ID: readString("VITE_STELLAR_CLEAN_WALLET_ID", ""),
+
+  /**
+   * Wallet 1 (clean funds, the only backing) on the configured EVM chain;
+   * `USDC.balanceOf` target for the Cash row. Zero address → row `—`.
+   */
+  EVM_CLEAN_WALLET_ADDRESS: readString(
+    "VITE_EVM_CLEAN_WALLET_ADDRESS",
+    "0x0000000000000000000000000000000000000000",
+  ) as `0x${string}`,
 
   /**
    * Sibling-deployment URLs for the cross-deployment network switcher

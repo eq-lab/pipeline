@@ -1,0 +1,11 @@
+{
+  "toxicScore": 0.2,
+  "traits": [
+    {
+      "risk": 1,
+      "name": "non_kyc_transfers",
+      "description": "The address has interacted with services that do not require KYC verification.",
+      "txsCount": 1
+    }
+  ]
+}

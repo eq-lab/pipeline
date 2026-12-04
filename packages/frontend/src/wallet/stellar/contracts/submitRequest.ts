@@ -26,7 +26,7 @@ export async function pollUntilFinal(
     }
     if (maxTime > 0 && Date.now() / 1000 > maxTime + 10) {
       throw new Error(
-        `Transaction ${hash} status unknown: not found before it expired. Check your transaction history before retrying.`,
+        `Transaction ${hash} was not included before it expired.`,
       );
     }
   }
