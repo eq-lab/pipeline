@@ -834,7 +834,6 @@ read by the worker when a chain sets `CHAIN_<id>_AML_PROVIDER` (the EVM default)
 | `INTERCEPTA_API_KEY` | — (required) | `X-API-KEY` header; never logged |
 | `INTERCEPTA_BASE_URL` | `https://api.web3antivirus.io/api/public` | |
 | `INTERCEPTA_SCORE_THRESHOLD` | `70` | flagged at `toxicScore >=` this |
-| `INTERCEPTA_DEEP_SCAN_SCORE` | `30` | a clear Quick Scan at or above it is repeated as Deep Scan |
 | `INTERCEPTA_HARD_FAIL_TRAITS` | `sanction_address,known_scammer,blacklist` | any of these traits flags; blank is the default; an unknown name or a list with no names fails startup |
 | `INTERCEPTA_TIMEOUT_SECS` | `60` | per request |
 | `INTERCEPTA_REQUESTS_PER_MINUTE` | `30` | one queue per worker process, shared by all chains |
@@ -846,8 +845,8 @@ read by the worker when a chain sets `CHAIN_<id>_AML_PROVIDER` (the EVM default)
 | `INTERCEPTA_KYT_NOT_INDEXED_BACKOFF_SECS` | `30` | first not-indexed backoff step, doubling (30, 60, … s); no vendor call is made before the step is due |
 
 Retired: `INTERCEPTA_STELLAR_QUERY` (#2366, removed in #2427: Stellar AML calls the vendor's
-`/v2/extension/stellar/account/{address}/quick-scan|deep-scan` with no network parameter); a
-non-blank value fails startup. `ELLIPTIC_ENABLED` (#2368; Elliptic removed in #2377). A truthy value (`1`/`true`/`yes`)
+`/v2/extension/stellar/account/{address}/deep-scan` with no network parameter); a
+non-blank value fails startup. `INTERCEPTA_DEEP_SCAN_SCORE` (#2454: address screening is Deep Scan only, no Quick Scan, no escalation band); a value still set is ignored. `ELLIPTIC_ENABLED` (#2368; Elliptic removed in #2377). A truthy value (`1`/`true`/`yes`)
 on a Stellar chain that sets neither key fails startup instead of silently turning screening off;
 otherwise it is ignored. Every provider call writes a row to
 `screenings` (migration `20261202000001_screenings.sql`: check kind, provider, chain, subject, outcome, score, signals, raw body, error class,

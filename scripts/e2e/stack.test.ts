@@ -441,23 +441,24 @@ describe("fakes", () => {
   });
 
   it("replays the recorded Intercepta responses by address and fails the synthetic ones", () => {
-    const scan = (a: string, s = "toxic-score") => intercepta("GET", `/intercepta/v2/extension/account/${a}/${s}`, "k")!;
-    const score = (a: string, s?: string) => JSON.parse(String(scan(a, s).body)).toxicScore;
-    assert.equal(score(INTERCEPTA.lazarus, "quick-scan"), 100);
+    const scan = (a: string) => intercepta("GET", `/intercepta/v2/extension/account/${a}/toxic-score`, "k")!;
+    const score = (a: string) => JSON.parse(String(scan(a).body)).toxicScore;
+    assert.equal(score(INTERCEPTA.lazarus), 100);
+    assert.equal(intercepta("GET", `/intercepta/v2/extension/account/${INTERCEPTA.lazarus}/quick-scan`, "k"), undefined);
     assert.equal(score(INTERCEPTA.clean), 0.2);
     assert.equal(score("0x1111111111111111111111111111111111111111"), 0);
     assert.equal(scan(INTERCEPTA.serverError).status, 502);
     assert.ok((scan(INTERCEPTA.timeout).delayMs ?? 0) > 2_000);
     assert.deepEqual([scan(INTERCEPTA.rateLimited).status, scan(INTERCEPTA.rateLimited).status], [429, 429]);
     assert.deepEqual([scan(INTERCEPTA.rateLimitedOnce).status, scan(INTERCEPTA.rateLimitedOnce).status], [429, 200]);
-    assert.equal(intercepta("GET", `/intercepta/v2/extension/account/${INTERCEPTA.fresh}/quick-scan`, undefined)?.status, 403);
+    assert.equal(intercepta("GET", `/intercepta/v2/extension/account/${INTERCEPTA.fresh}/toxic-score`, undefined)?.status, 403);
   });
 
   it("answers Stellar addresses on the stellar/ path with no query, and keeps them off the EVM path", () => {
     const scan = (a: string, s = "deep-scan", q = new URLSearchParams()) => intercepta("GET", `/intercepta/v2/extension/stellar/account/${a}/${s}`, "k", q)!;
     const score = (a: string) => JSON.parse(String(scan(a).body)).toxicScore;
     assert.equal(score(STELLAR_INTERCEPTA.flagged), 100);
-    assert.equal(JSON.parse(String(scan(STELLAR_INTERCEPTA.flagged, "quick-scan").body)).traits[0].name, "known_scammer");
+    assert.equal(JSON.parse(String(scan(STELLAR_INTERCEPTA.flagged).body)).traits[0].name, "known_scammer");
     assert.equal(score(STELLAR_INTERCEPTA.linkedClear), 0.2);
     assert.equal(score(stellarSubject("anyone").publicKey()), 0);
     assert.equal(scan(STELLAR_INTERCEPTA.serverError).status, 503);
@@ -465,7 +466,7 @@ describe("fakes", () => {
     assert.equal(scan(STELLAR_INTERCEPTA.clear, "deep-scan", new URLSearchParams({ chainId: "stellar" })).status, 400);
     assert.equal(scan(STELLAR_INTERCEPTA.clear.toLowerCase()).status, 400);
     assert.equal(scan(INTERCEPTA.clean).status, 400);
-    assert.equal(intercepta("GET", `/intercepta/v2/extension/account/${STELLAR_INTERCEPTA.clear}/quick-scan`, "k")?.status, 400);
+    assert.equal(intercepta("GET", `/intercepta/v2/extension/account/${STELLAR_INTERCEPTA.clear}/toxic-score`, "k")?.status, 400);
     assert.equal(intercepta("GET", `/intercepta/v2/extension/stellar/account/${STELLAR_INTERCEPTA.clear}/toxic-score`, "k"), undefined);
   });
 

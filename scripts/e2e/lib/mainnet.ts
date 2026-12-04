@@ -106,7 +106,7 @@ interface HorizonBalance {
   balance: string;
 }
 
-/** Config, RPC and Horizon on mainnet, every contract id deployed, the LP funded (USDC, PLUSD trustline, XLM for fees) and one Intercepta Quick Scan of the LP; no transaction. Returns the failures. */
+/** Config, RPC and Horizon on mainnet, every contract id deployed, the LP funded (USDC, PLUSD trustline, XLM for fees) and one Intercepta Quick Scan of the LP as a connectivity probe only (screening is Deep Scan); no transaction. Returns the failures. */
 export async function readiness(c: MainnetConfig, log: (line: string) => void = console.log): Promise<string[]> {
   const { rpc, horizon, passphrase } = c.network;
   const lp = c.lp.publicKey();
