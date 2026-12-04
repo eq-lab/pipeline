@@ -45,7 +45,8 @@ Bugs discovered during development that are not yet fixed. Log here, don't fix i
 - **Root cause:** `DateTime::from_timestamp(unix_secs as i64, 0)` — the `as i64` cast wraps rather than failing, so `u64::MAX` arrives as `-1`, a perfectly valid timestamp that `from_timestamp` accepts. The `ok_or_else` branch can therefore never fire.
 - **Workaround:** None needed in practice (no real caller sends such a value), and not fixed here — a different endpoint's file. The fix is `i64::try_from(unix_secs).ok().and_then(|secs| DateTime::from_timestamp(secs, 0))`; taking the timestamp as an ISO-8601 string, the way `routes::lp_bank_deposits` now does, sidesteps the cast entirely.
 
-### BUG-22: `cargo clippy --all -- -D warnings` fails on `main` — unknown lint `clippy::duration_suboptimal_units`
+### BUG-22: `cargo clippy --all -- -D warnings` fails on `main` — unknown lint `clippy::duration_suboptimal_units` [RESOLVED 2026-12-04 / #2504, #2509]
+- **Resolution:** The toolchain is pinned to 1.100 in `rust-toolchain.toml` (TD-115, #2504), and `cargo clippy --all -- -D warnings` passes on it. The stale `#[allow(clippy::duration_suboptimal_units)]` on `CYCLE_DELAY` was removed in #2509; clippy 1.100 passes without it. The entry below is the original report.
 - **Date:** 2026-09-24
 - **Location:** `packages/worker/src/asset_price_collector/mod.rs:42` (`#[allow(clippy::duration_suboptimal_units)]`, added by #1023). Found while running the `test-fast` gate for #1265, a frontend-only change with zero Rust files touched.
 - **Symptom:** `cargo clippy --all -- -D warnings` fails workspace-wide with `error: unknown lint: clippy::duration_suboptimal_units` / `-D unknown-lints` implied by `-D warnings`, before reaching any of #1265's (nonexistent) Rust changes. Confirmed pre-existing: `git log` shows the `#[allow(...)]` line landed in #1023, long before this branch; `git stash` back to the base commit reproduces the same failure.
