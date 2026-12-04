@@ -4,7 +4,6 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import {
   Asset,
-  BASE_FEE,
   Contract,
   Horizon,
   Keypair,
@@ -17,6 +16,10 @@ import {
 } from "@stellar/stellar-sdk";
 import { localStellar, PORTS, type StellarNetwork } from "./env";
 import { stackDir } from "./stack";
+
+// Inclusion fee bid for every transaction the harness signs: 10000 stroops (0.001 XLM). BASE_FEE (100) is below
+// mainnet Soroban's usual inclusion fee (~200) and was rejected with txInsufficientFee (stellar-mainnet e2e, 2026-12-04).
+const HARNESS_FEE = "10000";
 
 let net = localStellar(PORTS);
 let chosen = false;
@@ -59,7 +62,7 @@ export async function friendbot(account: string): Promise<void> {
 
 export async function classic(source: Keypair, ops: xdr.Operation[], signers: Keypair[] = [source]): Promise<void> {
   const account = await horizon.loadAccount(source.publicKey());
-  const builder = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: net.passphrase }).setTimeout(60);
+  const builder = new TransactionBuilder(account, { fee: HARNESS_FEE, networkPassphrase: net.passphrase }).setTimeout(60);
   for (const op of ops) builder.addOperation(op);
   const tx = builder.build();
   tx.sign(...signers);
@@ -90,7 +93,7 @@ export async function submit(signer: Keypair, op: xdr.Operation, fn: string): Pr
   // Simulated in the ledger of the previous write, a per-ledger key (sPLUSD's HolderCheckpoint) lands outside the footprint.
   while ((await latestLedger()) <= lastWrite) await new Promise((r) => setTimeout(r, 250));
   const account = await soroban.getAccount(signer.publicKey());
-  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: net.passphrase }).addOperation(op).setTimeout(60).build();
+  const tx = new TransactionBuilder(account, { fee: HARNESS_FEE, networkPassphrase: net.passphrase }).addOperation(op).setTimeout(60).build();
   const sim = await soroban.simulateTransaction(tx);
   if (rpc.Api.isSimulationError(sim)) throw new Error(`${fn}: simulation failed: ${sim.error}`);
   const prepared = rpc.assembleTransaction(tx, sim).build();
@@ -105,7 +108,7 @@ export async function submit(signer: Keypair, op: xdr.Operation, fn: string): Pr
 
 export async function read<T>(source: string, contractId: string, fn: string, args: xdr.ScVal[] = []): Promise<T> {
   const account = await soroban.getAccount(source);
-  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: net.passphrase })
+  const tx = new TransactionBuilder(account, { fee: HARNESS_FEE, networkPassphrase: net.passphrase })
     .addOperation(new Contract(contractId).call(fn, ...args))
     .setTimeout(60)
     .build();
