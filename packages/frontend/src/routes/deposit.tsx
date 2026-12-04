@@ -579,13 +579,17 @@ function Deposit() {
                   ? {
                       token: "plusd",
                       tokenLabel: "PLUSD",
-                      balanceLabel: "—",
+                      balanceLabel: flow.formattedOutputBalance
+                        ? flow.formattedOutputBalance.replace(/^\$/, "")
+                        : "—",
                       value: amountInput || "0",
                     }
                   : {
                       token: "usdc",
                       tokenLabel: "USDC",
-                      balanceLabel: "—",
+                      balanceLabel: flow.formattedOutputBalance
+                        ? flow.formattedOutputBalance.replace(/^\$/, "")
+                        : "—",
                       value: amountInput || "0",
                     }
               }

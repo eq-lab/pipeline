@@ -145,6 +145,11 @@ export interface FlowState {
   formattedBalance: string | undefined;
   /** Raw balance bigint at active-chain decimals */
   balance: bigint | undefined;
+  /**
+   * Formatted balance of the target token (deposit: PLUSD, withdraw: USDC),
+   * with $ prefix. Shown on the output side of the conversion card (#2360).
+   */
+  formattedOutputBalance: string | undefined;
 
   // ── Min deposit ────────────────────────────────────────────────────────
   /** Min deposit expressed in active-chain decimals */
@@ -920,6 +925,20 @@ export function useDepositFlow(
     ],
   );
 
+  // ── Balance refetch ────────────────────────────────────────────────────────
+  // A request or claim changes both sides of the pair, and the page shows both
+  // balances, so refetch the source and the target token together (#2360).
+  const refetchEvmBalances = useCallback(() => {
+    refetchDepositBalance();
+    refetchWithdrawBalance();
+  }, [refetchDepositBalance, refetchWithdrawBalance]);
+  const refetchStellarUsdc = usdcToken.refetchBalance;
+  const refetchStellarPlusd = plusdSac.refetchBalance;
+  const refetchStellarBalances = useCallback(() => {
+    refetchStellarUsdc();
+    void refetchStellarPlusd();
+  }, [refetchStellarUsdc, refetchStellarPlusd]);
+
   // ── Select the active state by chain ──────────────────────────────────────
 
   if (!isStellar) {
@@ -931,6 +950,9 @@ export function useDepositFlow(
     const evmFormattedBalance = isDeposit
       ? evmDepositFormattedBalance
       : evmWithdrawFormattedBalance;
+    const evmFormattedOutputBalance = isDeposit
+      ? evmWithdrawFormattedBalance
+      : evmDepositFormattedBalance;
 
     const isEvmReady = isDeposit ? isEvmDepositReady : isEvmWithdrawReady;
     const evmHasBalance: boolean | undefined = isDeposit
@@ -1128,6 +1150,7 @@ export function useDepositFlow(
       decimals: evmDecimals,
       formattedBalance: evmFormattedBalance,
       balance: evmBalance,
+      formattedOutputBalance: evmFormattedOutputBalance,
       minDeposit: evmMinDeposit,
       minChipLabel: evmMinChipLabel,
       isReady: isEvmReady,
@@ -1264,9 +1287,7 @@ export function useDepositFlow(
       isAnyTxInFlight: evmIsAnyTxInFlight,
       isInputFaded: evmIsInputFaded,
       networkFee: evmNetworkFee,
-      refetchBalance: isDeposit
-        ? refetchDepositBalance
-        : refetchWithdrawBalance,
+      refetchBalance: refetchEvmBalances,
       onQuickAmount: onEvmDepositQuickAmount,
       trustlines: [],
       needsXlmFunding: false,
@@ -1283,6 +1304,14 @@ export function useDepositFlow(
   const stellarFormattedBalance =
     stellarBalance !== undefined
       ? formatStellarBalance(stellarBalance, SAC_DECIMALS)
+      : undefined;
+
+  const stellarOutputBalance = isDeposit
+    ? stellarPlusdBalanceRaw
+    : stellarUsdcBalanceRaw;
+  const stellarFormattedOutputBalance =
+    stellarOutputBalance !== undefined
+      ? formatStellarBalance(stellarOutputBalance, SAC_DECIMALS)
       : undefined;
 
   const isStellarReady = isDeposit
@@ -1508,6 +1537,7 @@ export function useDepositFlow(
     decimals: SAC_DECIMALS,
     formattedBalance: stellarFormattedBalance,
     balance: stellarBalance,
+    formattedOutputBalance: stellarFormattedOutputBalance,
     minDeposit: stellarMinDeposit,
     minChipLabel: stellarMinChipLabel,
     isReady: isStellarReady,
@@ -1656,9 +1686,7 @@ export function useDepositFlow(
     isAnyTxInFlight: stellarIsAnyTxInFlight,
     isInputFaded: stellarIsInputFaded,
     networkFee: stellarNetworkFee,
-    refetchBalance: isDeposit
-      ? usdcToken.refetchBalance
-      : plusdSac.refetchBalance,
+    refetchBalance: refetchStellarBalances,
     onQuickAmount: onStellarQuickAmount,
     trustlines: [
       {
