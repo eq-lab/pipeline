@@ -22,7 +22,7 @@ jobs:
       PIPELINE_PG_TEST_URL: postgres://postgres:pw@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.0
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --all
 

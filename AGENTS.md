@@ -88,6 +88,7 @@ This repo uses Yarn 4 (`"packageManager": "yarn@4.13.0"`) only. `pnpm` and `npm`
 
 ### Lint & style
 
+- The Rust toolchain is pinned in `rust-toolchain.toml` (CI workflows match it). Bump it deliberately in its own PR, together with any lint sweep it needs.
 - After any Rust change, run `cargo clippy --all -- -D warnings` and verify it passes.
 - After any TypeScript change, run `npx tsx scripts/lint-docs.ts` to validate documentation structure, and `npx tsx scripts/lint-comments.ts` (UI packages) to catch spec-style comments; shrink `scripts/lint-comments.baseline.json` whenever you touch a file it lists.
 - Never commit code that fails linting. Fix all errors before committing.

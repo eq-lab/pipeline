@@ -1680,7 +1680,10 @@ line, whichever section it lands in.
 
 ---
 
-### TD-115: CI's Rust toolchain floats, so lint failures arrive out of nowhere
+### TD-115: CI's Rust toolchain floats, so lint failures arrive out of nowhere [RESOLVED 2026-12-04 / #2504]
+
+- **Resolution:** `rust-toolchain.toml` pins 1.100 (clippy, rustfmt) and both workflows install
+  1.100.0. The `double_must_use` allow was not revisited; open a new entry if it is worth narrowing.
 
 - **Date:** 2026-10-05
 - **Location:** `.github/workflows/lint.yml:26` (`dtolnay/rust-toolchain@stable`); no
