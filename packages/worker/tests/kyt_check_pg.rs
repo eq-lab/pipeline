@@ -358,6 +358,46 @@ async fn every_deposit_screens_the_address_first_and_skips_kyt_unless_it_is_clea
     assert_eq!(profile_state(p, c, &lp).await, (Some(2), Some(0.2), true));
 }
 
+// #2459: a withdrawal screens its sender's address (deep) every time and never calls KYT; a
+// flagged sender flags the withdrawal and the profile, an unavailable one leaves it for next tick.
+#[tokio::test]
+async fn every_withdrawal_screens_the_sender_address_and_a_flagged_one_fails_the_profile() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let repo = KycRepo::new(pool.clone());
+    let p = &pool;
+    let c = rand::random::<u32>() as i64 + 9_000_000;
+    let lp = unique("");
+    profile(p, c, &lp).await;
+    let provider = Turning {
+        mode: std::sync::atomic::AtomicU8::new(CLEAR),
+        kyt_calls: AtomicUsize::new(0),
+    };
+    let tick = || phase_check_kyt(&provider, &provider, &repo, c, i64::MAX);
+    let params = json!({ "withdrawer": lp });
+
+    let first = log(p, c, "WithdrawalRequested", &unique(""), params.clone()).await;
+    tick().await;
+    assert_eq!(log_state(p, first).await, (Some(1), None, Some(0.2), true));
+    assert_eq!(profile_state(p, c, &lp).await.0, Some(1));
+
+    let second = log(p, c, "WithdrawalRequested", &unique(""), params).await;
+    provider.set(DOWN);
+    tick().await;
+    assert_eq!(log_state(p, second).await, (None, None, None, false));
+    assert_eq!(profile_state(p, c, &lp).await.0, Some(1));
+
+    provider.set(FLAGGED);
+    tick().await;
+    assert_eq!(log_state(p, second).await, (Some(2), None, Some(0.9), true));
+    assert_eq!(log_state(p, first).await, (Some(1), None, Some(0.2), true));
+    assert_eq!(profile_state(p, c, &lp).await.0, Some(2));
+    assert_eq!(provider.kyt_calls(), 0);
+}
+
 #[tokio::test]
 async fn a_permanent_unavailable_is_recorded_after_a_transient_one_but_repeats_collapse() {
     let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
