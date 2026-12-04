@@ -42,6 +42,8 @@ The domain is `("PipelineDepositManager", "v1")` on the DepositManager and `("Pi
 
 USDC moves to the **custodian** (an MPC custody address, not a contract-held balance) at request time, before screening. PLUSD is minted only at claim. There is no on-chain refund path: a request that is never voucher-approved stays unclaimed and is dispositioned off-chain by the Trustee.
 
+With deposit routing (#2466) the custodian is a **temporary (intake) Fordefi vault** (repointed with `setCustodian`; no contract change): after the verdict the relayer moves the deposit's USDC to wallet 1 (clean) or wallet 2 (flagged), and only wallet 1 is backing ([deposit-routing.md](./deposit-routing.md)).
+
 ### Rate limiter
 
 `requestDeposit` is gated by `RateLimiter` (`txLimit`, `windowLimit`, `window`, `shift`): the amount must be `<= txLimit` (`RateLimiterExceedsTxLimit`) and the cumulative amount in the current fixed window `<= windowLimit` (`RateLimiterExceedsWindowLimit`). Window index is `(timestamp + shift) / window`; the cumulative counter resets when the index changes. Views: `rateLimitConfig()`, `lastMintTimestamp()`, `windowCumulativeMint()`. There is no per-lender cap and no supply ceiling. Limits are raised or lowered by restricted `increase*` / `decrease*` setters.
@@ -75,7 +77,7 @@ USDC moves to the **custodian** (an MPC custody address, not a contract-held bal
 | `400` | Voucher signing is not configured for `chain_id`, or the wallet is invalid. |
 | `404` | The indexer has not seen the request for that wallet yet (client keeps polling). |
 | `403` | KYT screening refused (`reason: "flagged"`, permanent). |
-| `425` | Not yet: screening still running (`reason: "kyt_pending"`) or the profile is not yet whitelisted on-chain (`reason: "not_allowed_on_chain"`). The LP app keeps polling with backoff and shows the reason next to the Claim step. |
+| `425` | Not yet: screening still running (`reason: "kyt_pending"`) or the profile is not yet whitelisted on-chain (`reason: "not_allowed_on_chain"`). With deposit routing on, a clear deposit screened after the cut-over also answers `kyt_pending` until its transfer to wallet 1 has completed (routing `failed` / `unknown` keeps it withheld). The LP app keeps polling with backoff and shows the reason next to the Claim step. |
 | `409` | The request is already claimed (`RequestClaimed` indexed). |
 
 The signer key must equal the contract's `verifier()`; the signed `(requestId, user, amount)` is taken from the indexed request, never from the client.

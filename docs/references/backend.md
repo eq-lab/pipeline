@@ -910,8 +910,17 @@ returns the provider's transfer id; `get_transfer(id)` returns `Pending`, `Compl
 retried), `Unavailable` (nothing was created; retry later) or `Ambiguous` (the create's outcome is
 unknown; see Idempotency).
 `shared::fordefi::FordefiClient` implements it against the [Fordefi API](https://docs.fordefi.com/developers/program-overview).
-No job calls it yet (deposit routing is the next issue); the worker only validates its config at
-relayer startup.
+The relayer's deposit routing step (#2466) calls it: each chain with
+`CHAIN_<id>_DEPOSIT_ROUTING_ENABLED=true` gets its own client (on Stellar with that chain's RPC as
+the sequence source) and sends from `CHAIN_<id>_FORDEFI_VAULT_ID`, the temporary vault. Behaviour,
+routing rows and the voucher gate: [deposit-routing.md](../product-specs/deposit-routing.md).
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `CHAIN_<id>_DEPOSIT_ROUTING_ENABLED` | `false` | Route screened deposits out of the temporary vault. Needs the chain's Fordefi vault and AML/KYT screening on, else relayer startup fails. The first enabled start records the cut-over (`deposit_routing_cutovers`); a disabled start deletes it |
+| `CHAIN_<id>_DEPOSIT_ROUTING_ASSET` | — | USDC: the ERC-20 address on EVM, `USDC:<issuer G…>` on Stellar |
+| `CHAIN_<id>_DEPOSIT_ROUTING_CLEAN_WALLET` | — | Wallet 1 (clean, backing) |
+| `CHAIN_<id>_DEPOSIT_ROUTING_FLAGGED_WALLET` | — | Wallet 2 (flagged, not backing); must differ from wallet 1 |
 
 - `from_vault` must be the chain's configured `CHAIN_<id>_FORDEFI_VAULT_ID`; any other vault is
   `Rejected`.

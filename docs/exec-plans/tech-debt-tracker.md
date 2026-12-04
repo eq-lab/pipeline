@@ -13,7 +13,7 @@ Shortcuts, structural gaps, and deferred cleanup. Log here, don't fix inline.
 - **Suggested fix:** approach when we address it
 ```
 
-**Next free number: TD-206.**
+**Next free number: TD-207.**
 
 The whole file is one `TD-<N>` sequence: a new entry takes the next free number and bumps this
 line, whichever section it lands in.
@@ -21,6 +21,14 @@ line, whichever section it lands in.
 ---
 
 ## Known Gaps
+
+### TD-206: Deposit routing thresholds are constants and `unknown` rows need a manual fix
+
+- **Date:** 2026-12-04
+- **Location:** `packages/worker/src/relayer/deposit_routing.rs` (`STALE_SENDING_SECS` 15 min, `STUCK_PENDING_SECS` 30 min) — Issue #2466.
+- **Gap:** The stale-`sending` and stuck-`pending` thresholds are not configurable. An `unknown` routing (ambiguous send or a worker that died mid-send) is never re-sent: an operator reconciles it in the Fordefi console and updates the `deposit_routings` row by hand (to `pending` with the transfer id, or back to `new`).
+- **Impact:** The stuck alert fires on every tick after 30 minutes; the clean deposit's voucher waits for the manual fix.
+- **Suggested fix:** env-configurable thresholds; once Fordefi's repeat behaviour for an `x-idempotence-id` is confirmed (#2465), re-send `unknown` rows with the stored `idempotence_id` instead of alerting.
 
 ### TD-205: Intercepta KYT not-indexed retry state is in memory and pruned only by an answer
 
