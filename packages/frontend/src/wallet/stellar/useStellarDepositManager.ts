@@ -45,7 +45,10 @@ import {
   type DepositRequest,
 } from "./contracts/depositManager";
 import { REQUEST_QUEUE_MOVED_NOTICE } from "@/utils/userError";
-import { pollUntilFinal, submitRequestWithRetry } from "./contracts/submitRequest";
+import {
+  pollUntilFinal,
+  submitRequestWithRetry,
+} from "./contracts/submitRequest";
 import { useStellarWallet } from "./useStellarWallet";
 import {
   depositManagerId,

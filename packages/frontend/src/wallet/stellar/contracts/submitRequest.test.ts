@@ -42,9 +42,9 @@ describe("pollUntilFinal", () => {
       .mockResolvedValueOnce({ status: "NOT_FOUND" })
       .mockResolvedValueOnce({ status: "SUCCESS" });
     const server = { pollTransaction } as never;
-    await expect(pollUntilFinal(server, "h", tx(now() + 60))).resolves.toEqual(
-      { status: "SUCCESS" },
-    );
+    await expect(pollUntilFinal(server, "h", tx(now() + 60))).resolves.toEqual({
+      status: "SUCCESS",
+    });
     expect(pollTransaction).toHaveBeenCalledTimes(2);
   });
 
