@@ -105,6 +105,14 @@ async fn main() -> anyhow::Result<()> {
 
     if env_bool("JOB_RELAYER_ENABLED") {
         let settings_per_chain = RelayerSettings::all_from_env()?;
+        let chains: Vec<_> = settings_per_chain
+            .iter()
+            .map(|s| (s.chain_id(), s.kind()))
+            .collect();
+        if let Some(f) = shared::fordefi::FordefiSettings::from_env(&chains)? {
+            let custody_chains: Vec<_> = f.chains.keys().collect();
+            tracing::info!(?custody_chains, "fordefi custody configured");
+        }
 
         for s in settings_per_chain {
             let kyc_repo = Arc::new(KycRepo::new(pool.clone()));

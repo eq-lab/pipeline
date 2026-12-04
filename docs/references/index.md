@@ -16,7 +16,7 @@ External references and source documents for the Pipeline protocol.
 
 Links to be added as vendor selections are finalised:
 
-- MPC vendor SDK docs (Fireblocks or BitGo — pending RFI)
+- [Fordefi developer docs](https://docs.fordefi.com/developers/program-overview) and [API reference](https://docs.fordefi.com/api/openapi) — MPC custody for relayer-initiated USDC transfers on EVM and Stellar (#2465; client in [backend.md](./backend.md#custody-transfers-fordefi)); request shapes cross-checked against [FordefiHQ/api-examples](https://github.com/FordefiHQ/api-examples)
 - USYC issuer integration docs (Hashnote / Circle)
 - Sumsub KYC/KYB API docs
 - Chainalysis Address Screening API docs
