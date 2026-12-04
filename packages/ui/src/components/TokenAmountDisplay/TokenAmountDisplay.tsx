@@ -1,5 +1,6 @@
 import React from "react";
 import { CoinIcon } from "../CoinIcon/CoinIcon";
+import { shouldShowBalanceLabel } from "../shouldShowBalanceLabel";
 
 /**
  * TokenAmountDisplay — read-only counterpart to `TokenInput`.
@@ -65,10 +66,7 @@ export const TokenAmountDisplay = React.forwardRef<
   ref,
 ) {
   const composed = [cardClasses, className].filter(Boolean).join(" ");
-  const showBalance =
-    !!balanceLabel &&
-    balanceLabel !== "—" &&
-    !/^0(\.0+)?$/.test(balanceLabel.replace(/,/g, ""));
+  const showBalance = shouldShowBalanceLabel(balanceLabel);
 
   return (
     <div

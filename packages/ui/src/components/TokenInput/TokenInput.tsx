@@ -1,6 +1,7 @@
 import React from "react";
 import { CoinIcon } from "../CoinIcon/CoinIcon";
 import { QuickAmountChip } from "../QuickAmountChip/QuickAmountChip";
+import { shouldShowBalanceLabel } from "../shouldShowBalanceLabel";
 
 /**
  * TokenInput — amount entry field with token identity and quick-amount chips.
@@ -129,10 +130,7 @@ export const TokenInput = React.forwardRef<HTMLDivElement, TokenInputProps>(
     const composed = [cardClasses, className].filter(Boolean).join(" ");
 
     const showSign = signPrefix !== undefined && !!value && value !== "0";
-    const showBalance =
-      !!balanceLabel &&
-      balanceLabel !== "—" &&
-      !/^0(\.0+)?$/.test(balanceLabel.replace(/,/g, ""));
+    const showBalance = shouldShowBalanceLabel(balanceLabel);
 
     const inputRef = React.useRef<HTMLInputElement>(null);
 
