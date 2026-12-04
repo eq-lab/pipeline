@@ -240,14 +240,10 @@ async fn phase_check_kyt_writes_screenings_and_marks_the_sender_of_a_failed_tran
         format!("aml fake {depositor} clear 0.3"),
         format!("aml fake {risky} flagged 0.9"),
         format!("aml fake {flaky} unavailable provider"),
-        format!("aml fake {risky} flagged 0.9"),
         format!("aml fake {depositor} clear 0.3"),
-        format!("aml fake {depositor} clear 0.3"),
-        format!("aml fake {shouting} clear 0.3"),
         format!("aml fake {withdrawer} clear 0.3"),
         format!("kyt fake {failed_dep} flagged 0.9"),
         format!("kyt fake {erroring} unavailable provider"),
-        format!("aml fake {contract} clear 0.3"),
         format!("aml fake {contract} clear 0.3"),
         format!("kyt fake {review} unavailable permanent"),
     ];
@@ -356,6 +352,37 @@ async fn every_deposit_screens_the_address_first_and_skips_kyt_unless_it_is_clea
     assert_eq!(provider.kyt_calls(), 2);
     assert_eq!(log_state(p, third).await, (Some(1), Some(0.1), None, true));
     assert_eq!(profile_state(p, c, &lp).await, (Some(2), Some(0.2), true));
+}
+
+#[tokio::test]
+async fn a_new_profiles_first_deposit_screens_its_address_once() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let repo = KycRepo::new(pool.clone());
+    let p = &pool;
+    let c = rand::random::<u32>() as i64 + 5_000_000;
+    let lp = unique("");
+    profile(p, c, &lp).await;
+    let provider = Turning {
+        mode: std::sync::atomic::AtomicU8::new(CLEAR),
+        kyt_calls: AtomicUsize::new(0),
+    };
+    let id = log(p, c, "DepositRequested", &unique(""), json!({ "user": lp })).await;
+    phase_check_kyt(&provider, &provider, &repo, c, i64::MAX).await;
+    assert_eq!(log_state(p, id).await, (Some(1), Some(0.1), None, true));
+    assert_eq!(provider.kyt_calls(), 1);
+    let aml_rows: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM screenings WHERE chain_id = $1 AND check_kind = 'aml' AND subject = $2",
+    )
+    .bind(c)
+    .bind(&lp)
+    .fetch_one(p)
+    .await
+    .unwrap();
+    assert_eq!(aml_rows, 1);
 }
 
 // #2459: a withdrawal screens its sender's address (deep) every time and never calls KYT; a
