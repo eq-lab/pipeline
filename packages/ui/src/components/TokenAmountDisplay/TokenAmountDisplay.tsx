@@ -65,6 +65,10 @@ export const TokenAmountDisplay = React.forwardRef<
   ref,
 ) {
   const composed = [cardClasses, className].filter(Boolean).join(" ");
+  const showBalance =
+    !!balanceLabel &&
+    balanceLabel !== "—" &&
+    !/^0(\.0+)?$/.test(balanceLabel.replace(/,/g, ""));
 
   return (
     <div
@@ -81,7 +85,9 @@ export const TokenAmountDisplay = React.forwardRef<
           <CoinIcon token={token} size="lg" aria-hidden />
           <div className="flex min-w-0 flex-col items-start justify-center">
             <span className={tokenLabelClasses}>{tokenLabel}</span>
-            <span className={balanceLabelClasses}>{balanceLabel}</span>
+            {showBalance && (
+              <span className={balanceLabelClasses}>{balanceLabel}</span>
+            )}
           </div>
         </div>
 

@@ -579,13 +579,13 @@ function Deposit() {
                   ? {
                       token: "plusd",
                       tokenLabel: "PLUSD",
-                      balanceLabel: "0.00",
+                      balanceLabel: "—",
                       value: amountInput || "0",
                     }
                   : {
                       token: "usdc",
                       tokenLabel: "USDC",
-                      balanceLabel: "0.00",
+                      balanceLabel: "—",
                       value: amountInput || "0",
                     }
               }
