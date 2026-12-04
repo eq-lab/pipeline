@@ -456,10 +456,31 @@ async fn unverified_transfers_and_unscreened_profiles_are_per_chain_ordered_and_
     let screened = profile(p, c, evm(), None, false, false).await;
     age(p, c, &screened, 10, true).await;
     profile(p, c + 1, evm(), None, false, false).await;
-    let got = wallets(repo.fetch_unscreened_profiles(c, 10).await.unwrap());
-    assert_eq!(got, vec![older.clone(), newer]);
+    let stale_clear = profile(p, c, evm(), Some(1), false, false).await;
+    let stale_failed = profile(p, c, evm(), Some(2), false, false).await;
+    sqlx::query(
+        "UPDATE lp_profiles SET kyt_screened_at = NOW() - INTERVAL '40 days' \
+         WHERE chain_id = $1 AND wallet_address = ANY($2)",
+    )
+    .bind(c)
+    .bind(vec![stale_clear.clone(), stale_failed])
+    .execute(p)
+    .await
+    .unwrap();
+    let month = 30 * 24 * 3600;
+    let got = wallets(repo.fetch_unscreened_profiles(c, 10, month).await.unwrap());
+    assert_eq!(got, vec![older.clone(), newer.clone(), stale_clear]);
+    let unscreened = vec![older.clone(), newer];
     assert_eq!(
-        wallets(repo.fetch_unscreened_profiles(c, 1).await.unwrap()),
+        wallets(
+            repo.fetch_unscreened_profiles(c, 10, 50 * 24 * 3600)
+                .await
+                .unwrap()
+        ),
+        unscreened
+    );
+    assert_eq!(
+        wallets(repo.fetch_unscreened_profiles(c, 1, month).await.unwrap()),
         vec![older]
     );
 }

@@ -6,6 +6,8 @@ use shared::kyt::{AmlProvider, KytProvider, Permanent, ScreeningProvider, Verdic
 use sqlx::PgPool;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+const RESCREEN: i64 = 30 * 24 * 3600;
+
 struct Fake;
 
 static GONE_CALLS: AtomicUsize = AtomicUsize::new(0);
@@ -186,8 +188,8 @@ async fn phase_check_kyt_writes_screenings_and_marks_the_sender_of_a_failed_tran
     )
     .await;
 
-    phase_check_kyt(&Fake, &Fake, &repo, c, i64::MAX).await;
-    phase_check_kyt(&Fake, &Fake, &repo, c, i64::MAX).await;
+    phase_check_kyt(&Fake, &Fake, &repo, c, i64::MAX, RESCREEN).await;
+    phase_check_kyt(&Fake, &Fake, &repo, c, i64::MAX, RESCREEN).await;
 
     assert_eq!(GONE_CALLS.load(Ordering::SeqCst), 1);
     assert_eq!(log_state(p, review).await, (Some(3), None, None, true));
@@ -318,7 +320,7 @@ async fn every_deposit_screens_the_address_first_and_skips_kyt_unless_it_is_clea
         mode: std::sync::atomic::AtomicU8::new(CLEAR),
         kyt_calls: AtomicUsize::new(0),
     };
-    let tick = || phase_check_kyt(&provider, &provider, &repo, c, i64::MAX);
+    let tick = || phase_check_kyt(&provider, &provider, &repo, c, i64::MAX, RESCREEN);
 
     // Clear address: the deposit transaction goes to KYT.
     let first = log(p, c, "DepositRequested", &unique(""), json!({ "user": lp })).await;
@@ -370,7 +372,7 @@ async fn a_new_profiles_first_deposit_screens_its_address_once() {
         kyt_calls: AtomicUsize::new(0),
     };
     let id = log(p, c, "DepositRequested", &unique(""), json!({ "user": lp })).await;
-    phase_check_kyt(&provider, &provider, &repo, c, i64::MAX).await;
+    phase_check_kyt(&provider, &provider, &repo, c, i64::MAX, RESCREEN).await;
     assert_eq!(log_state(p, id).await, (Some(1), Some(0.1), None, true));
     assert_eq!(provider.kyt_calls(), 1);
     let aml_rows: i64 = sqlx::query_scalar(
@@ -402,7 +404,7 @@ async fn every_withdrawal_screens_the_sender_address_and_a_flagged_one_fails_the
         mode: std::sync::atomic::AtomicU8::new(CLEAR),
         kyt_calls: AtomicUsize::new(0),
     };
-    let tick = || phase_check_kyt(&provider, &provider, &repo, c, i64::MAX);
+    let tick = || phase_check_kyt(&provider, &provider, &repo, c, i64::MAX, RESCREEN);
     let params = json!({ "withdrawer": lp });
 
     let first = log(p, c, "WithdrawalRequested", &unique(""), params.clone()).await;

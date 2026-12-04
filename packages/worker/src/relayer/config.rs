@@ -21,12 +21,15 @@ pub struct EvmRelayerSettings {
     pub registry_address: Address,
     pub minter_address: Option<Address>,
     pub kyt_backlog_warn_secs: i64,
+    pub kyt_rescreen_secs: i64,
     pub batch_size: usize,
     pub screening: ChainScreening,
 }
 
 const KYT_BACKLOG_WARN_SECS: &str = "JOB_RELAYER_KYT_BACKLOG_WARN_SECS";
 const KYT_BACKLOG_WARN_SECS_DEFAULT: i64 = 1800;
+const KYT_RESCREEN_SECS: &str = "JOB_RELAYER_KYT_RESCREEN_INTERVAL_SECS";
+const KYT_RESCREEN_SECS_DEFAULT: i64 = 30 * 24 * 3600;
 
 impl EvmRelayerSettings {
     pub fn from_chain_env(chain_id: i64) -> Result<Self> {
@@ -43,6 +46,7 @@ impl EvmRelayerSettings {
                 "CHAIN_{chain_id}_EVM_INDEXER_MINTER_ADDRESS"
             ))?,
             kyt_backlog_warn_secs: env_parse(KYT_BACKLOG_WARN_SECS, KYT_BACKLOG_WARN_SECS_DEFAULT)?,
+            kyt_rescreen_secs: env_parse(KYT_RESCREEN_SECS, KYT_RESCREEN_SECS_DEFAULT)?,
             batch_size: env_parse("JOB_RELAYER_EVM_BATCH_SIZE", 50usize)?,
             screening: ChainScreening::from_env(chain_id, ChainKind::Evm)?,
         })
@@ -77,6 +81,7 @@ pub struct StellarRelayerSettings {
     pub signing_key: SigningKey,
     pub screening: ChainScreening,
     pub kyt_backlog_warn_secs: i64,
+    pub kyt_rescreen_secs: i64,
     /// Maximum addresses processed per Phase 3 cycle.
     pub batch_size: usize,
     pub legacy_env_keys: Vec<String>,
@@ -167,6 +172,7 @@ impl StellarRelayerSettings {
             signing_key,
             screening,
             kyt_backlog_warn_secs: env_parse(KYT_BACKLOG_WARN_SECS, KYT_BACKLOG_WARN_SECS_DEFAULT)?,
+            kyt_rescreen_secs: env_parse(KYT_RESCREEN_SECS, KYT_RESCREEN_SECS_DEFAULT)?,
             batch_size,
             legacy_env_keys,
         })
