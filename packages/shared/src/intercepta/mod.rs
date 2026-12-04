@@ -42,7 +42,6 @@ pub struct InterceptaSettings {
     pub api_key: String,
     pub base_url: String,
     pub threshold: f64,
-    pub deep_scan_score: f64,
     pub hard_fail_traits: Vec<String>,
     pub timeout: Duration,
     pub min_interval: Duration,
@@ -131,7 +130,6 @@ impl InterceptaSettings {
             base_url: get("INTERCEPTA_BASE_URL")
                 .unwrap_or_else(|| "https://api.web3antivirus.io/api/public".into()),
             threshold: num("INTERCEPTA_SCORE_THRESHOLD", 70.0)?,
-            deep_scan_score: num("INTERCEPTA_DEEP_SCAN_SCORE", 30.0)?,
             hard_fail_traits,
             timeout: secs(
                 "INTERCEPTA_TIMEOUT_SECS",
@@ -220,7 +218,7 @@ impl InterceptaSettings {
             .any(|n| self.hard_fail_traits.iter().any(|h| h == n))
     }
 
-    pub fn map(&self, deep: bool, raw: String) -> Result<(bool, Screening)> {
+    pub fn map(&self, raw: String) -> Result<(bool, Screening)> {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct ScanResult {
@@ -231,8 +229,7 @@ impl InterceptaSettings {
         let r: ScanResult =
             serde_json::from_str(&raw).context("failed to parse Intercepta response")?;
         let flagged = r.toxic_score >= self.threshold || self.hard_fail(&trait_names(&r.traits)?);
-        let scan = if deep { "deep" } else { "quick" };
-        let mut signals = json!({ "scan": scan, "traits": r.traits });
+        let mut signals = json!({ "scan": "deep", "traits": r.traits });
         if let Some(details) = r.details {
             signals["details"] = details;
         }
@@ -284,7 +281,6 @@ fn trait_names(traits: &[Value]) -> Result<Vec<&str>> {
 
 struct Cached {
     at: Instant,
-    deep: bool,
     flagged: bool,
     screening: Screening,
 }
@@ -375,40 +371,23 @@ impl InterceptaClient {
         }
     }
 
-    pub async fn screen(&self, address: &str, deep: bool) -> Verdict {
+    pub async fn screen(&self, address: &str) -> Verdict {
         let addr = match self.subject(address) {
             Ok(a) => a,
             Err(e) => return Verdict::Unavailable(e),
         };
         let slot = self.slot(&addr);
         let mut slot = slot.lock().await;
-        if slot
-            .as_ref()
-            .is_some_and(|c| c.at.elapsed() >= self.0.settings.cache_ttl)
-        {
-            *slot = None;
-        }
         if let Some(c) = slot
             .as_ref()
-            .filter(|c| c.deep || !(deep || self.escalates(c)))
+            .filter(|c| c.at.elapsed() < self.0.settings.cache_ttl)
         {
             return c.verdict();
         }
-        if !deep && slot.is_none() {
-            match self.scan(&addr, false).await {
-                Ok(c) if !self.escalates(&c) => return slot.insert(c).verdict(),
-                Ok(c) => *slot = Some(c),
-                Err(e) => return Verdict::Unavailable(e),
-            }
-        }
-        match self.scan(&addr, true).await {
+        match self.scan(&addr).await {
             Ok(c) => slot.insert(c).verdict(),
             Err(e) => Verdict::Unavailable(e),
         }
-    }
-
-    fn escalates(&self, c: &Cached) -> bool {
-        !c.flagged && f64::from(c.screening.score) >= self.0.settings.deep_scan_score
     }
 
     fn slot(&self, addr: &str) -> Slot {
@@ -422,20 +401,17 @@ impl InterceptaClient {
         Arc::clone(cache.entry(addr.to_owned()).or_default())
     }
 
-    async fn scan(&self, addr: &str, deep: bool) -> Result<Cached> {
+    async fn scan(&self, addr: &str) -> Result<Cached> {
         let s = &self.0.settings;
-        let (network, path) = match (self.1, deep) {
-            (ChainKind::Evm, false) => ("", "quick-scan"),
-            (ChainKind::Evm, true) => ("", "toxic-score"),
-            (ChainKind::Stellar, false) => ("stellar/", "quick-scan"),
-            (ChainKind::Stellar, true) => ("stellar/", "deep-scan"),
+        let (network, path) = match self.1 {
+            ChainKind::Evm => ("", "toxic-score"),
+            ChainKind::Stellar => ("stellar/", "deep-scan"),
         };
         let url = format!("{}/v2/extension/{network}account/{addr}/{path}", s.base_url);
         let (status, body) = self.call(&url, path, || self.0.http.get(&url)).await?;
-        let (flagged, screening) = s.map(deep, success(path, status, body)?)?;
+        let (flagged, screening) = s.map(success(path, status, body)?)?;
         Ok(Cached {
             at: Instant::now(),
-            deep,
             flagged,
             screening,
         })
@@ -586,11 +562,7 @@ impl ScreeningProvider for InterceptaClient {
 #[async_trait]
 impl AmlProvider for InterceptaClient {
     async fn address_verdict(&self, address: &str) -> Verdict {
-        self.screen(address, false).await
-    }
-
-    async fn profile_verdict(&self, address: &str) -> Verdict {
-        self.screen(address, true).await
+        self.screen(address).await
     }
 }
 

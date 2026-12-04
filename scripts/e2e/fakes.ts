@@ -37,16 +37,16 @@ export const INTERCEPTA = {
   kytServerError: synthetic("503"),
 } as const;
 
-const RECORDED: Record<string, [quick: string, deep: string]> = {
-  [INTERCEPTA.lazarus]: ["lazarus-quick", "lazarus-deep"],
-  [INTERCEPTA.garantex]: ["garantex-f437-deep", "garantex-f437-deep"],
-  [INTERCEPTA.clean]: ["probe-vitalik-quick", "vitalik-deep"],
-  [STELLAR_INTERCEPTA.flagged]: ["stellar-quick-scam", "stellar-quick-scam"],
-  [STELLAR_INTERCEPTA.linkedFlagged]: ["stellar-quick-scam", "stellar-quick-scam"],
-  [STELLAR_INTERCEPTA.clear]: ["synthetic-stellar-clear", "synthetic-stellar-clear"],
-  [STELLAR_INTERCEPTA.linkedClear]: ["synthetic-stellar-clear", "synthetic-stellar-clear"],
-  [STELLAR_INTERCEPTA.kytFlagged]: ["synthetic-stellar-clear", "synthetic-stellar-clear"],
-  [STELLAR_INTERCEPTA.kytServerError]: ["synthetic-stellar-clear", "synthetic-stellar-clear"],
+const RECORDED: Record<string, string> = {
+  [INTERCEPTA.lazarus]: "lazarus-deep",
+  [INTERCEPTA.garantex]: "garantex-f437-deep",
+  [INTERCEPTA.clean]: "vitalik-deep",
+  [STELLAR_INTERCEPTA.flagged]: "stellar-quick-scam",
+  [STELLAR_INTERCEPTA.linkedFlagged]: "stellar-quick-scam",
+  [STELLAR_INTERCEPTA.clear]: "synthetic-stellar-clear",
+  [STELLAR_INTERCEPTA.linkedClear]: "synthetic-stellar-clear",
+  [STELLAR_INTERCEPTA.kytFlagged]: "synthetic-stellar-clear",
+  [STELLAR_INTERCEPTA.kytServerError]: "synthetic-stellar-clear",
 };
 const limitedOnce = new Set<string>();
 const fixture = (name: string, status = 200) => ({ status, body: readFileSync(join(INTERCEPTA_FIXTURES, `${name}.json`), "utf8"), type: "application/json" });
@@ -96,10 +96,10 @@ export async function interceptaKyt(
   return fixture(sender === INTERCEPTA.kytFlagged ? "guide-evm-kyt-high" : "guide-evm-kyt-low");
 }
 
-/** Address scans: EVM `account/{a}/quick-scan|toxic-score`, Stellar `stellar/account/{G|M|C…}/quick-scan|deep-scan`, neither with a query. */
+/** Address scans (Deep Scan only): EVM `account/{a}/toxic-score`, Stellar `stellar/account/{G|M|C…}/deep-scan`, neither with a query. */
 export function intercepta(method: string, path: string, apiKey: string | undefined, query = new URLSearchParams()): Reply | undefined {
-  const evm = /^\/intercepta\/v2\/extension\/account\/([^/]+)\/(quick-scan|toxic-score)$/.exec(path);
-  const stellar = /^\/intercepta\/v2\/extension\/stellar\/account\/([^/]+)\/(quick-scan|deep-scan)$/.exec(path);
+  const evm = /^\/intercepta\/v2\/extension\/account\/([^/]+)\/toxic-score$/.exec(path);
+  const stellar = /^\/intercepta\/v2\/extension\/stellar\/account\/([^/]+)\/deep-scan$/.exec(path);
   const m = evm ?? stellar;
   if (method !== "GET" || !m) return undefined;
   if (!apiKey) return fixture("nokey-403", 403);
@@ -112,8 +112,7 @@ export function intercepta(method: string, path: string, apiKey: string | undefi
   const firstCall = address === INTERCEPTA.rateLimitedOnce && !limitedOnce.has(address);
   if (firstCall) limitedOnce.add(address);
   if (address === INTERCEPTA.rateLimited || firstCall) return fixture("addr-2659-deep", 429);
-  const [quick, deep] = RECORDED[address] ?? ["fresh-quick", "fresh-quick"];
-  return fixture(m[2] === "quick-scan" ? quick : deep);
+  return fixture(RECORDED[address] ?? "fresh-quick");
 }
 
 export function route(method: string, path: string, ipfsDir: string) {
