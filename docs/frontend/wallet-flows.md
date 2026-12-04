@@ -38,6 +38,10 @@ At the end the hook selects the active-chain, active-direction values and return
   queue moved (#2330); the page shows it on the pending toast before the second wallet prompt.
 - `amountBig` is passed **in** from the component (parsed from the text input); the hook does not own
   the input.
+- `formattedBalance` is the source token's balance (deposit: USDC, withdraw: PLUSD) and
+  `formattedOutputBalance` the target token's (deposit: PLUSD, withdraw: USDC); the conversion
+  card shows both (#2360). `refetchBalance` re-reads both tokens of the pair, since a request or
+  claim changes both.
 
 ### Design choices & invariants
 
