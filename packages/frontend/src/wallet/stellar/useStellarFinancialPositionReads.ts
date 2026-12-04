@@ -147,9 +147,10 @@ export function useStellarPlusdTotalSupply(): UseStellarTokenReadResult {
 // ── useStellarUsdcCustodyBalance ──────────────────────────────────────────────
 
 /**
- * Reads Pipeline's USDC custody balance via a direct Soroban contract call.
+ * Reads the clean wallet's USDC balance (the dashboard Cash row) via a direct
+ * Soroban contract call.
  *
- * Calls `usdc_SAC.balance(usdcCustodyId)` — NOT the total USDC supply.
+ * Calls `usdc_SAC.balance(usdcCustodyId)` (`VITE_STELLAR_CLEAN_WALLET_ID`) — NOT the total USDC supply.
  * Returns a raw i128 bigint at 7-decimal SAC scale (e.g. `10_000_000n` = 1 USDC).
  * No wallet connection required.
  *
@@ -157,7 +158,7 @@ export function useStellarPlusdTotalSupply(): UseStellarTokenReadResult {
  * (~9223372036854775807), the hook returns `undefined` — an issuer account
  * returns that sentinel and would render as a garbage ~$922B figure.
  *
- * Returns `undefined` when `VITE_STELLAR_USDC_ID` or `VITE_STELLAR_USDC_CUSTODY_ID`
+ * Returns `undefined` when `VITE_STELLAR_USDC_ID` or `VITE_STELLAR_CLEAN_WALLET_ID`
  * is not configured.
  */
 export function useStellarUsdcCustodyBalance(): UseStellarUsdcCustodyBalanceResult {

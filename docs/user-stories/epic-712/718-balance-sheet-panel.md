@@ -8,7 +8,7 @@ Figma mobile: [node 3283:72288](https://www.figma.com/design/A43rjYYjSwdTmiwwf5c
 
 **Data sources (real data only — no localStorage mocks):**
 - PLUSD outstanding (LIABILITY): Horizon `GET /assets?asset_code=PLUSD&asset_issuer={VITE_STELLAR_PLUSD_ISSUER_ID}` → all `balances` + `contracts_amount` + `claimable_balances_amount` + `liquidity_pools_amount`
-- Cash — stablecoins (USDC) (ASSET): Soroban `usdc_SAC.balance(VITE_STELLAR_USDC_CUSTODY_ID)` via `TokenClient`
+- Cash — stablecoins (USDC) (ASSET): Soroban `usdc_SAC.balance(VITE_STELLAR_CLEAN_WALLET_ID)` via `TokenClient`
 - Deployed / Junior rows: `GET /v1/financial-position` REST API
 - USYC and Off-chain USD: always `—` (no source in v1)
 
@@ -18,7 +18,7 @@ Figma mobile: [node 3283:72288](https://www.figma.com/design/A43rjYYjSwdTmiwwf5c
 
 **Persona:** Any user viewing the Protocol Dashboard.
 
-**Pre-conditions:** Dev server running at `http://localhost:5173`. `VITE_STELLAR_PLUSD_ISSUER_ID`, `VITE_STELLAR_USDC_ID`, and `VITE_STELLAR_USDC_CUSTODY_ID` are configured. No `pipeline.mock.*` localStorage keys are set.
+**Pre-conditions:** Dev server running at `http://localhost:5173`. `VITE_STELLAR_PLUSD_ISSUER_ID`, `VITE_STELLAR_USDC_ID`, and `VITE_STELLAR_CLEAN_WALLET_ID` are configured. No `pipeline.mock.*` localStorage keys are set.
 
 **Steps:**
 
@@ -81,7 +81,7 @@ Figma mobile: [node 3283:72288](https://www.figma.com/design/A43rjYYjSwdTmiwwf5c
 
 **Persona:** Any user; Stellar env vars not set.
 
-**Pre-conditions:** `VITE_STELLAR_USDC_ID` and `VITE_STELLAR_USDC_CUSTODY_ID` are empty.
+**Pre-conditions:** `VITE_STELLAR_USDC_ID` and `VITE_STELLAR_CLEAN_WALLET_ID` are empty.
 
 **Steps:**
 
@@ -120,11 +120,11 @@ Figma mobile: [node 3283:72288](https://www.figma.com/design/A43rjYYjSwdTmiwwf5c
 
 **Persona:** QA tester verifying the sentinel guard.
 
-**Pre-conditions:** `VITE_STELLAR_USDC_CUSTODY_ID` is set to an issuer account (which returns i64 max from `balance()`).
+**Pre-conditions:** `VITE_STELLAR_CLEAN_WALLET_ID` is set to an issuer account (which returns i64 max from `balance()`).
 
 **Steps:**
 
-1. Set `VITE_STELLAR_USDC_CUSTODY_ID` to the USDC issuer account address.
+1. Set `VITE_STELLAR_CLEAN_WALLET_ID` to the USDC issuer account address.
 2. Navigate to `/dashboard`.
 
 **Expected results:**
