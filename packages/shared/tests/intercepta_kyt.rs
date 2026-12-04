@@ -450,7 +450,7 @@ async fn rate_limit_on_one_chain_does_not_hold_up_the_other_chain_or_aml() {
     let aml = server
         .mock(
             "GET",
-            format!("/v2/extension/account/{FRESH}/quick-scan").as_str(),
+            format!("/v2/extension/account/{FRESH}/toxic-score").as_str(),
         )
         .with_status(200)
         .with_body(r#"{"toxicScore":0,"traits":[]}"#)

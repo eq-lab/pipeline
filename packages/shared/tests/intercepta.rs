@@ -77,33 +77,25 @@ fn unavailable(v: Verdict) -> anyhow::Error {
 }
 
 #[tokio::test]
-async fn lazarus_fails_quick_for_senders_and_deep_for_profiles() {
+async fn every_screen_is_a_deep_scan_and_lazarus_fails_it() {
     let mut server = mockito::Server::new_async().await;
-    let quick = fixture("lazarus-quick.json");
     let deep = fixture("lazarus-deep.json");
-    serve(&mut server, LAZARUS, "quick-scan", 200, &quick).await;
-    serve(&mut server, LAZARUS, "toxic-score", 200, &deep).await;
+    let m = serve(&mut server, LAZARUS, "toxic-score", 200, &deep)
+        .await
+        .expect(1);
     let c = client(server.url());
     let s = flagged(c.address_verdict(LAZARUS).await);
     assert!((s.score - 100.0).abs() < f32::EPSILON);
-    assert_eq!(s.raw.as_deref(), Some(quick.as_str()));
-    assert_eq!(s.signals["scan"], "quick");
-    let s = flagged(c.profile_verdict(LAZARUS).await);
     assert_eq!(s.raw.as_deref(), Some(deep.as_str()));
+    assert_eq!(s.signals["scan"], "deep");
     assert_eq!(s.signals["traits"].as_array().unwrap().len(), 5);
+    flagged(c.profile_verdict(LAZARUS).await);
+    m.assert_async().await;
 }
 
 #[tokio::test]
-async fn ordinary_wallet_is_clear_on_quick_and_on_deep_background_noise() {
+async fn ordinary_wallet_is_clear_on_deep_background_noise() {
     let mut server = mockito::Server::new_async().await;
-    serve(
-        &mut server,
-        VITALIK,
-        "quick-scan",
-        200,
-        &fixture("probe-vitalik-quick.json"),
-    )
-    .await;
     serve(
         &mut server,
         VITALIK,
@@ -112,9 +104,7 @@ async fn ordinary_wallet_is_clear_on_quick_and_on_deep_background_noise() {
         &fixture("vitalik-deep.json"),
     )
     .await;
-    let c = client(server.url());
-    assert!(clear(c.address_verdict(VITALIK).await).score.abs() < f32::EPSILON);
-    let s = clear(c.profile_verdict(VITALIK).await);
+    let s = clear(client(server.url()).address_verdict(VITALIK).await);
     assert!((s.score - 0.2).abs() < 1e-6);
     assert_eq!(s.signals["traits"][0]["name"], "non_kyc_transfers");
 }
@@ -125,7 +115,7 @@ async fn fresh_address_without_data_is_clear() {
     serve(
         &mut server,
         FRESH,
-        "quick-scan",
+        "toxic-score",
         200,
         &fixture("fresh-quick.json"),
     )
@@ -144,7 +134,7 @@ async fn client_errors_and_5xx_are_unavailable_without_retry_and_never_carry_the
         (FRESH, 503, "upstream down".to_owned()),
     ];
     for (addr, status, body) in &cases {
-        let m = serve(&mut server, addr, "quick-scan", *status, body)
+        let m = serve(&mut server, addr, "toxic-score", *status, body)
             .await
             .expect(1);
         let e = unavailable(client(server.url()).address_verdict(addr).await);
@@ -157,7 +147,7 @@ async fn client_errors_and_5xx_are_unavailable_without_retry_and_never_carry_the
 async fn rate_limit_does_not_sleep_or_block_others_and_is_retried_after_the_backoff() {
     let mut server = mockito::Server::new_async().await;
     let limited = server
-        .mock("GET", path(LAZARUS, "quick-scan").as_str())
+        .mock("GET", path(LAZARUS, "toxic-score").as_str())
         .with_status(429)
         .with_header("Retry-After", "1")
         .expect(1)
@@ -166,7 +156,7 @@ async fn rate_limit_does_not_sleep_or_block_others_and_is_retried_after_the_back
     serve(
         &mut server,
         FRESH,
-        "quick-scan",
+        "toxic-score",
         200,
         &fixture("fresh-quick.json"),
     )
@@ -184,9 +174,9 @@ async fn rate_limit_does_not_sleep_or_block_others_and_is_retried_after_the_back
     let ok = serve(
         &mut server,
         LAZARUS,
-        "quick-scan",
+        "toxic-score",
         200,
-        &fixture("lazarus-quick.json"),
+        &fixture("lazarus-deep.json"),
     )
     .await;
     flagged(c.address_verdict(LAZARUS).await);
@@ -198,7 +188,7 @@ async fn rate_limit_does_not_sleep_or_block_others_and_is_retried_after_the_back
 #[tokio::test]
 async fn rate_limit_past_its_retries_is_a_plain_unavailable() {
     let mut server = mockito::Server::new_async().await;
-    let m = serve(&mut server, LAZARUS, "quick-scan", 429, "")
+    let m = serve(&mut server, LAZARUS, "toxic-score", 429, "")
         .await
         .expect(3);
     let c = InterceptaClient::new(InterceptaSettings {
@@ -224,7 +214,7 @@ async fn rate_limit_past_its_retries_is_a_plain_unavailable() {
 async fn timeout_is_unavailable() {
     let mut server = mockito::Server::new_async().await;
     server
-        .mock("GET", path(FRESH, "quick-scan").as_str())
+        .mock("GET", path(FRESH, "toxic-score").as_str())
         .with_chunked_body(|_| {
             std::thread::sleep(Duration::from_millis(500));
             Ok(())
@@ -243,17 +233,8 @@ async fn timeout_is_unavailable() {
 }
 
 #[tokio::test]
-async fn cache_serves_repeat_subjects_and_a_deep_result_covers_quick() {
+async fn cache_serves_repeat_subjects() {
     let mut server = mockito::Server::new_async().await;
-    let quick = serve(
-        &mut server,
-        VITALIK,
-        "quick-scan",
-        200,
-        &fixture("probe-vitalik-quick.json"),
-    )
-    .await
-    .expect(1);
     let deep = serve(
         &mut server,
         VITALIK,
@@ -267,17 +248,13 @@ async fn cache_serves_repeat_subjects_and_a_deep_result_covers_quick() {
     clear(c.address_verdict(VITALIK).await);
     clear(c.address_verdict(&VITALIK.to_lowercase()).await);
     clear(c.profile_verdict(VITALIK).await);
-    clear(c.profile_verdict(VITALIK).await);
-    let s = clear(c.address_verdict(VITALIK).await);
-    assert_eq!(s.signals["scan"], "deep");
-    quick.assert_async().await;
     deep.assert_async().await;
 }
 
 #[tokio::test]
 async fn unavailable_is_not_cached() {
     let mut server = mockito::Server::new_async().await;
-    let m = serve(&mut server, FRESH, "quick-scan", 503, "")
+    let m = serve(&mut server, FRESH, "toxic-score", 503, "")
         .await
         .expect(2);
     let c = client(server.url());
@@ -292,7 +269,7 @@ async fn concurrent_screens_of_one_address_make_one_call() {
     let m = serve(
         &mut server,
         FRESH,
-        "quick-scan",
+        "toxic-score",
         200,
         &fixture("fresh-quick.json"),
     )
@@ -306,56 +283,29 @@ async fn concurrent_screens_of_one_address_make_one_call() {
 }
 
 #[tokio::test]
-async fn quick_result_is_kept_when_the_escalated_deep_call_fails() {
+async fn a_borderline_deep_score_stays_clear_and_a_high_one_fails() {
     let mut server = mockito::Server::new_async().await;
-    let quick = serve(
+    let low = serve(
         &mut server,
         FRESH,
-        "quick-scan",
+        "toxic-score",
         200,
         r#"{"toxicScore":30,"traits":[]}"#,
     )
     .await
     .expect(1);
-    let down = serve(&mut server, FRESH, "toxic-score", 503, "")
-        .await
-        .expect(1);
     let c = client(server.url());
-    unavailable(c.address_verdict(FRESH).await);
-    down.assert_async().await;
-    down.remove_async().await;
+    assert!((clear(c.address_verdict(FRESH).await).score - 30.0).abs() < f32::EPSILON);
+    low.assert_async().await;
     serve(
         &mut server,
-        FRESH,
+        LAZARUS,
         "toxic-score",
         200,
         &fixture("garantex-0c68-deep.json"),
     )
     .await;
-    assert_eq!(
-        flagged(c.address_verdict(FRESH).await).signals["scan"],
-        "deep"
-    );
-    quick.assert_async().await;
-}
-
-#[tokio::test]
-async fn quick_score_at_the_deep_scan_level_escalates_to_deep() {
-    let mut server = mockito::Server::new_async().await;
-    let body = r#"{"toxicScore":30,"traits":[]}"#;
-    serve(&mut server, FRESH, "quick-scan", 200, body).await;
-    let deep = serve(
-        &mut server,
-        FRESH,
-        "toxic-score",
-        200,
-        &fixture("garantex-0c68-deep.json"),
-    )
-    .await
-    .expect(1);
-    let s = flagged(client(server.url()).address_verdict(FRESH).await);
-    assert_eq!(s.signals["scan"], "deep");
-    deep.assert_async().await;
+    flagged(c.address_verdict(LAZARUS).await);
 }
 
 #[tokio::test]
@@ -365,7 +315,7 @@ async fn calls_are_spaced_by_the_configured_rate() {
         serve(
             &mut server,
             a,
-            "quick-scan",
+            "toxic-score",
             200,
             &fixture("fresh-quick.json"),
         )
@@ -386,7 +336,7 @@ async fn calls_are_spaced_by_the_configured_rate() {
 #[test]
 fn score_at_threshold_fails_and_hard_fail_traits_fail_at_any_score() {
     let s = defaults();
-    let map = |body: &str| s.map(false, body.to_owned()).unwrap().0;
+    let map = |body: &str| s.map(body.to_owned()).unwrap().0;
     assert!(map(r#"{"toxicScore":70,"traits":[]}"#));
     assert!(!map(r#"{"toxicScore":69.99,"traits":[]}"#));
     for t in ["sanction_address", "known_scammer", "blacklist"] {
@@ -395,10 +345,8 @@ fn score_at_threshold_fails_and_hard_fail_traits_fail_at_any_score() {
     }
     assert!(!map(&fixture("vitalik-deep.json")));
     assert!(map(&fixture("garantex-0c68-deep.json")));
-    assert!(s
-        .map(false, r#"{"toxicScore":0,"traits":[{}]}"#.into())
-        .is_err());
-    assert!(s.map(false, fixture("nokey-403.json")).is_err());
+    assert!(s.map(r#"{"toxicScore":0,"traits":[{}]}"#.into()).is_err());
+    assert!(s.map(fixture("nokey-403.json")).is_err());
 }
 
 #[test]
@@ -486,7 +434,7 @@ async fn stellar_recorded_scam_fails_on_known_scammer_and_keeps_the_details() {
     let m = serve_stellar_at(
         &mut server,
         scam,
-        "quick-scan",
+        "deep-scan",
         200,
         "stellar-quick-scam.json",
     )
@@ -515,40 +463,32 @@ async fn stellar_guide_400_and_503_bodies_are_unavailable_and_not_cached() {
         (503, lookup),
         (503, screening),
     ] {
-        for scan in ["quick-scan", "deep-scan"] {
-            let m = server
-                .mock(
-                    "GET",
-                    format!("/v2/extension/stellar/account/{}/{scan}", account()).as_str(),
-                )
-                .match_query(Matcher::Exact(String::new()))
-                .match_header("X-API-KEY", KEY)
-                .with_status(status)
-                .with_body(&body)
-                .expect(1)
-                .create_async()
-                .await;
-            let v = if scan == "deep-scan" {
-                c.profile_verdict(&account()).await
-            } else {
-                c.address_verdict(&account()).await
-            };
-            assert!(format!("{:#}", unavailable(v)).contains(&status.to_string()));
-            m.assert_async().await;
-            m.remove_async().await;
-        }
+        let m = server
+            .mock(
+                "GET",
+                format!("/v2/extension/stellar/account/{}/deep-scan", account()).as_str(),
+            )
+            .match_query(Matcher::Exact(String::new()))
+            .match_header("X-API-KEY", KEY)
+            .with_status(status)
+            .with_body(&body)
+            .expect(1)
+            .create_async()
+            .await;
+        let v = c.address_verdict(&account()).await;
+        assert!(format!("{:#}", unavailable(v)).contains(&status.to_string()));
+        m.assert_async().await;
+        m.remove_async().await;
     }
 }
 
-async fn guide_screening(addr: &str, scan: &str, name: &str) -> Verdict {
+async fn guide_screening(addr: &str, name: &str) -> Verdict {
     let mut server = mockito::Server::new_async().await;
-    let m = serve_stellar_at(&mut server, addr, scan, 200, name).await;
-    let c = client(server.url()).for_chain(ChainKind::Stellar);
-    let v = if scan == "deep-scan" {
-        c.profile_verdict(addr).await
-    } else {
-        c.address_verdict(addr).await
-    };
+    let m = serve_stellar_at(&mut server, addr, "deep-scan", 200, name).await;
+    let v = client(server.url())
+        .for_chain(ChainKind::Stellar)
+        .address_verdict(addr)
+        .await;
     m.assert_async().await;
     v
 }
@@ -557,9 +497,9 @@ async fn guide_screening(addr: &str, scan: &str, name: &str) -> Verdict {
 async fn stellar_guide_account_with_balances_is_clear_and_keeps_them() {
     let addr = "GAUA7XL5K54CC2DDGP77FJ2YBHRJLT36CPZDXWPM6MP7MANOGG77PNJU";
     let name = "stellar-guide-account-balances.json";
-    let s = clear(guide_screening(addr, "quick-scan", name).await);
+    let s = clear(guide_screening(addr, name).await);
     assert!(s.score.abs() < f32::EPSILON);
-    assert_eq!(s.signals["scan"], "quick");
+    assert_eq!(s.signals["scan"], "deep");
     assert_eq!(s.signals["details"]["address"], addr);
     let symbols: Vec<_> = s.signals["details"]["balances"]
         .as_array()
@@ -575,7 +515,7 @@ async fn stellar_guide_account_with_balances_is_clear_and_keeps_them() {
 async fn stellar_guide_scam_deep_scan_fails_on_known_scammer() {
     let addr = "GA223OFHVKVAH2NBXP4AURJRVJTSOVHGBMKJNL6GRJWNN4SARVGSITYG";
     let name = "stellar-guide-scam-deep.json";
-    let s = flagged(guide_screening(addr, "deep-scan", name).await);
+    let s = flagged(guide_screening(addr, name).await);
     assert!((s.score - 100.0).abs() < f32::EPSILON);
     assert_eq!(s.signals["scan"], "deep");
     assert_eq!(s.signals["traits"][0]["name"], "known_scammer");
@@ -586,7 +526,7 @@ async fn stellar_guide_scam_deep_scan_fails_on_known_scammer() {
 #[tokio::test]
 async fn stellar_guide_usdc_contract_is_screened_as_is_and_keeps_its_asset() {
     let addr = "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75";
-    let s = clear(guide_screening(addr, "quick-scan", "stellar-guide-usdc-contract.json").await);
+    let s = clear(guide_screening(addr, "stellar-guide-usdc-contract.json").await);
     assert_eq!(s.signals["details"]["type"], "contract");
     assert_eq!(s.signals["details"]["address"], addr);
     assert_eq!(s.signals["details"]["asset"]["code"], "USDC");
@@ -595,7 +535,7 @@ async fn stellar_guide_usdc_contract_is_screened_as_is_and_keeps_its_asset() {
 #[tokio::test]
 async fn stellar_guide_account_that_does_not_exist_is_clear_with_exists_false() {
     let addr = "GBIP5DF4EESAZVTBXTKNS3GNWCVDMJRP3WMFXMKBWT3PYLMBEOMUH37I";
-    let s = clear(guide_screening(addr, "quick-scan", "stellar-guide-not-exists.json").await);
+    let s = clear(guide_screening(addr, "stellar-guide-not-exists.json").await);
     assert_eq!(s.signals["details"]["exists"], false);
     assert_eq!(s.signals["details"]["address"], addr);
 }
@@ -615,7 +555,7 @@ async fn stellar_guide_muxed_account_is_screened_as_its_account_and_keeps_the_mu
     let m = serve_stellar_at(
         &mut server,
         account,
-        "quick-scan",
+        "deep-scan",
         200,
         "stellar-guide-muxed.json",
     )
@@ -641,7 +581,7 @@ async fn stellar_contracts_are_screened_as_is() {
     )
     .await;
     let c = client(server.url()).for_chain(ChainKind::Stellar);
-    clear(c.profile_verdict(&contract).await);
+    clear(c.address_verdict(&contract).await);
     assert_eq!(c.profile_address(&contract), contract);
     m.assert_async().await;
 }
@@ -649,7 +589,6 @@ async fn stellar_contracts_are_screened_as_is() {
 #[tokio::test]
 async fn stellar_accounts_are_screened_on_the_stellar_path_and_muxed_as_their_account() {
     let mut server = mockito::Server::new_async().await;
-    let quick = serve_stellar(&mut server, "quick-scan", "synthetic-stellar-clear.json").await;
     let deep = serve_stellar(&mut server, "deep-scan", "synthetic-stellar-flagged.json").await;
     let c = client(server.url()).for_chain(ChainKind::Stellar);
     let muxed = ed25519::MuxedAccount {
@@ -659,12 +598,9 @@ async fn stellar_accounts_are_screened_on_the_stellar_path_and_muxed_as_their_ac
     .to_string()
     .as_str()
     .to_owned();
-    let s = clear(c.address_verdict(&muxed).await);
-    assert!((s.score - 0.2).abs() < 1e-6);
-    let s = flagged(c.profile_verdict(&account()).await);
+    let s = flagged(c.address_verdict(&muxed).await);
     assert_eq!(s.signals["traits"][0]["name"], "sanction_address");
     assert_eq!(c.profile_address(&muxed), account());
-    quick.assert_async().await;
     deep.assert_async().await;
 }
 
@@ -692,7 +628,7 @@ async fn unscreenable_stellar_addresses_are_unavailable_without_a_call() {
 async fn evm_calls_send_no_network_parameter() {
     let mut server = mockito::Server::new_async().await;
     let m = server
-        .mock("GET", path(FRESH, "quick-scan").as_str())
+        .mock("GET", path(FRESH, "toxic-score").as_str())
         .match_query(Matcher::Exact(String::new()))
         .with_body(fixture("fresh-quick.json"))
         .expect(1)
