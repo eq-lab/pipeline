@@ -1,4 +1,4 @@
-// Fordefi MPC adapter for `CustodyTransfer`: ERC-20 (EVM) and classic-asset (Stellar) transfers, polled by id.
+// Fordefi MPC adapter for `CustodyTransfer`: ERC-20 (EVM) transfers and Stellar raw USDC payment XDR, polled by id.
 // spec: docs/references/backend.md#custody-transfers-fordefi
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -12,18 +12,33 @@ use ring::rand::SystemRandom;
 use ring::signature::{EcdsaKeyPair, ECDSA_P256_SHA256_ASN1_SIGNING};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use stellar_xdr::curr::{
+    AccountId, AlphaNum12, AlphaNum4, Asset, AssetCode12, AssetCode4, Limits, Memo, MuxedAccount,
+    Operation, OperationBody, PaymentOp, Preconditions, PublicKey as XdrPublicKey, SequenceNumber,
+    TimeBounds, TimePoint, Transaction as StellarTx, TransactionEnvelope, TransactionExt,
+    TransactionV1Envelope, Uint256, VecM, WriteXdr,
+};
 use uuid::Uuid;
 
 use crate::chains::{validate_evm_address, validate_stellar_account, ChainKind};
-use crate::custody::{CustodyError, CustodyTransfer, Transfer, TransferStatus};
+use crate::custody::{
+    idempotence_id, CustodyError, CustodyTransfer, StellarSequence, Transfer, TransferStatus,
+};
 
 const TRANSACTIONS: &str = "/api/v1/transactions";
+/// Stellar inclusion fee bid: 0.001 XLM (mainnet rejected the 100-stroop base fee, #2464).
+pub const STELLAR_FEE_STROOPS: u32 = 10_000;
+/// Stellar transaction validity window, as in Fordefi's raw-transaction example.
+pub const STELLAR_TIMEOUT: Duration = Duration::from_secs(180);
+/// Upper bound on a server-sent `Retry-After`.
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 
 const PENDING: &[&str] = &[
     "waiting_for_approval",
     "waiting_for_signing_trigger",
     "approved",
     "finalized_for_signing",
+    "pending_signature",
     "signed",
     "pushed_to_blockchain",
     "mined",
@@ -35,6 +50,7 @@ const PENDING: &[&str] = &[
 ];
 const FAILED: &[&str] = &[
     "aborted",
+    "failed",
     "cancelled",
     "dropped",
     "error_signing",
@@ -49,6 +65,7 @@ pub struct FordefiChain {
     pub kind: ChainKind,
     pub network: String,
     pub vault_id: String,
+    pub vault_address: String,
 }
 
 #[derive(Clone)]
@@ -80,41 +97,52 @@ impl FordefiSettings {
         let key = get("FORDEFI_API_SIGNING_KEY");
         let mut vaults = HashMap::new();
         for &(id, kind) in chains {
-            let (vault_key, network_key) = (
+            let (vault_key, address_key, network_key) = (
                 format!("CHAIN_{id}_FORDEFI_VAULT_ID"),
+                format!("CHAIN_{id}_FORDEFI_VAULT_ADDRESS"),
                 format!("CHAIN_{id}_FORDEFI_CHAIN"),
             );
-            let chain = match (get(&vault_key), get(&network_key)) {
-                (None, None) => continue,
-                (Some(vault_id), Some(network)) => FordefiChain {
-                    kind,
-                    network,
-                    vault_id,
-                },
-                _ => bail!("{vault_key} and {network_key} must be set together"),
-            };
-            Uuid::parse_str(&chain.vault_id)
+            let (vault_id, vault_address, network) =
+                match (get(&vault_key), get(&address_key), get(&network_key)) {
+                    (None, None, None) => continue,
+                    (Some(v), Some(a), Some(n)) => (v, a, n),
+                    _ => bail!("{vault_key}, {address_key} and {network_key} must be set together"),
+                };
+            Uuid::parse_str(&vault_id)
                 .with_context(|| format!("{vault_key} must be a Fordefi vault UUID"))?;
-            let prefix = match kind {
-                ChainKind::Evm => "evm_",
-                ChainKind::Stellar => "stellar_",
+            let (prefix, vault_address) = match kind {
+                ChainKind::Evm => ("evm_", validate_evm_address(&address_key, &vault_address)?),
+                ChainKind::Stellar => (
+                    "stellar_",
+                    validate_stellar_account(&address_key, &vault_address)?,
+                ),
             };
-            if !chain.network.starts_with(prefix) {
+            if !network.starts_with(prefix) {
                 bail!(
-                    "{network_key}={}: a {} chain needs a Fordefi chain id starting with {prefix}",
-                    chain.network,
+                    "{network_key}={network}: a {} chain needs a Fordefi chain id starting with {prefix}",
                     kind.label()
                 );
             }
-            vaults.insert(id, chain);
+            vaults.insert(
+                id,
+                FordefiChain {
+                    kind,
+                    network,
+                    vault_id,
+                    vault_address,
+                },
+            );
         }
         let (token, key) = match (token, key) {
             (None, None) if vaults.is_empty() => return Ok(None),
             (Some(t), Some(k)) if !vaults.is_empty() => (t, k),
-            _ => bail!("Fordefi is partly configured: set FORDEFI_API_USER_TOKEN, FORDEFI_API_SIGNING_KEY and CHAIN_<id>_FORDEFI_VAULT_ID with CHAIN_<id>_FORDEFI_CHAIN for at least one chain, or none of them"),
+            _ => bail!("Fordefi is partly configured: set FORDEFI_API_USER_TOKEN, FORDEFI_API_SIGNING_KEY and CHAIN_<id>_FORDEFI_VAULT_ID, CHAIN_<id>_FORDEFI_VAULT_ADDRESS, CHAIN_<id>_FORDEFI_CHAIN for at least one chain, or none of them"),
         };
         Ok(Some(Self {
-            base_url: get("FORDEFI_BASE_URL").unwrap_or_else(|| "https://api.fordefi.com".into()),
+            base_url: get("FORDEFI_BASE_URL")
+                .unwrap_or_else(|| "https://api.fordefi.com".into())
+                .trim_end_matches('/')
+                .to_owned(),
             api_user_token: token,
             signing_key: Arc::new(signing_key(&key)?),
             chains: vaults,
@@ -142,6 +170,7 @@ fn signing_key(pem: &str) -> Result<EcdsaKeyPair> {
 pub struct FordefiClient {
     http: reqwest::Client,
     settings: FordefiSettings,
+    stellar: Option<Arc<dyn StellarSequence>>,
 }
 
 #[derive(Deserialize)]
@@ -174,11 +203,78 @@ fn rejected(msg: impl std::fmt::Display) -> CustodyError {
     CustodyError::Rejected(msg.to_string())
 }
 
+fn stellar_key(strkey: &str) -> [u8; 32] {
+    stellar_strkey::ed25519::PublicKey::from_string(strkey)
+        .expect("validated Stellar account")
+        .0
+}
+
+/// Unsigned classic payment envelope: `amount` of `CODE:ISSUER` from `source` to `to`,
+/// at sequence `seq`, valid until `max_time` (Unix seconds). Fordefi signs and broadcasts it.
+pub fn stellar_payment_xdr(
+    source: &str,
+    to: &str,
+    code: &str,
+    issuer: &str,
+    amount: i64,
+    seq: i64,
+    max_time: u64,
+) -> Result<String> {
+    let issuer = AccountId(XdrPublicKey::PublicKeyTypeEd25519(Uint256(stellar_key(
+        issuer,
+    ))));
+    let mut code_bytes = code.as_bytes().to_vec();
+    let asset = if code_bytes.len() <= 4 {
+        code_bytes.resize(4, 0);
+        Asset::CreditAlphanum4(AlphaNum4 {
+            asset_code: AssetCode4(code_bytes.try_into().expect("4 bytes")),
+            issuer,
+        })
+    } else {
+        code_bytes.resize(12, 0);
+        Asset::CreditAlphanum12(AlphaNum12 {
+            asset_code: AssetCode12(code_bytes.try_into().expect("12 bytes")),
+            issuer,
+        })
+    };
+    let op = Operation {
+        source_account: None,
+        body: OperationBody::Payment(PaymentOp {
+            destination: MuxedAccount::Ed25519(Uint256(stellar_key(to))),
+            asset,
+            amount,
+        }),
+    };
+    let tx = StellarTx {
+        source_account: MuxedAccount::Ed25519(Uint256(stellar_key(source))),
+        fee: STELLAR_FEE_STROOPS,
+        seq_num: SequenceNumber(seq),
+        cond: Preconditions::Time(TimeBounds {
+            min_time: TimePoint(0),
+            max_time: TimePoint(max_time),
+        }),
+        memo: Memo::None,
+        operations: vec![op].try_into().expect("one op fits in VecM"),
+        ext: TransactionExt::V0,
+    };
+    let env = TransactionEnvelope::Tx(TransactionV1Envelope {
+        tx,
+        signatures: VecM::default(),
+    });
+    Ok(STANDARD.encode(
+        env.to_xdr(Limits::none())
+            .context("encode Stellar payment envelope")?,
+    ))
+}
+
 impl FordefiClient {
-    pub fn new(settings: FordefiSettings) -> Self {
+    /// `stellar` supplies the vault's account sequence for Stellar sends; it is required when a
+    /// Stellar chain is configured.
+    pub fn new(settings: FordefiSettings, stellar: Option<Arc<dyn StellarSequence>>) -> Self {
         Self {
             http: crate::http_client::http_client_with(settings.timeout),
             settings,
+            stellar,
         }
     }
 
@@ -186,14 +282,21 @@ impl FordefiClient {
         &self.settings
     }
 
-    fn body(&self, t: &Transfer) -> Result<Value, CustodyError> {
+    async fn body(&self, t: &Transfer) -> Result<Value, CustodyError> {
         let chain = self
             .settings
             .chains
             .get(&t.chain_id)
             .ok_or_else(|| rejected(format!("chain {} has no Fordefi vault", t.chain_id)))?;
-        Uuid::parse_str(&t.from_vault)
-            .map_err(|_| rejected("from_vault is not a Fordefi vault UUID"))?;
+        if t.from_vault != chain.vault_id {
+            return Err(rejected(format!(
+                "from_vault {} is not the configured Fordefi vault of chain {}",
+                t.from_vault, t.chain_id
+            )));
+        }
+        if t.idempotency_key.trim().is_empty() {
+            return Err(rejected("idempotency_key is empty"));
+        }
         if t.amount.is_empty()
             || !t.amount.bytes().all(|b| b.is_ascii_digit())
             || t.amount.bytes().all(|b| b == b'0')
@@ -204,7 +307,6 @@ impl FordefiClient {
             )));
         }
         let network = chain.network.as_str();
-        let value = json!({ "type": "value", "value": t.amount });
         let (tx_type, details) = match chain.kind {
             ChainKind::Evm => {
                 let to = validate_evm_address("to_address", &t.to_address).map_err(rejected)?;
@@ -219,7 +321,7 @@ impl FordefiClient {
                             "type": "evm",
                             "details": { "type": "erc20", "token": { "chain": network, "hex_repr": token } },
                         },
-                        "value": value,
+                        "value": { "type": "value", "value": t.amount },
                     }),
                 )
             }
@@ -235,22 +337,44 @@ impl FordefiClient {
                         rejected(format!("asset {} is not a Stellar CODE:ISSUER", t.asset))
                     })?;
                 let issuer = validate_stellar_account("asset issuer", issuer).map_err(rejected)?;
+                let amount: i64 = t.amount.parse().map_err(|_| {
+                    rejected(format!("amount {} exceeds a Stellar int64", t.amount))
+                })?;
+                let rpc = self.stellar.as_ref().ok_or_else(|| {
+                    rejected("Fordefi client has no Stellar RPC for the vault sequence")
+                })?;
+                let seq = rpc
+                    .account_sequence(&stellar_key(&chain.vault_address))
+                    .await
+                    .map_err(CustodyError::Unavailable)?
+                    .ok_or_else(|| {
+                        rejected(format!(
+                            "Stellar vault account {} does not exist",
+                            chain.vault_address
+                        ))
+                    })?;
+                let max_time = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_err(|e| CustodyError::Unavailable(e.into()))?
+                    .as_secs()
+                    + STELLAR_TIMEOUT.as_secs();
+                let xdr = stellar_payment_xdr(
+                    &chain.vault_address,
+                    &to,
+                    code,
+                    &issuer,
+                    amount,
+                    seq + 1,
+                    max_time,
+                )
+                .map_err(CustodyError::Unavailable)?;
                 (
                     "stellar_transaction",
                     json!({
-                        "type": "stellar_transfer",
+                        "type": "stellar_raw_transaction",
+                        "chain": network,
                         "push_mode": "auto",
-                        "to": { "type": "address", "address": to },
-                        "asset_identifier": {
-                            "type": "stellar",
-                            "details": {
-                                "type": "classic_asset",
-                                "chain": network,
-                                "code": code,
-                                "issuer": { "chain": network, "base32_repr": issuer },
-                            },
-                        },
-                        "value": value,
+                        "xdr_data": xdr,
                     }),
                 )
             }
@@ -260,10 +384,11 @@ impl FordefiClient {
             "signer_type": "api_signer",
             "type": tx_type,
             "details": details,
+            "note": t.idempotency_key,
         }))
     }
 
-    fn signed_post(&self, body: &str, idempotency_key: Uuid) -> Result<RequestBuilder> {
+    fn signed_post(&self, body: &str, idempotence: Uuid) -> Result<RequestBuilder> {
         let ts = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
         let payload = format!("{TRANSACTIONS}|{ts}|{body}");
         let sig = self
@@ -277,17 +402,31 @@ impl FordefiClient {
             .bearer_auth(&self.settings.api_user_token)
             .header("x-signature", STANDARD.encode(sig.as_ref()))
             .header("x-timestamp", ts.to_string())
-            .header("x-idempotence-id", idempotency_key.to_string())
+            .header("x-idempotence-id", idempotence.to_string())
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(body.to_owned()))
     }
 
+    /// Runs `request` with retries. With `create = Some(id)`, any result after which the
+    /// transaction may exist (timeout, dropped connection, 5xx, 409, unreadable 2xx) is
+    /// `Ambiguous` at once and is not re-sent; only refused connections and 429 are retried.
     async fn call(
         &self,
         what: &str,
+        create: Option<Uuid>,
         request: impl Fn() -> Result<RequestBuilder>,
     ) -> Result<Transaction, CustodyError> {
         let s = &self.settings;
+        let ambiguous = |error: anyhow::Error| match create {
+            Some(idempotence_id) => {
+                tracing::error!(provider = "Fordefi", %idempotence_id, error = %format!("{error:#}"), "custody transfer outcome unknown, not re-sent");
+                Err(CustodyError::Ambiguous {
+                    idempotence_id,
+                    error,
+                })
+            }
+            None => Ok(error),
+        };
         let mut attempt = 0;
         loop {
             attempt += 1;
@@ -296,8 +435,12 @@ impl FordefiClient {
                 .send()
                 .await
             {
+                Err(e) if e.is_connect() => (
+                    anyhow!(e).context(format!("Fordefi {what} connection failed")),
+                    None,
+                ),
                 Err(e) => (
-                    anyhow!(e).context(format!("Fordefi {what} request failed")),
+                    ambiguous(anyhow!(e).context(format!("Fordefi {what} request failed")))?,
                     None,
                 ),
                 Ok(resp) => {
@@ -306,34 +449,45 @@ impl FordefiClient {
                         .headers()
                         .get(reqwest::header::RETRY_AFTER)
                         .and_then(|v| v.to_str().ok()?.parse().ok())
-                        .map(Duration::from_secs);
+                        .map(|s| Duration::from_secs(s).min(MAX_RETRY_AFTER));
                     match resp.text().await {
                         Err(e) => (
-                            anyhow!(e).context(format!("failed to read Fordefi {what} response")),
+                            ambiguous(
+                                anyhow!(e)
+                                    .context(format!("failed to read Fordefi {what} response")),
+                            )?,
                             None,
                         ),
                         Ok(body) if status.is_success() => {
-                            return serde_json::from_str(&body)
-                                .with_context(|| {
-                                    format!("failed to parse Fordefi {what} response: {body}")
-                                })
-                                .map_err(CustodyError::Unavailable);
+                            let parsed = serde_json::from_str(&body).with_context(|| {
+                                format!("failed to parse Fordefi {what} response: {body}")
+                            });
+                            return match parsed {
+                                Ok(tx) => Ok(tx),
+                                Err(e) => Err(match create {
+                                    Some(_) => ambiguous(e).unwrap_err(),
+                                    None => CustodyError::Unavailable(e),
+                                }),
+                            };
                         }
                         Ok(body) if status == StatusCode::CONFLICT => {
-                            return Err(CustodyError::Unavailable(anyhow!(
-                                "Fordefi {what} returned {status} (idempotency clash, the transfer may exist; check Fordefi): {body}"
-                            )));
+                            let e = anyhow!("Fordefi {what} returned {status} (the transfer may exist; check Fordefi): {body}");
+                            return Err(match create {
+                                Some(_) => ambiguous(e).unwrap_err(),
+                                None => CustodyError::Unavailable(e),
+                            });
                         }
-                        Ok(body)
-                            if status.is_client_error()
-                                && status != StatusCode::TOO_MANY_REQUESTS =>
-                        {
+                        Ok(body) if status == StatusCode::TOO_MANY_REQUESTS => (
+                            anyhow!("Fordefi {what} returned {status}: {body}"),
+                            retry_after,
+                        ),
+                        Ok(body) if status.is_client_error() => {
                             return Err(rejected(format!(
                                 "Fordefi {what} returned {status}: {body}"
                             )));
                         }
                         Ok(body) => (
-                            anyhow!("Fordefi {what} returned {status}: {body}"),
+                            ambiguous(anyhow!("Fordefi {what} returned {status}: {body}"))?,
                             retry_after,
                         ),
                     }
@@ -351,10 +505,11 @@ impl FordefiClient {
 #[async_trait]
 impl CustodyTransfer for FordefiClient {
     async fn send_transfer(&self, transfer: &Transfer) -> Result<String, CustodyError> {
-        let body = self.body(transfer)?.to_string();
+        let body = self.body(transfer).await?.to_string();
+        let id = idempotence_id(&transfer.idempotency_key);
         let tx = self
-            .call("create transaction", || {
-                self.signed_post(&body, transfer.idempotency_key)
+            .call("create transaction", Some(id), || {
+                self.signed_post(&body, id)
             })
             .await?;
         Ok(tx.id)
@@ -365,7 +520,7 @@ impl CustodyTransfer for FordefiClient {
             .map_err(|_| rejected(format!("{transfer_id} is not a Fordefi transaction id")))?;
         let url = format!("{}{TRANSACTIONS}/{id}", self.settings.base_url);
         let tx = self
-            .call("get transaction", || {
+            .call("get transaction", None, || {
                 Ok(self
                     .http
                     .get(&url)

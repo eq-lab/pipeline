@@ -11,6 +11,14 @@ pub struct StellarRpc {
     url: String,
 }
 
+/// Vault sequence source for the Fordefi Stellar raw-transaction path (#2465).
+#[async_trait::async_trait]
+impl shared::custody::StellarSequence for StellarRpc {
+    async fn account_sequence(&self, account: &[u8; 32]) -> Result<Option<i64>> {
+        self.get_account_sequence(account).await
+    }
+}
+
 /// A decoded Soroban contract event returned by `getEvents`.
 #[derive(Debug)]
 pub struct RawEvent {
