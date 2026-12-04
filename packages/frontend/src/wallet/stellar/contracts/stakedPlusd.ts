@@ -43,6 +43,7 @@ import {
   networkPassphrase,
   READ_SIMULATION_SOURCE,
 } from "../chain";
+import { INCLUSION_FEE_STROOPS } from "../inclusionFee";
 
 // ── Client ────────────────────────────────────────────────────────────────────
 
@@ -207,7 +208,7 @@ export class StakedPlusdClient {
     );
 
     const tx = new TransactionBuilder(sourceAccount, {
-      fee: BASE_FEE,
+      fee: INCLUSION_FEE_STROOPS,
       networkPassphrase,
     })
       .addOperation(op)
@@ -253,7 +254,7 @@ export class StakedPlusdClient {
     );
 
     const tx = new TransactionBuilder(sourceAccount, {
-      fee: BASE_FEE,
+      fee: INCLUSION_FEE_STROOPS,
       networkPassphrase,
     })
       .addOperation(op)
@@ -299,7 +300,7 @@ export class StakedPlusdClient {
     );
 
     const tx = new TransactionBuilder(sourceAccount, {
-      fee: BASE_FEE,
+      fee: INCLUSION_FEE_STROOPS,
       networkPassphrase,
     })
       .addOperation(op)

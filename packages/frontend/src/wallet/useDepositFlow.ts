@@ -363,9 +363,6 @@ export function useDepositFlow(
   const changeTrust = useChangeTrust(); // PLUSD trustline (deposit)
   const changeTrustUsdc = useStellarChangeTrustUsdc(); // USDC trustline (withdraw)
 
-  const { feeXlm: depositFeeXlm } = useStellarNetworkFeeEstimate("deposit");
-  const { feeXlm: withdrawFeeXlm } = useStellarNetworkFeeEstimate("withdraw");
-
   // ── In-flight recovery records (reload guard) ──────────────────────────────
   const stellarDepositInflight = readInflightDeposit(stellarAddress ?? "");
   const stellarWithdrawInflight = readInflightWithdrawal(stellarAddress ?? "");
@@ -817,6 +814,16 @@ export function useDepositFlow(
     isStellarConnected && plusdSac.balance !== undefined
       ? sacDisplayToRaw(plusdSac.balance)
       : undefined;
+
+  // Simulated at min(1000, balance): a larger amount fails the transfer (#2470).
+  const { feeXlm: depositFeeXlm } = useStellarNetworkFeeEstimate(
+    "deposit",
+    stellarUsdcBalanceRaw,
+  );
+  const { feeXlm: withdrawFeeXlm } = useStellarNetworkFeeEstimate(
+    "withdraw",
+    stellarPlusdBalanceRaw,
+  );
 
   const stellarNeedsXlmFunding =
     isStellarConnected &&

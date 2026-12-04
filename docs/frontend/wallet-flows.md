@@ -540,6 +540,12 @@ On a revert (missing allowance or balance) it falls back to 250 000 / 180 000 / 
 gas (deposit / withdraw / stake / unstake). Disconnected, unconfigured or unresolved returns
 `feeEth: undefined` (rendered `—`). Refreshes every 60 s. No USD figure (#506, #542).
 
+`useStellarNetworkFeeEstimate(direction, inputBalance?)` returns `~0.0052 XLM`: the total fee
+(the `INCLUSION_FEE_STROOPS` bid plus the simulated resource fee) of the assembled
+`request_deposit` / `request_withdrawal` / vault `deposit` / `redeem` call. The simulated amount is
+1000 tokens capped at the caller's input-token balance (`feeSimulationAmount`, #2470): a larger
+amount fails the token transfer in simulation. A failed simulation renders `—`.
+
 ### Terms acknowledgement
 
 `useTermsAcknowledgement` gates AppKit `open()` per wallet address with the jurisdiction

@@ -161,6 +161,14 @@ export function toUserError(err: unknown): UserFacingError {
     return { message: details, details, isSpecific: true };
   }
 
+  if (/was not included|status=ERROR|txInsufficientFee/.test(details)) {
+    return {
+      message: "The network did not accept the transaction. Please try again.",
+      details,
+      isSpecific: true,
+    };
+  }
+
   const contractCode = parseSorobanContractErrorCode(details);
   if (contractCode !== null) {
     const copy = SOROBAN_ERROR_COPY[contractCode];
