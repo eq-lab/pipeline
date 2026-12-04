@@ -2,7 +2,6 @@
 import { useReadContract } from "wagmi";
 import { formatUnits } from "viem";
 import { ENV } from "@/lib/env";
-import { depositManagerAbi } from "./abis/depositManager";
 import { erc20Abi } from "./abis/erc20";
 import { useDepositManagerAddresses } from "./useDepositManager";
 
@@ -51,31 +50,16 @@ export function useEvmUsdcCustodyBalance({
 }: ReadOptions = {}): UseEvmTokenReadResult {
   const { usdc } = useDepositManagerAddresses();
   const token = usableAddress(usdc) ? usdc : undefined;
-  const manager = usableAddress(ENV.DEPOSIT_MANAGER_ADDRESS)
-    ? ENV.DEPOSIT_MANAGER_ADDRESS
+  const wallet = usableAddress(ENV.EVM_CLEAN_WALLET_ADDRESS)
+    ? ENV.EVM_CLEAN_WALLET_ADDRESS
     : undefined;
-
-  const custodian = useReadContract({
-    address: manager,
-    abi: depositManagerAbi,
-    functionName: "custodian",
-    query: {
-      enabled: enabled && manager !== undefined,
-      staleTime: Infinity,
-      retry: false,
-    },
-  });
-  const custodianAddress = usableAddress(custodian.data)
-    ? custodian.data
-    : undefined;
-  const active =
-    enabled && token !== undefined && custodianAddress !== undefined;
+  const active = enabled && token !== undefined && wallet !== undefined;
 
   const balance = useReadContract({
     address: token,
     abi: erc20Abi,
     functionName: "balanceOf",
-    args: [custodianAddress ?? (ZERO_ADDRESS as `0x${string}`)],
+    args: [wallet ?? (ZERO_ADDRESS as `0x${string}`)],
     query: { enabled: active, staleTime: POLL_MS, refetchInterval: POLL_MS },
   });
   const decimals = useReadContract({
@@ -85,12 +69,7 @@ export function useEvmUsdcCustodyBalance({
     query: { enabled: active, staleTime: Infinity },
   });
 
-  const result = toResult(balance, decimals);
-  return {
-    ...result,
-    isLoading: result.isLoading || (enabled && custodian.isLoading),
-    error: result.error ?? custodian.error ?? null,
-  };
+  return toResult(balance, decimals);
 }
 
 interface ReadLike<T> {

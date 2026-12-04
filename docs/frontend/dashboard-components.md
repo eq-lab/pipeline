@@ -1024,7 +1024,7 @@ Blends REST `GET /v1/financial-position?chain_id` + on-chain reads of the dashbo
   `claimable_balances_amount` + `liquidity_pools_amount`, so vault-held PLUSD counts) or EVM
   `useEvmPlusdTotalSupply()` (`PLUSD.totalSupply()`, human-decimal string)
 - Cash — stablecoins → Stellar `useStellarUsdcCustodyBalance()` (Soroban raw i128 bigint) or EVM
-  `useEvmUsdcCustodyBalance()` (`USDC.balanceOf(DepositManager.custodian())`, human-decimal string)
+  `useEvmUsdcCustodyBalance()` (`USDC.balanceOf(wallet 1)`, human-decimal string)
 - Deployed / Junior tranche → REST base-6 decimal strings
 - USYC → `convertUsycToUsdc` seam → `—` (no holding in v1)
 - Off-chain USD → `—` (off-chain, no source)
@@ -1036,8 +1036,8 @@ Blends REST `GET /v1/financial-position?chain_id` + on-chain reads of the dashbo
 - USDC: Soroban `balance()` returns a raw i128 bigint at 7-decimal SAC scale — use
   `sacRawToDisplay(bigint)` → human string → `parseFloat()`.
 - EVM reads: `formatUnits(raw, decimals())` with the token's live `decimals()` inside the hook,
-  returning a human-decimal string — `parseFloat` it directly. An unavailable read (reverted
-  `custodian()`, zero-address config) is `undefined` → the row renders `—` and counts as unsourced.
+  returning a human-decimal string — `parseFloat` it directly. An unavailable read (zero-address
+  clean wallet config) is `undefined` → the row renders `—` and counts as unsourced.
 - REST rows are base-6 decimal strings — pass directly to `formatCompactUsd()`.
 
 **Totals:** section totals are CLIENT-RECOMPUTED (the REST roll-up excludes on-chain leaves). Only
