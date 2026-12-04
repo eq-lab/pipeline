@@ -6,10 +6,11 @@ import { subscribeMock } from "@/wallet";
 import { ENV } from "@/lib/env";
 import { apiFetch } from "./client";
 import {
-  isRetriableVoucherError,
+  shouldRetryVoucher,
   useVoucherExpired,
-  VOUCHER_RETRY_LIMIT,
+  voucherReason,
   voucherRefetchInterval,
+  voucherRetryDelay,
 } from "./voucherRetry";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -28,6 +29,7 @@ export interface UseWithdrawalVoucherResult {
   data: WithdrawalVoucherResponse | undefined;
   status: WithdrawalVoucherStatus;
   error: Error | null;
+  reason: string | undefined;
   refetch: () => void;
   invalidate: () => void;
 }
@@ -77,9 +79,8 @@ export function useWithdrawalVoucher(
     enabled,
     refetchInterval: (query) =>
       voucherRefetchInterval(query.state.data, query.state.error, Date.now()),
-    retry: (failureCount, error) =>
-      isRetriableVoucherError(error) && failureCount < VOUCHER_RETRY_LIMIT,
-    retryDelay: 3000,
+    retry: shouldRetryVoucher,
+    retryDelay: voucherRetryDelay,
   });
 
   const deadlinePassed = useVoucherExpired(query.data?.deadline);
@@ -102,6 +103,7 @@ export function useWithdrawalVoucher(
     data: expired ? undefined : query.data,
     status,
     error: query.error,
+    reason: voucherReason(query.error ?? query.failureReason),
     refetch: () => void query.refetch(),
     invalidate: () =>
       void queryClient.resetQueries({

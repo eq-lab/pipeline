@@ -54,6 +54,7 @@ import {
   useStellarDepositVoucher,
   useStellarWithdrawalVoucher,
 } from "@/api";
+import { voucherReasonNote } from "@/api/voucherRetry";
 import { ENV } from "@/lib/env";
 import { useSuccessEdge } from "./useSuccessEdge";
 import { formatUsdcCurrencyCompact, formatUsdcInput } from "@/lib/usdc";
@@ -63,6 +64,11 @@ import {
   toUserError,
   type UserFacingError,
 } from "@/utils/userError";
+
+function withVoucherNote(label: string, reason: string | undefined): string {
+  const note = voucherReasonNote(reason);
+  return note ? `${label} — ${note}` : label;
+}
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -1245,7 +1251,10 @@ export function useDepositFlow(
           evmStep2State === "error" ? evmStep2UserError?.details : undefined,
       },
       step3: {
-        label: isDeposit ? "Claim your PLUSD" : "Claim your USDC",
+        label: withVoucherNote(
+          isDeposit ? "Claim your PLUSD" : "Claim your USDC",
+          evmVoucher.reason,
+        ),
         actionLabel: "Claim",
         state: evmStep3State,
         loading: isDeposit ? evmClaim.isPending : evmClaimWithdrawal.isPending,
@@ -1623,11 +1632,14 @@ export function useDepositFlow(
           : undefined,
     },
     step3: {
-      label: isDeposit
-        ? plusdTrustlineUnauthorized
-          ? "Claim your PLUSD — awaiting authorization"
-          : "Claim your PLUSD"
-        : "Claim your USDC",
+      label: withVoucherNote(
+        isDeposit
+          ? plusdTrustlineUnauthorized
+            ? "Claim your PLUSD — awaiting authorization"
+            : "Claim your PLUSD"
+          : "Claim your USDC",
+        stellarVoucher.reason,
+      ),
       actionLabel: "Claim",
       state: stellarStep3State,
       loading: isDeposit

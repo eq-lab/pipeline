@@ -7,9 +7,14 @@ import {
   isRetriableVoucherError,
   isVoucherExpired,
   msUntilVoucherDeadline,
+  shouldRetryVoucher,
   VOUCHER_RETRY_LIMIT,
+  voucherReason,
+  voucherReasonNote,
   voucherRefetchInterval,
+  voucherRetryDelay,
 } from "./voucherRetry";
+import { ApiError } from "./client";
 
 describe("isRetriableVoucherError", () => {
   it.each([
@@ -38,6 +43,41 @@ describe("isRetriableVoucherError", () => {
 
   it("retry limit stays at the historical cap", () => {
     expect(VOUCHER_RETRY_LIMIT).toBe(20);
+  });
+});
+
+describe("pending vs refused voucher", () => {
+  const pending = new ApiError(425, "KYT screening pending", {
+    reason: "kyt_pending",
+  });
+  const refused = new ApiError(403, "KYT screening not passed", {
+    reason: "flagged",
+  });
+
+  it("keeps retrying past the cap while pending, stops when refused", () => {
+    expect(shouldRetryVoucher(500, pending)).toBe(true);
+    expect(shouldRetryVoucher(0, refused)).toBe(false);
+    expect(
+      shouldRetryVoucher(VOUCHER_RETRY_LIMIT, new Error("Not Found")),
+    ).toBe(false);
+  });
+
+  it("keeps polling on pending, stops on refused", () => {
+    expect(voucherRefetchInterval(undefined, pending, 0)).toBe(3000);
+    expect(voucherRefetchInterval(undefined, refused, 0)).toBe(false);
+  });
+
+  it("reads the machine reason and maps it to a note", () => {
+    expect(voucherReason(pending)).toBe("kyt_pending");
+    expect(voucherReason(new Error("x"))).toBeUndefined();
+    expect(voucherReasonNote("kyt_pending")).toMatch(/checking/);
+    expect(voucherReasonNote("flagged")).toMatch(/refused/);
+    expect(voucherReasonNote(undefined)).toBeUndefined();
+  });
+
+  it("backs off but caps the delay", () => {
+    expect(voucherRetryDelay(0)).toBe(3000);
+    expect(voucherRetryDelay(1000)).toBe(15_000);
   });
 });
 

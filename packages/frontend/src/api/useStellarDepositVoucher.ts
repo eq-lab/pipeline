@@ -7,10 +7,11 @@ import { ENV } from "@/lib/env";
 import { apiFetch } from "./client";
 import type { VoucherResponse, VoucherStatus } from "./useDepositVoucher";
 import {
-  isRetriableVoucherError,
+  shouldRetryVoucher,
   useVoucherExpired,
-  VOUCHER_RETRY_LIMIT,
+  voucherReason,
   voucherRefetchInterval,
+  voucherRetryDelay,
 } from "./voucherRetry";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -22,6 +23,7 @@ export interface UseStellarDepositVoucherResult {
   signatureBytes: Uint8Array | undefined;
   status: VoucherStatus;
   error: Error | null;
+  reason: string | undefined;
   refetch: () => void;
   invalidate: () => void;
 }
@@ -88,9 +90,8 @@ export function useStellarDepositVoucher(
     enabled,
     refetchInterval: (q) =>
       voucherRefetchInterval(q.state.data, q.state.error, Date.now()),
-    retry: (failureCount, error) =>
-      isRetriableVoucherError(error) && failureCount < VOUCHER_RETRY_LIMIT,
-    retryDelay: 3000,
+    retry: shouldRetryVoucher,
+    retryDelay: voucherRetryDelay,
   });
 
   const deadlinePassed = useVoucherExpired(query.data?.deadline);
@@ -119,6 +120,7 @@ export function useStellarDepositVoucher(
     signatureBytes,
     status,
     error: query.error,
+    reason: voucherReason(query.error ?? query.failureReason),
     refetch: () => void query.refetch(),
     invalidate: () =>
       void queryClient.resetQueries({
