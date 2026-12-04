@@ -80,7 +80,19 @@ const ctl = vi.hoisted(() => ({
   refetchIntervalFn: undefined as
     | ((data: unknown) => number | false)
     | undefined,
+  // Per-token balances and refetch spies (#2360).
+  stUsdcBalance: "1000" as string | undefined,
+  stPlusdBalance: "1000" as string | undefined,
+  stUsdcRefetch: vi.fn(),
+  stPlusdRefetch: vi.fn(),
+  evmUsdcFormatted: undefined as string | undefined,
+  evmPlusdFormatted: undefined as string | undefined,
+  evmUsdcRefetch: vi.fn(),
+  evmPlusdRefetch: vi.fn(),
 }));
+
+const EVM_USDC = "0x000000000000000000000000000000000000dC01";
+const EVM_PLUSD = "0x000000000000000000000000000000000000dC02";
 
 const defaultStellarRequests = () => [
   {
@@ -109,20 +121,22 @@ vi.mock("@/wallet", () => ({
     isConnected: ctl.evmConnected,
     connect: vi.fn(),
   }),
-  useDepositManagerAddresses: () => ({ plusd: undefined, usdc: undefined }),
+  useDepositManagerAddresses: () => ({ plusd: EVM_PLUSD, usdc: EVM_USDC }),
   useDepositManagerMinDeposit: () => ({
     minDeposit: ctl.evmConnected ? ctl.evmMinDeposit : undefined,
   }),
-  useEvmToken: () => ({
+  useEvmToken: ({ token }: { token: string }) => ({
     decimals: ctl.evmConnected ? 6 : undefined,
     balance: ctl.evmConnected ? 5_000_000_000n : undefined,
-    formattedBalance: undefined,
+    formattedBalance:
+      token === EVM_PLUSD ? ctl.evmPlusdFormatted : ctl.evmUsdcFormatted,
     allowance: 0n,
     approve: vi.fn(),
     isApprovePending: ctl.isApprovePending,
     isApproveSuccess: ctl.isApproveSuccess,
     approveError: ctl.approveError,
-    refetchBalance: vi.fn(),
+    refetchBalance:
+      token === EVM_PLUSD ? ctl.evmPlusdRefetch : ctl.evmUsdcRefetch,
     isLoading: false,
   }),
   useRequestDeposit: () => ({
@@ -171,15 +185,16 @@ vi.mock("@/wallet", () => ({
       },
     },
   }),
+  // A new `refetchBalance` per render, like the real Stellar hooks (#2360).
   useStellarSacToken: () => ({
-    balance: "1000",
-    refetchBalance: vi.fn(),
+    balance: ctl.stPlusdBalance,
+    refetchBalance: () => ctl.stPlusdRefetch(),
     isLoading: false,
     isAuthorized: true,
   }),
   useStellarToken: () => ({
-    balance: "1000",
-    refetchBalance: vi.fn(),
+    balance: ctl.stUsdcBalance,
+    refetchBalance: () => ctl.stUsdcRefetch(),
     isLoading: false,
   }),
   useStellarXlmBalance: () => ({
@@ -330,7 +345,85 @@ function resetCtl() {
   ctl.requests = undefined;
   ctl.stellarClaimError = null;
   ctl.refetchIntervalFn = undefined;
+  ctl.stUsdcBalance = "1000";
+  ctl.stPlusdBalance = "1000";
+  ctl.evmUsdcFormatted = undefined;
+  ctl.evmPlusdFormatted = undefined;
 }
+
+describe("useDepositFlow — target-token balance and refetch (#2360)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetCtl();
+    mockXlmState.kind = "stellar";
+    mockXlmState.xlmBalance = "100";
+    mockXlmState.accountExists = true;
+  });
+
+  it("Stellar deposit: source is USDC, target is PLUSD", () => {
+    ctl.stUsdcBalance = "750";
+    ctl.stPlusdBalance = "250";
+    const { result } = renderHook(() => useDepositFlow("deposit", 0n, vi.fn()));
+    expect(result.current.formattedBalance).toBe("$750.00");
+    expect(result.current.formattedOutputBalance).toBe("$250.00");
+  });
+
+  it("Stellar withdraw: source is PLUSD, target is USDC", () => {
+    ctl.stUsdcBalance = "750";
+    ctl.stPlusdBalance = "250";
+    const { result } = renderHook(() =>
+      useDepositFlow("withdraw", 0n, vi.fn()),
+    );
+    expect(result.current.formattedBalance).toBe("$250.00");
+    expect(result.current.formattedOutputBalance).toBe("$750.00");
+  });
+
+  it("Stellar: target balance is undefined until it loads", () => {
+    ctl.stPlusdBalance = undefined;
+    const { result } = renderHook(() => useDepositFlow("deposit", 0n, vi.fn()));
+    expect(result.current.formattedOutputBalance).toBeUndefined();
+  });
+
+  it("Stellar: refetchBalance re-reads both tokens and stays stable across renders", () => {
+    const { result, rerender } = renderHook(() =>
+      useDepositFlow("deposit", 0n, vi.fn()),
+    );
+    const first = result.current.refetchBalance;
+    rerender();
+    expect(result.current.refetchBalance).toBe(first);
+
+    act(() => {
+      result.current.refetchBalance();
+    });
+    expect(ctl.stUsdcRefetch).toHaveBeenCalledTimes(1);
+    expect(ctl.stPlusdRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("EVM: target balance follows the direction and refetch re-reads both tokens", () => {
+    mockXlmState.kind = "evm";
+    ctl.evmConnected = true;
+    ctl.evmUsdcFormatted = "$750.00";
+    ctl.evmPlusdFormatted = "$250.00";
+
+    const { result, rerender } = renderHook(
+      ({ dir }: { dir: "deposit" | "withdraw" }) =>
+        useDepositFlow(dir, 0n, vi.fn()),
+      { initialProps: { dir: "deposit" } },
+    );
+    expect(result.current.formattedBalance).toBe("$750.00");
+    expect(result.current.formattedOutputBalance).toBe("$250.00");
+
+    act(() => {
+      result.current.refetchBalance();
+    });
+    expect(ctl.evmUsdcRefetch).toHaveBeenCalledTimes(1);
+    expect(ctl.evmPlusdRefetch).toHaveBeenCalledTimes(1);
+
+    rerender({ dir: "withdraw" });
+    expect(result.current.formattedBalance).toBe("$250.00");
+    expect(result.current.formattedOutputBalance).toBe("$750.00");
+  });
+});
 
 describe("useDepositFlow — needsXlmFunding (#1196/#1130)", () => {
   beforeEach(() => {
