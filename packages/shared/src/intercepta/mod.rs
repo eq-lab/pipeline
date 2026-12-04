@@ -48,7 +48,6 @@ pub struct InterceptaSettings {
     pub cache_ttl: Duration,
     pub retries_429: u32,
     pub backoff_429: Duration,
-    pub kyt_mode: String,
     pub kyt_medium_flagged: bool,
     pub kyt_detectors: Vec<String>,
     pub kyt_not_indexed_window: Duration,
@@ -102,12 +101,6 @@ impl InterceptaSettings {
             DEFAULT_HARD_FAIL_TRAITS,
         )?;
         let kyt_detectors = list("INTERCEPTA_KYT_DETECTORS", KYT_DETECTORS, KYT_DETECTORS)?;
-        let kyt_mode = get("INTERCEPTA_KYT_MODE").map_or(Ok("quick".to_owned()), |v| {
-            match v.to_lowercase().as_str() {
-                m @ ("quick" | "deep") => Ok(m.to_owned()),
-                _ => Err(anyhow!("INTERCEPTA_KYT_MODE={v}: expected quick or deep")),
-            }
-        })?;
         let kyt_medium_flagged = match get("INTERCEPTA_KYT_MEDIUM").map(|v| v.to_lowercase()) {
             None => true,
             Some(v) if v == "flagged" => true,
@@ -142,7 +135,6 @@ impl InterceptaSettings {
             )?,
             retries_429: 3,
             backoff_429: Duration::from_secs(15),
-            kyt_mode,
             kyt_medium_flagged,
             kyt_detectors,
             kyt_not_indexed_window: secs(
@@ -202,7 +194,7 @@ impl InterceptaSettings {
             Screening {
                 score,
                 signals: json!({
-                    "mode": self.kyt_mode,
+                    "mode": "deep",
                     "riskLevel": r.risk_level,
                     "traits": r.initiator.traits,
                     "detectors": r.scan_transaction.detectors,
@@ -420,7 +412,7 @@ impl InterceptaClient {
     pub async fn screen_transaction(&self, chain: &str, hash: &str) -> Result<(bool, Screening)> {
         let s = &self.0.settings;
         let url = format!("{}/v2/extension/kyt/transaction", s.base_url);
-        let payload = json!({ "transactionHash": hash, "mode": s.kyt_mode });
+        let payload = json!({ "transactionHash": hash, "mode": "deep" });
         let request = || {
             self.0
                 .http

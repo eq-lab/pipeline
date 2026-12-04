@@ -80,7 +80,7 @@ async fn serve(
         .match_query(Matcher::UrlEncoded("chainId".into(), chain.into()))
         .match_header("X-API-KEY", KEY)
         .match_body(Matcher::Json(
-            json!({ "transactionHash": hash, "mode": "quick" }),
+            json!({ "transactionHash": hash, "mode": "deep" }),
         ))
         .with_status(status)
         .with_body(body)
@@ -130,7 +130,7 @@ async fn recorded_stellar_low_is_clear_and_keeps_the_whole_response() {
             assert_eq!(s.raw.as_deref(), Some(body.as_str()));
             assert_eq!(s.score, 0.0);
             assert_eq!(s.signals["riskLevel"], "Low");
-            assert_eq!(s.signals["mode"], "quick");
+            assert_eq!(s.signals["mode"], "deep");
             assert_eq!(s.signals["traits"], json!([]));
             assert_eq!(s.signals["detectors"], json!([]));
         }
@@ -556,7 +556,6 @@ fn mapping_of_risk_level_detectors_and_traits() {
 #[test]
 fn kyt_config_defaults_and_startup_failures() {
     let d = settings(&[]);
-    assert_eq!(d.kyt_mode, "quick");
     assert!(d.kyt_medium_flagged);
     assert_eq!(d.kyt_detectors.len(), 5);
     assert_eq!(d.kyt_not_indexed_window, Duration::from_secs(120));
@@ -566,17 +565,16 @@ fn kyt_config_defaults_and_startup_failures() {
         Duration::from_secs(5)
     );
     assert_eq!(
-        settings(&[("INTERCEPTA_KYT_MODE", "Deep")]).kyt_mode,
-        "deep"
-    );
-    assert_eq!(
         settings(&[("INTERCEPTA_KYT_DETECTORS", " ")])
             .kyt_detectors
             .len(),
         5
     );
+    // A leftover INTERCEPTA_KYT_MODE is ignored (#2456): KYT is always deep, and startup does not fail.
+    for v in ["quick", "deep", "full"] {
+        settings(&[("INTERCEPTA_KYT_MODE", v)]);
+    }
     for (k, v) in [
-        ("INTERCEPTA_KYT_MODE", "full"),
         ("INTERCEPTA_KYT_MEDIUM", "review"),
         ("INTERCEPTA_KYT_DETECTORS", "PHISHING"),
         ("INTERCEPTA_KYT_DETECTORS", " , "),
