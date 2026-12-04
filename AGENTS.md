@@ -54,6 +54,10 @@ When uncertain about frontend vs. backend, label it `backend`. Per-flow specific
 
 ## Rules
 
+### Language
+
+- **All repository content is in English**: code, code comments, docs, specs, commit messages, branch names, PR titles and bodies, issues, issue and PR comments (including agents' questions to humans and pause reasons), labels. Chat with a person may use their language; anything written to the repository or to GitHub is English.
+
 ### Git
 
 - NEVER commit or push directly to `main`. All changes reach `main` only through a PR from a feature branch.
