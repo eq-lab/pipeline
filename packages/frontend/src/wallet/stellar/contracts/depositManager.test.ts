@@ -35,6 +35,7 @@ const {
   mockScvBytes,
   mockBuild,
   mockAddOperation,
+  mockBuilderOptions,
 } = vi.hoisted(() => {
   const mockBuild = vi
     .fn()
@@ -54,6 +55,7 @@ const {
     mockScvBytes: vi.fn().mockReturnValue({}),
     mockBuild,
     mockAddOperation,
+    mockBuilderOptions: vi.fn(),
   };
 });
 
@@ -85,6 +87,9 @@ vi.mock("@stellar/stellar-sdk", () => {
     incrementSequenceNumber() {}
   }
   class MockTransactionBuilder {
+    constructor(_account: unknown, opts: unknown) {
+      mockBuilderOptions(opts);
+    }
     addOperation(_op: unknown) {
       return mockAddOperation(_op);
     }
@@ -299,6 +304,27 @@ describe("DepositManagerClient.buildRequestDeposit()", () => {
       "request_deposit",
       expect.anything(),
       expect.anything(),
+    );
+  });
+
+  // #2470: mainnet rejected the 100-stroop BASE_FEE bid; the deposit must bid
+  // the shared 0.001 XLM inclusion fee.
+  it("bids the 10000-stroop inclusion fee, not BASE_FEE", async () => {
+    mockBuilderOptions.mockClear();
+    const client = new DepositManagerClient(CONTRACT_ID);
+    const mockAccount = {
+      accountId: () => CONTRACT_ID,
+      sequenceNumber: () => "1",
+      incrementSequenceNumber: () => {},
+    };
+    await client.buildRequestDeposit(
+      "GABCDE" + "X".repeat(50),
+      10_000_000n,
+      mockAccount as unknown as Account,
+    );
+    expect(mockBuilderOptions).toHaveBeenCalledTimes(1);
+    expect(mockBuilderOptions).toHaveBeenCalledWith(
+      expect.objectContaining({ fee: "10000" }),
     );
   });
 
