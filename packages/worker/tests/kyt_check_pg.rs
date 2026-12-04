@@ -426,6 +426,61 @@ async fn every_withdrawal_screens_the_sender_address_and_a_flagged_one_fails_the
     assert_eq!(provider.kyt_calls(), 0);
 }
 
+async fn backdate_screening(pool: &PgPool, chain: i64, wallet: &str, days: i32) {
+    sqlx::query(
+        "UPDATE lp_profiles SET kyt_screened_at = NOW() - make_interval(days => $3) \
+         WHERE chain_id = $1 AND wallet_address = $2",
+    )
+    .bind(chain)
+    .bind(wallet)
+    .bind(days)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+// #2353: a passive profile (no transfers) is screened again once its last screening is older
+// than the rescreen interval; a flagged result fails it, and a failed profile is not re-screened.
+#[tokio::test]
+async fn a_passive_profile_is_rescreened_after_the_interval_and_a_flagged_result_fails_it() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let repo = KycRepo::new(pool.clone());
+    let p = &pool;
+    let c = rand::random::<u32>() as i64 + 13_000_000;
+    let lp = unique("");
+    profile(p, c, &lp).await;
+    let provider = Turning {
+        mode: std::sync::atomic::AtomicU8::new(CLEAR),
+        kyt_calls: AtomicUsize::new(0),
+    };
+    let tick = || phase_check_kyt(&provider, &provider, &repo, c, i64::MAX, RESCREEN);
+
+    tick().await;
+    assert_eq!(profile_state(p, c, &lp).await, (Some(1), Some(0.2), true));
+
+    // Inside the interval the passive profile is not screened again.
+    provider.set(FLAGGED);
+    backdate_screening(p, c, &lp, 29).await;
+    tick().await;
+    assert_eq!(profile_state(p, c, &lp).await, (Some(1), Some(0.2), true));
+
+    // Past the interval it is, and the flagged verdict fails it.
+    backdate_screening(p, c, &lp, 31).await;
+    tick().await;
+    assert_eq!(profile_state(p, c, &lp).await, (Some(2), Some(0.9), true));
+
+    // A failed profile is never re-screened, however old its screening.
+    provider.set(CLEAR);
+    backdate_screening(p, c, &lp, 365).await;
+    tick().await;
+    assert_eq!(profile_state(p, c, &lp).await, (Some(2), Some(0.9), true));
+    assert_eq!(provider.kyt_calls(), 0);
+}
+
 #[tokio::test]
 async fn a_permanent_unavailable_is_recorded_after_a_transient_one_but_repeats_collapse() {
     let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
