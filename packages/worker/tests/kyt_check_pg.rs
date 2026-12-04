@@ -255,6 +255,109 @@ async fn phase_check_kyt_writes_screenings_and_marks_the_sender_of_a_failed_tran
     assert_eq!(records, expected);
 }
 
+const CLEAR: u8 = 0;
+const DOWN: u8 = 1;
+const FLAGGED: u8 = 2;
+
+// An AML provider whose verdict on every address follows `mode`, and a KYT provider that counts
+// its calls, so a test can change the address verdict between ticks (#2459).
+struct Turning {
+    mode: std::sync::atomic::AtomicU8,
+    kyt_calls: AtomicUsize,
+}
+
+impl Turning {
+    fn set(&self, mode: u8) {
+        self.mode.store(mode, Ordering::SeqCst);
+    }
+    fn kyt_calls(&self) -> usize {
+        self.kyt_calls.load(Ordering::SeqCst)
+    }
+}
+
+impl ScreeningProvider for Turning {
+    fn name(&self) -> &'static str {
+        "turning"
+    }
+    fn profile_address(&self, sender: &str) -> String {
+        sender.to_lowercase()
+    }
+}
+
+#[async_trait::async_trait]
+impl AmlProvider for Turning {
+    async fn address_verdict(&self, address: &str) -> Verdict {
+        self.profile_verdict(address).await
+    }
+
+    async fn profile_verdict(&self, _address: &str) -> Verdict {
+        match self.mode.load(Ordering::SeqCst) {
+            DOWN => Verdict::Unavailable(anyhow::anyhow!("provider down")),
+            FLAGGED => Verdict::new(0.9, json!({}), true),
+            _ => Verdict::new(0.2, json!({}), false),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl KytProvider for Turning {
+    async fn deposit_verdict(&self, _tx_hash: &str, _sender: &str) -> Verdict {
+        self.kyt_calls.fetch_add(1, Ordering::SeqCst);
+        Verdict::new(0.1, json!({}), false)
+    }
+}
+
+#[tokio::test]
+async fn every_deposit_screens_the_address_first_and_skips_kyt_unless_it_is_clear() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let repo = KycRepo::new(pool.clone());
+    let p = &pool;
+    let c = rand::random::<u32>() as i64 + 5_000_000;
+    let lp = unique("");
+    profile(p, c, &lp).await;
+    let provider = Turning {
+        mode: std::sync::atomic::AtomicU8::new(CLEAR),
+        kyt_calls: AtomicUsize::new(0),
+    };
+    let tick = || phase_check_kyt(&provider, &provider, &repo, c, i64::MAX);
+
+    // Clear address: the deposit transaction goes to KYT.
+    let first = log(p, c, "DepositRequested", &unique(""), json!({ "user": lp })).await;
+    tick().await;
+    assert_eq!(provider.kyt_calls(), 1);
+    assert_eq!(log_state(p, first).await, (Some(1), Some(0.1), None, true));
+    assert_eq!(profile_state(p, c, &lp).await, (Some(1), Some(0.2), true));
+
+    // Address screening unavailable: the second deposit stays unscreened, no KYT call.
+    let second = log(p, c, "DepositRequested", &unique(""), json!({ "user": lp })).await;
+    provider.set(DOWN);
+    tick().await;
+    assert_eq!(provider.kyt_calls(), 1);
+    assert_eq!(log_state(p, second).await, (None, None, None, false));
+    assert_eq!(profile_state(p, c, &lp).await, (Some(1), Some(0.2), true));
+
+    // The address has turned flagged by the retry: the second deposit is flagged without a KYT
+    // call, and the profile, already screened, goes to 2.
+    provider.set(FLAGGED);
+    tick().await;
+    assert_eq!(provider.kyt_calls(), 1);
+    assert_eq!(log_state(p, second).await, (Some(2), None, Some(0.9), true));
+    assert_eq!(log_state(p, first).await, (Some(1), Some(0.1), None, true));
+    assert_eq!(profile_state(p, c, &lp).await, (Some(2), Some(0.9), true));
+
+    // A clear address later does not lower the profile back to 1.
+    let third = log(p, c, "DepositRequested", &unique(""), json!({ "user": lp })).await;
+    provider.set(CLEAR);
+    tick().await;
+    assert_eq!(provider.kyt_calls(), 2);
+    assert_eq!(log_state(p, third).await, (Some(1), Some(0.1), None, true));
+    assert_eq!(profile_state(p, c, &lp).await, (Some(2), Some(0.2), true));
+}
+
 #[tokio::test]
 async fn a_permanent_unavailable_is_recorded_after_a_transient_one_but_repeats_collapse() {
     let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
