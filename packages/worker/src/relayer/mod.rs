@@ -1,4 +1,5 @@
 pub mod config;
+pub mod deposit_routing;
 pub mod evm;
 pub mod kyt_check;
 pub mod relayer_job;

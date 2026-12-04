@@ -164,6 +164,19 @@ Testable user stories for the Pipeline protocol, grouped by user journey.
 
 ---
 
+### US-DEPOSIT-7: Deposit Routing by Verdict
+
+**As** the protocol, **I want** each screened LP deposit's USDC moved out of the temporary wallet by its AML/KYT verdict, **so that** only clean USDC on wallet 1 backs PLUSD ([deposit-routing.md](./deposit-routing.md), #2466; EVM and Stellar).
+
+**Acceptance criteria:**
+- [ ] A clear deposit's exact amount arrives on wallet 1; an AML- or KYT-flagged deposit's on wallet 2; an unscreened or `Unavailable` deposit stays on the temporary wallet until a final verdict.
+- [ ] No deposit is routed twice: not after a restart mid-transfer, not with two workers, not on a retried send.
+- [ ] Every routing is recorded with the custody transfer id and tx hash; `failed`, `unknown` and stuck transfers alert.
+- [ ] The voucher endpoint withholds a clear deposit's voucher (425 `reason: "kyt_pending"`, feed `PendingVerification`) until its transfer to wallet 1 has completed, and keeps it withheld on `failed` / `unknown`. Withdrawal vouchers and claims are unchanged.
+- [ ] Deposits screened before the cut-over are not routed and keep today's voucher behaviour.
+
+---
+
 ## Staking
 
 ### US-STAKE-1: Stake PLUSD into sPLUSD

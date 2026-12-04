@@ -24,7 +24,7 @@ When a `DepositRequested` event is observed, Relayer:
 
 Attestations carry a short deadline (default 1 hour). If the lender does not claim before the deadline, the frontend re-fetches a fresh attestation from the API. The Relayer re-runs KYT or returns the cached fresh result depending on the configured cadence.
 
-If the KYT vendor is unreachable, Relayer halts attestation signing and alerts ops. Tickets stay `Pending` until the vendor is restored. PLUSD is never minted without a valid attestation submitted by the lender to `claim`.
+If the KYT vendor is unreachable, Relayer halts attestation signing and alerts ops. Tickets stay `Pending` until the vendor is restored. PLUSD is never minted without a valid attestation submitted by the lender to `claim`. After the verdict the relayer routes the deposit's USDC from the temporary vault to wallet 1 (clean) or wallet 2 (flagged), and a clean deposit's voucher waits for the transfer to wallet 1: [deposit-routing.md](./deposit-routing.md) (#2466).
 
 ### 2. Withdrawal Claim Attestation and Wallet Monitoring
 
