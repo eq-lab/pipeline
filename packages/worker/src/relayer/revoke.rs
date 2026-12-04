@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -13,7 +13,38 @@ use crate::indexer::supervise::backoff_delay;
 
 // shortcut: in memory only, so a restart retries every failing wallet once more (still capped
 // per tick); persist it in the DB if restarts become frequent.
-pub type RevokeBackoff = Mutex<HashMap<String, (u32, Instant)>>;
+#[derive(Default)]
+pub struct WalletBackoff(Mutex<HashMap<String, (u32, Instant)>>);
+
+impl WalletBackoff {
+    pub fn retain_only<'a>(&self, wallets: impl IntoIterator<Item = &'a str>) {
+        let keep: HashSet<&str> = wallets.into_iter().collect();
+        self.0
+            .lock()
+            .unwrap()
+            .retain(|w, _| keep.contains(w.as_str()));
+    }
+
+    pub fn is_waiting(&self, wallet: &str, now: Instant) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .get(wallet)
+            .is_some_and(|(_, at)| now < *at)
+    }
+
+    pub fn clear(&self, wallet: &str) {
+        self.0.lock().unwrap().remove(wallet);
+    }
+
+    pub fn record_failure(&self, wallet: &str, now: Instant) -> (u32, Duration) {
+        let mut entries = self.0.lock().unwrap();
+        let failures = entries.get(wallet).map_or(0, |(n, _)| *n) + 1;
+        let delay = backoff_delay(failures);
+        entries.insert(wallet.to_owned(), (failures, now + delay));
+        (failures, delay)
+    }
+}
 
 /// Where a confirmed revocation is recorded (`on_chain_allowed = FALSE`).
 #[async_trait]
@@ -38,21 +69,19 @@ pub async fn revoke_confirmed(
     chain_id: i64,
     wallets: Vec<String>,
     batch_size: usize,
-    backoff: &RevokeBackoff,
+    backoff: &WalletBackoff,
     clock: impl Fn() -> Instant,
 ) -> Vec<String> {
-    let mut retry = std::mem::take(&mut *backoff.lock().unwrap());
-    let candidates: HashSet<&String> = wallets.iter().collect();
-    retry.retain(|w, _| candidates.contains(w));
+    backoff.retain_only(wallets.iter().map(String::as_str));
     let (mut submitted, mut failed) = (0usize, 0usize);
     let mut confirmed = vec![];
     for wallet in wallets {
-        if retry.get(&wallet).is_some_and(|(_, at)| clock() < *at) {
+        if backoff.is_waiting(&wallet, clock()) {
             continue;
         }
         match chain.is_authorized(&wallet).await {
             Ok(false) => {
-                retry.remove(&wallet);
+                backoff.clear(&wallet);
                 confirmed.push(wallet);
                 continue;
             }
@@ -67,20 +96,17 @@ pub async fn revoke_confirmed(
         match chain.revoke(&wallet).await {
             Ok(()) => {
                 submitted += 1;
-                retry.remove(&wallet);
+                backoff.clear(&wallet);
                 tracing::info!(chain_id, %wallet, "revoke: on-chain revocation confirmed");
                 confirmed.push(wallet);
             }
             Err(e) => {
                 failed += 1;
-                let failures = retry.get(&wallet).map_or(0, |(n, _)| *n) + 1;
-                let delay = backoff_delay(failures);
+                let (failures, delay) = backoff.record_failure(&wallet, clock());
                 tracing::error!(chain_id, %wallet, error = %e, failures, retry_in_secs = delay.as_secs(), "revoke: tx failed, backing off");
-                retry.insert(wallet, (failures, clock() + delay));
             }
         }
     }
-    *backoff.lock().unwrap() = retry;
     confirmed
 }
 
@@ -90,7 +116,7 @@ pub async fn process_disallows(
     chain_id: i64,
     candidates: Result<Vec<WhitelistCandidate>>,
     batch_size: usize,
-    backoff: &RevokeBackoff,
+    backoff: &WalletBackoff,
 ) {
     let candidates = match candidates {
         Ok(c) => c,
@@ -111,7 +137,7 @@ pub async fn process_disallows(
 
 #[cfg(test)]
 mod tests {
-    use super::{process_disallows, revoke_confirmed, DisallowStore, RevokeBackoff, Revoker};
+    use super::{process_disallows, revoke_confirmed, DisallowStore, Revoker, WalletBackoff};
     use async_trait::async_trait;
     use shared::kyc_repo::WhitelistCandidate;
     use std::cell::RefCell;
@@ -157,7 +183,7 @@ mod tests {
         chain: &FakeChain,
         ws: &[&str],
         batch_size: usize,
-        backoff: &RevokeBackoff,
+        backoff: &WalletBackoff,
         at: Instant,
     ) -> Vec<String> {
         let ws = ws.iter().map(|w| (*w).to_owned()).collect();
@@ -171,7 +197,7 @@ mod tests {
             &chain,
             &["A"],
             10,
-            &RevokeBackoff::default(),
+            &WalletBackoff::default(),
             Instant::now(),
         )
         .await;
@@ -186,7 +212,7 @@ mod tests {
             &chain,
             &["A"],
             10,
-            &RevokeBackoff::default(),
+            &WalletBackoff::default(),
             Instant::now(),
         )
         .await;
@@ -197,7 +223,7 @@ mod tests {
     #[tokio::test]
     async fn failed_revoke_is_backed_off_then_retried() {
         let chain = FakeChain::new(&["A"]);
-        let backoff = RevokeBackoff::default();
+        let backoff = WalletBackoff::default();
         let t0 = Instant::now();
         chain.failing.replace(vec!["A"]);
         assert!(tick(&chain, &["A"], 10, &backoff, t0).await.is_empty());
@@ -217,7 +243,7 @@ mod tests {
     async fn backoff_doubles_while_the_revoke_keeps_failing() {
         let chain = FakeChain::new(&["A"]);
         chain.failing.replace(vec!["A"]);
-        let backoff = RevokeBackoff::default();
+        let backoff = WalletBackoff::default();
         let t0 = Instant::now();
         tick(&chain, &["A"], 10, &backoff, t0).await;
         tick(&chain, &["A"], 10, &backoff, t0 + Duration::from_mins(1)).await;
@@ -234,7 +260,7 @@ mod tests {
             &chain,
             &["A", "B"],
             1,
-            &RevokeBackoff::default(),
+            &WalletBackoff::default(),
             Instant::now(),
         )
         .await;
@@ -249,7 +275,7 @@ mod tests {
             &chain,
             &["A", "B", "C"],
             2,
-            &RevokeBackoff::default(),
+            &WalletBackoff::default(),
             Instant::now(),
         )
         .await;
@@ -260,7 +286,7 @@ mod tests {
     async fn backed_off_wallets_do_not_starve_the_rest() {
         let chain = FakeChain::new(&["bad", "B"]);
         chain.failing.replace(vec!["bad"]);
-        let backoff = RevokeBackoff::default();
+        let backoff = WalletBackoff::default();
         let t0 = Instant::now();
         assert!(tick(&chain, &["bad", "B"], 1, &backoff, t0)
             .await
@@ -272,7 +298,7 @@ mod tests {
     async fn backoff_is_dropped_for_wallets_no_longer_in_the_candidates() {
         let chain = FakeChain::new(&["A"]);
         chain.failing.replace(vec!["A"]);
-        let backoff = RevokeBackoff::default();
+        let backoff = WalletBackoff::default();
         let t0 = Instant::now();
         tick(&chain, &["A"], 10, &backoff, t0).await;
         tick(&chain, &[], 10, &backoff, t0).await;
@@ -310,12 +336,12 @@ mod tests {
         let store = FakeStore::default();
         chain.failing.replace(vec!["A"]);
 
-        let backoff = RevokeBackoff::default();
+        let backoff = WalletBackoff::default();
         process_disallows(&chain, &store, 7, Ok(candidates(&["A"])), 10, &backoff).await;
         assert!(store.disallowed.lock().unwrap().is_empty());
 
         chain.failing.replace(vec![]);
-        let backoff = RevokeBackoff::default();
+        let backoff = WalletBackoff::default();
         process_disallows(&chain, &store, 7, Ok(candidates(&["A"])), 10, &backoff).await;
         assert_eq!(*chain.revoked.borrow(), ["A"]);
         assert_eq!(*store.disallowed.lock().unwrap(), [(7, "A".to_owned())]);
@@ -325,7 +351,7 @@ mod tests {
     async fn candidate_fetch_error_touches_neither_chain_nor_db() {
         let chain = FakeChain::new(&["A"]);
         let store = FakeStore::default();
-        let backoff = RevokeBackoff::default();
+        let backoff = WalletBackoff::default();
         process_disallows(
             &chain,
             &store,

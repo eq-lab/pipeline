@@ -10,7 +10,7 @@
 //! `set_authorized(addr, true)` call is itself idempotent on the SAC.
 
 use std::future::Future;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -22,7 +22,7 @@ use stellar_xdr::curr::{Limits, ReadXdr, ScVal, ScVec, VecM};
 
 use crate::indexer::stellar::rpc::{SendResponse, StellarRpc};
 use crate::indexer::stellar::security_registry_views::is_contract_error;
-use crate::relayer::revoke::{process_disallows, DisallowStore, RevokeBackoff, Revoker};
+use crate::relayer::revoke::{process_disallows, DisallowStore, Revoker, WalletBackoff};
 use crate::relayer::stellar::sim_decode::{decode_auth_entries, decode_soroban_data};
 use crate::stellar::tx::{
     address_account, address_contract, build_invoke_envelope, envelope_to_base64, sign_envelope,
@@ -48,7 +48,8 @@ pub struct StellarWhitelister {
     pub plusd_sac_id: ContractStrkey,
     pub signing_key: SigningKey,
     pub signer_pubkey: Ed25519Pub,
-    revoke_backoff: RevokeBackoff,
+    allow_backoff: WalletBackoff,
+    revoke_backoff: WalletBackoff,
 }
 
 impl StellarWhitelister {
@@ -69,7 +70,8 @@ impl StellarWhitelister {
             plusd_sac_id,
             signing_key,
             signer_pubkey,
-            revoke_backoff: RevokeBackoff::default(),
+            allow_backoff: WalletBackoff::default(),
+            revoke_backoff: WalletBackoff::default(),
         }
     }
 
@@ -384,10 +386,15 @@ async fn process_allows(
     candidates: Vec<WhitelistCandidate>,
     batch_size: usize,
 ) {
+    let backoff = &whitelister.allow_backoff;
+    backoff.retain_only(candidates.iter().map(|c| c.wallet_address.as_str()));
     let (mut submitted, mut failed) = (0usize, 0usize);
     for candidate in candidates {
         if submitted >= batch_size || failed >= batch_size {
             break;
+        }
+        if backoff.is_waiting(&candidate.wallet_address, Instant::now()) {
+            continue;
         }
         let Some(holder) = holder_scval(&candidate.wallet_address) else {
             tracing::warn!(
@@ -399,6 +406,7 @@ async fn process_allows(
 
         match whitelister.plusd_authorization(&holder).await {
             Ok(PlusdAuth::Authorized) => {
+                backoff.clear(&candidate.wallet_address);
                 tracing::debug!(
                     wallet = %candidate.wallet_address,
                     "stellar: already authorized on-chain, syncing DB"
@@ -431,6 +439,7 @@ async fn process_allows(
         match whitelister.submit_set_authorized(&holder, true).await {
             Ok(()) => {
                 submitted += 1;
+                backoff.clear(&candidate.wallet_address);
                 if let Err(e) = kyc_repo
                     .set_on_chain_allowed(chain_id, &candidate.wallet_address)
                     .await
@@ -449,10 +458,14 @@ async fn process_allows(
             }
             Err(e) => {
                 failed += 1;
+                let (failures, delay) =
+                    backoff.record_failure(&candidate.wallet_address, Instant::now());
                 tracing::error!(
                     wallet = %candidate.wallet_address,
                     error = %e,
-                    "stellar: set_authorized tx failed, will retry next iteration"
+                    failures,
+                    retry_in_secs = delay.as_secs(),
+                    "stellar: set_authorized tx failed, backing off"
                 );
             }
         }
@@ -557,10 +570,10 @@ mod tests {
         }
     }
 
-    fn whitelister() -> StellarWhitelister {
+    fn whitelister(rpc_url: &str) -> StellarWhitelister {
         StellarWhitelister::new(
             CHAIN_ID,
-            "http://127.0.0.1:1",
+            rpc_url,
             "test".to_owned(),
             ContractStrkey([1u8; 32]),
             ContractStrkey([2u8; 32]),
@@ -571,7 +584,14 @@ mod tests {
     /// The whitelister's RPC is unreachable, so the revoke cannot be confirmed:
     /// the disallow pass must run, yet leave the DB flag alone (it follows confirmation).
     async fn assert_disallow_pass_ran_without_confirmation(store: &FakeStore) {
-        sync_whitelist(&whitelister(), store, CHAIN_ID, true, 10).await;
+        sync_whitelist(
+            &whitelister("http://127.0.0.1:1"),
+            store,
+            CHAIN_ID,
+            true,
+            10,
+        )
+        .await;
         assert_eq!(*store.disallow_fetches.lock().unwrap(), vec![CHAIN_ID]);
         assert!(store.disallowed.lock().unwrap().is_empty());
     }
@@ -658,47 +678,69 @@ mod tests {
         (executed, disallowed)
     }
 
-    #[tokio::test]
-    async fn failing_allow_submissions_stop_at_the_batch_size() {
-        let simulations = Arc::new(Mutex::new(0usize));
+    async fn refusing_rpc() -> (mockito::ServerGuard, mockito::Mock, Arc<Mutex<Vec<ScVal>>>) {
+        let submitted = Arc::new(Mutex::new(Vec::new()));
         let mut server = mockito::Server::new_async().await;
-        let seen = Arc::clone(&simulations);
-        let _rpc = server
+        let seen = Arc::clone(&submitted);
+        let rpc = server
             .mock("POST", "/")
             .with_header("content-type", "application/json")
             .with_body_from_request(move |req| {
                 let body: Value = serde_json::from_slice(req.body().unwrap()).unwrap();
-                *seen.lock().unwrap() += 1;
+                let call = invoked(body["params"]["transaction"].as_str().unwrap());
+                if ScVal::Symbol(call.function_name.clone()) == symbol("execute") {
+                    let ScVal::Vec(Some(inner)) = &call.args[2] else {
+                        panic!("execute args are not a vec");
+                    };
+                    seen.lock().unwrap().push(inner[0].clone());
+                }
                 json!({ "jsonrpc": "2.0", "id": body["id"],
                     "result": { "latestLedger": 1, "error": "refused by the fake" } })
                 .to_string()
                 .into_bytes()
             })
-            .expect_at_least(1)
             .create_async()
             .await;
-        let whitelister = StellarWhitelister::new(
-            CHAIN_ID,
-            &server.url(),
-            "test".to_owned(),
-            ContractStrkey([1u8; 32]),
-            ContractStrkey([2u8; 32]),
-            SigningKey::from_bytes(&[3u8; 32]),
-        );
-        let candidates = (0..3)
-            .map(|_| WhitelistCandidate {
-                wallet_address: holder_strkey(),
+        (server, rpc, submitted)
+    }
+
+    fn allow_candidates(keys: &[u8]) -> Vec<WhitelistCandidate> {
+        keys.iter()
+            .map(|k| WhitelistCandidate {
+                wallet_address: Ed25519Pub([*k; 32]).to_string().as_str().to_owned(),
             })
-            .collect();
+            .collect()
+    }
+
+    fn holder(key: u8) -> ScVal {
+        address_account(&Ed25519Pub([key; 32]))
+    }
+
+    #[tokio::test]
+    async fn failing_allow_submissions_stop_at_the_batch_size() {
+        let (server, _rpc, submitted) = refusing_rpc().await;
+        let whitelister = whitelister(&server.url());
+        let store = FakeStore::new(false);
         process_allows(
             &whitelister,
-            &FakeStore::new(false),
+            &store,
             CHAIN_ID,
-            candidates,
+            allow_candidates(&[4, 5, 6]),
             2,
         )
         .await;
-        assert_eq!(*simulations.lock().unwrap(), 4);
+        assert_eq!(*submitted.lock().unwrap(), [holder(4), holder(5)]);
+    }
+
+    #[tokio::test]
+    async fn a_backed_off_failing_head_does_not_starve_later_allow_candidates() {
+        let (server, _rpc, submitted) = refusing_rpc().await;
+        let whitelister = whitelister(&server.url());
+        let store = FakeStore::new(false);
+        for _ in 0..3 {
+            process_allows(&whitelister, &store, CHAIN_ID, allow_candidates(&[4, 5]), 1).await;
+        }
+        assert_eq!(*submitted.lock().unwrap(), [holder(4), holder(5)]);
     }
 
     #[tokio::test]

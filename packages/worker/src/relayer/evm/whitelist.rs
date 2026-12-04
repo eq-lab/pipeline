@@ -1,7 +1,7 @@
 //! EVM twin of `relayer::stellar::whitelist`: `WhitelistRegistry.allow`/`disallow` in place of
 //! `access_manager.execute(set_authorized)`. See `docs/exec-plans/active/evm-relayer-v5.md` (D2).
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alloy::network::Ethereum;
 use alloy::primitives::{Address, TxHash};
@@ -11,7 +11,7 @@ use alloy::transports::Transport;
 use anyhow::{Context, Result};
 use shared::kyc_repo::KycRepo;
 
-use crate::relayer::revoke::{process_disallows, RevokeBackoff, Revoker};
+use crate::relayer::revoke::{process_disallows, Revoker, WalletBackoff};
 
 const CONFIRM_TIMEOUT: Duration = Duration::from_mins(2);
 
@@ -28,7 +28,8 @@ pub struct EvmWhitelister<T, P> {
     pub chain_id: i64,
     pub signer: Address,
     registry: WhitelistRegistry::WhitelistRegistryInstance<T, P>,
-    revoke_backoff: RevokeBackoff,
+    allow_backoff: WalletBackoff,
+    revoke_backoff: WalletBackoff,
 }
 
 impl<T, P> EvmWhitelister<T, P>
@@ -41,7 +42,8 @@ where
             chain_id,
             signer,
             registry: WhitelistRegistry::new(registry_address, provider),
-            revoke_backoff: RevokeBackoff::default(),
+            allow_backoff: WalletBackoff::default(),
+            revoke_backoff: WalletBackoff::default(),
         }
     }
 
@@ -151,10 +153,15 @@ async fn process_allows<T, P>(
         "evm: processing whitelist allows"
     );
 
+    let backoff = &whitelister.allow_backoff;
+    backoff.retain_only(candidates.iter().map(|c| c.wallet_address.as_str()));
     let (mut submitted, mut failed) = (0usize, 0usize);
     for candidate in candidates {
         if submitted >= batch_size || failed >= batch_size {
             break;
+        }
+        if backoff.is_waiting(&candidate.wallet_address, Instant::now()) {
+            continue;
         }
         let Ok(user) = candidate.wallet_address.parse::<Address>() else {
             tracing::warn!(
@@ -166,6 +173,7 @@ async fn process_allows<T, P>(
 
         match whitelister.is_already_allowed(user).await {
             Ok(true) => {
+                backoff.clear(&candidate.wallet_address);
                 tracing::debug!(
                     wallet = %candidate.wallet_address,
                     "evm: already allowed on-chain, syncing DB"
@@ -191,6 +199,7 @@ async fn process_allows<T, P>(
         match whitelister.submit_allow(user).await {
             Ok(tx_hash) => {
                 submitted += 1;
+                backoff.clear(&candidate.wallet_address);
                 if let Err(e) = kyc_repo
                     .set_on_chain_allowed(chain_id, &candidate.wallet_address)
                     .await
@@ -211,10 +220,14 @@ async fn process_allows<T, P>(
             }
             Err(e) => {
                 failed += 1;
+                let (failures, delay) =
+                    backoff.record_failure(&candidate.wallet_address, Instant::now());
                 tracing::error!(
                     wallet = %candidate.wallet_address,
                     error = %e,
-                    "evm: allow tx failed, will retry next iteration"
+                    failures,
+                    retry_in_secs = delay.as_secs(),
+                    "evm: allow tx failed, backing off"
                 );
             }
         }
