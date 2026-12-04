@@ -328,6 +328,55 @@ async fn ambiguous_create_is_not_resent() {
     }
 }
 
+/// A create that reached the server but got no answer (timeout) or lost its connection is
+/// `Ambiguous` and is sent exactly once: the transfer may exist, so no second create goes out.
+#[tokio::test]
+async fn create_timeout_or_dropped_connection_is_ambiguous_and_sent_once() {
+    use tokio::io::AsyncReadExt;
+    for hang in [true, false] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&accepted);
+        let server = tokio::spawn(async move {
+            let mut open = Vec::new();
+            loop {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                count.fetch_add(1, Ordering::SeqCst);
+                let mut buf = [0u8; 4096];
+                let _ = sock.read(&mut buf).await;
+                if hang {
+                    open.push(sock);
+                }
+            }
+        });
+        let (pem, _) = pem_key();
+        let c = FordefiClient::new(
+            FordefiSettings {
+                timeout: Duration::from_millis(300),
+                ..settings(&url, &pem)
+            },
+            None,
+        );
+        let key = "deposit:1:77";
+        let err = c
+            .send_transfer(&transfer(1, TO_EVM, USDC_EVM, key))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, CustodyError::Ambiguous { idempotence_id: id, .. } if *id == idempotence_id(key)),
+            "hang={hang}: {err:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(
+            accepted.load(Ordering::SeqCst),
+            1,
+            "hang={hang}: not re-sent"
+        );
+        server.abort();
+    }
+}
+
 #[tokio::test]
 async fn rate_limits_and_status_server_errors_are_retried() {
     let mut server = mockito::Server::new_async().await;
