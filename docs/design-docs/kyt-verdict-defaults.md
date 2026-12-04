@@ -67,7 +67,7 @@ The product spec already describes the target ([lp-onboarding.md](../product-spe
 
 ### 4. No periodic re-screening
 
-**Today.** A profile address is screened once (`UNSCREENED_PROFILES_SQL`: `kyt_screened_at IS NULL`). After that it is checked again only indirectly: the sender address on each withdrawal and the transaction on each deposit. A passive holder that becomes sanctioned later keeps its access. The product spec requires scheduled passive re-screening. Pinned against Postgres by `unverified_transfers_and_unscreened_profiles_are_per_chain_ordered_and_limited` in `packages/shared/tests/kyt_whitelist_pg.rs`.
+**Today.** A profile address is screened by the profile pass once (`UNSCREENED_PROFILES_SQL`: `kyt_screened_at IS NULL`), and again, deep, for every deposit and every withdrawal (#2459: address first, then the deposit transaction only if the address is clear; `kyt_screened_at` is the last screening time). A passive holder that becomes sanctioned later keeps its access. The product spec requires scheduled passive re-screening. Pinned against Postgres by `unverified_transfers_and_unscreened_profiles_are_per_chain_ordered_and_limited` in `packages/shared/tests/kyt_whitelist_pg.rs`.
 
 **Options.** (a) No periodic re-screening. (b) Re-screen each profile whose `kyt_screened_at` is older than an interval, using the existing address-screen pass (a risky result fails the profile; a clean one changes nothing because of point 3).
 
