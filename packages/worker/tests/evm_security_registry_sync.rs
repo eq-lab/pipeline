@@ -386,7 +386,7 @@ async fn a_head_read_that_never_resolves_times_out() {
     let err = source.latest_ledger().await.unwrap_err();
     assert!(err.to_string().contains("latest_ledger"), "{err}");
     assert_eq!(started.elapsed(), VIEW_CALL_TIMEOUT);
-    assert!(VIEW_CALL_TIMEOUT < Duration::from_secs(60));
+    assert!(VIEW_CALL_TIMEOUT < Duration::from_mins(1));
 }
 
 #[test]

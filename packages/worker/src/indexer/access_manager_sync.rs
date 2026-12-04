@@ -13,7 +13,7 @@ use crate::indexer::supervise::KeyedBackoff;
 
 pub const ACCESS_MANAGER_SYNC_INTERVAL: Duration = Duration::from_secs(15);
 pub const ROWS_PER_CYCLE: i64 = 200;
-pub const CYCLE_BUDGET: Duration = Duration::from_secs(60);
+pub const CYCLE_BUDGET: Duration = Duration::from_mins(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AmTopic {
