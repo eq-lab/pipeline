@@ -71,12 +71,17 @@ impl RoutingSettings {
     }
 }
 
+// A clear deposit reads as unscreened while its routing row exists and is not completed, or,
+// with no row yet, while it was screened after the chain's cut-over. An existing row gates the
+// voucher even after routing is disabled (cut-over deleted): its USDC is still off wallet 1.
 pub fn deposit_kyt_status_sql(table: &str) -> String {
     format!(
         "CASE WHEN {table}.event_name = 'DepositRequested'
                    AND {table}.kyt_status = 1
-                   AND {table}.kyt_screened_at >= (SELECT k.routing_from FROM deposit_routing_cutovers k WHERE k.chain_id = {table}.chain_id)
-                   AND (SELECT d.status FROM deposit_routings d WHERE d.log_id = {table}.id) IS DISTINCT FROM 'completed'
+                   AND COALESCE(
+                       (SELECT d.status <> 'completed' FROM deposit_routings d WHERE d.log_id = {table}.id),
+                       {table}.kyt_screened_at >= (SELECT k.routing_from FROM deposit_routing_cutovers k WHERE k.chain_id = {table}.chain_id),
+                       FALSE)
               THEN NULL ELSE {table}.kyt_status END"
     )
 }

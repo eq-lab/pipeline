@@ -152,6 +152,19 @@ async fn routes_each_final_verdict_once_and_gates_the_voucher_on_completion() {
     router().run().await;
     assert_eq!(routing(p, c, 7).await.unwrap().0, "unknown");
 
+    // Disabling routing drops the cut-over, but a deposit whose routing never completed keeps
+    // its voucher withheld: its USDC is not on wallet 1.
+    DepositRoutingRepo::new(pool.clone())
+        .set_enabled(c, false)
+        .await
+        .unwrap();
+    for rid in ["6", "7", "8"] {
+        assert_eq!(voucher_kyt(rid).await, None, "request {rid}");
+    }
+    assert_eq!(voucher_kyt("1").await, Some(1));
+    assert_eq!(voucher_kyt("2").await, Some(2));
+    assert_eq!(voucher_kyt("5").await, Some(1));
+
     let sent = custody.sent.lock().unwrap();
     let mut amounts: Vec<_> = sent.iter().map(|t| t.amount.as_str()).collect();
     amounts.sort_unstable();
