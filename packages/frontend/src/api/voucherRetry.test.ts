@@ -57,9 +57,9 @@ describe("pending vs refused voucher", () => {
   it("keeps retrying past the cap while pending, stops when refused", () => {
     expect(shouldRetryVoucher(500, pending)).toBe(true);
     expect(shouldRetryVoucher(0, refused)).toBe(false);
-    expect(shouldRetryVoucher(VOUCHER_RETRY_LIMIT, new Error("Not Found"))).toBe(
-      false,
-    );
+    expect(
+      shouldRetryVoucher(VOUCHER_RETRY_LIMIT, new Error("Not Found")),
+    ).toBe(false);
   });
 
   it("keeps polling on pending, stops on refused", () => {

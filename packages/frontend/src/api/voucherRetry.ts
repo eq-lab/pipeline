@@ -51,7 +51,9 @@ const VOUCHER_REASON_NOTES: Record<string, string> = {
   flagged: "refused by compliance screening",
 };
 
-export function voucherReasonNote(reason: string | undefined): string | undefined {
+export function voucherReasonNote(
+  reason: string | undefined,
+): string | undefined {
   return reason === undefined ? undefined : VOUCHER_REASON_NOTES[reason];
 }
 
