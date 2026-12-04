@@ -52,7 +52,7 @@ describe("pollUntilFinal", () => {
     const pollTransaction = vi.fn().mockResolvedValue({ status: "NOT_FOUND" });
     const server = { pollTransaction } as never;
     await expect(pollUntilFinal(server, "h", tx(now() - 60))).rejects.toThrow(
-      "status unknown",
+      "was not included",
     );
   });
 });
@@ -107,7 +107,7 @@ describe("submitRequestWithRetry", () => {
         failure: () => new Error("original"),
         onRetry,
       }),
-    ).rejects.toThrow("status unknown");
+    ).rejects.toThrow("was not included");
     expect(build).toHaveBeenCalledTimes(1);
     expect(signAndSend).toHaveBeenCalledTimes(1);
     expect(onRetry).not.toHaveBeenCalled();
