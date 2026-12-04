@@ -1,0 +1,8 @@
+{
+  "id": "7d1c2e9a-1f0b-4b8e-8d3c-5a6b7c8d9e01",
+  "type": "stellar_transaction",
+  "state": "aborted",
+  "error": "Transaction was blocked by policy",
+  "created_at": "2026-12-04T10:00:00.000Z",
+  "direction": "outgoing"
+}

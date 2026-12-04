@@ -29,6 +29,7 @@ See [`QUALITY_SCORE.md`](./QUALITY_SCORE.md) for latency and availability target
 | AIS blackout > 12h | worker | Originator + Trustee + Team |
 | Bridge auto-sign failure | worker | Immediate on-call page |
 | KYT provider errors / unscreened backlog | worker (relayer) | See [KYT screening alerts](#kyt-screening-alerts) |
+| Custody (Fordefi) call failing after retries | worker | Every `custody provider error, retries exhausted` (ERROR, `provider=Fordefi`) → on-call Slack ([custody client](./references/backend.md#custody-transfers-fordefi)) |
 
 ## KYT screening alerts
 

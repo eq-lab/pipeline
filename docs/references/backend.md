@@ -901,6 +901,50 @@ The statements are shared between the chains, so the EVM indexer's Minter group 
 Known gap: `WireInReturned` is not indexed, so a wire returned to the bank keeps
 `is_minted = false` and reads the same as one still awaiting assignment (TD-116).
 
+#### Custody transfers (Fordefi)
+
+`shared::custody::CustodyTransfer` (#2465) is the provider-neutral seam for moving tokens out of an
+MPC vault: `send_transfer(Transfer { chain_id, from_vault, to_address, asset, amount, idempotency_key })`
+returns the provider's transfer id; `get_transfer(id)` returns `Pending`, `Completed { tx_hash }` or
+`Failed { reason }`. Status is polled; there are no webhooks. Errors are `Rejected` (definitive, not
+retried) or `Unavailable` (retry later).
+`shared::fordefi::FordefiClient` implements it against the [Fordefi API](https://docs.fordefi.com/developers/program-overview).
+No job calls it yet (deposit routing is the next issue); the worker only validates its config at
+relayer startup.
+
+- `asset`: EVM is the ERC-20 contract address (`evm_transfer`, `erc20` asset, medium gas
+  priority); Stellar is `CODE:ISSUER` (`stellar_transfer`, `classic_asset`). `amount` is an integer
+  of base units (USDC: 6 decimals on EVM, 7 on Stellar classic).
+- Requests: `POST /api/v1/transactions` with `Authorization: Bearer <API User token>`,
+  `x-timestamp` (Unix seconds) and `x-signature` = base64 DER ECDSA-P256/SHA-256 over
+  `<path>|<timestamp>|<body>`; `signer_type: api_signer`, so an API Signer paired with the API
+  User must be running. `GET /api/v1/transactions/{id}` uses only the bearer token.
+- Idempotency: `idempotency_key` (a UUID) is sent as `x-idempotence-id`; the client sends the
+  same header again on every retry, so a retry does not create a second transfer. A 409 is
+  `Unavailable`, not `Rejected`: the first send may have gone through.
+- States: `completed` → `Completed` (with `hash`). `aborted`, `cancelled`, `dropped`,
+  `error_signing`, `error_pushing_to_blockchain`, `mined_reverted`, `completed_reverted` and
+  `insufficient_funds` → `Failed`. Every other documented state is `Pending`, including `mined`
+  (not final yet) and `stuck`, which Fordefi can still accelerate or cancel. An unknown state is
+  `Unavailable`.
+- Retries: 5xx, 429 (honouring `Retry-After`) and transport errors or timeouts (30 s) are retried
+  3 times with 2, 4, 8 s backoff. Then the call is `Unavailable` and logs
+  `custody provider error, retries exhausted` (ERROR, `provider=Fordefi`). Any other 4xx,
+  including a policy block, is `Rejected` at once.
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `FORDEFI_API_USER_TOKEN` | — | API User bearer token; never logged |
+| `FORDEFI_API_SIGNING_KEY` | — | API User signing key as a PKCS#8 P-256 PEM (`\n` escapes allowed). Convert an `EC PRIVATE KEY` with `openssl pkcs8 -topk8 -nocrypt`. Never logged |
+| `FORDEFI_BASE_URL` | `https://api.fordefi.com` | |
+| `CHAIN_<id>_FORDEFI_VAULT_ID` | — | source vault UUID for this chain |
+| `CHAIN_<id>_FORDEFI_CHAIN` | — | Fordefi chain id: `evm_…` (e.g. `evm_ethereum_hoodi`) on EVM chains, `stellar_mainnet` / `stellar_testnet` on Stellar |
+
+If none of these is set, custody is off. If some are set, relayer startup fails. Custody needs the
+token, the key and at least one chain with both per-chain keys set. Ops prerequisites belong to the
+Fordefi workspace: the policy lets the API User's vaults send only to the routing wallets'
+address-book entries, and the vaults hold gas (ETH, XLM).
+
 ### Data Pipeline
 
 ```

@@ -1,0 +1,10 @@
+{
+  "id": "0b6f0f43-6a8e-4c6f-9a55-3b1f6a1c2d10",
+  "type": "evm_transaction",
+  "state": "completed",
+  "hash": "0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060",
+  "explorer_url": "https://hoodi.etherscan.io/tx/0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060",
+  "created_at": "2026-12-04T10:00:00.000Z",
+  "modified_at": "2026-12-04T10:00:41.000Z",
+  "direction": "outgoing"
+}

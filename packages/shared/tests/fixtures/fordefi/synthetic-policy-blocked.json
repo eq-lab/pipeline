@@ -1,0 +1,5 @@
+{
+  "title": "Transaction blocked by policy",
+  "detail": "The transaction matched a policy rule with action block",
+  "request_id": "b5e0e3a2-0c5d-4a43-9d0e-1f2a3b4c5d6e"
+}
