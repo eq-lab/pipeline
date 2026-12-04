@@ -932,12 +932,21 @@ export function useDepositFlow(
     refetchDepositBalance();
     refetchWithdrawBalance();
   }, [refetchDepositBalance, refetchWithdrawBalance]);
-  const refetchStellarUsdc = usdcToken.refetchBalance;
-  const refetchStellarPlusd = plusdSac.refetchBalance;
+  // `useStellarSacToken` returns a new `refetchBalance` on every render; read
+  // the latest ones through a ref so this callback stays stable and the
+  // page's refetch-on-success effects do not re-fire on every render.
+  const stellarRefetchRef = useRef({
+    usdc: usdcToken.refetchBalance,
+    plusd: plusdSac.refetchBalance,
+  });
+  stellarRefetchRef.current = {
+    usdc: usdcToken.refetchBalance,
+    plusd: plusdSac.refetchBalance,
+  };
   const refetchStellarBalances = useCallback(() => {
-    refetchStellarUsdc();
-    void refetchStellarPlusd();
-  }, [refetchStellarUsdc, refetchStellarPlusd]);
+    stellarRefetchRef.current.usdc();
+    void stellarRefetchRef.current.plusd();
+  }, []);
 
   // ── Select the active state by chain ──────────────────────────────────────
 
