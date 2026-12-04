@@ -4,6 +4,8 @@ Source: the Soroban relayer in `packages/worker/src/relayer/stellar/`, mirrored 
 
 Rule: nothing goes in that the Soroban modules do not do.
 
+Historical note: the `crystal_enabled` flag and the Crystal step named below were removed (#2322, #2376); EVM screening is now AML and KYT on Intercepta behind provider adapters ([providers design](../../superpowers/specs/2026-12-02-aml-kyt-providers-design.md)).
+
 ## Module map
 
 | Soroban | EVM equivalent | Notes |

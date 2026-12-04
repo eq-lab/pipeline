@@ -1,5 +1,7 @@
 # Elliptic KYT for Stellar Implementation Plan
 
+**Historical.** Crystal and Elliptic were removed (#2376, #2377); Stellar AML and KYT run on Intercepta ([providers design](../specs/2026-12-02-aml-kyt-providers-design.md)).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add Elliptic-based KYT/AML screening for Stellar chains, mirroring the existing EVM/Crystal process (address + deposit-transaction screening feeding the whitelist gate).

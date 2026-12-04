@@ -1,4 +1,4 @@
-// spec: docs/RELIABILITY.md § DB-backed integration tests; docs/superpowers/specs/2026-07-06-elliptic-stellar-kyt-design.md
+// spec: docs/RELIABILITY.md § DB-backed integration tests; docs/superpowers/specs/2026-12-02-aml-kyt-providers-design.md
 use pipeline_worker::relayer::kyt_check::phase_check_kyt;
 use serde_json::{json, Value};
 use shared::kyc_repo::KycRepo;
@@ -187,7 +187,6 @@ async fn phase_check_kyt_writes_screenings_and_marks_the_sender_of_a_failed_tran
     .await;
 
     phase_check_kyt(&Fake, &Fake, &repo, c, i64::MAX).await;
-    // A retry tick during an outage adds no second `unavailable` row (#2382).
     phase_check_kyt(&Fake, &Fake, &repo, c, i64::MAX).await;
 
     assert_eq!(GONE_CALLS.load(Ordering::SeqCst), 1);

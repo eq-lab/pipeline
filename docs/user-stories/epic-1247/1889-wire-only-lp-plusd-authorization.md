@@ -12,7 +12,7 @@ Operator and Trustee stories on a Stellar chain. The candidate rule, the receive
 
 **Persona:** Operator watching the Stellar relayer.
 
-**Pre-conditions:** An LP with `kyb_status = 'Passed'` and a linked `G…` `stellar_address` that already holds a PLUSD trustline; no `DepositRequested` for that address; Elliptic KYT on or off.
+**Pre-conditions:** An LP with `kyb_status = 'Passed'` and a linked `G…` `stellar_address` that already holds a PLUSD trustline; no `DepositRequested` for that address; Stellar AML/KYT (Intercepta) on or off.
 
 **Steps:**
 
@@ -21,7 +21,7 @@ Operator and Trustee stories on a Stellar chain. The candidate rule, the receive
 
 **Expected outcomes:**
 
-- An `lp_profiles` row exists for the address on the Stellar chain. With Elliptic on it is screened, and authorised only once `kyt_status = 1`.
+- An `lp_profiles` row exists for the address on the Stellar chain. With Stellar screening on it is screened, and authorised only once `kyt_status = 1`.
 - `authorized` returns `true` and `on_chain_allowed = TRUE`, with no USDC deposit and no wallet Sumsub review.
 
 ---
@@ -40,7 +40,7 @@ Operator and Trustee stories on a Stellar chain. The candidate rule, the receive
 
 ## Story 3: A linked `C…` contract address is authorised
 
-**Pre-conditions:** A KYB `Passed` LP whose linked settlement address is a `C…` contract; Elliptic off (or the address screens clean).
+**Pre-conditions:** A KYB `Passed` LP whose linked settlement address is a `C…` contract; Stellar screening off (or the address screens clean).
 
 **Expected outcomes:**
 
@@ -102,6 +102,6 @@ Operator and Trustee stories on a Stellar chain. The candidate rule, the receive
 
 ## Automated coverage
 
-- `packages/shared/tests/kyt_whitelist_pg.rs` (Postgres tier, see `docs/RELIABILITY.md`): both candidate branches, the `address_linked_at IS NOT NULL` linked condition, KYT and Sumsub placement with Elliptic on and off (Sumsub is always on since #2322), case-sensitive match, and the linked-address seeding, asserted on the rows each query selects.
+- `packages/shared/tests/kyt_whitelist_pg.rs` (Postgres tier, see `docs/RELIABILITY.md`): both candidate branches, the `address_linked_at IS NOT NULL` linked condition, KYT and Sumsub placement with screening on and off (Sumsub is always on since #2322), case-sensitive match, and the linked-address seeding, asserted on the rows each query selects.
 - `packages/worker/tests/stellar_whitelist.rs`: `G…` and `C…` holder encoding, rejection of garbage and muxed strkeys, and the `authorized` simulate classification including the exact `#13` match.
 - `packages/trustee/src/routes/-LpBankDepositsSection.test.tsx`: the pre-flight on open and confirm, both notices, the capital-wallet wording, the failed read with Retry, a flip between open and confirm, and the `#15` copy.

@@ -58,7 +58,7 @@ line, whichever section it lands in.
 
 - **Date:** 2026-12-01
 - **Location:** `shared::screening` (Stellar default `off`), `stellar_allow_candidates_sql` / `stellar_disallow_candidates_sql`, the API's Stellar voucher gate — Issues #2322, #2363.
-- **Gap:** #2322 made Sumsub and Crystal always on, but Stellar screening still defaults to `off` (`CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER`, which replaced `ELLIPTIC_ENABLED` in #2363), with its on/off SQL variants and the startup warning from #2263. Turning it on starts on-chain revocations.
+- **Gap:** #2322 made Sumsub always on, but Stellar screening still defaults to `off` (`CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER`, which replaced `ELLIPTIC_ENABLED` in #2363), with its on/off SQL variants and the startup warning from #2263. Turning it on starts on-chain revocations.
 - **Impact:** Stellar LPs reach the whitelist without AML/KYT unless an environment sets both of the Stellar chain's providers to `intercepta` (#2375; Elliptic was removed in #2377). `ELLIPTIC_ENABLED` no longer switches anything on (#2368 dropped its mapping; a truthy value on a Stellar chain without provider keys fails startup, otherwise it is ignored).
 - **Suggested fix:** check the expected number of revocations per environment, then make `intercepta` the Stellar default.
 

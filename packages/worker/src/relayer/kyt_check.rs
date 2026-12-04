@@ -108,24 +108,6 @@ async fn report_backlog(provider: &str, kyc_repo: &KycRepo, chain_id: i64, warn_
     }
 }
 
-pub async fn screen_profile<A: AmlProvider + ?Sized>(
-    aml: &A,
-    wallet: &str,
-) -> anyhow::Result<(f32, serde_json::Value, bool)> {
-    aml.profile_verdict(wallet).await.into_result()
-}
-
-pub async fn screen_transfer<P: AmlProvider + KytProvider>(
-    provider: &P,
-    transfer: &UnverifiedTransfer,
-) -> anyhow::Result<KytTransferResult> {
-    if is_deposit(transfer) {
-        kyt_transfer(provider, transfer, None).await
-    } else {
-        aml_transfer(provider, transfer, None, &Fresh::new()).await
-    }
-}
-
 async fn recorded(
     kyc_repo: Option<&KycRepo>,
     check_kind: &'static str,

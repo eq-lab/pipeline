@@ -539,8 +539,6 @@ async fn transfer_kyt_result_lands_on_its_own_row_and_side() {
     );
 }
 
-// An outage collapses to one `unavailable` row per subject, check and provider, but every
-// change of outcome is still recorded (#2382).
 #[tokio::test]
 async fn repeated_unavailable_screenings_collapse_and_outcome_changes_are_kept() {
     let Some(pool) = pool().await else { return };

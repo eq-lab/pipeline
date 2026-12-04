@@ -2,6 +2,8 @@
 
 **Issue:** #177 — Index sPLUSD stake/unstake events and expose in /requests API
 
+Historical note: `crystal_kyt_status` below is the column at the time; it is `kyt_status` now, and Crystal was removed (#2376).
+
 ## Summary
 
 Extend the event indexer to track ERC-4626 `Deposit` and `Withdraw` events from the StakedPipelineUSD (sPLUSD) vault contract. Restructure the `/v1/requests` API response to present a unified activity feed covering deposits, withdrawals, stakes, and unstakes.
