@@ -208,6 +208,13 @@ impl RelayerSettings {
             RelayerSettings::Stellar(s) => s.chain_id,
         }
     }
+
+    pub fn kind(&self) -> ChainKind {
+        match self {
+            RelayerSettings::Evm(_) => ChainKind::Evm,
+            RelayerSettings::Stellar(_) => ChainKind::Stellar,
+        }
+    }
 }
 
 fn env_require(key: &str) -> Result<String> {

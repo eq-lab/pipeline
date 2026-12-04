@@ -112,7 +112,7 @@ frontend (TypeScript)
 |---------|-------|
 | Authentication (LP) | frontend (wallet signature via wagmi + viem + Reown AppKit / WalletConnect v2, or self-serve email + password + OTP) |
 | Authentication (operators) | api (wallet signature over a server challenge; roles come from the `auth_users` allow-list) |
-| MPC signing | worker (via MPC vendor SDK — Fireblocks or BitGo, pending) |
+| MPC signing | worker (Fordefi REST API through `shared::custody` / `shared::fordefi`, #2465) |
 | KYC/screening | worker (Sumsub + Chainalysis webhooks/API) |
 | On-chain indexing | worker (custom EQ LAB indexer, writes to shared DB) |
 | Key management | worker (AWS KMS / GCP KMS for hot keys; MPC key via vendor ceremony) |
