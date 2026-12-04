@@ -101,9 +101,6 @@ impl InterceptaSettings {
             DEFAULT_HARD_FAIL_TRAITS,
         )?;
         let kyt_detectors = list("INTERCEPTA_KYT_DETECTORS", KYT_DETECTORS, KYT_DETECTORS)?;
-        if get("INTERCEPTA_KYT_MODE").is_some() {
-            bail!("INTERCEPTA_KYT_MODE is no longer used: Intercepta KYT always screens in deep mode (#2456); remove it");
-        }
         let kyt_medium_flagged = match get("INTERCEPTA_KYT_MEDIUM").map(|v| v.to_lowercase()) {
             None => true,
             Some(v) if v == "flagged" => true,

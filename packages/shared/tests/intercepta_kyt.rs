@@ -570,9 +570,11 @@ fn kyt_config_defaults_and_startup_failures() {
             .len(),
         5
     );
+    // A leftover INTERCEPTA_KYT_MODE is ignored (#2456): KYT is always deep, and startup does not fail.
+    for v in ["quick", "deep", "full"] {
+        settings(&[("INTERCEPTA_KYT_MODE", v)]);
+    }
     for (k, v) in [
-        ("INTERCEPTA_KYT_MODE", "deep"),
-        ("INTERCEPTA_KYT_MODE", "quick"),
         ("INTERCEPTA_KYT_MEDIUM", "review"),
         ("INTERCEPTA_KYT_DETECTORS", "PHISHING"),
         ("INTERCEPTA_KYT_DETECTORS", " , "),
