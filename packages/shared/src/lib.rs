@@ -15,6 +15,7 @@ pub mod collateral_valuation_repo;
 pub mod contract_logs_repo;
 pub mod custody;
 pub mod db;
+pub mod deposit_routing;
 pub mod eip712;
 pub mod email;
 pub mod events;

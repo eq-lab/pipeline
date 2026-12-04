@@ -13,6 +13,7 @@ use shared::kyc_repo::KycRepo;
 use shared::lp_bank_deposit_repo::LpBankDepositRepo;
 
 use crate::relayer::config::EvmRelayerSettings;
+use crate::relayer::deposit_routing::DepositRouter;
 use crate::relayer::evm::whitelist::{phase_sync_whitelist_evm, EvmWhitelister};
 use crate::relayer::kyt_check::phase_check_kyt;
 use crate::relayer::sumsub_check::phase_check_sumsub;
@@ -21,6 +22,7 @@ use crate::relayer::wire_in_match::phase_match_wire_ins;
 pub(crate) async fn run_evm_relayer_inner(
     settings: EvmRelayerSettings,
     kyc_repo: Arc<KycRepo>,
+    router: Option<DepositRouter>,
 ) -> Result<()> {
     let signer: PrivateKeySigner = settings
         .signer_key
@@ -102,6 +104,10 @@ pub(crate) async fn run_evm_relayer_inner(
                 settings.kyt_backlog_warn_secs,
             )
             .await;
+        }
+
+        if let Some(router) = router.as_ref() {
+            router.run().await;
         }
 
         phase_sync_whitelist_evm(&whitelister, &kyc_repo, chain_id, settings.batch_size).await;

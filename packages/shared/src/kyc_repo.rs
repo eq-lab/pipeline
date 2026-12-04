@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
 use crate::chains::ChainKind;
+use crate::deposit_routing::deposit_kyt_status_sql;
 use crate::kyt::Verdict;
 use crate::sumsub::models::{AmlStatus, KycReviewStatus, KycStatus};
 use crate::withdrawal_rate::{convert_to_assets, rate_one};
@@ -211,6 +212,7 @@ pub fn all_requests_sql(chain_scoped: bool, pending_only: bool) -> String {
         r.params->>'owner',
         CASE WHEN r.event_name = 'StakingDeposit' THEN r.params->>'from' END
     )";
+    let kyt_status = deposit_kyt_status_sql("r");
     let chain_clause = if chain_scoped {
         " AND r.chain_id = $2"
     } else {
@@ -226,7 +228,7 @@ pub fn all_requests_sql(chain_scoped: bool, pending_only: bool) -> String {
                        ) AS amount,
                        (r.params->>'assets')::numeric AS assets,
                        (r.params->>'shares')::numeric AS shares,
-                       r.kyt_status,
+                       {kyt_status} AS kyt_status,
                        r.block_timestamp,
                        (claim.block_number IS NOT NULL) AS is_claimed,
                        COALESCE(p.on_chain_allowed, FALSE) AS on_chain_allowed,
@@ -941,11 +943,11 @@ impl KycRepo {
         request_id: &str,
         wallet: &str,
     ) -> anyhow::Result<Option<RequestInfo>> {
-        let row = sqlx::query_as::<_, RequestInfo>(
+        let row = sqlx::query_as::<_, RequestInfo>(&format!(
             "SELECT (params->>'request_id')::numeric AS request_id,
                     params->>'user' AS sender,
                     (params->>'amount')::numeric AS amount,
-                    kyt_status,
+                    {} AS kyt_status,
                     block_timestamp
              FROM contract_logs
              WHERE chain_id = $1
@@ -953,7 +955,8 @@ impl KycRepo {
                AND params->>'request_id' = $2
                AND LOWER(params->>'user') = $3
              LIMIT 1",
-        )
+            deposit_kyt_status_sql("contract_logs")
+        ))
         .bind(chain_id)
         .bind(request_id)
         .bind(wallet)
@@ -973,11 +976,11 @@ impl KycRepo {
         request_id: &str,
         wallet: &str,
     ) -> anyhow::Result<Option<RequestInfo>> {
-        let row = sqlx::query_as::<_, RequestInfo>(
+        let row = sqlx::query_as::<_, RequestInfo>(&format!(
             "SELECT (params->>'request_id')::numeric AS request_id,
                     params->>'user' AS sender,
                     (params->>'amount')::numeric AS amount,
-                    kyt_status,
+                    {} AS kyt_status,
                     block_timestamp
              FROM contract_logs
              WHERE chain_id = $1
@@ -985,7 +988,8 @@ impl KycRepo {
                AND params->>'request_id' = $2
                AND params->>'user' = $3
              LIMIT 1",
-        )
+            deposit_kyt_status_sql("contract_logs")
+        ))
         .bind(chain_id)
         .bind(request_id)
         .bind(wallet)

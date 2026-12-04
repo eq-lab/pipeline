@@ -22,6 +22,7 @@ use shared::kyc_repo::KycRepo;
 use shared::lp_bank_deposit_repo::LpBankDepositRepo;
 
 use crate::relayer::config::StellarRelayerSettings;
+use crate::relayer::deposit_routing::DepositRouter;
 use crate::relayer::kyt_check::phase_check_kyt;
 use crate::relayer::stellar::whitelist::{phase_sync_whitelist_stellar, StellarWhitelister};
 use crate::relayer::wire_in_match::phase_match_wire_ins;
@@ -31,6 +32,7 @@ use crate::relayer::wire_in_match::phase_match_wire_ins;
 pub(crate) async fn run_stellar_relayer_inner(
     settings: StellarRelayerSettings,
     kyc_repo: Arc<KycRepo>,
+    router: Option<DepositRouter>,
 ) -> Result<()> {
     let whitelister = StellarWhitelister::new(
         settings.chain_id,
@@ -135,6 +137,10 @@ pub(crate) async fn run_stellar_relayer_inner(
                 settings.kyt_backlog_warn_secs,
             )
             .await;
+        }
+
+        if let Some(router) = router.as_ref() {
+            router.run().await;
         }
 
         // Phase 3: sync whitelist on-chain via access_manager.execute(set_authorized).
