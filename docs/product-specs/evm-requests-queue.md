@@ -74,7 +74,8 @@ USDC moves to the **custodian** (an MPC custody address, not a contract-held bal
 | `200` | Voucher signed with the chain's configured EVM verifier key and domain. |
 | `400` | Voucher signing is not configured for `chain_id`, or the wallet is invalid. |
 | `404` | The indexer has not seen the request for that wallet yet (client keeps polling). |
-| `403` | KYT screening not passed (when KYT screening is enabled), or, for deposits, the profile is not yet whitelisted on-chain. |
+| `403` | KYT screening refused (`reason: "flagged"`, permanent). |
+| `425` | Not yet: screening still running (`reason: "kyt_pending"`) or the profile is not yet whitelisted on-chain (`reason: "not_allowed_on_chain"`). The LP app keeps polling with backoff and shows the reason next to the Claim step. |
 | `409` | The request is already claimed (`RequestClaimed` indexed). |
 
 The signer key must equal the contract's `verifier()`; the signed `(requestId, user, amount)` is taken from the indexed request, never from the client.

@@ -17,6 +17,46 @@ export function isRetriableVoucherError(error: unknown): boolean {
   );
 }
 
+type ApiErrorShape = { status?: unknown; payload?: unknown };
+
+export function isVoucherPending(error: unknown): boolean {
+  return (error as ApiErrorShape | null)?.status === 425;
+}
+
+export function shouldRetryVoucher(
+  failureCount: number,
+  error: unknown,
+): boolean {
+  return (
+    isVoucherPending(error) ||
+    (isRetriableVoucherError(error) && failureCount < VOUCHER_RETRY_LIMIT)
+  );
+}
+
+export function voucherRetryDelay(failureCount: number): number {
+  return Math.min(VOUCHER_POLL_MS + failureCount * 1000, 15_000);
+}
+
+export function voucherReason(error: unknown): string | undefined {
+  const payload = (error as ApiErrorShape | null)?.payload;
+  const reason = (payload as { reason?: unknown } | null | undefined)?.reason;
+  return typeof reason === "string" ? reason : undefined;
+}
+
+const VOUCHER_REASON_NOTES: Record<string, string> = {
+  aml_pending: "checking address and transaction…",
+  kyt_pending: "checking address and transaction…",
+  not_allowed_on_chain: "awaiting on-chain authorization…",
+  kyc_pending: "complete KYC to continue",
+  flagged: "refused by compliance screening",
+};
+
+export function voucherReasonNote(
+  reason: string | undefined,
+): string | undefined {
+  return reason === undefined ? undefined : VOUCHER_REASON_NOTES[reason];
+}
+
 export function msUntilVoucherDeadline(
   deadline: string | undefined,
   nowMs: number,
@@ -44,7 +84,8 @@ export function voucherRefetchInterval(
     if (ms <= 0) return VOUCHER_POLL_MS;
     return Math.min(Math.max(ms, VOUCHER_MIN_REFETCH_MS), MAX_TIMEOUT_MS);
   }
-  if (error && !isRetriableVoucherError(error)) return false;
+  if (error && !isRetriableVoucherError(error) && !isVoucherPending(error))
+    return false;
   return VOUCHER_POLL_MS;
 }
 
