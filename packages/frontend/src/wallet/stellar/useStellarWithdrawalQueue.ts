@@ -31,7 +31,10 @@
 import { useState, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toError, REQUEST_QUEUE_MOVED_NOTICE } from "@/utils/userError";
-import { pollUntilFinal, submitRequestWithRetry } from "./contracts/submitRequest";
+import {
+  pollUntilFinal,
+  submitRequestWithRetry,
+} from "./contracts/submitRequest";
 import {
   rpc,
   TransactionBuilder,
