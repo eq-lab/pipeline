@@ -272,11 +272,6 @@ export function useStakeFlow(
   // Unstake: needs PLUSD trustline (same as deposit flow).
   const plusdTrustline = useChangeTrust();
 
-  // Stellar fee estimates — called unconditionally.
-  const { feeXlm: stellarStakeFeeXlm } = useStellarNetworkFeeEstimate("stake");
-  const { feeXlm: stellarUnstakeFeeXlm } =
-    useStellarNetworkFeeEstimate("unstake");
-
   // Stellar convert hooks — called unconditionally.
   // Stake: PLUSD → sPLUSD
   const stellarSharesPreview = useStellarStakeConvertToShares(
@@ -415,6 +410,17 @@ export function useStakeFlow(
   // sPLUSD share balance (Unstake tab input): already a raw bigint from the vault.
   const stellarSplusdBalanceRaw: bigint | undefined =
     stellarSplusdBalance.balance;
+
+  // Stellar fee estimates — called unconditionally; simulated at
+  // min(1000, balance): a larger amount fails the transfer (#2470).
+  const { feeXlm: stellarStakeFeeXlm } = useStellarNetworkFeeEstimate(
+    "stake",
+    stellarPlusdBalanceRaw,
+  );
+  const { feeXlm: stellarUnstakeFeeXlm } = useStellarNetworkFeeEstimate(
+    "unstake",
+    stellarSplusdBalanceRaw,
+  );
 
   const stellarInputBalance = isStake
     ? stellarPlusdBalanceRaw

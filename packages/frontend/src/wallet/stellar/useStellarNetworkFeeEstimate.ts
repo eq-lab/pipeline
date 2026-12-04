@@ -60,7 +60,19 @@ const STELLAR_FEE_MOCK_KEYS = {
  * Representative deposit/withdraw/stake/unstake amounts for the fee simulation
  * (7 decimals). 1000 tokens at 7 dp = 10_000_000_000n.
  */
-const REPRESENTATIVE_AMOUNT = 10_000_000_000n;
+export const REPRESENTATIVE_AMOUNT = 10_000_000_000n;
+
+/**
+ * Amount to simulate: the representative 1000 tokens, capped at the user's
+ * input-token balance when it is smaller (#2470) — a simulation above the
+ * balance fails the token transfer and the row would render "—".
+ */
+export function feeSimulationAmount(balance: bigint | undefined): bigint {
+  if (balance !== undefined && balance > 0n && balance < REPRESENTATIVE_AMOUNT) {
+    return balance;
+  }
+  return REPRESENTATIVE_AMOUNT;
+}
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -115,8 +127,10 @@ export function formatFeeXlm(stroops: bigint): string {
  */
 export function useStellarNetworkFeeEstimate(
   direction: StellarFeeDirection,
+  inputBalance?: bigint,
 ): UseStellarNetworkFeeEstimateResult {
   const { address, isConnected } = useStellarWallet();
+  const amount = feeSimulationAmount(inputBalance);
 
   const mockKey = STELLAR_FEE_MOCK_KEYS[direction];
 
@@ -161,21 +175,21 @@ export function useStellarNetworkFeeEstimate(
       const client = new DepositManagerClient(contractId);
       assembledXdr = await client.buildRequestDeposit(
         address,
-        REPRESENTATIVE_AMOUNT,
+        amount,
         sourceAccount,
       );
     } else if (direction === "withdraw") {
       const client = new WithdrawalQueueClient(contractId);
       assembledXdr = await client.buildRequestWithdrawal(
         address,
-        REPRESENTATIVE_AMOUNT,
+        amount,
         sourceAccount,
       );
     } else if (direction === "stake") {
       const client = new StakedPlusdClient(contractId);
       assembledXdr = await client.buildDeposit(
         address,
-        REPRESENTATIVE_AMOUNT,
+        amount,
         address, // receiver = sender
         sourceAccount,
       );
@@ -184,7 +198,7 @@ export function useStellarNetworkFeeEstimate(
       const client = new StakedPlusdClient(contractId);
       assembledXdr = await client.buildRedeem(
         address,
-        REPRESENTATIVE_AMOUNT,
+        amount,
         address, // receiver = sender
         sourceAccount,
       );
@@ -204,7 +218,13 @@ export function useStellarNetworkFeeEstimate(
     mockRaw === undefined && isConfigured && isConnected && !!address;
 
   const query = useQuery({
-    queryKey: ["stellarNetworkFeeEstimate", direction, address, contractId],
+    queryKey: [
+      "stellarNetworkFeeEstimate",
+      direction,
+      address,
+      contractId,
+      amount.toString(),
+    ],
     queryFn,
     enabled: shouldRunQuery,
     refetchInterval: 60_000,
