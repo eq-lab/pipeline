@@ -1,5 +1,7 @@
 # sPLUSD Stake/Unstake Indexing Implementation Plan
 
+Historical note: `crystal_kyt_status` below is the column at the time; it is `kyt_status` now, and Crystal was removed (#2376).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Index ERC-4626 Deposit/Withdraw events from the sPLUSD vault and expose them in the `/v1/requests` API as Stake/Unstake entries.

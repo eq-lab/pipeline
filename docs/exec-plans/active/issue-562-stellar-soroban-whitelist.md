@@ -2,6 +2,8 @@
 
 Source: https://github.com/eq-lab/pipeline/issues/562
 
+Historical note: the Crystal passages below (`crystal_enabled`, `CRYSTAL_ENABLED`, the `crystal_kyt_status` gate) describe the code at the time. The `crystal_*` columns were renamed to `kyt_*` (migration `20260706000001_rename_crystal_columns_to_kyt.sql`), and Crystal was removed (#2376); AML and KYT run on Intercepta behind provider adapters ([providers design](../../superpowers/specs/2026-12-02-aml-kyt-providers-design.md)).
+
 ## Scope
 
 Extend the relayer's Phase 3 (whitelist sync) so it works on Stellar/Soroban chains by invoking `access_manager.execute(set_authorized)` on the PLUSD SAC, mirroring the EVM behaviour where the relayer calls `WhitelistRegistry.allow(address)` on the EVM whitelist contract. Today the relayer is hardcoded EVM-only — `RelayerJobSettings::all_evm_from_env` (`packages/worker/src/relayer/config.rs:64`) silently drops Stellar chains.

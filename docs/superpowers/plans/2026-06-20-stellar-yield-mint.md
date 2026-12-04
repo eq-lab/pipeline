@@ -1,5 +1,7 @@
 # Stellar/Soroban Yield-Mint Relayer Implementation Plan
 
+Historical note: the Crystal mentions below describe the relayer at the time; Crystal was removed (#2376).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add a Stellar/Soroban yield-mint phase to the worker relayer that mirrors EVM Phase 4 (discover → submit → confirm) but signs the Soroban `mint_yield` invocation directly with the relayer ed25519 keypair (no BitGo), running in parallel with the EVM phase.

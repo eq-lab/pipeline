@@ -4,7 +4,7 @@
 
 **Status: decided by the owner on 2026-12-01 ([#2323](https://github.com/eq-lab/pipeline/issues/2323)); all recommendations accepted.** Each point lists today's behavior, the options and the recommendation. The "Decision" section records what the owner chose. One implementation issue is filed per change. Each such issue updates the characterization tests named here and names the intentional behavior change.
 
-AML address screening is moving to Intercepta in a separate epic, which will remove the Crystal/Elliptic address-screening code. So points 1, 2 and 5 should stay small on the address path. They still matter for KYT on transactions. Points 3 and 4 do not depend on the provider.
+At the time of the decision, AML address screening was due to move to Intercepta in a separate epic (#2361), which has since removed Crystal and Elliptic for both checks. Points 3 and 4 do not depend on the provider.
 
 ## Context
 
@@ -100,9 +100,9 @@ Recorded by the owner on 2026-12-01 in [#2323](https://github.com/eq-lab/pipelin
 Implementation issues, one per change, matching the decisions above. The KYC/KYT enable flags are out of scope ([#2322](https://github.com/eq-lab/pipeline/issues/2322)), and so are retry and backoff limits (#2309, #2311, #2312, #2313).
 
 1. **Crystal default hard-fail set.** Replace the all-signals default with the illicit list and reject unknown names at startup. Behavior change: benign-category exposure no longer fails an EVM address or deposit.
-2. **One threshold rule.** Crystal used `>=` for addresses and transactions. Behavior change: a Crystal score equal to the threshold now fails.
+2. **One threshold rule.** Make Crystal use `>=` for addresses and transactions. Behavior change: a Crystal score equal to the threshold fails. Not done before Crystal was removed (#2376).
 3. **Compliance review and unblock.** An operator-console action with an audit record that clears a failed profile and settles its failed requests. Add a Postgres-tier test (`packages/shared/tests/kyt_whitelist_pg.rs`, see `docs/RELIABILITY.md`) for the new reset SQL, and update `address_screening_and_event_failure_never_downgrade_a_failed_profile` only if the reset changes those statements; the automatic no-downgrade stays. Interim: a manual-reset runbook.
 4. **Periodic re-screening.** Extend `UNSCREENED_PROFILES_SQL` to profiles screened longer ago than `KYT_RESCREEN_INTERVAL` that are not failed. Update `unverified_transfers_and_unscreened_profiles_are_per_chain_ordered_and_limited` (`packages/shared/tests/kyt_whitelist_pg.rs`). Behavior change: profiles are screened again on that interval.
 5. **No data** needs no change: the address case is confirmed, and the deposit-transaction case stays as today with no issue for now.
 
-Points 1 and 2 change only the Crystal verdict. The Crystal address path is due to be removed in the Intercepta epic, so these changes stay minimal there. The transaction path keeps them.
+Points 1 and 2 changed only the Crystal verdict, and Crystal is removed (#2376), so they no longer apply.
