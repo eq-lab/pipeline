@@ -237,9 +237,9 @@ const { data, isLoading, error } = useEvmUsdcCustodyBalance({ enabled });
 
 Protocol reads for the EVM balance sheet (not wallet-gated, polled every 30 s). `data` is a
 human-decimal string via `formatUnits(raw, decimals())` with the token's live `decimals()`:
-`PLUSD.totalSupply()` and `USDC.balanceOf(DepositManager.custodian())` (token addresses from
-`useDepositManagerAddresses()`). `data` is `undefined` — never a throw — for a zero-address
-DepositManager, a missing address, a reverted `custodian()` or any read error. `enabled: false`
+`PLUSD.totalSupply()` and `USDC.balanceOf(VITE_EVM_CLEAN_WALLET_ADDRESS)` (wallet 1, the only
+backing; token addresses from `useDepositManagerAddresses()`). `data` is `undefined` — never a
+throw — for an unconfigured (zero) clean wallet, a missing address or any read error. `enabled: false`
 (default `true`) skips every RPC call.
 
 ### `useDepositManagerAddresses()`
@@ -1089,17 +1089,17 @@ Note: the PLUSD SAC does not expose `total_supply()` via Soroban; Horizon
 const { data, isLoading, error } = useStellarUsdcCustodyBalance();
 ```
 
-Protocol-level read (no wallet gate). Reads Pipeline's USDC custody balance via
-a direct Soroban contract call: `usdc_SAC.balance(usdcCustodyId)`. Returns a raw
-i128 bigint at 7-decimal SAC scale. This is NOT the total USDC supply — it is
-only the USDC held in Pipeline's custody account.
+Protocol-level read (no wallet gate). Reads the USDC balance of wallet 1 (clean funds, the only
+backing; `VITE_STELLAR_CLEAN_WALLET_ID`) via a direct Soroban contract call:
+`usdc_SAC.balance(usdcCustodyId)`. Returns a raw i128 bigint at 7-decimal SAC scale. This is NOT
+the total USDC supply.
 
 Sentinel guard: if the returned bigint equals i64 max (~9223372036854775807),
 the hook throws an error so the panel renders `—` instead of a ~$922B figure
 (an issuer account returns that sentinel).
 
 Short-circuits to `undefined` when `VITE_STELLAR_USDC_ID` or
-`VITE_STELLAR_USDC_CUSTODY_ID` is not configured. Polls every 30 s.
+`VITE_STELLAR_CLEAN_WALLET_ID` is not configured. Polls every 30 s.
 
 ### Stellar mock keys
 

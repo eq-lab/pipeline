@@ -3,17 +3,15 @@ import { renderHook } from "@testing-library/react";
 
 const PLUSD = "0x00000000000000000000000000000000000000a1";
 const USDC = "0x00000000000000000000000000000000000000b2";
-const CUSTODIAN = "0x00000000000000000000000000000000000000c3";
-const DM = "0x00000000000000000000000000000000000000d4";
+const CLEAN = "0x00000000000000000000000000000000000000c3";
+const ZERO = "0x0000000000000000000000000000000000000000";
 
 const { env, readState, readSpy } = vi.hoisted(() => ({
-  env: { DEPOSIT_MANAGER_ADDRESS: "" },
+  env: { EVM_CLEAN_WALLET_ADDRESS: "" },
   readState: {
     totalSupply: undefined as bigint | undefined,
     balanceOf: undefined as bigint | undefined,
     decimals: undefined as number | undefined,
-    custodian: undefined as string | undefined,
-    custodianError: null as Error | null,
   },
   readSpy: vi.fn(),
 }));
@@ -37,13 +35,6 @@ vi.mock("wagmi", () => ({
     readSpy(args);
     const enabled = args.query?.enabled ?? true;
     if (!enabled) return { data: undefined, isLoading: false, error: null };
-    if (args.functionName === "custodian") {
-      return {
-        data: readState.custodian,
-        isLoading: false,
-        error: readState.custodianError,
-      };
-    }
     return {
       data: readState[args.functionName],
       isLoading: false,
@@ -58,12 +49,10 @@ import {
 } from "./useEvmFinancialPositionReads";
 
 beforeEach(() => {
-  env.DEPOSIT_MANAGER_ADDRESS = DM;
+  env.EVM_CLEAN_WALLET_ADDRESS = CLEAN;
   readState.totalSupply = 9_000_000_000n;
   readState.balanceOf = 10_000_000_000n;
   readState.decimals = 6;
-  readState.custodian = CUSTODIAN;
-  readState.custodianError = null;
   readSpy.mockClear();
 });
 
@@ -85,25 +74,21 @@ describe("useEvmPlusdTotalSupply", () => {
 });
 
 describe("useEvmUsdcCustodyBalance", () => {
-  it("formats the custodian USDC balance at the live decimals", () => {
+  it("reads the USDC balance of the clean wallet at the live decimals", () => {
     const { result } = renderHook(() => useEvmUsdcCustodyBalance());
     expect(result.current.data).toBe("10000");
+    const balanceCall = readSpy.mock.calls.find(
+      ([a]) => a.functionName === "balanceOf",
+    )![0];
+    expect(balanceCall.args).toEqual([CLEAN]);
   });
 
-  it("makes no read when the DepositManager is the zero address", () => {
-    env.DEPOSIT_MANAGER_ADDRESS = "0x0000000000000000000000000000000000000000";
+  it("makes no read when the clean wallet is unconfigured", () => {
+    env.EVM_CLEAN_WALLET_ADDRESS = ZERO;
     const { result } = renderHook(() => useEvmUsdcCustodyBalance());
     expect(result.current.data).toBeUndefined();
     expect(readSpy.mock.calls.every(([a]) => a.query?.enabled === false)).toBe(
       true,
     );
-  });
-
-  it("returns undefined plus the error when custodian() reverts", () => {
-    readState.custodian = undefined;
-    readState.custodianError = new Error("execution reverted");
-    const { result } = renderHook(() => useEvmUsdcCustodyBalance());
-    expect(result.current.data).toBeUndefined();
-    expect(result.current.error?.message).toBe("execution reverted");
   });
 });
