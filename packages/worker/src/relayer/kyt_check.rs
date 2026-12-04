@@ -24,7 +24,13 @@ pub async fn phase_check_kyt<A: AmlProvider + ?Sized, K: KytProvider + ?Sized>(
         record_transfer(aml, kyc_repo, t, aml_transfer(aml, t, Some(kyc_repo)).await).await;
     }
     for t in deposits {
-        record_transfer(kyt, kyc_repo, t, kyt_transfer(kyt, t, Some(kyc_repo)).await).await;
+        record_transfer(
+            kyt,
+            kyc_repo,
+            t,
+            deposit_transfer(aml, kyt, kyc_repo, t).await,
+        )
+        .await;
     }
     report_backlog(kyt.name(), kyc_repo, chain_id, backlog_warn_secs).await;
 }
@@ -157,7 +163,7 @@ async fn aml_transfer<A: AmlProvider + ?Sized>(
     kyc_repo: Option<&KycRepo>,
 ) -> anyhow::Result<KytTransferResult> {
     let sender = sender(transfer)?;
-    let verdict = aml.address_verdict(sender).await;
+    let verdict = aml.profile_verdict(sender).await;
     let (risk, signals, risky) = recorded(
         kyc_repo,
         "aml",
@@ -168,6 +174,42 @@ async fn aml_transfer<A: AmlProvider + ?Sized>(
     )
     .await?;
     Ok(KytTransferResult::screened(false, risky, risk, signals))
+}
+
+async fn deposit_transfer<A: AmlProvider + ?Sized, K: KytProvider + ?Sized>(
+    aml: &A,
+    kyt: &K,
+    kyc_repo: &KycRepo,
+    transfer: &UnverifiedTransfer,
+) -> anyhow::Result<KytTransferResult> {
+    let sender = sender(transfer)?;
+    let verdict = aml.profile_verdict(sender).await;
+    let (risk, signals, risky) = recorded(
+        Some(kyc_repo),
+        "aml",
+        aml.name(),
+        transfer.chain_id,
+        sender,
+        verdict,
+    )
+    .await?;
+    if let Err(e) = kyc_repo
+        .set_kyt_address_screening(
+            transfer.chain_id,
+            &aml.profile_address(sender),
+            risk,
+            &signals,
+            Utc::now(),
+            risky,
+        )
+        .await
+    {
+        tracing::error!(sender, error = %e, "failed to store address screening");
+    }
+    if risky {
+        return Ok(KytTransferResult::screened(false, true, risk, signals));
+    }
+    kyt_transfer(kyt, transfer, Some(kyc_repo)).await
 }
 
 pub async fn kyt_transfer<K: KytProvider + ?Sized>(
