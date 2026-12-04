@@ -45,8 +45,6 @@ impl AmlProvider for Fake {
         verdict(address)
     }
 
-    // Profiles go through profile_verdict (Intercepta: Deep Scan), withdrawal senders through
-    // address_verdict; the distinct clear score shows which one each step called (#2364).
     async fn profile_verdict(&self, address: &str) -> Verdict {
         scored(address, 0.3)
     }
@@ -162,6 +160,22 @@ async fn phase_check_kyt_writes_screenings_and_marks_the_sender_of_a_failed_tran
         json!({ "user": depositor }),
     )
     .await;
+    let risky_dep = log(
+        p,
+        c,
+        "DepositRequested",
+        &unique(""),
+        json!({ "user": risky }),
+    )
+    .await;
+    let unavailable_dep = log(
+        p,
+        c,
+        "DepositRequested",
+        &unique(""),
+        json!({ "user": flaky }),
+    )
+    .await;
     let no_sender = log(p, c, "DepositRequested", &unique(""), json!({})).await;
     let review = log(
         p,
@@ -198,7 +212,15 @@ async fn phase_check_kyt_writes_screenings_and_marks_the_sender_of_a_failed_tran
     );
     assert_eq!(
         log_state(p, clear_wd).await,
-        (Some(1), None, Some(0.1), true)
+        (Some(1), None, Some(0.3), true)
+    );
+    assert_eq!(
+        log_state(p, risky_dep).await,
+        (Some(2), None, Some(0.9), true)
+    );
+    assert_eq!(
+        log_state(p, unavailable_dep).await,
+        (None, None, None, false)
     );
     assert_eq!(log_state(p, erroring).await, (None, None, None, false));
     assert_eq!(log_state(p, no_sender).await, (None, None, None, false));
@@ -218,9 +240,14 @@ async fn phase_check_kyt_writes_screenings_and_marks_the_sender_of_a_failed_tran
         format!("aml fake {depositor} clear 0.3"),
         format!("aml fake {risky} flagged 0.9"),
         format!("aml fake {flaky} unavailable provider"),
-        format!("aml fake {withdrawer} clear 0.1"),
+        format!("aml fake {risky} flagged 0.9"),
+        format!("aml fake {depositor} clear 0.3"),
+        format!("aml fake {depositor} clear 0.3"),
+        format!("aml fake {shouting} clear 0.3"),
+        format!("aml fake {withdrawer} clear 0.3"),
         format!("kyt fake {failed_dep} flagged 0.9"),
         format!("kyt fake {erroring} unavailable provider"),
+        format!("aml fake {contract} clear 0.3"),
         format!("aml fake {contract} clear 0.3"),
         format!("kyt fake {review} unavailable permanent"),
     ];
