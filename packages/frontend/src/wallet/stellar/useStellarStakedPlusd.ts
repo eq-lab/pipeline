@@ -74,6 +74,8 @@ import {
   networkPassphrase,
   horizonUrl,
 } from "./chain";
+import { INCLUSION_FEE_STROOPS } from "./inclusionFee";
+import { pollUntilFinal } from "./contracts/submitRequest";
 import { useStellarSacToken, SAC_DECIMALS } from "./useStellarSacToken";
 import { pollTrustlineUntilPresent } from "./pollTrustline";
 import {
@@ -293,7 +295,11 @@ export function useStellarStake(): StellarStakeResult {
           }
 
           // 5. Poll until terminal status.
-          const finalResult = await server.pollTransaction(sendResult.hash);
+          const finalResult = await pollUntilFinal(
+            server,
+            sendResult.hash,
+            signedTx as Transaction,
+          );
 
           if (finalResult.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
             throw new Error(
@@ -442,7 +448,11 @@ export function useStellarUnstake(): StellarUnstakeResult {
           }
 
           // 5. Poll until terminal status.
-          const finalResult = await server.pollTransaction(sendResult.hash);
+          const finalResult = await pollUntilFinal(
+            server,
+            sendResult.hash,
+            signedTx as Transaction,
+          );
 
           if (finalResult.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
             throw new Error(
@@ -903,7 +913,7 @@ export function useStellarChangeTrustStakedPlusd(): UseStellarChangeTrustStakedP
         // 2. Build the changeTrust transaction for sPLUSD.
         const asset = new Asset(shareAsset.code, shareAsset.issuer);
         const tx = new TransactionBuilder(account, {
-          fee: "100",
+          fee: INCLUSION_FEE_STROOPS,
           networkPassphrase: networkPassphrase as string,
         })
           .addOperation(Operation.changeTrust({ asset }))
