@@ -474,7 +474,7 @@ describe("fakes", () => {
     const hash = `0x${"ab".repeat(32)}`;
     const evm = new URLSearchParams({ chainId: "31337" });
     const kyt = (sender: string | undefined, q = evm, h = hash, key = "k") =>
-      interceptaKyt("POST", "/intercepta/v2/extension/kyt/transaction", key, q, JSON.stringify({ transactionHash: h, mode: "quick" }), async () => sender);
+      interceptaKyt("POST", "/intercepta/v2/extension/kyt/transaction", key, q, JSON.stringify({ transactionHash: h, mode: "deep" }), async () => sender);
     const risk = async (sender: string) => JSON.parse(String((await kyt(sender))!.body)).riskLevel;
     assert.equal(await risk(INTERCEPTA.kytFlagged), "High");
     assert.equal(await risk(INTERCEPTA.kytClear), "Low");
@@ -489,7 +489,7 @@ describe("fakes", () => {
 
   it("screens Stellar deposits by their source account, only with chainId=stellar", async () => {
     const hash = "ab".repeat(32);
-    const kyt = (source: string | undefined, q = new URLSearchParams({ chainId: "stellar" }), body = JSON.stringify({ transactionHash: hash, mode: "quick" })) =>
+    const kyt = (source: string | undefined, q = new URLSearchParams({ chainId: "stellar" }), body = JSON.stringify({ transactionHash: hash, mode: "deep" })) =>
       interceptaKyt("POST", "/intercepta/v2/extension/kyt/transaction", "k", q, body, undefined, async (h) => (h === hash ? source : undefined));
     const risk = async (source: string) => JSON.parse(String((await kyt(source))!.body)).riskLevel;
     assert.equal(await risk(STELLAR_INTERCEPTA.kytFlagged), "High");

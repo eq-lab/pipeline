@@ -838,7 +838,6 @@ read by the worker when a chain sets `CHAIN_<id>_AML_PROVIDER` (the EVM default)
 | `INTERCEPTA_TIMEOUT_SECS` | `60` | per request |
 | `INTERCEPTA_REQUESTS_PER_MINUTE` | `30` | one queue per worker process, shared by all chains |
 | `INTERCEPTA_CACHE_SECS` | `300` | per-address result cache |
-| `INTERCEPTA_KYT_MODE` | `quick` | `quick` or `deep` Screen Transaction |
 | `INTERCEPTA_KYT_MEDIUM` | `flagged` | `riskLevel: Medium` is `flagged` (manual review) or `clear` |
 | `INTERCEPTA_KYT_DETECTORS` | all five documented codes | any of these detectors flags; blank is the default; an unknown name or a list with no names fails startup |
 | `INTERCEPTA_KYT_NOT_INDEXED_SECS` | `120` | horizon: a 409 `TRANSACTION_NOT_INDEXED` seen while the first 409 is younger than this is retried, whatever the relayer tick (at the default 60 s tick: t=0, 60, then 120 s gives the verdict); a 409 at or after it is `unavailable`; the relayer does not wait: it retries on its next tick once the backoff is due, logging `not_indexed` at info meanwhile |
