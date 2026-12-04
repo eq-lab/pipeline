@@ -121,7 +121,7 @@ Open entries of [`known-bugs.md`](./exec-plans/known-bugs.md) that the Stellar j
 | BUG-14 (documents of old loans) | not observable: only loans indexed before `f73d54d` |
 | BUG-9 (`GroupedRequest` amounts) | not observable: no endpoint uses the code |
 | BUG-28, BUG-16 (trustee app) | not observable here: UI defects, for the browser pass |
-| BUG-22, BUG-19 | not observable: lint and `tsc` defects |
+| BUG-19 | not observable: a `tsc` defect |
 
 ## Stellar loan journey
 
