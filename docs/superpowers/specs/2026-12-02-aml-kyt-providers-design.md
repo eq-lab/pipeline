@@ -95,7 +95,7 @@ Values are trimmed and lowercased; blank is unset.
 
 ## Screening record
 
-Every provider call the relayer makes writes one `screenings` row (migration `20261202000001_screenings.sql`), before the verdict is applied:
+Every provider call the relayer makes writes a `screenings` row (migration `20261202000001_screenings.sql`) before the verdict is applied, except a repeated `unavailable` (see below):
 
 | Column | Value |
 |--------|-------|
@@ -107,8 +107,8 @@ Every provider call the relayer makes writes one `screenings` row (migration `20
 | `error_class` | the relayer's `error_class` when `unavailable`; never the error text, which can carry request URLs |
 | `screened_at` | insert time |
 
-A transfer without a sender makes no call and writes no row. A failed insert is logged (`failed to write screening record`) and the verdict is still applied, so a record outage never changes gating. An `unavailable` outcome is not written again while the subject's latest row for that check and provider is already `unavailable` of the same kind, permanent (`error_class` `permanent`) or transient (any other class), so an outage adds one row per subject, not one per tick (#2382). A permanent `unavailable` after a transient one is written, so the row behind a deposit's manual review always shows `permanent` (#2436); a change between transient classes (503, then a timeout) is not. The record is the audit trail and the input to the manual review path of #2323; nothing reads it yet.
+A transfer without a sender makes no call and writes no row. A failed insert is logged (`failed to write screening record`) and the verdict is still applied, so a record outage never changes gating. An `unavailable` outcome is not written again while the subject's latest row for that check and provider is already `unavailable` of the same kind, permanent (`error_class` `permanent`) or transient (any other class), so an outage adds one row per subject, not one per tick (#2382); the collapsed row keeps the first attempt's `screened_at` and `error_class`, and a not-indexed deposit (#2407) is classed `not_indexed`. A permanent `unavailable` after a transient one is written, so the row behind a deposit's manual review always shows `permanent` (#2436); a change between transient classes (503, then a timeout) is not. The record is the audit trail and the input to the manual review path of #2323; nothing reads it yet.
 
 ## Behavior pinned
 
-#2362: no change in DB writes, statuses, verdicts, API responses or env vars. #2363 adds only the `screenings` rows and the new keys; with the default config statuses, verdicts, gates and API responses are unchanged. Pinned by `packages/shared/tests/kyt_characterization.rs`, `kyt_no_downgrade.rs`, `kyt_observability.rs` (all unedited by #2362; the Elliptic cases, and `kyt_relayer_characterization.rs` with them, went with Elliptic in #2377) and the Postgres tier `packages/worker/tests/kyt_check_pg.rs`.
+#2362: no change in DB writes, statuses, verdicts, API responses or env vars. #2363 adds only the `screenings` rows and the new keys; with the default config statuses, verdicts, gates and API responses are unchanged. Pinned by `packages/shared/tests/kyt_characterization.rs`, `kyt_no_downgrade.rs`, `kyt_observability.rs` (written unedited by #2362, edited since, e.g. when the Elliptic cases and `kyt_relayer_characterization.rs` with them, went with Elliptic in #2377) and the Postgres tier `packages/worker/tests/kyt_check_pg.rs`.

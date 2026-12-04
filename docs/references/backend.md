@@ -848,7 +848,7 @@ Retired: `INTERCEPTA_STELLAR_QUERY` (#2366, removed in #2427: Stellar AML calls 
 non-blank value fails startup. `INTERCEPTA_DEEP_SCAN_SCORE` (#2454: address screening is Deep Scan only, no Quick Scan, no escalation band); a value still set is ignored. `ELLIPTIC_ENABLED` (#2368; Elliptic removed in #2377). A truthy value (`1`/`true`/`yes`)
 on a Stellar chain that sets neither key fails startup instead of silently turning screening off;
 otherwise it is ignored. Every provider call writes a row to
-`screenings` (migration `20261202000001_screenings.sql`: check kind, provider, chain, subject, outcome, score, signals, raw body, error class,
+`screenings`, except an `unavailable` repeating the subject's latest `unavailable` row of the same class (permanent or transient; the first row keeps its `screened_at` and `error_class`) (migration `20261202000001_screenings.sql`: check kind, provider, chain, subject, outcome, score, signals, raw body, error class,
 time).
 
 **No Stellar yield-mint phase.** There is no Stellar yield-mint phase either: `minter.repay` mints
