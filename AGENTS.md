@@ -77,6 +77,15 @@ scripts/wt ls                # alias for git worktree list
 
 `.env` is symlinked from the main worktree so all branches share dev credentials — edit once, all worktrees see it. `node_modules` is per-worktree (yarn `nodeLinker: node-modules`); the shared `.yarn/cache` keeps installs fast.
 
+### Package manager
+
+This repo uses Yarn 4 (`"packageManager": "yarn@4.13.0"`) only. `pnpm` and `npm` commands do not work here; ignore them in older docs. Frontend, from the repo root:
+
+- Lint: `yarn workspace @pipeline/frontend lint`
+- Typecheck: `yarn workspace @pipeline/frontend exec tsc -b`
+- All unit tests: `yarn workspace @pipeline/frontend test`
+- One test file: `yarn workspace @pipeline/frontend test src/path/to/file.test.ts`
+
 ### Lint & style
 
 - After any Rust change, run `cargo clippy --all -- -D warnings` and verify it passes.
