@@ -60,12 +60,11 @@ The withdrawal queue has one more lever. The Admin can set a recovery rate below
 | Role | Powers | Delay |
 |---|---|---|
 | Admin | Grants and revokes roles, sets limits and accounts, unpauses, sets the recovery rate | None |
-| Trustee | Held by the Independent Trustee. Records drawdowns, wires out, USDC-to-bank conversions and bank charges | None |
-| Cash reporter | Records bank wires in, interest, repayments and bank income | None |
+| Operator | Held by a multisig. Records drawdowns, wires out, USDC-to-bank conversions, bank charges, bank wires in, interest, repayments and bank income | None |
 | Risk Council | Declares default | None |
 | Risk Council | Approves facilities and adds them to the loan registry, writes down, cures, amends loan terms, reverses entries | 24 hours |
 | Security Agent | Writes and confirms security records | None |
-| Inspection operator | Enters and approves Pipeline's inspection results | None |
+| Inspection operator | Held by the Operator multisig. Enters Pipeline's inspection results; each counts once entered | None |
 | Guardian | Cancels a scheduled call of a guarded role | None |
 | Pauser | Pauses a contract | None |
 | Upgrader | Upgrades a contract | None |

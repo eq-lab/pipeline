@@ -94,7 +94,7 @@ A captured role holder pushes through a hostile change.
 - Every privileged action is mapped to one role in the access manager.
 - Risk Council actions run with a 24-hour delay, except a default declaration. Each delayed action is public while it waits.
 - The Guardian can cancel a scheduled action during its delay. The Guardian cannot grant roles, pause, unpause, upgrade or move funds.
-- The Risk Council signs through a multisig of its three voting members. The Admin, Guardian, Pauser and Upgrader are multisigs. The Cash Reporter is a 2-of-2 multisig. The Trustee role is held by the Independent Trustee.
+- The Risk Council signs through a multisig of its three voting members. The Admin, Guardian, Pauser and Operator are multisigs. The Admin multisig also holds the Upgrader role.
 
 #### What remains
 
@@ -125,14 +125,14 @@ Key compromise, vendor incident, booking error or a missed action by an operator
 
 #### What mitigates it
 
-- The backend cannot mint PLUSD alone. A deposit mint needs a real USDC deposit. Every other mint needs the Cash Reporter.
+- The backend cannot mint PLUSD alone. A deposit mint needs a real USDC deposit. Every other mint needs the Operator.
 - Vouchers are single-use and expire.
 - The Risk Council can reverse a drawdown or a repayment booking and correct the cash book.
 - The Pauser can stop each contract.
 
 #### What remains
 
-A compromised voucher key can approve deposits that should have failed screening, and approve withdrawal claims in queue order. A compromised Cash Reporter can mint PLUSD up to the mint limits. A compromised Trustee signer can book wrong drawdowns, wire-outs, ramps and expenses. Expenses booked by the Trustee role have no cap. The Admin restores service by revoking and re-granting roles.
+A compromised voucher key can approve deposits that should have failed screening, and approve withdrawal claims in queue order. A compromised Operator can mint PLUSD up to the mint limits and book wrong drawdowns, wire-outs, ramps and expenses. Expenses booked by the Operator have no cap. The Admin restores service by revoking and re-granting roles.
 
 <div class="callout safety">
   <h4>The shape of the risk profile</h4>

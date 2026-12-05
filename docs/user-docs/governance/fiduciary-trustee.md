@@ -6,7 +6,7 @@ section: Governance
 
 # Independent Trustee
 
-The Independent Trustee is a licensed trust company. It supervises every movement of funds out of Pipeline's accounts and signs Pipeline's facility and cash records on-chain through the Trustee role.
+The Independent Trustee is a licensed trust company. It supervises every movement of funds out of Pipeline's accounts. It holds no on-chain role.
 
 ## Role
 
@@ -19,20 +19,21 @@ It holds no security over either vehicle and does not underwrite or verify trade
 
 ## On-chain operations
 
-Through the Trustee role, the Independent Trustee:
+The Operator, a multisig, signs Pipeline's facility and cash records on-chain. It:
 
 - Records each drawdown paid from the bank account into the borrower's collection account
 - Assigns or returns bank wires that arrive without a known lender
 - Settles lender bank withdrawals when the wire is sent, or cancels them
 - Books conversions between USDC and bank dollars, and bank expenses
-- Updates the mutable facility fields during servicing: status between Performing and WatchList, closing
+- Closes repaid facilities
 - Registers each loan's debt token
+- Books interest, repayments, incoming wires and bank income
 
-Interest, repayments, incoming wires and bank income are booked by a separate role, the Cash reporter.
+The Risk Council moves a loan between Performing and WatchList.
 
 ## Independence
 
-The Trustee role cannot approve a facility or add it to the loan registry, declare a default, write down a loan, reverse a repayment or change loan economics. Those actions belong to the Risk Council. It cannot grant roles, pause, unpause or upgrade contracts. It cannot mint PLUSD.
+The Operator role cannot approve a facility or add it to the loan registry, declare a default, write down a loan, reverse a repayment or change loan economics. Those actions belong to the Risk Council. It cannot grant roles, pause, unpause or upgrade contracts.
 
 ## Mapping to the legal stack
 
@@ -46,4 +47,4 @@ Full hierarchy on the [Legal structure](/how-it-works/legal-structure/) page.
 
 ## Why an independent trustee
 
-Lenders need a regulated body that answers for every movement of their money, rather than individuals or code alone. The Independent Trustee is licensed and independent of Pipeline. No payment leaves the lending vehicle or the funding vehicle without its signature, except automatic withdrawals from the on-chain buffer. The smart contracts record each of its on-chain actions.
+Lenders need a regulated body that answers for every movement of their money, rather than individuals or code alone. The Independent Trustee is licensed and independent of Pipeline. No payment leaves the lending vehicle or the funding vehicle without its signature, except automatic withdrawals from the on-chain buffer.

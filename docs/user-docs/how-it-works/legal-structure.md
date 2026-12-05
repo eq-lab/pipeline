@@ -47,7 +47,7 @@ The Independent Trustee is a licensed trust company. It:
 - Holds a mandatory key on every custody account
 - Co-signs every payment out of the lending vehicle's and the funding vehicle's accounts; inflows and withdrawals paid automatically from the on-chain buffer are exempt
 - Approves every drawdown
-- Signs drawdowns, lender wires out and USD/USDC conversions on-chain through the Trustee role
+- Holds no on-chain role. The Operator, a multisig, records drawdowns, lender wires out and USD/USDC conversions on-chain
 - Can freeze payments and have either vehicle's board replaced on a trigger event
 
 The Trustee holds no security and does not underwrite or verify trades. Enforcement against borrowers belongs to the Security Agent.

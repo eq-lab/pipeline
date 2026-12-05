@@ -53,15 +53,11 @@ A compromised Guardian can cancel scheduled calls. It cannot do anything else.
 
 ### Backend compromise
 
-The platform backend screens addresses, approves PLUSD holders and signs deposit and withdrawal vouchers. The Pauser pauses the deposit manager and the withdrawal queue. The Admin revokes the backend's approval role and replaces the voucher signer key on both contracts. A hardware circuit breaker cuts the backend's access to custody. The backend cannot mint PLUSD on its own: a deposit mint needs a request backed by USDC already in custody, and minter mints need the Cash reporter role.
+The platform backend screens addresses, approves PLUSD holders and signs deposit and withdrawal vouchers. The Pauser pauses the deposit manager and the withdrawal queue. The Admin revokes the backend's approval role and replaces the voucher signer key on both contracts. A hardware circuit breaker cuts the backend's access to custody. The backend cannot mint PLUSD on its own: a deposit mint needs a request backed by USDC already in custody, and minter mints need the Operator role.
 
-### Trustee key compromise
+### Operator key compromise
 
-The Admin revokes the Trustee role. The compromised key can no longer record drawdowns, register debt tokens or book cash movements. The Trustee role cannot mint PLUSD. The Independent Trustee's custody key alone cannot move funds: each custody account needs 3 of 5 signers. The Risk Council reverses any wrong drawdown after its 24-hour delay. The Admin grants the Trustee role to a new signer set.
-
-### Cash reporter compromise
-
-A compromised Cash reporter could book a false wire or repayment and mint PLUSD against it. Each mint is limited to 1,000,000 PLUSD and 10,000,000 PLUSD per 24 hours, and each bank reference is used once. The Pauser pauses the minter. The Admin revokes the role. The Risk Council reverses wrong repayments and corrects the vault.
+A compromised Operator could book a false wire or repayment and mint PLUSD against it, or book wrong drawdowns and cash movements. Each mint is limited to 1,000,000 PLUSD and 10,000,000 PLUSD per 24 hours, and each bank reference is used once. The Pauser pauses the minter. The Admin revokes the Operator role. The Risk Council reverses wrong drawdowns and repayments after its 24-hour delay and corrects the vault. The Admin grants the Operator role to a new signer set.
 
 ### Queue contract exploit
 

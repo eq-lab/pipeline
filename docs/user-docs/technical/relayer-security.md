@@ -19,7 +19,7 @@ The Relayer is Pipeline's off-chain backend. It indexes on-chain events, screens
 
 ## What the Relayer cannot do
 
-- Mint PLUSD alone. A deposit mint needs a real USDC deposit already sent to custody. Every other mint needs the Cash Reporter.
+- Mint PLUSD alone. A deposit mint needs a real USDC deposit already sent to custody. Every other mint needs the Operator.
 - Move USDC out of any custody account. The withdrawal queue pays only the lender who queued the request.
 - Grant or revoke roles. Admin only.
 - Pause contracts. Pauser only.

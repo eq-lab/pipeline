@@ -14,14 +14,13 @@ Every privileged action in the protocol goes through the access manager. The acc
 |---|---|---|---|
 | Admin | Multisig | None | Grants and revokes roles, unpauses, sets limits and custody accounts, sets the voucher signer, sets the recovery rate |
 | Risk Council | Risk Council Multisig, three voting members | None for a default; 24 hours for the rest | Facility approval, default, cure, write-down, closing defaulted loans, loan amendments, interest adjustments, reversals, corrections |
-| Trustee | The Independent Trustee | None | Services facilities; records drawdowns, bank withdrawals, cash conversions, expenses |
-| Cash reporter | 2-of-2 multisig | None | Books incoming wires, interest, repayments and bank income |
+| Operator | Multisig | None | Services facilities; records drawdowns, bank withdrawals, cash conversions, expenses; books incoming wires, interest, repayments and bank income |
 | Whitelist admin | Platform backend | None | Approves addresses to hold PLUSD |
 | Guardian | Multisig | None | Cancels scheduled calls of operational roles |
 | Pauser | Multisig | None | Pauses contracts |
-| Upgrader | Multisig | None | Upgrades contracts |
+| Upgrader | The Admin multisig | None | Upgrades contracts |
 | Security Agent | The Security Agent | None | Writes and attests security records |
-| Inspection operator | The lending vehicle | None | Enters Pipeline's inspections; a second operator approves each one |
+| Inspection operator | The Operator multisig | None | Enters Pipeline's inspections; each counts once entered |
 
 The mint role on PLUSD is held by two contracts: the deposit manager and the minter. No person holds it.
 
@@ -37,7 +36,8 @@ The mint role on PLUSD is held by two contracts: the deposit manager and the min
 
 #### Powers it does NOT have
 
-- Cannot pause, upgrade, or take loan, cash or default actions directly. It can, however, grant itself any of those roles.
+- Holds the Upgrader role.
+- Cannot pause, or take loan, cash or default actions directly. It can, however, grant itself any of those roles.
 
 #### Composition
 
