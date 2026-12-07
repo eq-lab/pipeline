@@ -8,7 +8,7 @@ import { after, beforeEach, describe, it } from "node:test";
 import { buildResult, check, exitCode, parseChecksFile, type BuildInput } from "./check";
 import { riskChecks } from "./journeys/risk-checks";
 import type { Journey } from "./lib/journey";
-import { redact } from "./lib/redact";
+import { redact, stackSecrets } from "./lib/redact";
 import { stackDir } from "./lib/stack";
 import { run, type RunRecord } from "./run";
 
@@ -267,6 +267,28 @@ describe("run.ts and check.ts on disk", { timeout: 30_000 }, () => {
     const record = readFileSync(join(dir(), "run.json"), "utf8");
     assert.ok(!record.includes(signer), `${signer} leaked into run.json`);
     assert.match(JSON.parse(record).error, /cannot sign with \*\*\*/);
+  });
+
+  it("redacts the secrets of E2E_MAINNET_ENV_FILE, which are in neither the process env nor env.json", async () => {
+    const key = "e2e-vendor-key-only-in-file";
+    const base = "https://example.test";
+    const file = join(dir(), "mainnet.env");
+    writeFileSync(file, `INTERCEPTA_API_KEY=${key}\nINTERCEPTA_BASE_URL=${base}\n`);
+    writeFileSync(join(dir(), "logs", "api.log"), `DEBUG GET ${base} X-API-KEY ${key}\n`);
+    process.env.E2E_MAINNET_ENV_FILE = file;
+    try {
+      const secrets = stackSecrets(dir());
+      assert.ok(secrets.includes(key));
+      assert.ok(!secrets.includes(base));
+      // check.ts is what redacts the api and worker logs in place.
+      assert.equal(await run(["--tag", tag], [fakeJourney(100)]), 0);
+      assert.equal(check(["--tag", tag], [fakeJourney(100)], checksPath), 0);
+      const log = readFileSync(join(dir(), "logs", "api.log"), "utf8");
+      assert.ok(!log.includes(key), `${key} leaked into api.log`);
+      assert.ok(log.includes(base), "a non-secret value was redacted");
+    } finally {
+      delete process.env.E2E_MAINNET_ENV_FILE;
+    }
   });
 
   it("redacts secret values from the environment", () => {

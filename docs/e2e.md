@@ -301,7 +301,7 @@ Intercepta covers Stellar mainnet only (no testnet), so the Stellar AML and KYT 
 E2E_MAINNET_CONFIRM=yes E2E_MAINNET_ENV_FILE=~/mainnet.env scripts/e2e/up.sh --tag <tag> --chains stellar --network mainnet --dry-run  # readiness only
 E2E_MAINNET_CONFIRM=yes E2E_MAINNET_ENV_FILE=~/mainnet.env scripts/e2e/up.sh --tag <tag> --chains stellar --network mainnet
 E2E_MAINNET_CONFIRM=yes E2E_MAINNET_ENV_FILE=~/mainnet.env npx tsx scripts/e2e/run.ts --tag <tag> --chains stellar --journeys mainnet
-npx tsx scripts/e2e/check.ts --tag <tag>
+E2E_MAINNET_ENV_FILE=~/mainnet.env npx tsx scripts/e2e/check.ts --tag <tag>  # the file's secrets are redacted from the api and worker logs by value
 scripts/e2e/down.sh --tag <tag>
 ```
 
@@ -367,7 +367,7 @@ Unit tests (`yarn test:e2e-scripts`, `scripts/e2e/mainnet.test.ts`) cover the pr
 - When `check.ts` itself fails (a bad argument, an unknown check id, a malformed `checks.json`) it exits `2` and replaces `result.json` with only `schemaVersion`, `tag`, `ok: false` and `error`, printed with `--json`. Without a valid `--tag` or an existing stack directory it writes nothing.
 - `canBeRequired` lists the optional checks that passed.
 - `artifacts` are paths relative to the stack directory.
-- No private key, seed or email passcode appears in any field. Log artifacts are redacted in place: Stellar secret seeds, values of `seed`, `mnemonic`, `password`, `passcode`, `otp` and `verification code is …`, values of any name ending in private key, secret key, secret or token (`deployerPrivateKey=`, `"adminSecretKey":`, `private key:`, `accessToken=`, `JWT_SECRET =`), and values of secret-named variables of `check.ts`'s environment and of the stack's `env.json` become `***`.
+- No private key, seed or email passcode appears in any field. Log artifacts are redacted in place: Stellar secret seeds, values of `seed`, `mnemonic`, `password`, `passcode`, `otp` and `verification code is …`, values of any name ending in private key, secret key, secret or token (`deployerPrivateKey=`, `"adminSecretKey":`, `private key:`, `accessToken=`, `JWT_SECRET =`), and values of secret-named variables of `check.ts`'s environment, of the stack's `env.json` and, when set, of the `E2E_MAINNET_ENV_FILE` dotenv file become `***`. The mainnet vendor key and signer seeds are in neither `env.json` nor, unless exported, `check.ts`'s environment, so give `check.ts` the same `E2E_MAINNET_ENV_FILE` as `up.sh` and `run.ts`.
 
 ## `checks.json`
 
