@@ -17,13 +17,6 @@ Bugs discovered during development that are not yet fixed. Log here, don't fix i
 
 ## Open
 
-### BUG-41: An EVM withdrawal claim reverted for an unfunded queue reports "That request could not be found"
-- **Date:** 2026-11-18
-- **Location:** `packages/frontend/src/utils/userError.ts` (`matchHttp`). Found in the #1971 browser pass.
-- **Symptom:** `claimWithdrawal` reverted with `ERC20InsufficientAllowance(queue, 0, 400e6)` (the custodian had not approved the queue for USDC); the toast says "That request could not be found. It may have already been processed."
-- **Root cause:** The custom error `0xfb8f41b2` is not in the app's ABI, so viem's message reads `Unable to decode signature … was not found on the provided ABI`, which the HTTP rule `/not found/i` matches.
-- **Workaround:** None needed for funds; the claim succeeds once the custodian approves the queue.
-
 ### BUG-37: `GET /v1/lps` OpenAPI documents `payment_details` as a required path parameter
 - **Date:** 2026-11-13
 - **Location:** `packages/api/src/routes/lps.rs` (`LpsQuery`). Found while planning #1887.
@@ -78,6 +71,14 @@ Bugs discovered during development that are not yet fixed. Log here, don't fix i
 - **Workaround:** None needed while unconsumed. Fix before wiring `GroupedRequest` to any endpoint.
 
 ## Resolved
+
+### BUG-41: An EVM withdrawal claim reverted for an unfunded queue reports "That request could not be found" [FIXED 2026-12-07 / #2016]
+- **Date:** 2026-11-18
+- **Location:** `packages/frontend/src/utils/userError.ts` (`matchHttp`). Found in the #1971 browser pass.
+- **Symptom:** `claimWithdrawal` reverted with `ERC20InsufficientAllowance(queue, 0, 400e6)` (the custodian had not approved the queue for USDC); the toast says "That request could not be found. It may have already been processed."
+- **Root cause:** The custom error `0xfb8f41b2` is not in the app's ABI, so viem's message reads `Unable to decode signature … was not found on the provided ABI`, which the HTTP rule `/not found/i` matches.
+- **Workaround:** None needed for funds; the claim succeeds once the custodian approves the queue.
+- **Resolved:** #2016 — `matchHttp` skips text containing `not found on the provided ABI`, so the revert falls through to the EVM rules ("The transaction was rejected by the contract." when the text carries `execution reverted`, else the generic line). The ERC20 errors are still not in the app's ABI, so the copy is not specific to the missing allowance.
 
 ### BUG-22: `cargo clippy --all -- -D warnings` fails on `main` — unknown lint `clippy::duration_suboptimal_units` [RESOLVED 2026-12-04 / #2504, #2509]
 - **Date:** 2026-09-24

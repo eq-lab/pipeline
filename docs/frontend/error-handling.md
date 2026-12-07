@@ -133,7 +133,8 @@ call sites — see [`wallet-flows.md` → Error normalization](./wallet-flows.md
    confirm it (Soroban introspection against the live contract, or the contract author).
 3. **HTTP / API failure.** Narrow text matching on the LP `apiFetch`'s untyped `Error` message:
    `Not Found`/`not found` → "That request could not be found. It may have already been
-   processed."; `Forbidden`/`Unauthorized` → "You are not authorized for this action.";
+   processed." (except viem's `… not found on the provided ABI`, an EVM revert with an error
+   missing from the app's ABI, which falls through to stage 4 — BUG-41); `Forbidden`/`Unauthorized` → "You are not authorized for this action.";
    `Internal Server Error`/`Bad Gateway`/`Service Unavailable` → "The service is temporarily
    unavailable. Please try again." Deliberately does **not** touch the four voucher hooks'
    existing `msg.includes("Not Found")` predicates (`api/useDepositVoucher.ts` and three

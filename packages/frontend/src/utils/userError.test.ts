@@ -167,6 +167,15 @@ describe("toUserError — HTTP / API failure", () => {
     expect(result.isSpecific).toBe(true);
   });
 
+  it("viem unknown-ABI decode error is not the not-found copy (BUG-41)", () => {
+    const result = toUserError(
+      new Error(
+        'Unable to decode signature "0xfb8f41b2" as it was not found on the provided ABI.',
+      ),
+    );
+    expect(result.message).not.toMatch(/could not be found/);
+  });
+
   it("Forbidden / Unauthorized → the not-authorized copy", () => {
     expect(toUserError(new Error("Forbidden")).message).toBe(
       "You are not authorized for this action.",

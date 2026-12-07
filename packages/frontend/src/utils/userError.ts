@@ -104,7 +104,9 @@ const SOROBAN_ERROR_COPY: Record<number, string> = {
 // load-bearing and untouched by this module.
 
 function matchHttp(raw: string): string | null {
-  if (/not found/i.test(raw)) {
+  // viem's "Unable to decode signature … was not found on the provided ABI"
+  // is an EVM revert with an unknown error, not an HTTP 404 (BUG-41).
+  if (/not found/i.test(raw) && !/not found on the provided ABI/i.test(raw)) {
     return "That request could not be found. It may have already been processed.";
   }
   if (/forbidden/i.test(raw) || /unauthorized/i.test(raw)) {
