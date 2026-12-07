@@ -11,7 +11,7 @@ use crate::relayer::stellar::job::run_stellar_relayer_inner;
 pub async fn run_relayer_job(
     settings: RelayerSettings,
     kyc_repo: Arc<KycRepo>,
-    router: Option<DepositRouter>,
+    router: DepositRouter,
 ) -> Result<()> {
     match settings {
         RelayerSettings::Evm(s) => run_evm_relayer_inner(*s, kyc_repo, router).await,

@@ -88,10 +88,6 @@ async fn routes_each_final_verdict_once_and_gates_the_voucher_on_completion() {
         custody: custody.clone(),
         repo: DepositRoutingRepo::new(pool.clone()),
     };
-    DepositRoutingRepo::new(pool.clone())
-        .set_enabled(c, true)
-        .await
-        .unwrap();
 
     deposit(p, c, 1, "100", Some(1), "1 second").await;
     deposit(p, c, 2, "200", Some(2), "1 second").await;
@@ -113,8 +109,9 @@ async fn routes_each_final_verdict_once_and_gates_the_voucher_on_completion() {
                 .kyt_status
         }
     };
-    assert_eq!(voucher_kyt("1").await, None);
-    assert_eq!(voucher_kyt("5").await, Some(1));
+    for rid in ["1", "5"] {
+        assert_eq!(voucher_kyt(rid).await, None, "request {rid}");
+    }
     assert_eq!(voucher_kyt("2").await, Some(2));
 
     let (a, b) = (router(), router());
@@ -132,14 +129,20 @@ async fn routes_each_final_verdict_once_and_gates_the_voucher_on_completion() {
             Some("hash-tx-200".into())
         ))
     );
-    for rid in [3, 4, 5] {
+    assert_eq!(routing(p, c, 5).await.unwrap().0, "completed");
+    for rid in [3, 4] {
         assert_eq!(routing(p, c, rid).await, None, "request {rid}");
     }
     assert_eq!(routing(p, c, 6).await.unwrap().0, "failed");
     assert_eq!(routing(p, c, 7).await.unwrap().0, "new");
     assert_eq!(routing(p, c, 8).await.unwrap().0, "unknown");
-    assert_eq!(voucher_kyt("1").await, Some(1));
-    assert_eq!(voucher_kyt("6").await, None);
+    for rid in ["1", "5"] {
+        assert_eq!(voucher_kyt(rid).await, Some(1), "request {rid}");
+    }
+    assert_eq!(voucher_kyt("2").await, Some(2));
+    for rid in ["6", "7", "8"] {
+        assert_eq!(voucher_kyt(rid).await, None, "request {rid}");
+    }
 
     sqlx::query(
         "UPDATE deposit_routings SET status = 'sending', updated_at = NOW() - INTERVAL '1 hour' \
@@ -151,23 +154,11 @@ async fn routes_each_final_verdict_once_and_gates_the_voucher_on_completion() {
     .unwrap();
     router().run().await;
     assert_eq!(routing(p, c, 7).await.unwrap().0, "unknown");
-
-    // Disabling routing drops the cut-over, but a deposit whose routing never completed keeps
-    // its voucher withheld: its USDC is not on wallet 1.
-    DepositRoutingRepo::new(pool.clone())
-        .set_enabled(c, false)
-        .await
-        .unwrap();
-    for rid in ["6", "7", "8"] {
-        assert_eq!(voucher_kyt(rid).await, None, "request {rid}");
-    }
-    assert_eq!(voucher_kyt("1").await, Some(1));
-    assert_eq!(voucher_kyt("2").await, Some(2));
-    assert_eq!(voucher_kyt("5").await, Some(1));
+    assert_eq!(voucher_kyt("7").await, None);
 
     let sent = custody.sent.lock().unwrap();
     let mut amounts: Vec<_> = sent.iter().map(|t| t.amount.as_str()).collect();
     amounts.sort_unstable();
-    assert_eq!(amounts, ["100", "13", "17", "19", "200"]);
+    assert_eq!(amounts, ["100", "13", "17", "19", "200", "500"]);
     assert!(sent.iter().all(|t| t.from_vault == "vault"));
 }

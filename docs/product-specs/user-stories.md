@@ -173,7 +173,7 @@ Testable user stories for the Pipeline protocol, grouped by user journey.
 - [ ] No deposit is routed twice: not after a restart mid-transfer, not with two workers, not on a retried send.
 - [ ] Every routing is recorded with the custody transfer id and tx hash; `failed`, `unknown` and stuck transfers alert.
 - [ ] The voucher endpoint withholds a clear deposit's voucher (425 `reason: "kyt_pending"`, feed `PendingVerification`) until its transfer to wallet 1 has completed, and keeps it withheld on `failed` / `unknown`. Withdrawal vouchers and claims are unchanged.
-- [ ] Deposits screened before the cut-over are not routed and keep today's voucher behaviour.
+- [ ] Routing and AML/KYT screening run on every chain the relayer serves; the relayer refuses to start without complete routing and Fordefi config or with screening `off` (#2522).
 
 ---
 

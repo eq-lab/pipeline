@@ -22,7 +22,7 @@ use crate::relayer::wire_in_match::phase_match_wire_ins;
 pub(crate) async fn run_evm_relayer_inner(
     settings: EvmRelayerSettings,
     kyc_repo: Arc<KycRepo>,
-    router: Option<DepositRouter>,
+    router: DepositRouter,
 ) -> Result<()> {
     let signer: PrivateKeySigner = settings
         .signer_key
@@ -107,9 +107,7 @@ pub(crate) async fn run_evm_relayer_inner(
             .await;
         }
 
-        if let Some(router) = router.as_ref() {
-            router.run().await;
-        }
+        router.run().await;
 
         phase_sync_whitelist_evm(&whitelister, &kyc_repo, chain_id, settings.batch_size).await;
 

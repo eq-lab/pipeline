@@ -32,7 +32,7 @@ use crate::relayer::wire_in_match::phase_match_wire_ins;
 pub(crate) async fn run_stellar_relayer_inner(
     settings: StellarRelayerSettings,
     kyc_repo: Arc<KycRepo>,
-    router: Option<DepositRouter>,
+    router: DepositRouter,
 ) -> Result<()> {
     let whitelister = StellarWhitelister::new(
         settings.chain_id,
@@ -140,9 +140,7 @@ pub(crate) async fn run_stellar_relayer_inner(
             .await;
         }
 
-        if let Some(router) = router.as_ref() {
-            router.run().await;
-        }
+        router.run().await;
 
         // Phase 3: sync whitelist on-chain via access_manager.execute(set_authorized).
         phase_sync_whitelist_stellar(

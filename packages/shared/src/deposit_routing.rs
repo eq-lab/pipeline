@@ -15,7 +15,7 @@ pub struct RoutingSettings {
 }
 
 impl RoutingSettings {
-    pub fn from_env(chain_id: i64, kind: ChainKind) -> Result<Option<Self>> {
+    pub fn from_env(chain_id: i64, kind: ChainKind) -> Result<Self> {
         Self::parse(chain_id, kind, |k| std::env::var(k).ok())
     }
 
@@ -23,23 +23,22 @@ impl RoutingSettings {
         chain_id: i64,
         kind: ChainKind,
         env: impl Fn(&str) -> Option<String>,
-    ) -> Result<Option<Self>> {
+    ) -> Result<Self> {
         let p = format!("CHAIN_{chain_id}_DEPOSIT_ROUTING_");
         let enabled_key = format!("{p}ENABLED");
-        match env(&enabled_key)
-            .map(|v| v.trim().to_lowercase())
-            .as_deref()
-        {
-            None | Some("" | "false" | "0" | "no") => return Ok(None),
-            Some("true" | "1" | "yes") => {}
-            Some(other) => bail!("{enabled_key}={other}: expected true or false"),
+        if let Some(v) = env(&enabled_key).map(|v| v.trim().to_lowercase()) {
+            if matches!(v.as_str(), "false" | "0" | "no") {
+                bail!("{enabled_key}={v}: the switch is retired and deposit routing is required on every chain; configure routing and drop {enabled_key}");
+            }
         }
         let get = |suffix: &str| {
             let key = format!("{p}{suffix}");
             let v = env(&key)
                 .map(|v| v.trim().to_owned())
                 .filter(|v| !v.is_empty())
-                .with_context(|| format!("{key} is required when {enabled_key} is true"))?;
+                .with_context(|| {
+                    format!("{key} is required: deposit routing is required on every chain")
+                })?;
             Ok::<_, anyhow::Error>((key, v))
         };
         let wallet = |suffix: &str| {
@@ -67,21 +66,17 @@ impl RoutingSettings {
         if s.clean_wallet == s.flagged_wallet {
             bail!("{p}CLEAN_WALLET and {p}FLAGGED_WALLET must differ");
         }
-        Ok(Some(s))
+        Ok(s)
     }
 }
 
-// A clear deposit reads as unscreened while its routing row exists and is not completed, or,
-// with no row yet, while it was screened after the chain's cut-over. An existing row gates the
-// voucher even after routing is disabled (cut-over deleted): its USDC is still off wallet 1.
+// A clear deposit reads as unscreened until its routing row exists and is completed.
 pub fn deposit_kyt_status_sql(table: &str) -> String {
     format!(
         "CASE WHEN {table}.event_name = 'DepositRequested'
                    AND {table}.kyt_status = 1
-                   AND COALESCE(
-                       (SELECT d.status <> 'completed' FROM deposit_routings d WHERE d.log_id = {table}.id),
-                       {table}.kyt_screened_at >= (SELECT k.routing_from FROM deposit_routing_cutovers k WHERE k.chain_id = {table}.chain_id),
-                       FALSE)
+                   AND NOT EXISTS (SELECT 1 FROM deposit_routings d
+                                   WHERE d.log_id = {table}.id AND d.status = 'completed')
               THEN NULL ELSE {table}.kyt_status END"
     )
 }
@@ -110,16 +105,6 @@ impl DepositRoutingRepo {
         Self { pool }
     }
 
-    pub async fn set_enabled(&self, chain_id: i64, enabled: bool) -> Result<()> {
-        let sql = if enabled {
-            "INSERT INTO deposit_routing_cutovers (chain_id) VALUES ($1) ON CONFLICT DO NOTHING"
-        } else {
-            "DELETE FROM deposit_routing_cutovers WHERE chain_id = $1"
-        };
-        sqlx::query(sql).bind(chain_id).execute(&self.pool).await?;
-        Ok(())
-    }
-
     pub async fn enqueue(&self, chain_id: i64, s: &RoutingSettings) -> Result<u64> {
         let r = sqlx::query(
             "INSERT INTO deposit_routings
@@ -129,11 +114,9 @@ impl DepositRoutingRepo {
                     CASE c.kyt_status WHEN 1 THEN $2 ELSE $3 END,
                     (c.params->>'amount')::numeric
              FROM contract_logs c
-             JOIN deposit_routing_cutovers k ON k.chain_id = c.chain_id
              WHERE c.chain_id = $1
                AND c.event_name = 'DepositRequested'
                AND c.kyt_status IN (1, 2)
-               AND c.kyt_screened_at >= k.routing_from
                AND NOT EXISTS (SELECT 1 FROM deposit_routings d WHERE d.log_id = c.id)
              ON CONFLICT (log_id) DO NOTHING",
         )
@@ -245,7 +228,7 @@ impl DepositRoutingRepo {
 mod tests {
     use super::*;
 
-    fn parse(kind: ChainKind, vars: &[(&str, &str)]) -> Result<Option<RoutingSettings>> {
+    fn parse(kind: ChainKind, vars: &[(&str, &str)]) -> Result<RoutingSettings> {
         RoutingSettings::parse(7, kind, |k| {
             vars.iter()
                 .find(|(n, _)| *n == k)
@@ -253,29 +236,79 @@ mod tests {
         })
     }
 
-    #[test]
-    fn off_by_default_and_complete_when_on() {
-        assert_eq!(parse(ChainKind::Evm, &[]).unwrap(), None);
-        let on = [("CHAIN_7_DEPOSIT_ROUTING_ENABLED", "true")];
-        assert!(parse(ChainKind::Evm, &on).is_err());
-        let a = "0x00000000000000000000000000000000000000a1";
-        let b = "0x00000000000000000000000000000000000000b2";
-        let usdc = "0x00000000000000000000000000000000000000c3";
+    fn assert_err_names(kind: ChainKind, vars: &[(&str, &str)], key: &str) {
+        let err = parse(kind, vars).unwrap_err().to_string();
+        assert!(err.contains(key), "{key}: {err}");
+    }
+
+    fn required_and_complete(kind: ChainKind, usdc: &str, a: &str, b: &str) {
         let full = [
-            on[0],
             ("CHAIN_7_DEPOSIT_ROUTING_ASSET", usdc),
             ("CHAIN_7_DEPOSIT_ROUTING_CLEAN_WALLET", a),
             ("CHAIN_7_DEPOSIT_ROUTING_FLAGGED_WALLET", b),
         ];
-        let s = parse(ChainKind::Evm, &full).unwrap().unwrap();
+        let s = parse(kind, &full).unwrap();
         assert_eq!((s.clean_wallet.as_str(), s.flagged_wallet.as_str()), (a, b));
+        for drop in 0..full.len() {
+            let partial: Vec<_> = (0..full.len())
+                .filter(|i| *i != drop)
+                .map(|i| full[i])
+                .collect();
+            assert_err_names(kind, &partial, full[drop].0);
+        }
         let same = [
             full[0],
             full[1],
-            full[2],
             ("CHAIN_7_DEPOSIT_ROUTING_FLAGGED_WALLET", a),
         ];
-        assert!(parse(ChainKind::Evm, &same).is_err());
-        assert!(parse(ChainKind::Stellar, &full).is_err());
+        assert_err_names(kind, &same, "must differ");
+        for v in ["false", " FALSE ", "0", "no"] {
+            let retired = [
+                full[0],
+                full[1],
+                full[2],
+                ("CHAIN_7_DEPOSIT_ROUTING_ENABLED", v),
+            ];
+            assert_err_names(kind, &retired, "CHAIN_7_DEPOSIT_ROUTING_ENABLED");
+        }
+        let truthy = [
+            full[0],
+            full[1],
+            full[2],
+            ("CHAIN_7_DEPOSIT_ROUTING_ENABLED", "true"),
+        ];
+        assert!(parse(kind, &truthy).is_ok());
+    }
+
+    #[test]
+    fn evm_routing_is_required_and_complete() {
+        required_and_complete(
+            ChainKind::Evm,
+            "0x00000000000000000000000000000000000000c3",
+            "0x00000000000000000000000000000000000000a1",
+            "0x00000000000000000000000000000000000000b2",
+        );
+        let evm_on_stellar = [
+            (
+                "CHAIN_7_DEPOSIT_ROUTING_ASSET",
+                "0x00000000000000000000000000000000000000c3",
+            ),
+            (
+                "CHAIN_7_DEPOSIT_ROUTING_CLEAN_WALLET",
+                "0x00000000000000000000000000000000000000a1",
+            ),
+            (
+                "CHAIN_7_DEPOSIT_ROUTING_FLAGGED_WALLET",
+                "0x00000000000000000000000000000000000000b2",
+            ),
+        ];
+        assert!(parse(ChainKind::Stellar, &evm_on_stellar).is_err());
+    }
+
+    #[test]
+    fn stellar_routing_is_required_and_complete() {
+        let g = |n: u8| stellar_strkey::ed25519::PublicKey([n; 32]).to_string();
+        let (issuer, a, b) = (g(3), g(1), g(2));
+        required_and_complete(ChainKind::Stellar, &format!("USDC:{issuer}"), &a, &b);
     }
 }

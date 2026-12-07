@@ -30,7 +30,7 @@ export interface Accounts {
   withdrawalCustodian: string;
   capitalWallet: string;
   browserLpSecret: string;
-  /** The mock USDC's issuer on the local network; set, it switches deposit routing on through the Fordefi stand-in. */
+  /** The mock USDC's issuer on the local network; set, it configures deposit routing through the Fordefi stand-in. */
   usdcIssuer?: string;
 }
 
@@ -207,7 +207,6 @@ function stellarEnv({ id: ID, passphrase, rpc }: StellarNetwork, { addresses: a,
       [`CHAIN_${ID}_FORDEFI_VAULT_ID`]: FORDEFI.stellar.vaultId,
       [`CHAIN_${ID}_FORDEFI_VAULT_ADDRESS`]: FORDEFI.stellar.vault.publicKey(),
       [`CHAIN_${ID}_FORDEFI_CHAIN`]: FORDEFI.stellar.chain,
-      [`CHAIN_${ID}_DEPOSIT_ROUTING_ENABLED`]: "true",
       [`CHAIN_${ID}_DEPOSIT_ROUTING_ASSET`]: `USDC:${k.usdcIssuer}`,
       [`CHAIN_${ID}_DEPOSIT_ROUTING_CLEAN_WALLET`]: k.withdrawalCustodian,
       [`CHAIN_${ID}_DEPOSIT_ROUTING_FLAGGED_WALLET`]: FORDEFI.stellarFlaggedWallet.publicKey(),
@@ -246,7 +245,6 @@ function evmEnv(p: Ports, { addresses: a, accounts: k, pricePollerStartBlock }: 
     [`${C}_FORDEFI_VAULT_ID`]: FORDEFI.evm.vaultId,
     [`${C}_FORDEFI_VAULT_ADDRESS`]: FORDEFI.evm.vault,
     [`${C}_FORDEFI_CHAIN`]: FORDEFI.evm.chain,
-    [`${C}_DEPOSIT_ROUTING_ENABLED`]: "true",
     [`${C}_DEPOSIT_ROUTING_ASSET`]: a.USDC,
     [`${C}_DEPOSIT_ROUTING_CLEAN_WALLET`]: k.custodian,
     [`${C}_DEPOSIT_ROUTING_FLAGGED_WALLET`]: FORDEFI.evmFlaggedWallet,

@@ -47,13 +47,13 @@ A flagged transfer marks the sender's profile (`set_profile_kyt_failed`, keyed b
 
 | Key | Values | Default |
 |-----|--------|---------|
-| `CHAIN_<id>_AML_PROVIDER` | `intercepta` · `off` | EVM `intercepta`, Stellar `off` |
-| `CHAIN_<id>_KYT_PROVIDER` | `intercepta` · `off` | EVM `intercepta`, Stellar `off` |
+| `CHAIN_<id>_AML_PROVIDER` | `intercepta` · `off` (refused by the relayer since #2522) | `intercepta` |
+| `CHAIN_<id>_KYT_PROVIDER` | `intercepta` · `off` (refused by the relayer since #2522) | `intercepta` |
 
 Values are trimmed and lowercased; blank is unset.
 
-- **Defaults.** EVM screens AML and KYT with Intercepta (#2367, #2376); Stellar off, because `ELLIPTIC_ENABLED` defaulted to `false` and Stellar screening stays switchable until #2261: an `intercepta` default would start Stellar revocations in every environment that never switched it on.
-- **Removed flags.** `ELLIPTIC_ENABLED` no longer maps to anything since #2368, and Elliptic itself is gone since #2377. A truthy value (`1`/`true`/`yes`) on a Stellar chain that sets neither key still fails startup, because ignoring it would silently turn that chain's screening off; with an explicit key, or falsy, it is ignored.
+- **Defaults.** Both chain kinds screen AML and KYT with Intercepta (EVM #2367, #2376; Stellar #2522). Screening is required on every chain the relayer serves because deposit routing is, so the relayer fails startup on a chain set to `off`; `off` itself is removed in #2380.
+- **Removed flags.** `ELLIPTIC_ENABLED` no longer maps to anything since #2368, and Elliptic itself is gone since #2377. A truthy value (`1`/`true`/`yes`) on a Stellar chain that sets neither key still fails startup; with an explicit key, or falsy, it is ignored.
 - **Fail closed at startup** (#2323), in both the worker and the API:
   - an unknown name (`elliptic` included, since #2377);
   - one check `off` and the other on: the whitelist, voucher and feed gates are per chain, not per check, so a chain with one check off would block its LPs for good;
