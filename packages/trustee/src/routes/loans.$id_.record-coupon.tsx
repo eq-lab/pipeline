@@ -215,7 +215,11 @@ function RecordCoupon() {
           className="font-[family-name:var(--font-body)] text-[16px] text-[rgba(56,55,53,0.6)]"
         >
           Loan not found.{" "}
-          <Link to="/loans" search={lastLoanBookSearch()} className="text-[#000080] underline">
+          <Link
+            to="/loans"
+            search={lastLoanBookSearch()}
+            className="text-[#000080] underline"
+          >
             Back to Loans
           </Link>
         </p>
