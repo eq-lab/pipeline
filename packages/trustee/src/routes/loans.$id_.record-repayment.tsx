@@ -5,6 +5,7 @@ import { useRecordPayment } from "@/api/useRecordPayment";
 import { useCloseLoan } from "@/api/useCloseLoan";
 import { toUserError } from "@/utils/userError";
 import { InlineError } from "@pipeline/ui";
+import { lastLoanBookSearch } from "./-loanBookSearch";
 
 /**
  * Record Repayment — Principal full-page route — the destination opened by
@@ -309,7 +310,11 @@ function RecordRepayment() {
           className="font-[family-name:var(--font-body)] text-[16px] text-[rgba(56,55,53,0.6)]"
         >
           Loan not found.{" "}
-          <Link to="/loans" className="text-[#000080] underline">
+          <Link
+            to="/loans"
+            search={lastLoanBookSearch()}
+            className="text-[#000080] underline"
+          >
             Back to Loans
           </Link>
         </p>
