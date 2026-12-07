@@ -95,9 +95,13 @@ async function waitFor(name: string, log: string, probe: () => Promise<boolean>)
   throw new E2EError(`${name} did not become healthy within ${HEALTH_TIMEOUT_MS / 1000}s; log: ${log}`);
 }
 
-/** Postgres accepts queries, not just the forwarded port. */
+/**
+ * Postgres accepts queries, not just the forwarded port. Over TCP (-h 127.0.0.1), because the image's
+ * first-start init runs a temporary server on the unix socket only and then restarts it: a socket probe
+ * would report ready during init, and `down` removes the volume, so every `up` goes through init.
+ */
 const pgReady = (tag: string) =>
-  spawnSync("docker", ["compose", "-f", COMPOSE, "exec", "-T", "postgres", "pg_isready", "-U", "pipeline", "-d", "pipeline_e2e"], { env: composeEnv(tag), timeout: 10_000 }).status === 0;
+  spawnSync("docker", ["compose", "-f", COMPOSE, "exec", "-T", "postgres", "pg_isready", "-h", "127.0.0.1", "-U", "pipeline", "-d", "pipeline_e2e"], { env: composeEnv(tag), timeout: 10_000 }).status === 0;
 const http = async (url: string, init?: RequestInit) => (await fetch(url, init)).status < 500;
 const jsonRpc = async <T>(url: string, method: string, params?: unknown[]): Promise<T | undefined> => {
   const r = await fetch(url, {
