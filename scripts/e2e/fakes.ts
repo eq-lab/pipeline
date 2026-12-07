@@ -1,14 +1,16 @@
-// Local stand-ins for Sumsub, Intercepta AML and KYT (EVM and Stellar), MetalpriceAPI and the IPFS gateway, plus the signed Sumsub webhook helper; see docs/e2e.md "Fakes".
+// Local stand-ins for Sumsub, Intercepta AML and KYT (EVM and Stellar), Fordefi, MetalpriceAPI and the IPFS gateway, plus the signed Sumsub webhook helper; see docs/e2e.md "Fakes".
 
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID, verify } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { Keypair } from "@stellar/stellar-sdk";
+import { Keypair, TransactionBuilder, type Transaction } from "@stellar/stellar-sdk";
+import { encodeFunctionData, isAddress, parseAbi, toHex } from "viem";
 import { PORTS } from "./lib/env";
-import { EVM_CHAIN_ID } from "./lib/guard";
+import { FORDEFI } from "./lib/fordefi";
+import { EVM_CHAIN_ID, STANDALONE_PASSPHRASE } from "./lib/guard";
 
 const json = (body: unknown) => ({ status: 200, body: JSON.stringify(body), type: "application/json" });
 
@@ -32,6 +34,7 @@ export const INTERCEPTA = {
   rateLimited: synthetic("429"),
   rateLimitedOnce: synthetic("4291"),
   kytFlagged: "0x1c2f54a19c369737e9c8e24201adedf54bd75a4f",
+  routingFlagged: synthetic("4030"),
   kytClear: "0x75bbded46be059da7a3985f1d560c5629abefdf3",
   kytNotFound: synthetic("404"),
   kytServerError: synthetic("503"),
@@ -93,7 +96,7 @@ export async function interceptaKyt(
   const sender = await senderOf(hash);
   if (!sender || sender === INTERCEPTA.kytNotFound) return fixture("guide-kyt-404", 404);
   if (sender === INTERCEPTA.kytServerError) return { ...json({ statusCode: 503, message: "INITIATOR_SCREENING_FAILED", code: "INITIATOR_SCREENING_FAILED" }), status: 503 };
-  return fixture(sender === INTERCEPTA.kytFlagged ? "guide-evm-kyt-high" : "guide-evm-kyt-low");
+  return fixture(sender === INTERCEPTA.kytFlagged || sender === INTERCEPTA.routingFlagged ? "guide-evm-kyt-high" : "guide-evm-kyt-low");
 }
 
 /** Address scans (Deep Scan only): EVM `account/{a}/toxic-score`, Stellar `stellar/account/{G|M|C…}/deep-scan`, neither with a query. */
@@ -113,6 +116,129 @@ export function intercepta(method: string, path: string, apiKey: string | undefi
   if (firstCall) limitedOnce.add(address);
   if (address === INTERCEPTA.rateLimited || firstCall) return fixture("addr-2659-deep", 429);
   return fixture(RECORDED[address] ?? "fresh-quick");
+}
+
+const TRANSACTIONS = "/api/v1/transactions";
+const FORDEFI_FIXTURES = join(FIXTURES, "fordefi");
+const fordefiFixture = (name: string) => JSON.parse(readFileSync(join(FORDEFI_FIXTURES, `${name}.json`), "utf8")) as Record<string, unknown>;
+
+export type FordefiSend = { chain: "evm"; token: string; to: string; amount: bigint } | { chain: "stellar"; tx: Transaction; amount: bigint };
+interface FordefiTx {
+  id: string;
+  type: string;
+  polls: number;
+  final: "completed" | "aborted" | "failed";
+  hash?: string;
+  error?: string;
+}
+const fordefiTxs = new Map<string, FordefiTx>();
+const byIdempotence = new Map<string, FordefiTx>();
+
+function fordefiParse(raw: string): FordefiSend | string {
+  let b: { vault_id?: unknown; signer_type?: unknown; type?: unknown; details?: Record<string, any> };
+  try {
+    b = JSON.parse(raw);
+  } catch {
+    return "body is not JSON";
+  }
+  if (b.signer_type !== "api_signer") return "signer_type must be api_signer";
+  const d = b.details ?? {};
+  if (b.vault_id === FORDEFI.evm.vaultId) {
+    const token = d.asset_identifier?.details?.token?.hex_repr;
+    const value = d.value?.value;
+    if (b.type !== "evm_transaction" || d.type !== "evm_transfer") return "the EVM vault takes an evm_transaction of type evm_transfer";
+    if (!isAddress(d.to ?? "", { strict: false }) || !isAddress(token ?? "", { strict: false }) || !/^\d+$/.test(value ?? "")) return "evm_transfer needs to, asset_identifier.details.token.hex_repr and value.value";
+    return { chain: "evm", token, to: d.to, amount: BigInt(value) };
+  }
+  if (b.vault_id === FORDEFI.stellar.vaultId) {
+    if (b.type !== "stellar_transaction" || d.type !== "stellar_raw_transaction") return "the Stellar vault takes a stellar_transaction of type stellar_raw_transaction";
+    let tx: Transaction;
+    try {
+      tx = TransactionBuilder.fromXDR(d.xdr_data, STANDALONE_PASSPHRASE) as Transaction;
+    } catch {
+      return "xdr_data is not a transaction envelope";
+    }
+    const op = tx.operations[0];
+    if (tx.source !== FORDEFI.stellar.vault.publicKey() || tx.operations.length !== 1 || op.type !== "payment") return "xdr_data must be one payment from the vault account";
+    return { chain: "stellar", tx, amount: BigInt(op.amount.replace(".", "")) };
+  }
+  return `unknown vault_id ${String(b.vault_id)}`;
+}
+
+async function anvilRpc(method: string, params: unknown[]): Promise<string> {
+  const r = await fetch(`http://localhost:${PORTS.evm}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+  const out = (await r.json()) as { result?: string; error?: { message?: string } };
+  if (out.error) throw new Error(`${method}: ${out.error.message}`);
+  return out.result ?? "";
+}
+
+/** The vault's transfer on the local chain: an impersonated ERC-20 transfer on anvil, or the XDR signed by the vault key and submitted to Horizon. */
+async function moveOnChain(s: FordefiSend): Promise<string> {
+  if (s.chain === "evm") {
+    const from = FORDEFI.evm.vault;
+    await anvilRpc("anvil_impersonateAccount", [from]);
+    await anvilRpc("anvil_setBalance", [from, toHex(10n ** 18n)]);
+    const data = encodeFunctionData({ abi: parseAbi(["function transfer(address, uint256) returns (bool)"]), functionName: "transfer", args: [s.to as `0x${string}`, s.amount] });
+    return anvilRpc("eth_sendTransaction", [{ from, to: s.token, data }]);
+  }
+  s.tx.sign(FORDEFI.stellar.vault);
+  const r = await fetch(`http://localhost:${PORTS.stellar}/transactions`, { method: "POST", body: new URLSearchParams({ tx: s.tx.toXDR() }) });
+  const out = (await r.json()) as { hash?: string; extras?: { result_codes?: unknown } };
+  if (!r.ok || !out.hash) throw new Error(`Horizon ${r.status}: ${JSON.stringify(out.extras?.result_codes ?? out)}`);
+  return out.hash;
+}
+
+function fordefiView(tx: FordefiTx): Record<string, unknown> {
+  const created = { ...fordefiFixture("synthetic-evm-created"), id: tx.id, type: tx.type };
+  if (tx.polls === 0) return created;
+  if (tx.polls === 1) return { ...created, state: "pushed_to_blockchain" };
+  if (tx.final === "aborted") return { ...fordefiFixture("synthetic-aborted"), id: tx.id, type: tx.type };
+  if (tx.final === "failed") return { ...created, state: "failed", error: tx.error };
+  return { ...created, state: "completed", hash: tx.hash };
+}
+
+function signedBy(body: string, ts: unknown, sig: unknown): boolean {
+  if (typeof ts !== "string" || typeof sig !== "string") return false;
+  try {
+    return verify("sha256", Buffer.from(`${TRANSACTIONS}|${ts}|${body}`), FORDEFI.publicKey, Buffer.from(sig, "base64"));
+  } catch {
+    return false;
+  }
+}
+
+/** Fordefi create (`POST`) and get (`GET /{id}`) transaction: bearer and request signature checked, idempotent by `x-idempotence-id`, scripted failures by amount. */
+export async function fordefi(method: string, path: string, headers: IncomingHttpHeaders, body: string, move: (s: FordefiSend) => Promise<string> = moveOnChain): Promise<Reply | undefined> {
+  if (!path.startsWith(`/fordefi${TRANSACTIONS}`)) return undefined;
+  const fail = (status: number, detail: string) => ({ ...json({ title: "Request failed", detail }), status });
+  if (headers.authorization !== `Bearer ${FORDEFI.token}`) return fail(401, "invalid API user token");
+  const get = /^\/fordefi\/api\/v1\/transactions\/([0-9a-f-]{36})$/.exec(path);
+  if (method === "GET" && get) {
+    const tx = fordefiTxs.get(get[1]);
+    if (!tx) return fail(404, `transaction ${get[1]} not found`);
+    tx.polls++;
+    return json(fordefiView(tx));
+  }
+  if (method !== "POST" || path !== `/fordefi${TRANSACTIONS}`) return fail(404, "not found");
+  if (!signedBy(body, headers["x-timestamp"], headers["x-signature"])) return fail(401, "invalid request signature");
+  const idempotence = headers["x-idempotence-id"];
+  if (typeof idempotence !== "string" || !idempotence) return fail(400, "x-idempotence-id is required");
+  const seen = byIdempotence.get(idempotence);
+  if (seen) return json(fordefiView(seen));
+  const s = fordefiParse(body);
+  if (typeof s === "string") return fail(400, s);
+  if (s.amount === FORDEFI.failures.policyBlocked) return { ...json(fordefiFixture("synthetic-policy-blocked")), status: 400 };
+  if (s.amount === FORDEFI.failures.serverError) return { status: 500, body: "Internal Server Error", type: "text/plain" };
+  const tx: FordefiTx = { id: randomUUID(), type: `${s.chain}_transaction`, polls: 0, final: s.amount === FORDEFI.failures.aborted ? "aborted" : "completed" };
+  if (tx.final === "completed") {
+    try {
+      tx.hash = await move(s);
+    } catch (e) {
+      [tx.final, tx.error] = ["failed", e instanceof Error ? e.message : String(e)];
+    }
+  }
+  fordefiTxs.set(tx.id, tx);
+  byIdempotence.set(idempotence, tx);
+  return json(fordefiView(tx));
 }
 
 export function route(method: string, path: string, ipfsDir: string) {
@@ -143,8 +269,12 @@ export function serve(port: number, ipfsDir: string, ipfsStore?: string): Server
       const { pathname: path, searchParams } = new URL(req.url ?? "/", "http://x");
       const method = req.method ?? "GET";
       const key = typeof req.headers["x-api-key"] === "string" ? req.headers["x-api-key"] : undefined;
+      const body = Buffer.concat(chunks).toString();
       let r: Reply =
-        intercepta(method, path, key, searchParams) ?? (await interceptaKyt(method, path, key, searchParams, Buffer.concat(chunks).toString())) ?? route(method, path, ipfsDir);
+        intercepta(method, path, key, searchParams) ??
+        (await interceptaKyt(method, path, key, searchParams, body)) ??
+        (await fordefi(method, path, req.headers, body)) ??
+        route(method, path, ipfsDir);
       if (r.status === 404 && ipfsStore && path.startsWith("/ipfs/")) r = (await fromStore(ipfsStore, path)) ?? r;
       if (r.delayMs) await sleep(r.delayMs);
       console.log(`${req.method} ${req.url} -> ${r.status}`);

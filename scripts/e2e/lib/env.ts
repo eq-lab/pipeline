@@ -1,5 +1,6 @@
 // The generated env of a local stack: every variable api, worker and the apps read; see docs/e2e.md "Local stack".
 
+import { FORDEFI } from "./fordefi";
 import { E2E_DATABASE, EVM_CHAIN_ID, STANDALONE_PASSPHRASE, STELLAR_CHAIN_ID } from "./guard";
 
 export const PORTS = { postgres: 54329, minio: 59000, stellar: 58000, fakes: 58090, api: 58080, lp: 55173, trustee: 55174, evm: 58545 };
@@ -29,6 +30,8 @@ export interface Accounts {
   withdrawalCustodian: string;
   capitalWallet: string;
   browserLpSecret: string;
+  /** The mock USDC's issuer on the local network; set, it switches deposit routing on through the Fordefi stand-in. */
+  usdcIssuer?: string;
 }
 
 export interface StellarDeployment {
@@ -56,8 +59,8 @@ export type EvmAddresses = Record<(typeof EVM_CONTRACTS)[number] | "USDC", strin
 
 export interface EvmDeployment {
   addresses: EvmAddresses;
-  /** Private keys of the relayer (whitelist manager), the verifier and the LP app's e2e test wallet; the capital wallet's address. */
-  accounts: { relayerKey: string; verifierKey: string; capitalWallet: string; browserLpKey: string; riskCouncilKey: string };
+  /** Private keys of the relayer (whitelist manager), the verifier and the LP app's e2e test wallet; the capital wallet's and the custodian's (wallet 1) addresses. */
+  accounts: { relayerKey: string; verifierKey: string; capitalWallet: string; custodian: string; browserLpKey: string; riskCouncilKey: string };
   /** The last deploy block: from block 0 the price poller would retry a block without sPLUSD until block 300 exists. */
   pricePollerStartBlock: number;
 }
@@ -88,7 +91,9 @@ export function generateEnv({ ports: p, jwt, stellar, evm, network, intercepta }
   const db = `postgres://pipeline:pipeline@localhost:${p.postgres}/${E2E_DATABASE}`;
   const net = network ?? localStellar(p);
   const chains = [...(stellar ? [net.id] : []), ...(evm ? [EVM_CHAIN_ID] : [])];
+  const fordefi: Record<string, string> = evm || stellar?.accounts.usdcIssuer ? { FORDEFI_API_USER_TOKEN: FORDEFI.token, FORDEFI_API_SIGNING_KEY: FORDEFI.signingPem, FORDEFI_BASE_URL: `${fakes}/fordefi` } : {};
   return {
+    ...fordefi,
     DATABASE_URL: db,
     POSTGRES_URL: db,
     RUST_LOG: "info",
@@ -198,6 +203,17 @@ function stellarEnv({ id: ID, passphrase, rpc }: StellarNetwork, { addresses: a,
     VITE_STELLAR_YIELD_MINTER_ID: a.minter,
     VITE_STELLAR_DEAL_TOKEN_FACTORY_ID: a.deal_token_factory,
     VITE_STELLAR_CAPITAL_WALLET_ID: k.capitalWallet,
+    ...(k.usdcIssuer && {
+      [`CHAIN_${ID}_FORDEFI_VAULT_ID`]: FORDEFI.stellar.vaultId,
+      [`CHAIN_${ID}_FORDEFI_VAULT_ADDRESS`]: FORDEFI.stellar.vault.publicKey(),
+      [`CHAIN_${ID}_FORDEFI_CHAIN`]: FORDEFI.stellar.chain,
+      [`CHAIN_${ID}_DEPOSIT_ROUTING_ENABLED`]: "true",
+      [`CHAIN_${ID}_DEPOSIT_ROUTING_ASSET`]: `USDC:${k.usdcIssuer}`,
+      [`CHAIN_${ID}_DEPOSIT_ROUTING_CLEAN_WALLET`]: k.withdrawalCustodian,
+      [`CHAIN_${ID}_DEPOSIT_ROUTING_FLAGGED_WALLET`]: FORDEFI.stellarFlaggedWallet.publicKey(),
+      [`CHAIN_${ID}_API_STELLAR_CUSTODY_ADDRESSES`]: k.withdrawalCustodian,
+      VITE_STELLAR_CLEAN_WALLET_ID: k.withdrawalCustodian,
+    }),
   };
 }
 
@@ -226,6 +242,15 @@ function evmEnv(p: Ports, { addresses: a, accounts: k, pricePollerStartBlock }: 
     [`${C}_DM_ADDRESS`]: a.PipelineDepositManager,
     [`${C}_WQ_ADDRESS`]: a.PipelineWithdrawalQueue,
     [`${E}_API_LOAN_REGISTRY_ADDRESS`]: a.PipelineLoanRegistry,
+    [`${E}_API_CUSTODY_ADDRESSES`]: k.custodian,
+    [`${C}_FORDEFI_VAULT_ID`]: FORDEFI.evm.vaultId,
+    [`${C}_FORDEFI_VAULT_ADDRESS`]: FORDEFI.evm.vault,
+    [`${C}_FORDEFI_CHAIN`]: FORDEFI.evm.chain,
+    [`${C}_DEPOSIT_ROUTING_ENABLED`]: "true",
+    [`${C}_DEPOSIT_ROUTING_ASSET`]: a.USDC,
+    [`${C}_DEPOSIT_ROUTING_CLEAN_WALLET`]: k.custodian,
+    [`${C}_DEPOSIT_ROUTING_FLAGGED_WALLET`]: FORDEFI.evmFlaggedWallet,
+    VITE_EVM_CLEAN_WALLET_ADDRESS: k.custodian,
     VITE_EVM_CHAIN_ID: EVM_CHAIN_ID,
     VITE_DEPOSIT_MANAGER_ADDRESS: a.PipelineDepositManager,
     VITE_WITHDRAWAL_QUEUE_ADDRESS: a.PipelineWithdrawalQueue,

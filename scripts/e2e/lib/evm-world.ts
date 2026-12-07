@@ -104,7 +104,7 @@ async function setupEvmWorld(tag: string, recorded: Recorded): Promise<EvmWorld>
     whitelist: env[`${C}_RELAYER_REGISTRY_ADDRESS`] as Address,
     usdc,
     plusd: await read<Address>(dm, "plUsd"),
-    custodian: await read<Address>(dm, "custodian"),
+    custodian: await read<Address>(env[`${C}_WQ_ADDRESS`] as Address, "assetHolder"),
     capital: env.VITE_EVM_CAPITAL_WALLET_ADDRESS as Address,
   };
 }
