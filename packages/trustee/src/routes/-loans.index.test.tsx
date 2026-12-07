@@ -1,6 +1,7 @@
 // spec: docs/frontend/trustee-flows.md#loan-book--tables
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { createContext, useContext, useState } from "react";
+import { act, render, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { LoanBookResponse } from "@/api/useLoanBook";
 
@@ -116,10 +117,37 @@ function withLtvKeys(
   };
 }
 
-function renderRoute(search: { tab?: string; chain?: number } = {}) {
-  vi.spyOn(Route, "useSearch").mockReturnValue(search as never);
+type LoansSearch = { tab?: string; chain?: number };
+
+const SearchContext = createContext<LoansSearch>({});
+
+// The page reads tab and chain straight from the URL, so the harness keeps the
+// search in state and lets a `/loans` navigate replace it, like the router does.
+function renderRoute(initial: LoansSearch = {}) {
+  vi.spyOn(Route, "useSearch").mockImplementation(
+    () => useContext(SearchContext) as never,
+  );
   const Page = Route.options.component as React.ComponentType;
-  return render(<Page />);
+  function Harness() {
+    const [search, setSearch] = useState(initial);
+    mockNavigate.mockImplementation(
+      (opts: { to: string; search?: LoansSearch }) => {
+        if (opts.to === "/loans") setSearch(opts.search ?? {});
+        return Promise.resolve();
+      },
+    );
+    return (
+      <SearchContext.Provider value={search}>
+        <Page />
+      </SearchContext.Provider>
+    );
+  }
+  const view = render(<Harness />);
+  const navigateTo = (search: LoansSearch) =>
+    act(() => {
+      void mockNavigate({ to: "/loans", search });
+    });
+  return { ...view, navigateTo };
 }
 
 function ready(data: LoanBookResponse) {
@@ -213,6 +241,18 @@ describe("Loans list route (ready)", () => {
       tab: "Watchlist",
       chain: undefined,
     });
+  });
+
+  it("follows a same-route navigation to bare /loans while mounted (#2091)", () => {
+    const { navigateTo } = renderRoute({ tab: "Watchlist", chain: 560048 });
+    expect(mockUseLoanBook).toHaveBeenLastCalledWith(560048);
+    navigateTo({});
+    expect(mockUseLoanBook).toHaveBeenLastCalledWith(null);
+    expect(screen.getByTestId("loans-tab-All")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(lastLoanBookSearch()).toEqual({ tab: "All", chain: undefined });
   });
 
   it("remembers the restored filter for the detail page's back link", () => {
