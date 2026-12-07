@@ -17,7 +17,7 @@ export function findPasscode(log: string, email: string): string | undefined {
   for (let i = lines.length - 1; i >= 0; i--) {
     const to = /\bto=(\S+)/.exec(lines[i])?.[1];
     const code = /verification code is (\d{6})/.exec(lines[i])?.[1];
-    if (to === email && code) return code;
+    if (to === email.trim().toLowerCase() && code) return code; // the API logs the normalized address
   }
   return undefined;
 }
