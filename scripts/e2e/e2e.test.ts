@@ -250,6 +250,18 @@ describe("run.ts and check.ts on disk", { timeout: 30_000 }, () => {
     assert.equal(redact("token abcdefgh in url", ["abcdefgh"]), "token *** in url");
   });
 
+  it("redacts camelCase, prefixed and spaced key names", () => {
+    for (const line of [
+      `deployerPrivateKey=${EVM_KEY}`,
+      `{"adminSecretKey":"${EVM_KEY}"}`,
+      `private key: ${EVM_KEY}`,
+      `accessToken=${EVM_KEY}`,
+      `JWT_SECRET = ${EVM_KEY}`,
+    ]) {
+      assert.ok(!redact(line, []).includes(EVM_KEY), `leaked from ${line}`);
+    }
+  });
+
   it("redacts every word of a mnemonic", () => {
     const words = "abandon ability able about above absent absorb abstract absurd abuse access accident";
     for (const line of [`Mnemonic: ${words}`, `{"mnemonic": "${words}"}`, `MNEMONIC=${words}`]) {

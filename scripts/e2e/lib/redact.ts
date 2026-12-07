@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const STELLAR_SECRET = /\bS[A-Z2-7]{55}\b/g;
 const NAMED =
-  /(?<![A-Za-z])((?:private[_-]?key|secret(?:[_-]?key)?|seed|mnemonic|password|passcode|otp|token|verification code)["']?\s*(?:[:=]|\bis\b)\s*["']?)[^\s"'&,;}]+/gi;
+  /(?<![A-Za-z])((?:[\w-]*(?:private[ _-]?key|secret(?:[ _-]?key)?|token)|seed|mnemonic|password|passcode|otp|verification code)["']?\s*(?:[:=]|\bis\b)\s*["']?)[^\s"'&,;}]+/gi;
 // A mnemonic is several words; NAMED would stop after the first one.
 const MNEMONIC = /(?<![A-Za-z])(mnemonic["']?\s*[:=]\s*["']?)[a-z]+(?:[ \t]+[a-z]+)*/gi;
 const SECRET_ENV =/KEY|SECRET|SEED|MNEMONIC|PASSWORD|PASSCODE|OTP|TOKEN/i;
