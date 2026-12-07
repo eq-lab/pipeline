@@ -103,7 +103,8 @@ describe("e2eEvmConnector transactions", () => {
         method: string;
         params: unknown[];
       };
-      if (method === "eth_sendRawTransaction") raw.push(params[0] as TransactionSerialized);
+      if (method === "eth_sendRawTransaction")
+        raw.push(params[0] as TransactionSerialized);
       const result =
         method === "eth_sendRawTransaction"
           ? `0x${"ab".repeat(32)}`

@@ -153,6 +153,8 @@ fi
 [ "$frontend" = true ] && add "frontend build" "yarn_ws frontend build"
 [ "$trustee" = true ] && add "trustee build" "yarn_ws trustee build"
 [ "$frontend" = true ] && add "frontend tests" "yarn_ws frontend test"
+[ "$wallet" = true ] && add "wallet-connect typecheck" '"${YARN[@]}" workspace @pipeline/wallet-connect exec tsc --noEmit -p .'
+[ "$wallet" = true ] && add "wallet-connect prettier" '"${YARN[@]}" workspace @pipeline/wallet-connect exec prettier --check .'
 [ "$wallet" = true ] && add "wallet-connect tests" "yarn_ws wallet-connect test"
 [ "$trustee" = true ] && add "trustee tests" "yarn_ws trustee test"
 [ "$mcp" = true ] && add "mcp typecheck" "yarn_ws mcp typecheck"
