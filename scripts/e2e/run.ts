@@ -36,12 +36,21 @@ function list(value: string | undefined, all: readonly string[], what: string): 
   return items;
 }
 
+// --tag reads leniently, so an argument the strict parse rejects (an unknown flag) still clears an earlier run.json.
+function lenientTag(argv: string[]): string | undefined {
+  const { values } = parseArgs({ args: argv, options: { tag: { type: "string" } }, strict: false });
+  return typeof values.tag === "string" ? values.tag : undefined;
+}
+
 export async function run(argv: string[], journeys: Journey[] = registry): Promise<number> {
   let dir: string;
   let selected: Journey[];
   let tag: string;
   let secrets: string[];
   try {
+    const earlier = lenientTag(argv);
+    // A rejected run must not leave an earlier run's result for check.ts to report as current.
+    if (earlier !== undefined) rmSync(join(stackDir(earlier), "run.json"), { force: true });
     const { values } = parseArgs({
       args: argv,
       options: { tag: { type: "string" }, chains: { type: "string" }, journeys: { type: "string" } },
@@ -49,8 +58,6 @@ export async function run(argv: string[], journeys: Journey[] = registry): Promi
     if (!values.tag) throw new Error("--tag is required");
     tag = values.tag;
     dir = stackDir(tag);
-    // A rejected run must not leave an earlier run's result for check.ts to report as current.
-    rmSync(join(dir, "run.json"), { force: true });
     const chains = list(values.chains, CHAINS, "chain");
     const names = list(values.journeys, [...new Set(journeys.map((j) => j.name))], "journey");
     const network = readJson<StackState>(join(dir, "state.json"))?.network ?? "local";

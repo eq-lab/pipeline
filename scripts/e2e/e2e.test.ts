@@ -210,6 +210,9 @@ describe("run.ts and check.ts on disk", { timeout: 30_000 }, () => {
     assert.equal(await run(["--tag", tag], [fakeJourney(100)]), 0);
     assert.equal(await run(["--tag", tag, "--chains", "evm"], [fakeJourney(100)]), 2);
     assert.equal(check(["--tag", tag], [fakeJourney(100)], checksPath), 2);
+    assert.equal(await run(["--tag", tag], [fakeJourney(100)]), 0);
+    assert.equal(await run(["--tag", tag, "--chain", "evm"], [fakeJourney(100)]), 2);
+    assert.equal(check(["--tag", tag], [fakeJourney(100)], checksPath), 2);
   });
 
   it("a failing check.ts replaces a stale result.json with ok:false", async () => {
