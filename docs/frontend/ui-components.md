@@ -927,7 +927,7 @@ No raw hex codes, sizes, or hard-coded font names are used outside of token refe
 ### Accessibility
 
 The heading is a semantic `<h2>` so it integrates correctly into the page heading hierarchy. The
-`title` prop is required (no default); the Stake page passes the live "Earn <APY> p.a." from `/v1/stats`.
+`title` prop is required (no default); the Stake page passes the live `Earn <APY> p.a.` from `/v1/stats`.
 
 ## Stat
 

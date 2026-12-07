@@ -9,7 +9,7 @@ Figma references: Stake hero — node 1497-95313.
 
 ---
 
-## Story 1: Stake page heading "Earn <APY> p.a." renders at regular weight
+## Story 1: Stake page heading `Earn <APY> p.a.` renders at regular weight
 
 **Persona:** Any user visiting `/stake`.
 
@@ -20,7 +20,7 @@ Figma references: Stake hero — node 1497-95313.
 **Steps:**
 
 1. Open `/stake` in a browser.
-2. Observe the heading text ("Earn <APY> p.a.", where <APY> is the live value from /v1/stats) rendered below the chart hero icon.
+2. Observe the heading text (`Earn <APY> p.a.`, where `<APY>` is the live value from `/v1/stats`; it reads `Earn — p.a.` when the stand's `/v1/stats` has no APY, which is not a defect) rendered below the chart hero icon.
 
 **Expected outcomes:**
 
