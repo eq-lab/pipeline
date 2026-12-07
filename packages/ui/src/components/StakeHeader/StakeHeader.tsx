@@ -7,11 +7,8 @@ import { HeroIcon } from "../HeroIcon/HeroIcon";
  */
 
 export interface StakeHeaderProps extends React.HTMLAttributes<HTMLDivElement> {
-  /**
-   * Heading text rendered below the HeroIcon.
-   * Defaults to `"Earn 8.42% p.a."`.
-   */
-  title?: string;
+  /** Heading text rendered below the HeroIcon (e.g. the live "Earn <APY> p.a."). */
+  title: string;
 }
 
 const rootClasses = ["flex flex-col items-center", "gap-3"].join(" ");
@@ -27,7 +24,7 @@ const headingClasses = [
 ].join(" ");
 
 export const StakeHeader = React.forwardRef<HTMLDivElement, StakeHeaderProps>(
-  function StakeHeader({ title = "Earn 8.42% p.a.", className, ...rest }, ref) {
+  function StakeHeader({ title, className, ...rest }, ref) {
     const composed = [rootClasses, className].filter(Boolean).join(" ");
 
     return (

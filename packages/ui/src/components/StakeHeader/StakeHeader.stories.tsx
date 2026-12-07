@@ -12,8 +12,7 @@ const meta = {
           "Centered header displayed above the stake card. " +
           'Renders a `HeroIcon` with `icon=\\"chart\\"` (72×72 px ' +
           "muted-fill circle) stacked above a display-serif heading " +
-          '(`"Earn 8.42% p.a."` by default). The `title` prop defaults to ' +
-          '`\\"Earn 8.42% p.a.\\"` so callers can override the copy. ' +
+          "(the live `Earn <APY> p.a.` copy). The `title` prop is required. " +
           "Matches Figma node 1497-95313.",
       },
     },
@@ -22,7 +21,7 @@ const meta = {
     title: { control: "text" },
   },
   args: {
-    title: "Earn 8.42% p.a.",
+    title: "Earn <APY> p.a.",
   },
   decorators: [
     (Story) => (
@@ -47,7 +46,7 @@ type Story = StoryObj<typeof meta>;
 /* -------------------------------------------------------------------------- */
 
 export const Default: Story = {
-  name: "Default (Earn 8.42% p.a.)",
+  name: "Default (Earn <APY> p.a.)",
 };
 
 /* -------------------------------------------------------------------------- */
@@ -97,7 +96,7 @@ export const AboveCard: Story = {
         width: 400,
       }}
     >
-      <StakeHeader />
+      <StakeHeader title="Earn <APY> p.a." />
       <div
         style={{
           width: "100%",

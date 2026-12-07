@@ -20,7 +20,7 @@ Figma references: Stake hero — node 1497-95313.
 **Steps:**
 
 1. Open `/stake` in a browser.
-2. Observe the vertical gap between the stake header (chart icon + "Earn 8.42% p.a." heading) and the conversion card below it.
+2. Observe the vertical gap between the stake header (chart icon + "Earn <APY> p.a." heading) and the conversion card below it.
 3. Open `/deposit` in the same browser.
 4. Observe the vertical gap between the deposit header (PLUSD icon + "1:1 Conversion" heading) and the conversion card below it.
 

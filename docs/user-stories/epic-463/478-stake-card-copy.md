@@ -21,7 +21,7 @@ Figma references:
 2. Locate the StakeCard (the white card advertising staking yield).
 3. Read the large display-font line showing the APY.
 
-**Expected outcomes:** The APY line reads "Earn X.XX% p.a." — the text ends with "% p.a." (e.g. "Earn 8.42% p.a.").
+**Expected outcomes:** The APY line reads "Earn X.XX% p.a." — the text ends with "% p.a." (live APY from /v1/stats).
 
 ---
 
