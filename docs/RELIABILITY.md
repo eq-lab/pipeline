@@ -89,7 +89,7 @@ New repo predicates that mirror a pure rule belong in this tier (one `*_pg.rs` f
 | `docs/**`, `*.md` only (outside `packages/mcp` and `specs/`) | doc lint |
 | `packages/api`, `worker`, `shared`, `Cargo.*`, Rust config | `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, `cargo nextest run --workspace` (falls back to `cargo test --all` with a warning), migration-version check for new migrations |
 | `packages/ui` | comment lint, plus everything for `wallet-connect`, `frontend`, `trustee` |
-| `packages/wallet-connect` | tests, plus everything for `frontend`, `trustee` |
+| `packages/wallet-connect` | typecheck (`tsc --noEmit -p .`), `prettier --check .`, tests, plus everything for `frontend`, `trustee` |
 | `packages/frontend` | comment lint, build (`tsc -b && vite build`), vitest |
 | `packages/trustee` | comment lint, build, vitest |
 | `packages/mcp`, `specs/` (Markdown included) | mcp typecheck, lint (ESLint and Prettier), 300-line check, hash guard of the spec tooling, spec run with the ratchet (`specs/README.md`) |
