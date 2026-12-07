@@ -146,6 +146,16 @@ call sites — see [`wallet-flows.md` → Error normalization](./wallet-flows.md
    wording on every surface (step row, toast title, dashboard panel) — there is no per-surface
    variant.
 
+### Claim: payout not funded
+
+The EVM withdrawal claim step (step 3 of `/deposit?direction=withdraw`) maps through
+`toClaimUserError`, not `toUserError`, on both surfaces: the step row (`useDepositFlow`) and the
+claim toast (`routes/deposit.tsx`). It checks `ERC20InsufficientAllowance` /
+`ERC20InsufficientBalance` (decoded via the WithdrawalQueue ABI; the custodian has not approved or
+funded the queue) after the wallet-rejection check and before every other rule → "Withdrawals are
+not funded yet. Please try again later." Deposit, approve and request-withdrawal keep
+`toUserError`, so the same error names there keep their current copy.
+
 ## Toast title rule
 
 Danger toasts (`routes/deposit.tsx`, `routes/stake.tsx`) use the mapped `message` as the toast

@@ -191,3 +191,23 @@ export function toUserError(err: unknown): UserFacingError {
 
   return { message: GENERIC_MESSAGE, details, isSpecific: false };
 }
+
+/**
+ * `toUserError` for the EVM withdrawal claim step: an ERC-20 allowance/balance
+ * revert there means the queue is not funded yet (#2541).
+ * spec: docs/frontend/error-handling.md#claim-payout-not-funded
+ */
+export function toClaimUserError(err: unknown): UserFacingError {
+  const mapped = toUserError(err);
+  if (
+    /ERC20Insufficient(Allowance|Balance)/.test(mapped.details) &&
+    !isWalletRejection(mapped.details)
+  ) {
+    return {
+      message: "Withdrawals are not funded yet. Please try again later.",
+      details: mapped.details,
+      isSpecific: true,
+    };
+  }
+  return mapped;
+}

@@ -62,6 +62,7 @@ import {
   parseSorobanContractErrorCode,
   SOROBAN_VOUCHER_EXPIRED_CODE,
   toUserError,
+  toClaimUserError,
   type UserFacingError,
 } from "@/utils/userError";
 
@@ -1151,7 +1152,7 @@ export function useDepositFlow(
       : undefined;
     const evmStep3Error = isDeposit ? evmClaim.error : evmClaimWithdrawal.error;
     const evmStep3UserError = evmStep3Error
-      ? toUserError(evmStep3Error)
+      ? (isDeposit ? toUserError : toClaimUserError)(evmStep3Error)
       : undefined;
 
     const evmMinChipLabel =

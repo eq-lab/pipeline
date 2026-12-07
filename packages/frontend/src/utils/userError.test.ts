@@ -8,6 +8,7 @@ import { describe, it, expect } from "vitest";
 import {
   toError,
   toUserError,
+  toClaimUserError,
   parseSorobanContractErrorCode,
 } from "./userError";
 
@@ -174,6 +175,25 @@ describe("toUserError — HTTP / API failure", () => {
       ),
     );
     expect(result.message).not.toMatch(/could not be found/);
+  });
+
+  it("claim step: decoded ERC20 allowance/balance revert → not-funded copy; other paths keep theirs (#2541)", () => {
+    const notFunded = "Withdrawals are not funded yet. Please try again later.";
+    for (const name of [
+      "ERC20InsufficientAllowance",
+      "ERC20InsufficientBalance",
+    ]) {
+      const err = new Error(
+        `The contract function "claimWithdrawal" reverted.\n\nError: ${name}(0xabc, 0, 400000000)\nexecution reverted`,
+      );
+      expect(toClaimUserError(err).message).toBe(notFunded);
+      expect(toUserError(err).message).toBe(
+        "The transaction was rejected by the contract.",
+      );
+    }
+    expect(
+      toClaimUserError(new Error("execution reverted")).message,
+    ).toBe("The transaction was rejected by the contract.");
   });
 
   it("Forbidden / Unauthorized → the not-authorized copy", () => {
