@@ -573,12 +573,14 @@ describe("CompanyDocsModal — production requests", () => {
     expect(box).toHaveValue("NL");
     await user.click(box);
     expect(
-      screen.getByRole("option", { name: "NL (as saved)" }),
+      await screen.findByRole("option", { name: "NL (as saved)" }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("option", { name: "France" }));
+    await user.click(await screen.findByRole("option", { name: "France" }));
     expect(box).toHaveValue("France");
     await user.click(box);
-    await user.click(screen.getByRole("option", { name: "NL (as saved)" }));
+    await user.click(
+      await screen.findByRole("option", { name: "NL (as saved)" }),
+    );
     expect(box).toHaveValue("NL");
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
       target: { value: "Renamed" },
