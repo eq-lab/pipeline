@@ -15,7 +15,9 @@ import { guard } from "./lib/guard";
 import { findPasscode } from "./passcode";
 import { stackDir } from "./lib/stack";
 import { stackKey, stackStellarEnv } from "./lib/stellar";
-import { acquireStackLock, deployEnv, down, EVM_ROLES, parseArgs, patchChainValues, startService, viteArgs } from "./stack";
+import { acquireStackLock, deployEnv, down, EVM_ROLES, parseArgs, patchChainValues, startService, up, viteArgs } from "./stack";
+import { createServer } from "node:net";
+import { once } from "node:events";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, "../..");
@@ -311,6 +313,17 @@ describe("stack lock", { timeout: TIMEOUT }, () => {
     await gone(svc.pid);
     assert.ok(!existsSync(stackDir("r1")));
     assert.equal(readFileSync(join(process.env.E2E_HOME!, "stack.lock"), "utf8"), "r2");
+  });
+
+  it("a taken port leaves no lock behind", async () => {
+    const busy = createServer().listen(PORTS.postgres);
+    await once(busy, "listening").catch(() => {});
+    try {
+      await assert.rejects(up("busy", true, []), /is taken/);
+      assert.ok(!existsSync(join(process.env.E2E_HOME!, "stack.lock")));
+    } finally {
+      busy.close();
+    }
   });
 });
 

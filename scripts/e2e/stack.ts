@@ -473,7 +473,12 @@ export async function up(tag: string, reclaim: boolean, chains: readonly Chain[]
   const stellar = chains.includes("stellar") && !mainnet;
   const evm = chains.includes("evm");
   acquireStackLock(tag, reclaim);
-  assertPortsFree();
+  try {
+    assertPortsFree();
+  } catch (e) {
+    fs.rmSync(lockPath(), { force: true });
+    throw e;
+  }
   const contracts = stellar ? await ensureContracts(STELLAR_CONTRACTS) : "";
   const evmContracts = evm ? await ensureContracts(EVM_CONTRACTS_SOURCE) : "";
   const mnemonic = evm ? generateMnemonic(english) : "";
