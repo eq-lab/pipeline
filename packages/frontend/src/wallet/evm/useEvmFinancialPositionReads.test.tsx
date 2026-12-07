@@ -83,12 +83,15 @@ describe("useEvmUsdcCustodyBalance", () => {
     expect(balanceCall.args).toEqual([CLEAN]);
   });
 
-  it("never falls back to the zero address for the wallet", () => {
+  it("never falls back to the zero address when the wallet is missing", () => {
+    env.EVM_CLEAN_WALLET_ADDRESS = "";
     renderHook(() => useEvmUsdcCustodyBalance());
     const balanceCall = readSpy.mock.calls.find(
       ([a]) => a.functionName === "balanceOf",
     )![0];
     expect(balanceCall.args).not.toEqual([ZERO]);
+    expect(balanceCall.args).toEqual([""]);
+    expect(balanceCall.query?.enabled).toBe(true);
   });
 
   it("returns no data on a failed read", () => {

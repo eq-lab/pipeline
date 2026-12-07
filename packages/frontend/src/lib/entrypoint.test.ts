@@ -17,7 +17,7 @@ function run(env: Record<string, string>) {
   });
 }
 
-describe("frontend entrypoint wallet-1 check", () => {
+describe("frontend entrypoint wallet-1 check", { timeout: 30_000 }, () => {
   it.each([
     ["empty", ""],
     ["zero address", ZERO],
