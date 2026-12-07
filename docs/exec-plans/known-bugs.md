@@ -78,7 +78,7 @@ Bugs discovered during development that are not yet fixed. Log here, don't fix i
 - **Symptom:** `claimWithdrawal` reverted with `ERC20InsufficientAllowance(queue, 0, 400e6)` (the custodian had not approved the queue for USDC); the toast says "That request could not be found. It may have already been processed."
 - **Root cause:** The custom error `0xfb8f41b2` is not in the app's ABI, so viem's message reads `Unable to decode signature … was not found on the provided ABI`, which the HTTP rule `/not found/i` matches.
 - **Workaround:** None needed for funds; the claim succeeds once the custodian approves the queue.
-- **Resolved:** #2016 — `matchHttp` skips text containing `not found on the provided ABI`, so the revert falls through to the EVM rules ("The transaction was rejected by the contract." when the text carries `execution reverted`, else the generic line). The ERC20 errors are still not in the app's ABI, so the copy is not specific to the missing allowance.
+- **Resolved:** #2016 — `matchHttp` skips text containing `not found on the provided ABI`, so the revert falls through to the EVM rules ("The transaction was rejected by the contract." when the text carries `execution reverted`, else the generic line). #2541 added the two ERC20 errors to the WithdrawalQueue ABI and `toClaimUserError`, so the claim step now shows "Withdrawals are not funded yet. Please try again later."
 
 ### BUG-22: `cargo clippy --all -- -D warnings` fails on `main` — unknown lint `clippy::duration_suboptimal_units` [RESOLVED 2026-12-04 / #2504, #2509]
 - **Date:** 2026-09-24

@@ -91,6 +91,24 @@ export const withdrawalQueueAbi = [
     inputs: [{ name: "implementation", type: "address" }],
   },
   { type: "error", name: "ERC1967NonPayable", inputs: [] },
+  {
+    type: "error",
+    name: "ERC20InsufficientAllowance",
+    inputs: [
+      { name: "spender", type: "address" },
+      { name: "allowance", type: "uint256" },
+      { name: "needed", type: "uint256" },
+    ],
+  },
+  {
+    type: "error",
+    name: "ERC20InsufficientBalance",
+    inputs: [
+      { name: "sender", type: "address" },
+      { name: "balance", type: "uint256" },
+      { name: "needed", type: "uint256" },
+    ],
+  },
   { type: "error", name: "FailedCall", inputs: [] },
   { type: "error", name: "InvalidInitialization", inputs: [] },
   { type: "error", name: "NotInitializing", inputs: [] },
