@@ -4,6 +4,7 @@ import { useRecordCoupon, type WaterfallRow } from "./-record-coupon";
 import { useRecordPayment } from "@/api/useRecordPayment";
 import { toUserError } from "@/utils/userError";
 import { InlineError } from "@pipeline/ui";
+import { lastLoanBookSearch } from "./-loanBookSearch";
 
 /**
  * Record Coupon full-page route — the destination opened by clicking the
@@ -214,7 +215,7 @@ function RecordCoupon() {
           className="font-[family-name:var(--font-body)] text-[16px] text-[rgba(56,55,53,0.6)]"
         >
           Loan not found.{" "}
-          <Link to="/loans" className="text-[#000080] underline">
+          <Link to="/loans" search={lastLoanBookSearch()} className="text-[#000080] underline">
             Back to Loans
           </Link>
         </p>
