@@ -27,7 +27,8 @@ export function stackSecrets(dir: string): string[] {
 
 export function redact(text: string, secrets: string[] = envSecrets()): string {
   let out = text.replace(STELLAR_SECRET, "***").replace(MNEMONIC, "$1***").replace(NAMED, "$1***");
-  for (const s of secrets) out = out.split(s).join("***");
+  // Longest first: a shorter secret that is a substring of a longer one would leave the longer one's tail.
+  for (const s of [...secrets].sort((a, b) => b.length - a.length)) out = out.split(s).join("***");
   return out;
 }
 

@@ -273,6 +273,12 @@ describe("run.ts and check.ts on disk", { timeout: 30_000 }, () => {
     assert.equal(redact("token abcdefgh in url", ["abcdefgh"]), "token *** in url");
   });
 
+  it("redacts a longer secret whole when a shorter secret is its substring, in either order", () => {
+    const text = "SPACES e2eminiosecret and e2eminio";
+    assert.equal(redact(text, ["e2eminio", "e2eminiosecret"]), "SPACES *** and ***");
+    assert.equal(redact(text, ["e2eminiosecret", "e2eminio"]), "SPACES *** and ***");
+  });
+
   it("redacts camelCase, prefixed and spaced key names", () => {
     for (const line of [
       `deployerPrivateKey=${EVM_KEY}`,
