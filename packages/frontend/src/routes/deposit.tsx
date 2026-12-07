@@ -25,7 +25,7 @@ import {
   formatUsdcWhole,
 } from "@/lib/usdc";
 import { useToast } from "@/lib/toast";
-import { toUserError } from "@/utils/userError";
+import { toClaimUserError, toUserError } from "@/utils/userError";
 import { useChainServed } from "@/api";
 import { ChainNotServedNotice } from "@/components/ChainNotServedNotice";
 
@@ -454,7 +454,12 @@ function Deposit() {
     }
     if (flow.step3Tx.error && flow.step3Tx.error !== prevStep3Error.current) {
       console.error("Claim failed:", flow.step3Tx.error);
-      const mapped = toUserError(flow.step3Tx.error);
+      // Same mapper as `useDepositFlow` uses for the step row: the EVM
+      // withdrawal claim maps ERC-20 allowance/balance reverts to the
+      // not-funded copy (#2541).
+      const mapped = (isDeposit || isStellar ? toUserError : toClaimUserError)(
+        flow.step3Tx.error,
+      );
       toast.update(toastId, {
         tone: "danger",
         title: mapped.isSpecific ? mapped.message : "Claim failed",
