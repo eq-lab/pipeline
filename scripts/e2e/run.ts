@@ -1,7 +1,7 @@
 // Runs the selected journeys and records what they saw in stacks/<tag>/run.json; see docs/e2e.md.
 
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -49,6 +49,8 @@ export async function run(argv: string[], journeys: Journey[] = registry): Promi
     if (!values.tag) throw new Error("--tag is required");
     tag = values.tag;
     dir = stackDir(tag);
+    // A rejected run must not leave an earlier run's result for check.ts to report as current.
+    rmSync(join(dir, "run.json"), { force: true });
     const chains = list(values.chains, CHAINS, "chain");
     const names = list(values.journeys, [...new Set(journeys.map((j) => j.name))], "journey");
     const network = readJson<StackState>(join(dir, "state.json"))?.network ?? "local";
