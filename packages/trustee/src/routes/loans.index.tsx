@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import {
   useLoansTable,
   LOAN_TABS,
@@ -452,16 +452,13 @@ function LtvFootnote() {
 
 function LoansIndex() {
   const search = Route.useSearch();
-  const [activeTab, setActiveTabState] = useState<LoanTab>(search.tab ?? "All");
-  const [chainFilter, setChainFilterState] = useState<number | null>(
-    search.chain ?? null,
-  );
+  const activeTab = search.tab ?? "All";
+  const chainFilter = search.chain ?? null;
   useEffect(() => {
     rememberLoanBookSearch({ tab: activeTab, chain: chainFilter ?? undefined });
   }, [activeTab, chainFilter]);
   const navigate = useNavigate();
   const setActiveTab = (tab: LoanTab) => {
-    setActiveTabState(tab);
     void navigate({
       to: "/loans",
       search: { tab, chain: chainFilter ?? undefined },
@@ -469,7 +466,6 @@ function LoansIndex() {
     });
   };
   const setChainFilter = (chain: number | null) => {
-    setChainFilterState(chain);
     void navigate({
       to: "/loans",
       search: { tab: activeTab, chain: chain ?? undefined },
