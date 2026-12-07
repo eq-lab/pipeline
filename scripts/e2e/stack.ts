@@ -12,7 +12,8 @@ import { EVM_CONTRACTS, generateEnv, PORTS, SPACES, type Accounts, type Addresse
 import { EVM_CHAIN_ID, guard, STANDALONE_PASSPHRASE, type GuardNetwork } from "./lib/guard";
 import { guardNetwork, loadMainnetConfig, mainnetSecrets, readiness, type MainnetConfig } from "./lib/mainnet";
 import { e2eHome, errorMessage, readJson, stackDir } from "./lib/stack";
-import { stackKey, stackStellarEnv } from "./lib/stellar";
+import { FORDEFI } from "./lib/fordefi";
+import { Asset, classic, friendbot, stackKey, stackStellarEnv, trust } from "./lib/stellar";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../..");
@@ -334,6 +335,8 @@ async function deployEvmContracts(tag: string, contracts: string, mnemonic: stri
   mapRole(addresses.PipelineLoanRegistry, ["setDefault(uint256)", "writeDown(uint256,uint256)", "closeDefaulted(uint256,uint8)"]);
   for (const c of ["PipelineDepositManager", "PipelineUSD", "StakedPipelineUSD", "PipelineWithdrawalQueue"] as const) mapRole(addresses[c], ["pause()", "unpause()"]);
   cast("grantRole(uint64,address,uint32)", roleId, riskCouncil, "0");
+  // Deposits land on the Fordefi stand-in's vault, which routes them to wallet 1 (the custodian) or wallet 2.
+  logged(log, "cast", ["send", "--unlocked", "--from", deployer, "--rpc-url", `http://localhost:${PORTS.evm}`, addresses.PipelineDepositManager, "setCustodian(address)", FORDEFI.evm.vault], { env });
   // The LP app's e2e test wallet starts with 100 ETH and 1000 USDC; the risk council needs gas.
   const browserLpKey = generatePrivateKey();
   const browserLp = privateKeyToAccount(browserLpKey).address;
@@ -343,7 +346,14 @@ async function deployEvmContracts(tag: string, contracts: string, mnemonic: stri
   const pricePollerStartBlock = Number(await jsonRpc<string>(`http://localhost:${PORTS.evm}`, "eth_blockNumber", []));
   return {
     addresses,
-    accounts: { relayerKey: at("WhitelistManager").key, verifierKey: at("DepositManager__Verifier").key, capitalWallet: at("LoanRegistry__CapitalWallet").address, browserLpKey, riskCouncilKey },
+    accounts: {
+      relayerKey: at("WhitelistManager").key,
+      verifierKey: at("DepositManager__Verifier").key,
+      capitalWallet: at("LoanRegistry__CapitalWallet").address,
+      custodian: at("Custodian").address,
+      browserLpKey,
+      riskCouncilKey,
+    },
     pricePollerStartBlock,
   };
 }
@@ -370,6 +380,12 @@ async function deployContracts(tag: string, contracts: string, startLedger: numb
   // The Minter refuses a custodian without USDC and PLUSD trustlines; one opened before deploy-all's init-asset (AUTH_REQUIRED) is authorized from the start.
   for (const line of [`USDC:${addr["usdc-issuer"]}`, `PLUSD:${addr.deployer}`])
     logged(log, "stellar", ["tx", "new", "change-trust", "--source-account", "capital", "--line", line, "--network", "e2e"], { env });
+  // Deposit routing: deposits land on the Fordefi stand-in's vault, which pays wallet 1 (the deployer, the withdrawal custodian) or wallet 2.
+  logged(log, "stellar", ["tx", "new", "change-trust", "--source-account", "deployer", "--line", `USDC:${addr["usdc-issuer"]}`, "--network", "e2e"], { env });
+  for (const kp of [FORDEFI.stellar.vault, FORDEFI.stellarFlaggedWallet]) {
+    await friendbot(kp.publicKey());
+    await classic(kp, [trust(new Asset("USDC", addr["usdc-issuer"]))]);
+  }
   const work = join(dir, "contracts");
   fs.mkdirSync(work, { recursive: true });
   fs.cpSync(join(contracts, "deployments"), join(work, "deployments"), { recursive: true });
@@ -385,7 +401,7 @@ async function deployContracts(tag: string, contracts: string, startLedger: numb
     rpc_url: `http://localhost:${PORTS.stellar}/rpc`,
     allowance_ttl: "518400",
     access_manager: { admin: addr.deployer },
-    deposit_manager: { custodian: addr.deployer, verifier: addr.verifier, min_deposit: "10000000", tx_limit: "50000000000000", window_limit: "100000000000000", window: "86400", shift: "0" },
+    deposit_manager: { custodian: FORDEFI.stellar.vault.publicKey(), verifier: addr.verifier, min_deposit: "10000000", tx_limit: "50000000000000", window_limit: "100000000000000", window: "86400", shift: "0" },
     // No approve_amount: deploy-all's approve-usdc passes --expiration_ledger, but the USDC SAC's approve takes live_until_ledger; the approval follows deploy-all.
     withdrawal_queue: { custodian: addr.deployer, verifier: addr.verifier },
     staked_pl_usd: { name: "Staked Pipeline USD", symbol: "sPLUSD", decimals_offset: "0" },
@@ -418,10 +434,11 @@ async function deployContracts(tag: string, contracts: string, startLedger: numb
     issuer: addr.deployer,
     verifierSecret: secret("verifier"),
     relayerSecret: secret("relayer"),
-    depositCustodian: addr.deployer,
+    depositCustodian: FORDEFI.stellar.vault.publicKey(),
     withdrawalCustodian: addr.deployer,
     capitalWallet: addr.capital,
     browserLpSecret: secret("lp-browser"),
+    usdcIssuer: addr["usdc-issuer"],
   };
   return { addresses, accounts };
 }

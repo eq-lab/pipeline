@@ -7,8 +7,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, describe, it } from "node:test";
-import { INTERCEPTA, intercepta, interceptaKyt, route, STELLAR_INTERCEPTA, stellarSubject } from "./fakes";
+import { generateKeyPairSync, randomUUID, sign, type KeyObject } from "node:crypto";
+import { fordefi, INTERCEPTA, intercepta, interceptaKyt, route, STELLAR_INTERCEPTA, stellarSubject, type FordefiSend } from "./fakes";
 import { EVM_CONTRACTS, generateEnv, PORTS, type Addresses, type EvmAddresses } from "./lib/env";
+import { FORDEFI } from "./lib/fordefi";
 import { guard } from "./lib/guard";
 import { findPasscode } from "./passcode";
 import { stackDir } from "./lib/stack";
@@ -41,13 +43,13 @@ const addresses = Object.fromEntries(
 const G = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const stellar = {
   addresses,
-  accounts: { issuer: G, verifierSecret: "SV", relayerSecret: "SR", depositCustodian: G, withdrawalCustodian: G, capitalWallet: G, browserLpSecret: "SB" },
+  accounts: { issuer: G, verifierSecret: "SV", relayerSecret: "SR", depositCustodian: G, withdrawalCustodian: G, capitalWallet: G, browserLpSecret: "SB", usdcIssuer: G },
   startLedger: 1234,
 };
 const E = "0x00000000000000000000000000000000000000E2";
 const evm = {
   addresses: Object.fromEntries([...EVM_CONTRACTS, "USDC"].map((k) => [k, E])) as EvmAddresses,
-  accounts: { relayerKey: `0x${"11".repeat(32)}`, verifierKey: `0x${"22".repeat(32)}`, capitalWallet: E, browserLpKey: `0x${"33".repeat(32)}`, riskCouncilKey: `0x${"44".repeat(32)}` },
+  accounts: { relayerKey: `0x${"11".repeat(32)}`, verifierKey: `0x${"22".repeat(32)}`, capitalWallet: E, custodian: E, browserLpKey: `0x${"33".repeat(32)}`, riskCouncilKey: `0x${"44".repeat(32)}` },
   pricePollerStartBlock: 60,
 };
 const envInput = {
@@ -128,6 +130,32 @@ describe("generated env", () => {
     assert.equal(generated.CHAIN_31337_KYT_PROVIDER, "intercepta");
     assert.equal(generated.CHAIN_99000001_AML_PROVIDER, "intercepta");
     assert.equal(generated.CHAIN_99000001_KYT_PROVIDER, "intercepta");
+  });
+
+  it("switches deposit routing on for both local chains, with Fordefi on the stand-in and wallet 1 as the only custody address", () => {
+    assert.match(generated.FORDEFI_BASE_URL ?? "", /^http:\/\/localhost:\d+\/fordefi$/);
+    assert.equal(generated.FORDEFI_API_USER_TOKEN, FORDEFI.token);
+    assert.match(generated.FORDEFI_API_SIGNING_KEY ?? "", /^-----BEGIN PRIVATE KEY-----/);
+    const chains = { "31337": [FORDEFI.evm, E, FORDEFI.evmFlaggedWallet, "CHAIN_31337_EVM_API_CUSTODY_ADDRESSES"], "99000001": [FORDEFI.stellar, G, FORDEFI.stellarFlaggedWallet.publicKey(), "CHAIN_99000001_API_STELLAR_CUSTODY_ADDRESSES"] } as const;
+    for (const [id, [f, clean, flagged, custody]] of Object.entries(chains)) {
+      assert.equal(generated[`CHAIN_${id}_FORDEFI_VAULT_ID`], f.vaultId);
+      assert.equal(generated[`CHAIN_${id}_FORDEFI_VAULT_ADDRESS`], typeof f.vault === "string" ? f.vault : f.vault.publicKey());
+      assert.match(generated[`CHAIN_${id}_FORDEFI_CHAIN`] ?? "", id === "31337" ? /^evm_/ : /^stellar_/);
+      assert.equal(generated[`CHAIN_${id}_DEPOSIT_ROUTING_ENABLED`], "true");
+      assert.equal(generated[`CHAIN_${id}_DEPOSIT_ROUTING_CLEAN_WALLET`], clean);
+      assert.equal(generated[`CHAIN_${id}_DEPOSIT_ROUTING_FLAGGED_WALLET`], flagged);
+      assert.equal(generated[custody], clean);
+    }
+    assert.equal(generated.CHAIN_31337_DEPOSIT_ROUTING_ASSET, E);
+    assert.equal(generated.CHAIN_99000001_DEPOSIT_ROUTING_ASSET, `USDC:${G}`);
+    assert.deepEqual([generated.VITE_EVM_CLEAN_WALLET_ADDRESS, generated.VITE_STELLAR_CLEAN_WALLET_ID], [E, G]);
+  });
+
+  // A partly configured Fordefi stops the relayer, so a Stellar stack without the local USDC issuer (stellar-mainnet) gets none of it.
+  it("leaves Fordefi and routing off without the local USDC issuer", () => {
+    const { usdcIssuer: _, ...accounts } = stellar.accounts;
+    const env = generateEnv({ ...envInput, evm: undefined, stellar: { ...stellar, accounts } });
+    assert.deepEqual(Object.keys(env).filter((k) => /FORDEFI|DEPOSIT_ROUTING|CUSTODY_ADDRESSES|CLEAN_WALLET/.test(k)), []);
   });
 });
 
@@ -498,6 +526,67 @@ describe("fakes", () => {
     assert.equal((await kyt(undefined))?.status, 404);
     assert.equal((await kyt(STELLAR_INTERCEPTA.clear, new URLSearchParams({ chainId: "31337" })))?.status, 400);
     assert.equal((await kyt(STELLAR_INTERCEPTA.clear, undefined, "not json"))?.status, 400);
+  });
+
+  describe("Fordefi", () => {
+    const evmBody = (value: bigint, vault: string = FORDEFI.evm.vaultId) =>
+      JSON.stringify({
+        vault_id: vault,
+        signer_type: "api_signer",
+        type: "evm_transaction",
+        details: { type: "evm_transfer", to: E, asset_identifier: { type: "evm", details: { type: "erc20", token: { chain: FORDEFI.evm.chain, hex_repr: E } } }, value: { type: "value", value: String(value) } },
+        note: "deposit:31337:1:1",
+      });
+    const headers = (body: string, o: { token?: string; key?: KeyObject; idempotence?: string } = {}) => {
+      const ts = String(Math.floor(Date.now() / 1000));
+      const sig = sign("sha256", Buffer.from(`/api/v1/transactions|${ts}|${body}`), o.key ?? FORDEFI.signingKey).toString("base64");
+      return { authorization: `Bearer ${o.token ?? FORDEFI.token}`, "x-signature": sig, "x-timestamp": ts, "x-idempotence-id": o.idempotence ?? randomUUID() };
+    };
+    const moves: FordefiSend[] = [];
+    const move = async (s: FordefiSend) => (moves.push(s), `0x${"cd".repeat(32)}`);
+    const post = (body: string, h = headers(body)) => fordefi("POST", "/fordefi/api/v1/transactions", h, body, move);
+    const poll = (id: string, token: string = FORDEFI.token) => fordefi("GET", `/fordefi/api/v1/transactions/${id}`, { authorization: `Bearer ${token}` }, "", move);
+    const parsed = async (r: Promise<{ status: number; body: string | Buffer } | undefined>) => {
+      const x = (await r)!;
+      return { status: x.status, ...JSON.parse(String(x.body)) };
+    };
+
+    it("refuses a wrong token or a wrong signature with 401 and moves nothing", async () => {
+      const body = evmBody(1_000_000_000n);
+      assert.equal((await post(body, headers(body, { token: "wrong" })))?.status, 401);
+      assert.equal((await post(body, headers(body, { key: generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey })))?.status, 401);
+      assert.equal((await post(body, { ...headers(body), "x-signature": headers(evmBody(5n))["x-signature"] }))?.status, 401);
+      assert.equal((await post(body, { ...headers(body), "x-signature": undefined } as never))?.status, 401);
+      assert.equal((await poll(randomUUID(), "wrong"))?.status, 401);
+      assert.deepEqual(moves, []);
+    });
+
+    it("rejects an unknown vault with 400", async () => {
+      assert.equal((await post(evmBody(1_000_000_000n, randomUUID())))?.status, 400);
+    });
+
+    it("moves the funds once per idempotence id, then answers pending and completed", async () => {
+      const body = evmBody(1_000_000_000n);
+      const h = headers(body);
+      const created = await parsed(post(body, h));
+      assert.equal(created.status, 200);
+      assert.equal((await parsed(post(body, h))).id, created.id);
+      assert.equal(moves.length, 1);
+      assert.deepEqual(moves[0], { chain: "evm", token: E, to: E, amount: 1_000_000_000n });
+      assert.equal((await parsed(poll(created.id))).state, "pushed_to_blockchain");
+      const done = await parsed(poll(created.id));
+      assert.deepEqual([done.state, done.hash], ["completed", `0x${"cd".repeat(32)}`]);
+    });
+
+    it("scripts a policy refusal (400), a 5xx on create and a transfer aborted after pending, by amount", async () => {
+      const n = moves.length;
+      assert.equal((await post(evmBody(FORDEFI.failures.policyBlocked)))?.status, 400);
+      assert.equal((await post(evmBody(FORDEFI.failures.serverError)))?.status, 500);
+      const aborted = await parsed(post(evmBody(FORDEFI.failures.aborted)));
+      assert.equal((await parsed(poll(aborted.id))).state, "pushed_to_blockchain");
+      assert.equal((await parsed(poll(aborted.id))).state, "aborted");
+      assert.equal(moves.length, n);
+    });
   });
 });
 
