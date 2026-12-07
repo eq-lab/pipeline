@@ -95,7 +95,7 @@ async function pickCountry(
   const box = await countryBox();
   await user.clear(box);
   await user.type(box, query);
-  await user.click(screen.getByRole("option", { name: option }));
+  await user.click(await screen.findByRole("option", { name: option }));
 }
 
 function makeFile(name: string, type: string, sizeBytes = 1024): File {

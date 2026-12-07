@@ -65,6 +65,16 @@ Bugs discovered during development that are not yet fixed. Log here, don't fix i
 
 ## Resolved
 
+### BUG-43: `CompanyDocsModal.test.tsx` — "saves changed profile fields and submits existing documents without uploading files" is timing-flaky [FIXED 2026-12-07 / #2547]
+- **Tracked:** #2547, seen in the full gate for #1990 (gate log 2026-12-07T19-03-22-93495).
+- **Date:** 2026-12-07
+- **Location:** `packages/frontend/src/components/CompanyDocsModal.test.tsx`, helper `pickCountry`.
+- **Symptom:** `Unable to find an accessible element with the role "option" and name "United States"`. Passes alone and in a sequential full run (3019/3019).
+- **Root cause:** `pickCountry` typed into the Country combobox and then read the option list with the synchronous `getByRole("option", …)`. Under the parallel gate the list had not rendered yet when the lookup ran.
+- **Impact:** Spurious red gate.
+- **Workaround:** Re-run the gate.
+- **Resolved:** 2026-12-07 by #2547 — the lookup is now `await screen.findByRole("option", …)`. `CountryField` cannot swap the combobox between `countryBox()` and the click: loading and ready render the same `Combobox` element at the same position (no remount), and `countryBox()` waits for it to be enabled, which only happens once `useCountries` is ready. Component unchanged.
+
 ### BUG-37: `GET /v1/lps` OpenAPI documents `payment_details` as a required path parameter [FIXED 2026-12-07 / #1990]
 - **Date:** 2026-11-13
 - **Location:** `packages/api/src/routes/lps.rs` (`LpsQuery`). Found while planning #1887.
