@@ -367,7 +367,7 @@ Unit tests (`yarn test:e2e-scripts`, `scripts/e2e/mainnet.test.ts`) cover the pr
 - When `check.ts` itself fails (a bad argument, an unknown check id, a malformed `checks.json`) it exits `2` and replaces `result.json` with only `schemaVersion`, `tag`, `ok: false` and `error`, printed with `--json`. Without a valid `--tag` or an existing stack directory it writes nothing.
 - `canBeRequired` lists the optional checks that passed.
 - `artifacts` are paths relative to the stack directory.
-- No private key, seed or email passcode appears in any field. Log artifacts are redacted in place: Stellar secret seeds, values of `private_key`, `secret`, `seed`, `mnemonic`, `password`, `passcode`, `otp`, `token` and `verification code is …`, and values of secret-named environment variables become `***`.
+- No private key, seed or email passcode appears in any field. Log artifacts are redacted in place: Stellar secret seeds, values of `seed`, `mnemonic`, `password`, `passcode`, `otp` and `verification code is …`, values of any name ending in private key, secret key, secret or token (`deployerPrivateKey=`, `"adminSecretKey":`, `private key:`, `accessToken=`, `JWT_SECRET =`), and values of secret-named variables of `check.ts`'s environment and of the stack's `env.json` become `***`.
 
 ## `checks.json`
 

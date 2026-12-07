@@ -246,6 +246,19 @@ describe("run.ts and check.ts on disk", { timeout: 30_000 }, () => {
     assert.deepEqual(JSON.parse(result).artifacts, ["logs/api.log"]);
   });
 
+  it("redacts the stack's env.json secrets, which check.ts does not have in its own env", async () => {
+    const signer = "e2e-env-json-signer-value";
+    const api = "http://localhost:58080";
+    writeFileSync(join(dir(), "env.json"), JSON.stringify({ CHAIN_31337_SIGNER_KEY: signer, VITE_API_BASE_URL: api }));
+    writeFileSync(join(dir(), "logs", "worker.log"), `DEBUG signing with ${signer} against ${api}\n`);
+    const leaky = fakeJourney(99, ` signed with ${signer}`);
+    assert.equal(await run(["--tag", tag], [leaky]), 0);
+    assert.equal(check(["--tag", tag, "--json"], [leaky], checksPath), 1);
+    const log = readFileSync(join(dir(), "logs", "worker.log"), "utf8");
+    for (const text of [readResult(), log]) assert.ok(!text.includes(signer), `${signer} leaked`);
+    assert.ok(log.includes(api), "a non-secret value was redacted");
+  });
+
   it("redacts secret values from the environment", () => {
     assert.equal(redact("token abcdefgh in url", ["abcdefgh"]), "token *** in url");
   });
