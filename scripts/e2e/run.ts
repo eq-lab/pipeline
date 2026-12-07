@@ -1,7 +1,7 @@
 // Runs the selected journeys and records what they saw in stacks/<tag>/run.json; see docs/e2e.md.
 
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -36,12 +36,21 @@ function list(value: string | undefined, all: readonly string[], what: string): 
   return items;
 }
 
+// --tag reads leniently, so an argument the strict parse rejects (an unknown flag) still clears an earlier run.json.
+function lenientTag(argv: string[]): string | undefined {
+  const { values } = parseArgs({ args: argv, options: { tag: { type: "string" } }, strict: false });
+  return typeof values.tag === "string" ? values.tag : undefined;
+}
+
 export async function run(argv: string[], journeys: Journey[] = registry): Promise<number> {
   let dir: string;
   let selected: Journey[];
   let tag: string;
   let secrets: string[];
   try {
+    const earlier = lenientTag(argv);
+    // A rejected run must not leave an earlier run's result for check.ts to report as current.
+    if (earlier !== undefined) rmSync(join(stackDir(earlier), "run.json"), { force: true });
     const { values } = parseArgs({
       args: argv,
       options: { tag: { type: "string" }, chains: { type: "string" }, journeys: { type: "string" } },
