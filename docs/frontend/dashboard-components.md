@@ -1918,6 +1918,12 @@ renders right-aligned directly under the `ConversionCard`, and every step CTA st
 fills the exact balance (`formatUsdcInput`); percentages floor in base units — see
 [`wallet-flows.md` § Business rules](./wallet-flows.md#business-rules).
 
+**Below-minimum line:** on the deposit tab only, while `0 < amount < flow.minDeposit` (the live
+contract minimum, once loaded) an `InlineError` "Minimum deposit is $X" (X is the Min chip label
+without its "(Min)" suffix) renders in the same slot. It is suppressed while `flow.exceedsBalance`
+is true, so at most one of the two lines shows ("Insufficient balance" wins). The line only explains
+the existing `meetsMin` gate, which already keeps Confirm disabled below the minimum.
+
 **Toast ids** are scoped per chain+direction so a stale toast from one direction/chain does not collide with a new one:
 
 - EVM deposit: `approve-tx` / `deposit-tx` / `claim-tx`
