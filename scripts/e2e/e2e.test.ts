@@ -259,6 +259,16 @@ describe("run.ts and check.ts on disk", { timeout: 30_000 }, () => {
     assert.ok(log.includes(api), "a non-secret value was redacted");
   });
 
+  it("redacts the stack's env.json secrets from a journey's error in run.json", async () => {
+    const signer = "e2e-env-json-signer-value";
+    writeFileSync(join(dir(), "env.json"), JSON.stringify({ CHAIN_31337_SIGNER_KEY: signer }));
+    const broken: Journey = { ...fakeJourney(100), steps: [{ name: "sign", run: () => { throw new Error(`cannot sign with ${signer}`); } }] };
+    assert.equal(await run(["--tag", tag], [broken]), 2);
+    const record = readFileSync(join(dir(), "run.json"), "utf8");
+    assert.ok(!record.includes(signer), `${signer} leaked into run.json`);
+    assert.match(JSON.parse(record).error, /cannot sign with \*\*\*/);
+  });
+
   it("redacts secret values from the environment", () => {
     assert.equal(redact("token abcdefgh in url", ["abcdefgh"]), "token *** in url");
   });
