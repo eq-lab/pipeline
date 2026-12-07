@@ -36,4 +36,25 @@ describe("frontend entrypoint wallet-1 check", { timeout: 30_000 }, () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("VITE_STELLAR_CLEAN_WALLET_ID");
   });
+
+  // Past the wallet-1 check the script writes into the nginx html root, which
+  // does not exist here; only the absence of the wallet-1 error is asserted.
+  it.each<[string, Record<string, string>]>([
+    ["no chain served", {}],
+    ["EVM DepositManager at the zero address", { VITE_DEPOSIT_MANAGER_ADDRESS: ZERO }],
+    [
+      "both chains served with wallet 1 set",
+      {
+        VITE_DEPOSIT_MANAGER_ADDRESS:
+          "0x00000000000000000000000000000000000000d1",
+        VITE_EVM_CLEAN_WALLET_ADDRESS:
+          "0x00000000000000000000000000000000000000c1",
+        VITE_STELLAR_DEPOSIT_MANAGER_ID: "CDEPOSIT",
+        VITE_STELLAR_CLEAN_WALLET_ID: "GCLEAN",
+      },
+    ],
+  ])("passes the wallet-1 check with %s", (_n, env) => {
+    const r = run(env);
+    expect(r.stderr).not.toContain("is required");
+  });
 });

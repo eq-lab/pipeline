@@ -17,7 +17,7 @@
  *
  *   useStellarUsdcCustodyBalance:
  *     5. Returns `undefined` immediately when `usdcId` is empty — no RPC call.
- *     6. Returns `undefined` immediately when `usdcCustodyId` is empty — no RPC call.
+ *     6. Surfaces a read failure (no silent short-circuit) when `usdcCustodyId` is empty.
  *     7. Calls `createTokenClient(usdcId).balance(usdcCustodyId)` and returns the raw bigint.
  *     8. Returns `undefined` (sentinel guard) when balance equals i64 max.
  *     9. Surfaces error when the Soroban call throws.
