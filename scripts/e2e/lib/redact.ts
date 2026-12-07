@@ -2,6 +2,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseEnv } from "node:util";
 import { readJson } from "./stack";
 
 const STELLAR_SECRET = /\bS[A-Z2-7]{55}\b/g;
@@ -19,10 +20,12 @@ export function envSecrets(env: NodeJS.ProcessEnv = process.env): string[] {
     .map(([, value]) => value!);
 }
 
-/** Secret-named values of this process's env and of the stack's generated env (stacks/<tag>/env.json), which check.ts never has in its own env. */
+/** Secret-named values of this process's env, of the stack's generated env (stacks/<tag>/env.json), which check.ts never has in its own env, and of E2E_MAINNET_ENV_FILE (the mainnet vendor key and seeds that env.json leaves out). */
 export function stackSecrets(dir: string): string[] {
   const generated = readJson<Record<string, string>>(join(dir, "env.json")) ?? {};
-  return [...new Set([...envSecrets(), ...envSecrets(generated)])];
+  const file = process.env.E2E_MAINNET_ENV_FILE;
+  const mainnet = file ? parseEnv(readFileSync(file, "utf8")) : {};
+  return [...new Set([...envSecrets(), ...envSecrets(generated), ...envSecrets(mainnet)])];
 }
 
 export function redact(text: string, secrets: string[] = envSecrets()): string {

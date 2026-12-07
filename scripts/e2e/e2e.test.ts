@@ -8,7 +8,7 @@ import { after, beforeEach, describe, it } from "node:test";
 import { buildResult, check, exitCode, parseChecksFile, type BuildInput } from "./check";
 import { riskChecks } from "./journeys/risk-checks";
 import type { Journey } from "./lib/journey";
-import { redact } from "./lib/redact";
+import { redact, stackSecrets } from "./lib/redact";
 import { stackDir } from "./lib/stack";
 import { run, type RunRecord } from "./run";
 
@@ -267,6 +267,20 @@ describe("run.ts and check.ts on disk", { timeout: 30_000 }, () => {
     const record = readFileSync(join(dir(), "run.json"), "utf8");
     assert.ok(!record.includes(signer), `${signer} leaked into run.json`);
     assert.match(JSON.parse(record).error, /cannot sign with \*\*\*/);
+  });
+
+  it("redacts the secrets of E2E_MAINNET_ENV_FILE, which are in neither the process env nor env.json", () => {
+    const key = "e2e-vendor-key-only-in-file";
+    const file = join(dir(), "mainnet.env");
+    writeFileSync(file, `INTERCEPTA_API_KEY=${key}\nINTERCEPTA_BASE_URL=https://example.test\n`);
+    process.env.E2E_MAINNET_ENV_FILE = file;
+    try {
+      const secrets = stackSecrets(dir());
+      assert.ok(secrets.includes(key));
+      assert.ok(!secrets.includes("https://example.test"));
+    } finally {
+      delete process.env.E2E_MAINNET_ENV_FILE;
+    }
   });
 
   it("redacts secret values from the environment", () => {
