@@ -158,11 +158,10 @@ export function useStellarPlusdTotalSupply(): UseStellarTokenReadResult {
  * (~9223372036854775807), the hook returns `undefined` — an issuer account
  * returns that sentinel and would render as a garbage ~$922B figure.
  *
- * Returns `undefined` when `VITE_STELLAR_USDC_ID` or `VITE_STELLAR_CLEAN_WALLET_ID`
- * is not configured.
+ * Returns `undefined` when `VITE_STELLAR_USDC_ID` is not configured.
  */
 export function useStellarUsdcCustodyBalance(): UseStellarUsdcCustodyBalanceResult {
-  const isConfigured = !!usdcId && !!usdcCustodyId;
+  const isConfigured = !!usdcId;
 
   const query = useQuery<bigint, Error>({
     queryKey: ["stellarUsdcCustodyBalance", usdcId, usdcCustodyId],

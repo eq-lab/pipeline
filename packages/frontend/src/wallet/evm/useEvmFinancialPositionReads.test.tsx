@@ -83,12 +83,17 @@ describe("useEvmUsdcCustodyBalance", () => {
     expect(balanceCall.args).toEqual([CLEAN]);
   });
 
-  it("makes no read when the clean wallet is unconfigured", () => {
-    env.EVM_CLEAN_WALLET_ADDRESS = ZERO;
+  it("never falls back to the zero address for the wallet", () => {
+    renderHook(() => useEvmUsdcCustodyBalance());
+    const balanceCall = readSpy.mock.calls.find(
+      ([a]) => a.functionName === "balanceOf",
+    )![0];
+    expect(balanceCall.args).not.toEqual([ZERO]);
+  });
+
+  it("returns no data on a failed read", () => {
+    readState.balanceOf = undefined;
     const { result } = renderHook(() => useEvmUsdcCustodyBalance());
     expect(result.current.data).toBeUndefined();
-    expect(readSpy.mock.calls.every(([a]) => a.query?.enabled === false)).toBe(
-      true,
-    );
   });
 });

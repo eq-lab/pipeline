@@ -238,8 +238,10 @@ const { data, isLoading, error } = useEvmUsdcCustodyBalance({ enabled });
 Protocol reads for the EVM balance sheet (not wallet-gated, polled every 30 s). `data` is a
 human-decimal string via `formatUnits(raw, decimals())` with the token's live `decimals()`:
 `PLUSD.totalSupply()` and `USDC.balanceOf(VITE_EVM_CLEAN_WALLET_ADDRESS)` (wallet 1, the only
-backing; token addresses from `useDepositManagerAddresses()`). `data` is `undefined` — never a
-throw — for an unconfigured (zero) clean wallet, a missing address or any read error. `enabled: false`
+backing; token addresses from `useDepositManagerAddresses()`). `VITE_EVM_CLEAN_WALLET_ADDRESS` is
+required and must equal the chain's `CHAIN_<id>_DEPOSIT_ROUTING_CLEAN_WALLET`; a missing value is a
+container startup error (dev server: console error), not a `—` row. `data` is `undefined` — never a
+throw — for a missing token address or any read error. `enabled: false`
 (default `true`) skips every RPC call.
 
 ### `useDepositManagerAddresses()`
@@ -1098,8 +1100,10 @@ Sentinel guard: if the returned bigint equals i64 max (~9223372036854775807),
 the hook throws an error so the panel renders `—` instead of a ~$922B figure
 (an issuer account returns that sentinel).
 
-Short-circuits to `undefined` when `VITE_STELLAR_USDC_ID` or
-`VITE_STELLAR_CLEAN_WALLET_ID` is not configured. Polls every 30 s.
+Short-circuits to `undefined` when `VITE_STELLAR_USDC_ID` is not configured.
+`VITE_STELLAR_CLEAN_WALLET_ID` is required and must equal the chain's
+`CHAIN_<id>_DEPOSIT_ROUTING_CLEAN_WALLET`; a missing value is a container startup error (dev
+server: console error), not a `—` row. Polls every 30 s.
 
 ### Stellar mock keys
 

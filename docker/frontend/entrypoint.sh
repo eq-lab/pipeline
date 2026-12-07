@@ -1,6 +1,20 @@
 #!/bin/sh
 set -eu
 
+zero_address="0x0000000000000000000000000000000000000000"
+
+if [ -n "${VITE_DEPOSIT_MANAGER_ADDRESS:-}" ] && [ "${VITE_DEPOSIT_MANAGER_ADDRESS}" != "$zero_address" ]; then
+  if [ -z "${VITE_EVM_CLEAN_WALLET_ADDRESS:-}" ] || [ "${VITE_EVM_CLEAN_WALLET_ADDRESS}" = "$zero_address" ]; then
+    echo "VITE_EVM_CLEAN_WALLET_ADDRESS is required when VITE_DEPOSIT_MANAGER_ADDRESS is set (wallet 1 = CHAIN_<id>_DEPOSIT_ROUTING_CLEAN_WALLET)" >&2
+    exit 1
+  fi
+fi
+
+if [ -n "${VITE_STELLAR_DEPOSIT_MANAGER_ID:-}" ] && [ -z "${VITE_STELLAR_CLEAN_WALLET_ID:-}" ]; then
+  echo "VITE_STELLAR_CLEAN_WALLET_ID is required when VITE_STELLAR_DEPOSIT_MANAGER_ID is set (wallet 1 = CHAIN_<id>_DEPOSIT_ROUTING_CLEAN_WALLET)" >&2
+  exit 1
+fi
+
 env_file="/usr/share/nginx/html/__env.js"
 tmp_file="${env_file}.tmp"
 

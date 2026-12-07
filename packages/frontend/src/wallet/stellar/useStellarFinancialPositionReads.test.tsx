@@ -209,17 +209,19 @@ describe("useStellarUsdcCustodyBalance", () => {
     expect(mockBalance).not.toHaveBeenCalled();
   });
 
-  it("returns undefined immediately when usdcCustodyId is empty (no RPC call)", () => {
+  it("surfaces a read failure (not a silent short-circuit) when usdcCustodyId is empty", async () => {
     mockUsdcCustodyId = "";
+    mockBalance.mockRejectedValueOnce(new Error("invalid address"));
 
     const { result } = renderHook(() => useStellarUsdcCustodyBalance(), {
       wrapper: makeWrapper(),
     });
 
+    await waitFor(() => {
+      expect(result.current.error).not.toBeNull();
+    });
     expect(result.current.data).toBeUndefined();
-    expect(result.current.isLoading).toBe(false);
-    expect(result.current.error).toBeNull();
-    expect(mockBalance).not.toHaveBeenCalled();
+    expect(mockBalance).toHaveBeenCalledWith("");
   });
 
   it("calls createTokenClient(usdcId).balance(usdcCustodyId) and returns raw bigint", async () => {

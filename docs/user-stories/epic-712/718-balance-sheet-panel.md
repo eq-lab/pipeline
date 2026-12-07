@@ -77,20 +77,20 @@ Figma mobile: [node 3283:72288](https://www.figma.com/design/A43rjYYjSwdTmiwwf5c
 
 ---
 
-## Story 4: Unconfigured Soroban — rows render `—` gracefully
+## Story 4: Missing wallet 1 — startup error, not a `—` row
 
-**Persona:** Any user; Stellar env vars not set.
+**Persona:** Operator deploying the frontend with the Stellar DepositManager set.
 
-**Pre-conditions:** `VITE_STELLAR_USDC_ID` and `VITE_STELLAR_CLEAN_WALLET_ID` are empty.
+**Pre-conditions:** `VITE_STELLAR_DEPOSIT_MANAGER_ID` is set; `VITE_STELLAR_CLEAN_WALLET_ID` is empty. When set it must equal the chain's `CHAIN_<id>_DEPOSIT_ROUTING_CLEAN_WALLET`.
 
 **Steps:**
 
-1. Leave USDC env vars unset (defaults to empty string).
-2. Navigate to `/dashboard`.
+1. Start the frontend container (or the dev server) without `VITE_STELLAR_CLEAN_WALLET_ID`.
 
 **Expected results:**
-- Panel is in ready state (not loading, not error).
-- Cash — stablecoins (USDC) renders `—`.
+- The container exits with an error naming `VITE_STELLAR_CLEAN_WALLET_ID`; the dev server logs a console error naming it.
+- The Cash row is never silently rendered as `—` for a missing wallet 1; `—` appears only while loading or on a read failure.
+- With `VITE_STELLAR_USDC_ID` unset, Cash — stablecoins (USDC) renders `—`.
 - PLUSD outstanding renders `—` (if `VITE_STELLAR_PLUSD_ISSUER_ID` is also unset) or shows a real value (if set).
 - REST-sourced rows (Secured loans, Junior tranche) still render correctly.
 - The footnote "Excludes assets pending a data source" is visible.
