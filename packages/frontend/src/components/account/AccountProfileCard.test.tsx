@@ -46,7 +46,7 @@ describe("AccountProfileCard country", () => {
     renderCard();
     const box = screen.getByRole("combobox", { name: "Country" });
     await waitFor(() => expect(box).toBeEnabled());
-    expect(box).toHaveValue("NL");
+    await waitFor(() => expect(box).toHaveValue("NL"));
     await userEvent.click(box);
     expect(
       screen.getByRole("option", { name: "NL (as saved)" }),
