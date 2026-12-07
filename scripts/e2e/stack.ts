@@ -2,7 +2,6 @@
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
-import { connect } from "node:net";
 import * as fs from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -96,10 +95,9 @@ async function waitFor(name: string, log: string, probe: () => Promise<boolean>)
   throw new E2EError(`${name} did not become healthy within ${HEALTH_TIMEOUT_MS / 1000}s; log: ${log}`);
 }
 
-const tcp = (port: number) =>
-  new Promise<boolean>((ok) => {
-    const s = connect(port, "127.0.0.1", () => (s.end(), ok(true))).on("error", () => ok(false));
-  });
+/** Postgres accepts queries, not just the forwarded port. */
+const pgReady = (tag: string) =>
+  spawnSync("docker", ["compose", "-f", COMPOSE, "exec", "-T", "postgres", "pg_isready", "-U", "pipeline", "-d", "pipeline_e2e"], { env: composeEnv(tag), timeout: 10_000 }).status === 0;
 const http = async (url: string, init?: RequestInit) => (await fetch(url, init)).status < 500;
 const jsonRpc = async <T>(url: string, method: string, params?: unknown[]): Promise<T | undefined> => {
   const r = await fetch(url, {
@@ -479,7 +477,7 @@ export async function up(tag: string, reclaim: boolean, chains: readonly Chain[]
   const mnemonic = evm ? generateMnemonic(english) : "";
   fs.mkdirSync(join(dir, "logs"), { recursive: true });
   const infra: [string, () => Promise<boolean>][] = [
-    ["postgres", () => tcp(PORTS.postgres)],
+    ["postgres", async () => pgReady(tag)],
     ["minio", () => http(`http://localhost:${PORTS.minio}/minio/health/live`)],
   ];
   if (stellar) infra.push(["stellar", stellarHealthy]);
@@ -518,7 +516,7 @@ export async function up(tag: string, reclaim: boolean, chains: readonly Chain[]
     services.push([name, s, probe(s.pid)]);
   };
   start("fakes", process.execPath, [join(REPO, "node_modules/.bin/tsx"), join(HERE,"fakes.ts"), String(PORTS.fakes), join(dir, "ipfs"), `http://localhost:${PORTS.minio}/${SPACES.bucket}/ipfs`], {}, () => () => http(`http://localhost:${PORTS.fakes}/health`));
-  start("api", join(bin, "pipeline-api"), [], env, () => () => http(`http://localhost:${PORTS.api}/`));
+  start("api", join(bin, "pipeline-api"), [], env, () => async () => (await fetch(`http://localhost:${PORTS.api}/v1/stats`)).status === 200); // public, reads the database
   start("worker", join(bin, "pipeline-worker"), [], env, alive);
   start("lp", process.execPath, viteArgs(tag, "frontend", PORTS.lp), { ...viteEnv, E2E_VITE_APP: "frontend" }, () => () => http(`http://localhost:${PORTS.lp}/`), join(REPO, "packages/frontend"));
   start("trustee", process.execPath, viteArgs(tag, "trustee", PORTS.trustee), { ...viteEnv, E2E_VITE_APP: "trustee" }, () => () => http(`http://localhost:${PORTS.trustee}/`), join(REPO, "packages/trustee"));
