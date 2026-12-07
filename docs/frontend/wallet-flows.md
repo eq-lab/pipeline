@@ -80,7 +80,9 @@ At the end the hook selects the active-chain, active-direction values and return
 - **Amount never exceeds the balance (#1628).** Every direction of both flows — deposit included —
   gates its step CTAs on `amountBig <= balance` and exposes `exceedsBalance` so the page renders an
   `InlineError` "Insufficient balance" under the input while the typed amount is over the live
-  balance (never while the amount is locked to an in-flight request). Quick-amount chips write
+  balance (never while the amount is locked to an in-flight request). On the deposit tab a second
+  `InlineError` "Minimum deposit is $X" shows while `0 < amount < minDeposit`; it is suppressed
+  whenever `exceedsBalance` is true ("Insufficient balance" takes precedence). Quick-amount chips write
   `formatUsdcInput` (viem `formatUnits`, exact, no grouping, no 2-dp rounding) so **Max equals
   the balance to the last base unit** on 6-, 7- and 18-dp tokens, and 25/50/75% are computed in
   base units with BigInt floor division, so they can never round above the balance. The Min and
