@@ -189,17 +189,19 @@ export const ENV = Object.freeze({
 
   /**
    * G-address of wallet 1 (clean funds, the only backing). Argument to
-   * `usdc_SAC.balance()` in `useStellarUsdcCustodyBalance`. Empty → row `—`.
+   * `usdc_SAC.balance()` in `useStellarUsdcCustodyBalance`. Required when the
+   * Stellar DepositManager is set (container startup fails; dev logs an error).
    */
   STELLAR_CLEAN_WALLET_ID: readString("VITE_STELLAR_CLEAN_WALLET_ID", ""),
 
   /**
    * Wallet 1 (clean funds, the only backing) on the configured EVM chain;
-   * `USDC.balanceOf` target for the Cash row. Zero address → row `—`.
+   * `USDC.balanceOf` target for the Cash row. Required when the EVM
+   * DepositManager is set (container startup fails; dev logs an error).
    */
   EVM_CLEAN_WALLET_ADDRESS: readString(
     "VITE_EVM_CLEAN_WALLET_ADDRESS",
-    "0x0000000000000000000000000000000000000000",
+    "",
   ) as `0x${string}`,
 
   /**
@@ -228,6 +230,21 @@ export const ENV = Object.freeze({
       ? "pipeline-e2e-captcha"
       : "",
 });
+
+if (ENV.IS_DEV) {
+  const zero = "0x0000000000000000000000000000000000000000";
+  if (
+    ENV.DEPOSIT_MANAGER_ADDRESS !== zero &&
+    (!ENV.EVM_CLEAN_WALLET_ADDRESS || ENV.EVM_CLEAN_WALLET_ADDRESS === zero)
+  ) {
+    console.error(
+      "Missing required env variable VITE_EVM_CLEAN_WALLET_ADDRESS",
+    );
+  }
+  if (ENV.STELLAR_DEPOSIT_MANAGER_ID && !ENV.STELLAR_CLEAN_WALLET_ID) {
+    console.error("Missing required env variable VITE_STELLAR_CLEAN_WALLET_ID");
+  }
+}
 
 /**
  * Test helper — swaps the exported ENV object for the duration of `fn` and

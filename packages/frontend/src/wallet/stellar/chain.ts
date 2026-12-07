@@ -101,6 +101,7 @@ export const usdcId: string = ENV.STELLAR_USDC_ID;
 /**
  * G-address of wallet 1 (clean funds, the only backing), read via
  * `usdc.balance(usdcCustodyId)` for the "Cash — stablecoins" row.
- * Empty string means "unconfigured" — hook short-circuits to `undefined`.
+ * Required when the Stellar DepositManager is set (container startup fails; dev
+ * logs an error). An empty value is not short-circuited: the read fails (#2524).
  */
 export const usdcCustodyId: string = ENV.STELLAR_CLEAN_WALLET_ID;

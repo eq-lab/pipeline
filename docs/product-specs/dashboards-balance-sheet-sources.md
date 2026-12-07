@@ -15,6 +15,10 @@ formatted with the token's live `decimals()` (never a hard-coded scale):
   `DepositManager.usdc()`, wallet 1 from `VITE_EVM_CLEAN_WALLET_ADDRESS` (#2467). Backing counts only
   wallet 1 (clean funds, [deposit-routing.md](./deposit-routing.md)); the temporary deposit wallet
   (the `custodian()`) and wallet 2 (flagged) are not backing and are not read.
+  `VITE_EVM_CLEAN_WALLET_ADDRESS` is required whenever the chain's DepositManager is set and must
+  equal `CHAIN_<id>_DEPOSIT_ROUTING_CLEAN_WALLET`: the frontend container refuses to start without
+  it (zero address included) and the dev server logs a console error (#2524). The row shows `—`
+  only while loading or on a read failure.
 
 A read that is unavailable (zero-address config, RPC error) renders `—`
 for that row and never fails the panel; the row then counts as unsourced for the totals footnote.
@@ -36,7 +40,7 @@ redeemable` caption is displayed on the PLUSD row. Configured via
   a human number before formatting. Sentinel guard: if the call returns i64 max
   (~9.2e18), the row renders `—` (issuer account guard). Configured via
   `VITE_STELLAR_USDC_ID` (SAC contract) and `VITE_STELLAR_CLEAN_WALLET_ID`
-  (wallet 1 G-account); both must be set for a real value to display.
+  (wallet 1 G-account). A missing wallet 1 is a startup error, not a `—` row (#2524).
 - **USYC (Tokenized T-bills)** — the identity seam `convertUsycToUsdc` (1:1 stub)
   is in place; with no USYC holding configured, the row renders `—`.
 - **Off-chain USD** — renders `—` (off-chain, no source).

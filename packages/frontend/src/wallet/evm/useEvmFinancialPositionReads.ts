@@ -50,16 +50,13 @@ export function useEvmUsdcCustodyBalance({
 }: ReadOptions = {}): UseEvmTokenReadResult {
   const { usdc } = useDepositManagerAddresses();
   const token = usableAddress(usdc) ? usdc : undefined;
-  const wallet = usableAddress(ENV.EVM_CLEAN_WALLET_ADDRESS)
-    ? ENV.EVM_CLEAN_WALLET_ADDRESS
-    : undefined;
-  const active = enabled && token !== undefined && wallet !== undefined;
+  const active = enabled && token !== undefined;
 
   const balance = useReadContract({
     address: token,
     abi: erc20Abi,
     functionName: "balanceOf",
-    args: [wallet ?? (ZERO_ADDRESS as `0x${string}`)],
+    args: [ENV.EVM_CLEAN_WALLET_ADDRESS],
     query: { enabled: active, staleTime: POLL_MS, refetchInterval: POLL_MS },
   });
   const decimals = useReadContract({
