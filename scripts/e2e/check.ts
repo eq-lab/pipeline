@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { journeys as registry } from "./journeys/index";
 import { journeyId, type Journey, type StackState } from "./lib/journey";
-import { redact, redactFile } from "./lib/redact";
+import { envSecrets, redact, redactFile, stackSecrets } from "./lib/redact";
 import { errorMessage, readJson, stackDir } from "./lib/stack";
 import type { RunRecord } from "./run";
 
@@ -67,10 +67,12 @@ export interface BuildInput {
   artifacts: string[];
   checkSeconds: number;
   finishedAt: string;
+  /** Values to redact; this process's secret-named env when absent. */
+  secrets?: string[];
 }
 
 export function buildResult(input: BuildInput): Result {
-  const { run, state, overrides = {} } = input;
+  const { run, state, overrides = {}, secrets = envSecrets() } = input;
   const ran = new Set(run?.journeys ?? []);
   const checks = input.journeys
     .filter((j) => ran.has(journeyId(j)))
@@ -87,13 +89,13 @@ export function buildResult(input: BuildInput): Result {
         ? false
         : !!entry || !!overrides.optional?.includes(check.id);
       const result: CheckResult = { id: check.id, ok: outcome.ok, optional, title: check.title };
-      if (outcome.details !== undefined) result.details = redact(outcome.details);
+      if (outcome.details !== undefined) result.details = redact(outcome.details, secrets);
       if (entry) result.issue = entry.issue;
       if (entry?.finding) result.finding = entry.finding;
       return result;
     });
   const error = run
-    ? (run.error && redact(run.error)) || (checks.length ? "" : "no checks ran")
+    ? (run.error && redact(run.error, secrets)) || (checks.length ? "" : "no checks ran")
     : "no run.json: run.ts did not run";
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -122,13 +124,13 @@ function validateIds(journeys: Journey[], overrides: string[]): void {
   if (unknown.length) throw new Error(`unknown check id: ${unknown.join(", ")}`);
 }
 
-function redactLogs(dir: string): string[] {
+function redactLogs(dir: string, secrets: string[]): string[] {
   const logs = join(dir, "logs");
   if (!existsSync(logs)) return [];
   return readdirSync(logs, { withFileTypes: true })
     .filter((f) => f.isFile())
     .map((f) => {
-      redactFile(join(logs, f.name));
+      redactFile(join(logs, f.name), secrets);
       return `logs/${f.name}`;
     })
     .sort();
@@ -165,6 +167,7 @@ export function check(argv: string[], journeys: Journey[] = registry, checksPath
     if (both.length) throw new Error(`both --optional and --require: ${both.join(", ")}`);
     validateIds(journeys, [...values.optional, ...values.require]);
     if (!existsSync(dir)) throw new Error(`no stack ${dir}`);
+    const secrets = stackSecrets(dir);
     const result = buildResult({
       tag: values.tag,
       state: readJson<StackState>(join(dir, "state.json")),
@@ -172,9 +175,10 @@ export function check(argv: string[], journeys: Journey[] = registry, checksPath
       journeys,
       optional: parseChecksFile(JSON.parse(readFileSync(checksPath, "utf8"))),
       overrides: { optional: values.optional, require: values.require },
-      artifacts: redactLogs(dir),
+      artifacts: redactLogs(dir, secrets),
       checkSeconds: Math.round((Date.now() - started) / 1000),
       finishedAt: new Date().toISOString(),
+      secrets,
     });
     const json = JSON.stringify(result, null, 2) + "\n";
     writeFileSync(join(dir, "result.json"), json);

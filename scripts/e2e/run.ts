@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { journeys as registry } from "./journeys/index";
 import { CHAINS, journeyId, type Journey, type Recorded, type StackState } from "./lib/journey";
-import { redact } from "./lib/redact";
+import { redact, stackSecrets } from "./lib/redact";
 import { errorMessage, readJson, stackDir } from "./lib/stack";
 
 export interface RunRecord {
@@ -40,6 +40,7 @@ export async function run(argv: string[], journeys: Journey[] = registry): Promi
   let dir: string;
   let selected: Journey[];
   let tag: string;
+  let secrets: string[];
   try {
     const { values } = parseArgs({
       args: argv,
@@ -53,6 +54,8 @@ export async function run(argv: string[], journeys: Journey[] = registry): Promi
     const network = readJson<StackState>(join(dir, "state.json"))?.network ?? "local";
     selected = journeys.filter((j) => chains.includes(j.chain) && names.includes(j.name) && (j.network ?? "local") === network);
     if (!selected.length) throw new Error("the selection matches no journey");
+    // The journeys read the stack's env.json, so their errors can carry its secrets, which run.ts lacks in its own env.
+    secrets = stackSecrets(dir);
   } catch (e) {
     console.error(`run: ${errorMessage(e)}`);
     return 2;
@@ -81,7 +84,7 @@ export async function run(argv: string[], journeys: Journey[] = registry): Promi
       }
     }
   } catch (e) {
-    record.error = redact(errorMessage(e));
+    record.error = redact(errorMessage(e), secrets);
     console.error(`run: ${record.error}`);
   }
   record.finishedAt = new Date().toISOString();
