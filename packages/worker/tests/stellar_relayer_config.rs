@@ -39,6 +39,8 @@ fn clear_chain_env(id: i64) {
             "RELAYER_STELLAR_YIELD_MINTER_ID",
             "RELAYER_STELLAR_LOAN_REGISTRY_ID",
             "EVM_RPC_URL",
+            "AML_PROVIDER",
+            "KYT_PROVIDER",
         ] {
             std::env::remove_var(format!("{prefix}{suffix}"));
         }
@@ -74,10 +76,16 @@ fn stellar_relayer_settings_happy_path() {
     assert_eq!(s.chain_id, id);
     assert_eq!(s.rpc_url, "https://soroban-testnet.stellar.org");
     assert_eq!(s.network_passphrase, "Test SDF Network ; September 2015");
-    assert!(
-        !s.screening.is_on(),
-        "screening must be off by default on Stellar"
-    );
+    assert!(s.screening.is_on(), "Stellar screens by default");
+    unsafe {
+        std::env::set_var("CHAIN_99000001_AML_PROVIDER", "off");
+        std::env::set_var("CHAIN_99000001_KYT_PROVIDER", "off");
+    }
+    let err = StellarRelayerSettings::from_chain_env(id)
+        .err()
+        .expect("screening off must fail startup")
+        .to_string();
+    assert!(err.contains("screening is required"), "{err}");
     clear_chain_env(id);
 }
 

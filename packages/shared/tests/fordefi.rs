@@ -86,7 +86,6 @@ fn settings(url: &str, pem: &str) -> FordefiSettings {
     let s = FordefiSettings::parse(&chains, |k| {
         vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone())
     })
-    .unwrap()
     .unwrap();
     FordefiSettings {
         backoff: Duration::from_millis(10),
@@ -435,25 +434,30 @@ async fn a_vault_other_than_the_configured_one_is_rejected() {
 }
 
 #[test]
-fn partial_config_fails_fast_and_none_is_off() {
+fn every_served_chain_needs_complete_config() {
     let (pem, _) = pem_key();
     let chains = [(1, ChainKind::Evm), (2, ChainKind::Stellar)];
-    let parse = |vars: &[(&str, &str)]| {
-        FordefiSettings::parse(&chains, |k| {
+    let parse = |chains: &[(i64, ChainKind)], vars: &[(&str, &str)]| {
+        FordefiSettings::parse(chains, |k| {
             vars.iter()
                 .find(|(n, _)| *n == k)
                 .map(|(_, v)| v.to_string())
         })
     };
-    assert!(parse(&[]).unwrap().is_none());
+    let stellar_vault = account(5);
     let full = [
         ("FORDEFI_API_USER_TOKEN", TOKEN),
         ("FORDEFI_API_SIGNING_KEY", pem.as_str()),
         ("CHAIN_1_FORDEFI_VAULT_ID", VAULT),
         ("CHAIN_1_FORDEFI_VAULT_ADDRESS", VAULT_EVM),
         ("CHAIN_1_FORDEFI_CHAIN", "evm_ethereum_hoodi"),
+        ("CHAIN_2_FORDEFI_VAULT_ID", VAULT),
+        ("CHAIN_2_FORDEFI_VAULT_ADDRESS", stellar_vault.as_str()),
+        ("CHAIN_2_FORDEFI_CHAIN", "stellar_testnet"),
     ];
-    assert!(parse(&full).unwrap().is_some());
+    assert_eq!(parse(&chains, &full).unwrap().chains.len(), 2);
+    let err = parse(&[], &[]).err().unwrap().to_string();
+    assert!(err.contains("FORDEFI_API_USER_TOKEN"), "{err}");
     for drop in 0..full.len() {
         let partial: Vec<_> = full
             .iter()
@@ -461,9 +465,13 @@ fn partial_config_fails_fast_and_none_is_off() {
             .filter(|(i, _)| *i != drop)
             .map(|(_, v)| *v)
             .collect();
-        assert!(parse(&partial).is_err(), "without {}", full[drop].0);
+        let err = parse(&chains, &partial).err().unwrap().to_string();
+        assert!(
+            err.contains(full[drop].0),
+            "without {}: {err}",
+            full[drop].0
+        );
     }
-    let stellar_vault = account(5);
     let wrong_kind = [
         ("FORDEFI_API_USER_TOKEN", TOKEN),
         ("FORDEFI_API_SIGNING_KEY", pem.as_str()),
@@ -471,7 +479,8 @@ fn partial_config_fails_fast_and_none_is_off() {
         ("CHAIN_2_FORDEFI_VAULT_ADDRESS", stellar_vault.as_str()),
         ("CHAIN_2_FORDEFI_CHAIN", "evm_ethereum_hoodi"),
     ];
-    assert!(parse(&wrong_kind).is_err());
+    let stellar_only = [(2, ChainKind::Stellar)];
+    assert!(parse(&stellar_only, &wrong_kind).is_err());
     let wrong_address = [
         ("FORDEFI_API_USER_TOKEN", TOKEN),
         ("FORDEFI_API_SIGNING_KEY", pem.as_str()),
@@ -479,5 +488,5 @@ fn partial_config_fails_fast_and_none_is_off() {
         ("CHAIN_2_FORDEFI_VAULT_ADDRESS", VAULT_EVM),
         ("CHAIN_2_FORDEFI_CHAIN", "stellar_testnet"),
     ];
-    assert!(parse(&wrong_address).is_err());
+    assert!(parse(&stellar_only, &wrong_address).is_err());
 }

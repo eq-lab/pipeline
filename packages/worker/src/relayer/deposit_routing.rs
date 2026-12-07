@@ -2,7 +2,7 @@
 // spec: docs/product-specs/deposit-routing.md
 use std::sync::Arc;
 
-use anyhow::{bail, Result};
+use anyhow::{Context, Result};
 use chrono::Utc;
 use shared::custody::{idempotence_id, CustodyError, CustodyTransfer, Transfer, TransferStatus};
 use shared::deposit_routing::{DepositRoutingRepo, Routing, RoutingSettings};
@@ -30,43 +30,29 @@ pub fn idempotency_key(r: &Routing) -> String {
 }
 
 impl DepositRouter {
-    pub async fn from_env(
+    pub fn from_env(
         relayer: &RelayerSettings,
-        fordefi: Option<&FordefiSettings>,
+        fordefi: &FordefiSettings,
         pool: PgPool,
-    ) -> Result<Option<Self>> {
+    ) -> Result<Self> {
         let (chain_id, kind) = (relayer.chain_id(), relayer.kind());
-        let repo = DepositRoutingRepo::new(pool);
-        let Some(settings) = RoutingSettings::from_env(chain_id, kind)? else {
-            repo.set_enabled(chain_id, false).await?;
-            return Ok(None);
+        let settings = RoutingSettings::from_env(chain_id, kind)?;
+        let stellar: Option<Arc<dyn shared::custody::StellarSequence>> = match relayer {
+            RelayerSettings::Evm(_) => None,
+            RelayerSettings::Stellar(s) => Some(Arc::new(StellarRpc::new(&s.rpc_url))),
         };
-        let (screening, stellar) = match relayer {
-            RelayerSettings::Evm(s) => (s.screening, None),
-            RelayerSettings::Stellar(s) => (
-                s.screening,
-                Some(Arc::new(StellarRpc::new(&s.rpc_url))
-                    as Arc<dyn shared::custody::StellarSequence>),
-            ),
-        };
-        if !screening.is_on() {
-            bail!(
-                "CHAIN_{chain_id}_DEPOSIT_ROUTING_ENABLED needs AML/KYT screening on for the chain"
-            );
-        }
-        let Some((fordefi, vault)) = fordefi.and_then(|f| Some((f, f.chains.get(&chain_id)?)))
-        else {
-            bail!("CHAIN_{chain_id}_DEPOSIT_ROUTING_ENABLED needs the chain's Fordefi vault (CHAIN_{chain_id}_FORDEFI_VAULT_ID)");
-        };
-        repo.set_enabled(chain_id, true).await?;
-        tracing::info!(chain_id, vault = %vault.vault_address, clean = %settings.clean_wallet, flagged = %settings.flagged_wallet, "deposit routing enabled");
-        Ok(Some(Self {
+        let vault = fordefi
+            .chains
+            .get(&chain_id)
+            .with_context(|| format!("CHAIN_{chain_id}_FORDEFI_VAULT_ID is required: deposit routing is required on every chain"))?;
+        tracing::info!(chain_id, vault = %vault.vault_address, clean = %settings.clean_wallet, flagged = %settings.flagged_wallet, "deposit routing configured");
+        Ok(Self {
             chain_id,
             vault_id: vault.vault_id.clone(),
             settings,
             custody: Arc::new(FordefiClient::new(fordefi.clone(), stellar)),
-            repo,
-        }))
+            repo: DepositRoutingRepo::new(pool),
+        })
     }
 
     pub async fn run(&self) {

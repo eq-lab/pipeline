@@ -80,21 +80,28 @@ pub struct FordefiSettings {
 }
 
 impl FordefiSettings {
-    pub fn from_env(chains: &[(i64, ChainKind)]) -> Result<Option<Self>> {
+    pub fn from_env(chains: &[(i64, ChainKind)]) -> Result<Self> {
         Self::parse(chains, |k| std::env::var(k).ok())
     }
 
     pub fn parse(
         chains: &[(i64, ChainKind)],
         env: impl Fn(&str) -> Option<String>,
-    ) -> Result<Option<Self>> {
-        let get = |key: &str| {
+    ) -> Result<Self> {
+        let opt = |key: &str| {
             env(key)
                 .map(|v| v.trim().to_owned())
                 .filter(|v| !v.is_empty())
         };
-        let token = get("FORDEFI_API_USER_TOKEN");
-        let key = get("FORDEFI_API_SIGNING_KEY");
+        let get = |key: &str| {
+            opt(key).with_context(|| {
+                format!(
+                    "{key} is required: deposit routing through Fordefi is required on every chain"
+                )
+            })
+        };
+        let token = get("FORDEFI_API_USER_TOKEN")?;
+        let key = get("FORDEFI_API_SIGNING_KEY")?;
         let mut vaults = HashMap::new();
         for &(id, kind) in chains {
             let (vault_key, address_key, network_key) = (
@@ -103,11 +110,7 @@ impl FordefiSettings {
                 format!("CHAIN_{id}_FORDEFI_CHAIN"),
             );
             let (vault_id, vault_address, network) =
-                match (get(&vault_key), get(&address_key), get(&network_key)) {
-                    (None, None, None) => continue,
-                    (Some(v), Some(a), Some(n)) => (v, a, n),
-                    _ => bail!("{vault_key}, {address_key} and {network_key} must be set together"),
-                };
+                (get(&vault_key)?, get(&address_key)?, get(&network_key)?);
             Uuid::parse_str(&vault_id)
                 .with_context(|| format!("{vault_key} must be a Fordefi vault UUID"))?;
             let (prefix, vault_address) = match kind {
@@ -133,13 +136,8 @@ impl FordefiSettings {
                 },
             );
         }
-        let (token, key) = match (token, key) {
-            (None, None) if vaults.is_empty() => return Ok(None),
-            (Some(t), Some(k)) if !vaults.is_empty() => (t, k),
-            _ => bail!("Fordefi is partly configured: set FORDEFI_API_USER_TOKEN, FORDEFI_API_SIGNING_KEY and CHAIN_<id>_FORDEFI_VAULT_ID, CHAIN_<id>_FORDEFI_VAULT_ADDRESS, CHAIN_<id>_FORDEFI_CHAIN for at least one chain, or none of them"),
-        };
-        Ok(Some(Self {
-            base_url: get("FORDEFI_BASE_URL")
+        Ok(Self {
+            base_url: opt("FORDEFI_BASE_URL")
                 .unwrap_or_else(|| "https://api.fordefi.com".into())
                 .trim_end_matches('/')
                 .to_owned(),
@@ -149,7 +147,7 @@ impl FordefiSettings {
             timeout: crate::http_client::REQUEST_TIMEOUT,
             retries: 3,
             backoff: Duration::from_secs(2),
-        }))
+        })
     }
 }
 

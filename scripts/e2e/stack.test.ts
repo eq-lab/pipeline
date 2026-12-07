@@ -132,7 +132,7 @@ describe("generated env", () => {
     assert.equal(generated.CHAIN_99000001_KYT_PROVIDER, "intercepta");
   });
 
-  it("switches deposit routing on for both local chains, with Fordefi on the stand-in and wallet 1 as the only custody address", () => {
+  it("configures deposit routing for both local chains, with Fordefi on the stand-in and wallet 1 as the only custody address", () => {
     assert.match(generated.FORDEFI_BASE_URL ?? "", /^http:\/\/localhost:\d+\/fordefi$/);
     assert.equal(generated.FORDEFI_API_USER_TOKEN, FORDEFI.token);
     assert.match(generated.FORDEFI_API_SIGNING_KEY ?? "", /^-----BEGIN PRIVATE KEY-----/);
@@ -141,7 +141,7 @@ describe("generated env", () => {
       assert.equal(generated[`CHAIN_${id}_FORDEFI_VAULT_ID`], f.vaultId);
       assert.equal(generated[`CHAIN_${id}_FORDEFI_VAULT_ADDRESS`], typeof f.vault === "string" ? f.vault : f.vault.publicKey());
       assert.match(generated[`CHAIN_${id}_FORDEFI_CHAIN`] ?? "", id === "31337" ? /^evm_/ : /^stellar_/);
-      assert.equal(generated[`CHAIN_${id}_DEPOSIT_ROUTING_ENABLED`], "true");
+      assert.equal(generated[`CHAIN_${id}_DEPOSIT_ROUTING_ENABLED`], undefined);
       assert.equal(generated[`CHAIN_${id}_DEPOSIT_ROUTING_CLEAN_WALLET`], clean);
       assert.equal(generated[`CHAIN_${id}_DEPOSIT_ROUTING_FLAGGED_WALLET`], flagged);
       assert.equal(generated[custody], clean);
@@ -151,8 +151,8 @@ describe("generated env", () => {
     assert.deepEqual([generated.VITE_EVM_CLEAN_WALLET_ADDRESS, generated.VITE_STELLAR_CLEAN_WALLET_ID], [E, G]);
   });
 
-  // A partly configured Fordefi stops the relayer, so a Stellar stack without the local USDC issuer (stellar-mainnet) gets none of it.
-  it("leaves Fordefi and routing off without the local USDC issuer", () => {
+  // The stand-in cannot move mainnet USDC, so a Stellar stack without the local USDC issuer (stellar-mainnet) gets no routing env and its relayer refuses to start.
+  it("leaves Fordefi and routing unset without the local USDC issuer", () => {
     const { usdcIssuer: _, ...accounts } = stellar.accounts;
     const env = generateEnv({ ...envInput, evm: undefined, stellar: { ...stellar, accounts } });
     assert.deepEqual(Object.keys(env).filter((k) => /FORDEFI|DEPOSIT_ROUTING|CUSTODY_ADDRESSES|CLEAN_WALLET/.test(k)), []);

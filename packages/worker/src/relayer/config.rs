@@ -48,7 +48,10 @@ impl EvmRelayerSettings {
             kyt_backlog_warn_secs: env_parse(KYT_BACKLOG_WARN_SECS, KYT_BACKLOG_WARN_SECS_DEFAULT)?,
             kyt_rescreen_secs: env_parse(KYT_RESCREEN_SECS, KYT_RESCREEN_SECS_DEFAULT)?,
             batch_size: env_parse("JOB_RELAYER_EVM_BATCH_SIZE", 50usize)?,
-            screening: ChainScreening::from_env(chain_id, ChainKind::Evm)?,
+            screening: required_screening(
+                chain_id,
+                ChainScreening::from_env(chain_id, ChainKind::Evm)?,
+            )?,
         })
     }
 
@@ -60,11 +63,8 @@ impl EvmRelayerSettings {
 // ─── Stellar relayer settings ────────────────────────────────────────────────
 
 /// Settings for the Stellar/Soroban relayer — Phase 0 (profile population),
-/// Phase 2 (AML/KYT screening, when configured), and Phase 3 (whitelist sync via
+/// Phase 2 (AML/KYT screening), and Phase 3 (whitelist sync via
 /// `access_manager.execute(set_authorized)`) run.
-///
-/// Sumsub KYC is always required. Screening is off by default on Stellar until
-/// #2261 is fixed (`shared::screening`).
 pub struct StellarRelayerSettings {
     pub chain_id: i64,
     pub interval_secs: u64,
@@ -157,7 +157,10 @@ impl StellarRelayerSettings {
         };
 
         let interval_secs = env_parse("JOB_RELAYER_INTERVAL_SECS", 60)?;
-        let screening = ChainScreening::from_env(chain_id, ChainKind::Stellar)?;
+        let screening = required_screening(
+            chain_id,
+            ChainScreening::from_env(chain_id, ChainKind::Stellar)?,
+        )?;
         let batch_size = env_parse("JOB_RELAYER_STELLAR_BATCH_SIZE", 50usize)?;
         let legacy_env_keys = legacy_stellar_relayer_keys(&p, |k| env::var_os(k).is_some());
 
@@ -221,6 +224,13 @@ impl RelayerSettings {
             RelayerSettings::Stellar(_) => ChainKind::Stellar,
         }
     }
+}
+
+pub fn required_screening(chain_id: i64, s: ChainScreening) -> Result<ChainScreening> {
+    if !s.is_on() {
+        anyhow::bail!("chain {chain_id}: CHAIN_{chain_id}_AML_PROVIDER and CHAIN_{chain_id}_KYT_PROVIDER cannot be off: AML/KYT screening is required because deposit routing is required on every chain");
+    }
+    Ok(s)
 }
 
 fn env_require(key: &str) -> Result<String> {

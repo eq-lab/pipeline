@@ -77,7 +77,7 @@ With deposit routing (#2466) the custodian is a **temporary (intake) Fordefi vau
 | `400` | Voucher signing is not configured for `chain_id`, or the wallet is invalid. |
 | `404` | The indexer has not seen the request for that wallet yet (client keeps polling). |
 | `403` | KYT screening refused (`reason: "flagged"`, permanent). |
-| `425` | Not yet: screening still running (`reason: "kyt_pending"`) or the profile is not yet whitelisted on-chain (`reason: "not_allowed_on_chain"`). With deposit routing on, a clear deposit screened after the cut-over also answers `kyt_pending` until its transfer to wallet 1 has completed (routing `failed` / `unknown` keeps it withheld). The LP app keeps polling with backoff and shows the reason next to the Claim step. |
+| `425` | Not yet: screening still running (`reason: "kyt_pending"`) or the profile is not yet whitelisted on-chain (`reason: "not_allowed_on_chain"`). A clear deposit also answers `kyt_pending` until its transfer to wallet 1 has completed ([deposit routing](./deposit-routing.md), required on every chain) (routing `failed` / `unknown` keeps it withheld). The LP app keeps polling with backoff and shows the reason next to the Claim step. |
 | `409` | The request is already claimed (`RequestClaimed` indexed). |
 
 The signer key must equal the contract's `verifier()`; the signed `(requestId, user, amount)` is taken from the indexed request, never from the client.

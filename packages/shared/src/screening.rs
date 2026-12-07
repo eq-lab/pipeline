@@ -68,30 +68,25 @@ impl ChainScreening {
         kind: ChainKind,
         env: impl Fn(&str) -> Option<String>,
     ) -> Result<Self> {
-        let (aml_default, kyt_default) = match kind {
-            ChainKind::Evm => (Some(Provider::Intercepta), Some(Provider::Intercepta)),
-            ChainKind::Stellar => (None, None),
-        };
-        let read = |check: &str, default| {
+        let read = |check: &str| {
             let key = format!("CHAIN_{chain_id}_{check}_PROVIDER");
             match env(&key).map(|v| v.trim().to_lowercase()) {
                 Some(v) if !v.is_empty() => Provider::parse(&key, &v),
-                _ => Ok(default),
+                _ => Ok(Some(Provider::Intercepta)),
             }
         };
         // Retired switch (#2368, #2377): a truthy ELLIPTIC_ENABLED used to turn Stellar screening on.
-        // Ignoring it would silently turn that chain's screening off, so refuse to start instead.
         let unset = |check: &str| {
             env(&format!("CHAIN_{chain_id}_{check}_PROVIDER")).is_none_or(|v| v.trim().is_empty())
         };
         let retired_switch_on = env("ELLIPTIC_ENABLED")
             .is_some_and(|v| matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "yes"));
         if kind == ChainKind::Stellar && retired_switch_on && unset("AML") && unset("KYT") {
-            bail!("chain {chain_id}: ELLIPTIC_ENABLED is retired and no longer switches screening on; set CHAIN_{chain_id}_AML_PROVIDER and CHAIN_{chain_id}_KYT_PROVIDER (intercepta, or both off) and drop ELLIPTIC_ENABLED");
+            bail!("chain {chain_id}: ELLIPTIC_ENABLED is retired and no longer switches screening on; set CHAIN_{chain_id}_AML_PROVIDER and CHAIN_{chain_id}_KYT_PROVIDER to intercepta and drop ELLIPTIC_ENABLED");
         }
         let s = Self {
-            aml: read("AML", aml_default)?,
-            kyt: read("KYT", kyt_default)?,
+            aml: read("AML")?,
+            kyt: read("KYT")?,
         };
         if s.aml.is_some() != s.kyt.is_some() {
             bail!("chain {chain_id}: AML and KYT must be both on or both off, because the whitelist and voucher gates are per chain, not per check");
@@ -150,13 +145,14 @@ mod tests {
     }
 
     #[test]
-    fn defaults_reproduce_today() {
-        let (evm, stellar) = (ChainKind::Evm, ChainKind::Stellar);
-        let evm_default = both(Some(Provider::Intercepta));
-        assert_eq!(parse(evm, &[]).unwrap(), evm_default);
-        assert_eq!(parse(stellar, &[]).unwrap(), both(None));
+    fn both_kinds_default_to_intercepta() {
+        let on = both(Some(Provider::Intercepta));
+        assert_eq!(parse(ChainKind::Evm, &[]).unwrap(), on);
+        assert_eq!(parse(ChainKind::Stellar, &[]).unwrap(), on);
+        let blank = [("CHAIN_7_AML_PROVIDER", " ")];
+        assert_eq!(parse(ChainKind::Stellar, &blank).unwrap(), on);
         let falsy = [("ELLIPTIC_ENABLED", "false")];
-        assert_eq!(parse(stellar, &falsy).unwrap(), both(None));
+        assert_eq!(parse(ChainKind::Stellar, &falsy).unwrap(), on);
     }
 
     #[test]
@@ -164,8 +160,6 @@ mod tests {
         for v in ["1", "true", " TRUE ", "Yes"] {
             let err = parse(ChainKind::Stellar, &[("ELLIPTIC_ENABLED", v)]).unwrap_err();
             assert!(err.to_string().contains("ELLIPTIC_ENABLED"), "{v}: {err}");
-            let blank = [("ELLIPTIC_ENABLED", v), ("CHAIN_7_AML_PROVIDER", " ")];
-            assert!(parse(ChainKind::Stellar, &blank).is_err(), "{v}");
         }
         assert!(parse(ChainKind::Evm, &[("ELLIPTIC_ENABLED", "true")]).is_ok());
         let explicit = [
@@ -177,12 +171,6 @@ mod tests {
             parse(ChainKind::Stellar, &explicit).unwrap(),
             both(Some(Provider::Intercepta))
         );
-        let off = [
-            ("ELLIPTIC_ENABLED", "true"),
-            ("CHAIN_7_AML_PROVIDER", "off"),
-            ("CHAIN_7_KYT_PROVIDER", "off"),
-        ];
-        assert_eq!(parse(ChainKind::Stellar, &off).unwrap(), both(None));
     }
 
     #[test]
@@ -226,9 +214,9 @@ mod tests {
         let stellar = ChainKind::Stellar;
         for (kind, vars) in [
             (stellar, vec![("CHAIN_7_AML_PROVIDER", "chainalysis")]),
-            (stellar, vec![("CHAIN_7_KYT_PROVIDER", "intercepta")]),
+            (stellar, vec![("CHAIN_7_KYT_PROVIDER", "off")]),
             (ChainKind::Evm, vec![("CHAIN_7_KYT_PROVIDER", "elliptic")]),
-            (stellar, vec![("CHAIN_7_AML_PROVIDER", "intercepta")]),
+            (stellar, vec![("CHAIN_7_AML_PROVIDER", "off")]),
             (
                 ChainKind::Evm,
                 vec![

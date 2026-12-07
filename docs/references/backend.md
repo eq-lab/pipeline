@@ -814,19 +814,22 @@ KYT gates.
 
 | Variable | Values | Default |
 |----------|--------|---------|
-| `CHAIN_<id>_AML_PROVIDER` | `intercepta` (EVM, Stellar) · `off` | EVM `intercepta`; Stellar `off` |
-| `CHAIN_<id>_KYT_PROVIDER` | `intercepta` (EVM, Stellar) · `off` | EVM `intercepta`; Stellar `off` |
+| `CHAIN_<id>_AML_PROVIDER` | `intercepta` (EVM, Stellar) | `intercepta` |
+| `CHAIN_<id>_KYT_PROVIDER` | `intercepta` (EVM, Stellar) | `intercepta` |
 
 Values are trimmed and case-insensitive; blank is unset. Startup fails (in both the worker and
 the API) on an unknown name, when one check is `off` and the other is not, and
-on `off` for an EVM chain (the EVM gates have no off variant).
+on `off` for an EVM chain (the EVM gates have no off variant). Screening is required on every
+chain the relayer serves, Stellar included, because deposit routing is (#2522): the relayer also
+fails startup on a Stellar chain set to `off`. (`off` still parses until #2380 removes it.)
 
-A Stellar chain that screens sets both keys to `intercepta` (#2375). Stellar KYT always sends `chainId=stellar` (mainnet, ~60 days of history by hash), so a
-testnet chain switched before the vendor confirms testnet support is expected to get 404
-(`unavailable`) for every deposit, and so no deposit voucher.
+Stellar KYT always sends `chainId=stellar` (mainnet, ~60 days of history by hash), so a
+testnet chain is expected to get 404 (`unavailable`) for every deposit until the vendor confirms
+testnet support, and so no deposit voucher. Ethereum Hoodi (`560048`) is not a supported chain:
+Intercepta does not cover it, so its deposits can never be screened, routed or vouchered.
 
 Intercepta settings (AML #2364, KYT #2373; [design](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#intercepta-aml-adapter)),
-read by the worker when a chain sets `CHAIN_<id>_AML_PROVIDER` (the EVM default) or
+read by the worker when a chain sets `CHAIN_<id>_AML_PROVIDER` (the default) or
 `CHAIN_<id>_KYT_PROVIDER` to `intercepta`; an invalid value fails that chain's relayer at startup:
 
 | Variable | Default | Meaning |
@@ -846,8 +849,7 @@ read by the worker when a chain sets `CHAIN_<id>_AML_PROVIDER` (the EVM default)
 Retired: `INTERCEPTA_STELLAR_QUERY` (#2366, removed in #2427: Stellar AML calls the vendor's
 `/v2/extension/stellar/account/{address}/deep-scan` with no network parameter); a
 non-blank value fails startup. `INTERCEPTA_DEEP_SCAN_SCORE` (#2454: address screening is Deep Scan only, no Quick Scan, no escalation band); a value still set is ignored. `ELLIPTIC_ENABLED` (#2368; Elliptic removed in #2377). A truthy value (`1`/`true`/`yes`)
-on a Stellar chain that sets neither key fails startup instead of silently turning screening off;
-otherwise it is ignored. Every provider call writes a row to
+on a Stellar chain that sets neither key fails startup; otherwise it is ignored. Every provider call writes a row to
 `screenings`, except an `unavailable` while the subject's latest row for that check and provider is already `unavailable` of the same class, permanent (`error_class` `permanent`, 404/422) or transient (any other class); a permanent one after a transient one is written, and a collapsed repeat leaves the earlier row with its `screened_at` and `error_class` (`INSERT_SCREENING_SQL`; migration `20261202000001_screenings.sql`: check kind, provider, chain, subject, outcome, score, signals, raw body, error class,
 time).
 
@@ -910,17 +912,20 @@ returns the provider's transfer id; `get_transfer(id)` returns `Pending`, `Compl
 retried), `Unavailable` (nothing was created; retry later) or `Ambiguous` (the create's outcome is
 unknown; see Idempotency).
 `shared::fordefi::FordefiClient` implements it against the [Fordefi API](https://docs.fordefi.com/developers/program-overview).
-The relayer's deposit routing step (#2466) calls it: each chain with
-`CHAIN_<id>_DEPOSIT_ROUTING_ENABLED=true` gets its own client (on Stellar with that chain's RPC as
-the sequence source) and sends from `CHAIN_<id>_FORDEFI_VAULT_ID`, the temporary vault. Behaviour,
-routing rows and the voucher gate: [deposit-routing.md](../product-specs/deposit-routing.md).
+The relayer's deposit routing step (#2466) calls it. Routing is required on every chain the relayer
+serves (#2522): each chain gets its own client (on Stellar with that chain's RPC as the sequence
+source) and sends from `CHAIN_<id>_FORDEFI_VAULT_ID`, the temporary vault. Behaviour, routing rows
+and the voucher gate: [deposit-routing.md](../product-specs/deposit-routing.md).
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
-| `CHAIN_<id>_DEPOSIT_ROUTING_ENABLED` | `false` | Route screened deposits out of the temporary vault. Needs the chain's Fordefi vault and AML/KYT screening on, else relayer startup fails. The first enabled start records the cut-over (`deposit_routing_cutovers`); a disabled start deletes it |
-| `CHAIN_<id>_DEPOSIT_ROUTING_ASSET` | — | USDC: the ERC-20 address on EVM, `USDC:<issuer G…>` on Stellar |
-| `CHAIN_<id>_DEPOSIT_ROUTING_CLEAN_WALLET` | — | Wallet 1 (clean, backing) |
-| `CHAIN_<id>_DEPOSIT_ROUTING_FLAGGED_WALLET` | — | Wallet 2 (flagged, not backing); must differ from wallet 1 |
+| `CHAIN_<id>_DEPOSIT_ROUTING_ASSET` | — (required) | USDC: the ERC-20 address on EVM, `USDC:<issuer G…>` on Stellar |
+| `CHAIN_<id>_DEPOSIT_ROUTING_CLEAN_WALLET` | — (required) | Wallet 1 (clean, backing) |
+| `CHAIN_<id>_DEPOSIT_ROUTING_FLAGGED_WALLET` | — (required) | Wallet 2 (flagged, not backing); must differ from wallet 1 |
+
+A missing routing key fails relayer startup with a message naming it. Retired:
+`CHAIN_<id>_DEPOSIT_ROUTING_ENABLED` (#2522: routing has no off mode); a false value
+(`false`/`0`/`no`) fails startup, any other value is ignored.
 
 - `from_vault` must be the chain's configured `CHAIN_<id>_FORDEFI_VAULT_ID`; any other vault is
   `Rejected`.
@@ -955,15 +960,15 @@ routing rows and the voucher gate: [deposit-routing.md](../product-specs/deposit
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
-| `FORDEFI_API_USER_TOKEN` | — | API User bearer token; never logged |
-| `FORDEFI_API_SIGNING_KEY` | — | API User signing key as a PKCS#8 P-256 PEM (`\n` escapes allowed). Convert an `EC PRIVATE KEY` with `openssl pkcs8 -topk8 -nocrypt`. Never logged |
+| `FORDEFI_API_USER_TOKEN` | — (required) | API User bearer token; never logged |
+| `FORDEFI_API_SIGNING_KEY` | — (required) | API User signing key as a PKCS#8 P-256 PEM (`\n` escapes allowed). Convert an `EC PRIVATE KEY` with `openssl pkcs8 -topk8 -nocrypt`. Never logged |
 | `FORDEFI_BASE_URL` | `https://api.fordefi.com` | |
-| `CHAIN_<id>_FORDEFI_VAULT_ID` | — | source vault UUID for this chain |
-| `CHAIN_<id>_FORDEFI_VAULT_ADDRESS` | — | that vault's address (`0x…` on EVM, `G…` on Stellar, where it is the payment source) |
-| `CHAIN_<id>_FORDEFI_CHAIN` | — | Fordefi chain id: `evm_…` (e.g. `evm_ethereum_hoodi`) on EVM chains, `stellar_mainnet` / `stellar_testnet` on Stellar |
+| `CHAIN_<id>_FORDEFI_VAULT_ID` | — (required) | source vault UUID for this chain |
+| `CHAIN_<id>_FORDEFI_VAULT_ADDRESS` | — (required) | that vault's address (`0x…` on EVM, `G…` on Stellar, where it is the payment source) |
+| `CHAIN_<id>_FORDEFI_CHAIN` | — (required) | Fordefi chain id: `evm_…` (e.g. `evm_ethereum_mainnet`) on EVM chains, `stellar_mainnet` / `stellar_testnet` on Stellar |
 
-If none of these is set, custody is off. If some are set, relayer startup fails. Custody needs the
-token, the key and at least one chain with all three per-chain keys set. Ops prerequisites belong to the
+Custody is required (#2522): the token, the key and all three per-chain keys for every chain the
+relayer serves. A missing one fails relayer startup with a message naming it. Ops prerequisites belong to the
 Fordefi workspace: the policy lets the API User's vaults send only to the routing wallets'
 address-book entries, and the vaults hold gas (ETH, XLM).
 

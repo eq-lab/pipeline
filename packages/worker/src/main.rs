@@ -111,14 +111,10 @@ async fn main() -> anyhow::Result<()> {
             .map(|s| (s.chain_id(), s.kind()))
             .collect();
         let fordefi = shared::fordefi::FordefiSettings::from_env(&chains)?;
-        if let Some(f) = &fordefi {
-            let custody_chains: Vec<_> = f.chains.keys().collect();
-            tracing::info!(?custody_chains, "fordefi custody configured");
-        }
 
         for s in settings_per_chain {
             let kyc_repo = Arc::new(KycRepo::new(pool.clone()));
-            let router = DepositRouter::from_env(&s, fordefi.as_ref(), pool.clone()).await?;
+            let router = DepositRouter::from_env(&s, &fordefi, pool.clone())?;
             tracing::info!(chain_id = s.chain_id(), "relayer job started");
             tokio::spawn(async move {
                 if let Err(e) = run_relayer_job(s, kyc_repo, router).await {
