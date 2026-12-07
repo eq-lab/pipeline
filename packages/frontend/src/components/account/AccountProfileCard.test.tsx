@@ -49,7 +49,7 @@ describe("AccountProfileCard country", () => {
     await waitFor(() => expect(box).toHaveValue("NL"));
     await userEvent.click(box);
     expect(
-      screen.getByRole("option", { name: "NL (as saved)" }),
+      await screen.findByRole("option", { name: "NL (as saved)" }),
     ).toBeInTheDocument();
   });
 
@@ -59,7 +59,7 @@ describe("AccountProfileCard country", () => {
     const box = screen.getByRole("combobox", { name: "Country" });
     await waitFor(() => expect(box).toBeEnabled());
     await userEvent.click(box);
-    await userEvent.click(screen.getByRole("option", { name: "Peru" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Peru" }));
     expect(onCountryChange).toHaveBeenCalledWith("Peru");
   });
 
