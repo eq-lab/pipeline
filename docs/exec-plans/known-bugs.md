@@ -17,13 +17,6 @@ Bugs discovered during development that are not yet fixed. Log here, don't fix i
 
 ## Open
 
-### BUG-37: `GET /v1/lps` OpenAPI documents `payment_details` as a required path parameter
-- **Date:** 2026-11-13
-- **Location:** `packages/api/src/routes/lps.rs` (`LpsQuery`). Found while planning #1887.
-- **Symptom:** `/api-docs/openapi.json` lists `payment_details` under `GET /v1/lps` as a required **path** parameter.
-- **Root cause:** `LpsQuery` lacks `#[into_params(parameter_in = Query)]`. The handler reads it correctly from the query string (`Query<LpsQuery>`), so the Trustee console is unaffected (its types are hand-mirrored, TD-42).
-- **Workaround:** None needed in the console. Fix in a backend issue; do not generate clients from the current spec for this endpoint.
-
 ### BUG-28: The trustee wire-in error mapping treats Minter code 13 as a missing trustline, but the source has 13 = `NonExistentRepayment` and 15 = `ReceiverNotAuthorized`
 - **Date:** 2026-10-27
 - **Location:** `packages/trustee/src/routes/-useLpBankDeposits.ts` (`mintError`). Found while planning #1712.
@@ -71,6 +64,14 @@ Bugs discovered during development that are not yet fixed. Log here, don't fix i
 - **Workaround:** None needed while unconsumed. Fix before wiring `GroupedRequest` to any endpoint.
 
 ## Resolved
+
+### BUG-37: `GET /v1/lps` OpenAPI documents `payment_details` as a required path parameter [FIXED 2026-12-07 / #1990]
+- **Date:** 2026-11-13
+- **Location:** `packages/api/src/routes/lps.rs` (`LpsQuery`). Found while planning #1887.
+- **Symptom:** `/api-docs/openapi.json` lists `payment_details` under `GET /v1/lps` as a required **path** parameter.
+- **Root cause:** `LpsQuery` lacks `#[into_params(parameter_in = Query)]`. The handler reads it correctly from the query string (`Query<LpsQuery>`), so the Trustee console is unaffected (its types are hand-mirrored, TD-42).
+- **Workaround:** None needed in the console. Fix in a backend issue; do not generate clients from the current spec for this endpoint.
+- **Resolved:** #1990 adds `#[into_params(parameter_in = Query)]` to `LpsQuery`, so the spec documents `payment_details` as a query parameter; the e2e check `stellar.known-bugs.lps-openapi-query` is now required.
 
 ### BUG-41: An EVM withdrawal claim reverted for an unfunded queue reports "That request could not be found" [FIXED 2026-12-07 / #2016]
 - **Date:** 2026-11-18

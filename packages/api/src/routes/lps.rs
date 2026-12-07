@@ -538,6 +538,7 @@ pub fn router(limits: KybLimits) -> Router<Arc<AppState>> {
 // ── Handlers: trustee ────────────────────────────────────────────────────────
 
 #[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct LpsQuery {
     /// Wire matching: return only the LP the issued `PL-…` reference belongs to
     /// (`lps: []` when it was never issued). Case, hyphens and whitespace are ignored; a blank
