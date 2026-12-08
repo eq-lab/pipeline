@@ -269,7 +269,7 @@ The same as on Stellar: play it once per stack, after the EVM LP journey, whose 
 | `evm.aml.providers` | every AML and every KYT row on `31337` is `Intercepta`, at least one of each; at least one Screen Transaction call reached the stand-in (for the stack's life, so every EVM journey run before counts) |
 | `evm.kyt.flagged` | the KYT-flagged sender was allowed before; not allowed, `kyt_status = 2`, no voucher, a `flagged` KYT row |
 | `evm.kyt.clear` | the KYT-clear sender: allowed, `kyt_status = 1`, voucher served, a `clear` KYT row and no `flagged` one |
-| `evm.kyt.unavailable` | 404, 503: not allowed though AML is clear (the deposit's `kyt_status` stays `NULL`), no voucher, at least one KYT row and only `unavailable` ones |
+| `evm.kyt.unavailable` | 404, 503: not allowed though AML is clear (the sender's `lp_profiles.kyt_status` is 1; the deposit's own `kyt_status` stays `NULL`), no voucher, at least one KYT row and only `unavailable` ones |
 | `evm.aml.flagged` | Lazarus was allowed before; Lazarus and Garantex are not allowed, `kyt_status = 2`, no voucher, a `flagged` row |
 | `evm.aml.clear` | ordinary wallet, fresh address, 429-once: allowed, `kyt_status = 1`, voucher served, a `clear` row and no `flagged` one |
 | `evm.aml.unavailable` | 502, timeout, always-429: not allowed, `kyt_status` `NULL`, no voucher, at least one row and only `unavailable` ones (repeats of the same class collapse into one row, so the count is not compared) |

@@ -148,7 +148,7 @@ journey.checks = [
     return verdict(good, JSON.stringify(subjects(r, KYT_CLEAR)));
   }),
   check("evm.kyt.unavailable", "An unavailable deposit screening (404 not found, 503) never allows its sender, though the address is clear, and serves no voucher", (r) => {
-    const good = subjects(r, KYT_UNAVAILABLE).every(([, x]) => !x.allowed && x.voucherStatus !== 200 && kytOutcomes(x).length > 0 && kytOutcomes(x).every((o) => o === "unavailable"));
+    const good = subjects(r, KYT_UNAVAILABLE).every(([, x]) => !x.allowed && x.kytStatus === 1 && x.voucherStatus !== 200 && kytOutcomes(x).length > 0 && kytOutcomes(x).every((o) => o === "unavailable"));
     return verdict(good, JSON.stringify(subjects(r, KYT_UNAVAILABLE)));
   }),
   check("evm.aml.flagged", "A flagged address (Lazarus, Garantex) is KYT-failed, revoked on the WhitelistRegistry if allowed, and gets no voucher", (r) => {
