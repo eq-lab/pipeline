@@ -468,6 +468,12 @@ export function envJson(env: Record<string, string>, mainnet?: MainnetConfig): R
   return Object.fromEntries(Object.entries(env).filter(([, v]) => !secrets.includes(v)));
 }
 
+/** The api's env: on mainnet without the real Fordefi and routing env, which only the worker reads. */
+export function apiEnv(env: Record<string, string>, mainnet?: MainnetConfig): Record<string, string> {
+  const workerOnly = new Set(mainnet ? Object.keys(mainnet.fordefi) : []);
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !workerOnly.has(k)));
+}
+
 /** stellar-mainnet: no quickstart and no deploy; the stack points at the contracts the owner deployed on mainnet. */
 export async function up(tag: string, reclaim: boolean, chains: readonly Chain[] = CHAINS, mainnet?: MainnetConfig) {
   const t0 = Date.now();
@@ -525,7 +531,7 @@ export async function up(tag: string, reclaim: boolean, chains: readonly Chain[]
     services.push([name, s, probe(s.pid)]);
   };
   start("fakes", process.execPath, [join(REPO, "node_modules/.bin/tsx"), join(HERE,"fakes.ts"), String(PORTS.fakes), join(dir, "ipfs"), `http://localhost:${PORTS.minio}/${SPACES.bucket}/ipfs`], {}, () => () => http(`http://localhost:${PORTS.fakes}/health`));
-  start("api", join(bin, "pipeline-api"), [], env, () => async () => (await fetch(`http://localhost:${PORTS.api}/v1/stats`)).status === 200); // public, reads the database
+  start("api", join(bin, "pipeline-api"), [], apiEnv(env, mainnet), () => async () => (await fetch(`http://localhost:${PORTS.api}/v1/stats`)).status === 200); // public, reads the database
   start("worker", join(bin, "pipeline-worker"), [], env, alive);
   start("lp", process.execPath, viteArgs(tag, "frontend", PORTS.lp), { ...viteEnv, E2E_VITE_APP: "frontend" }, () => () => http(`http://localhost:${PORTS.lp}/`), join(REPO, "packages/frontend"));
   start("trustee", process.execPath, viteArgs(tag, "trustee", PORTS.trustee), { ...viteEnv, E2E_VITE_APP: "trustee" }, () => () => http(`http://localhost:${PORTS.trustee}/`), join(REPO, "packages/trustee"));

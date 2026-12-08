@@ -29,6 +29,7 @@ const SECRET_VARS = { verifierSecret: "E2E_MAINNET_VERIFIER_SECRET", relayerSecr
 export const INTERCEPTA_URL = "https://api.web3antivirus.io/api/public";
 const DEFAULT_AMOUNT = "1";
 const ONE_XLM = 10_000_000n;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface MainnetConfig {
   network: StellarNetwork;
@@ -66,18 +67,20 @@ export function loadMainnetConfig(env: NodeJS.ProcessEnv = process.env): Mainnet
   const pub = Object.fromEntries(Object.entries(ACCOUNT_VARS).map(([k, name]) => [k, account(name)])) as Record<keyof typeof ACCOUNT_VARS, string>;
   const secrets = Object.fromEntries(Object.entries(SECRET_VARS).map(([k, name]) => [k, secret(name)])) as Record<keyof typeof SECRET_VARS, string>;
   const intercepta = { key: get("INTERCEPTA_API_KEY", (v) => v.length > 0, "a key"), url: url("INTERCEPTA_BASE_URL", INTERCEPTA_URL) };
-  const text = (name: string) => get(name, () => true, "");
+  // The worker's own startup checks (FordefiSettings, RoutingSettings), so the readiness config check catches them before the stack comes up.
   const id = MAINNET_CHAIN_ID;
   const fordefi = {
-    FORDEFI_API_USER_TOKEN: text("FORDEFI_API_USER_TOKEN"),
+    FORDEFI_API_USER_TOKEN: get("FORDEFI_API_USER_TOKEN", () => true, ""),
     FORDEFI_API_SIGNING_KEY: get("FORDEFI_API_SIGNING_KEY", (v) => v.startsWith("-----BEGIN"), "a PEM private key"),
-    [`CHAIN_${id}_FORDEFI_VAULT_ID`]: text("E2E_MAINNET_FORDEFI_VAULT_ID"),
+    [`CHAIN_${id}_FORDEFI_VAULT_ID`]: get("E2E_MAINNET_FORDEFI_VAULT_ID", (v) => UUID.test(v), "a Fordefi vault UUID"),
     [`CHAIN_${id}_FORDEFI_VAULT_ADDRESS`]: account("E2E_MAINNET_FORDEFI_VAULT_ADDRESS"),
-    [`CHAIN_${id}_FORDEFI_CHAIN`]: text("E2E_MAINNET_FORDEFI_CHAIN"),
-    [`CHAIN_${id}_DEPOSIT_ROUTING_ASSET`]: text("E2E_MAINNET_ROUTING_ASSET"),
+    [`CHAIN_${id}_FORDEFI_CHAIN`]: get("E2E_MAINNET_FORDEFI_CHAIN", (v) => v.startsWith("stellar_"), "a Fordefi chain id starting with stellar_"),
+    [`CHAIN_${id}_DEPOSIT_ROUTING_ASSET`]: get("E2E_MAINNET_ROUTING_ASSET", (v) => /^[A-Za-z0-9]{1,12}:/.test(v) && StrKey.isValidEd25519PublicKey(v.split(":")[1]), "a CODE:ISSUER asset (USDC:G…)"),
     [`CHAIN_${id}_DEPOSIT_ROUTING_CLEAN_WALLET`]: account("E2E_MAINNET_ROUTING_CLEAN_WALLET"),
     [`CHAIN_${id}_DEPOSIT_ROUTING_FLAGGED_WALLET`]: account("E2E_MAINNET_ROUTING_FLAGGED_WALLET"),
   };
+  const [clean, flagged] = [fordefi[`CHAIN_${id}_DEPOSIT_ROUTING_CLEAN_WALLET`], fordefi[`CHAIN_${id}_DEPOSIT_ROUTING_FLAGGED_WALLET`]];
+  if (clean && clean === flagged) problems.push("E2E_MAINNET_ROUTING_FLAGGED_WALLET: the same as E2E_MAINNET_ROUTING_CLEAN_WALLET");
   const [deposit, withdrawal] = [amount("E2E_MAINNET_DEPOSIT_USDC"), amount("E2E_MAINNET_WITHDRAWAL_PLUSD")];
   if (!problems.length && raw(withdrawal) > raw(deposit)) problems.push("E2E_MAINNET_WITHDRAWAL_PLUSD: more than E2E_MAINNET_DEPOSIT_USDC");
   if (problems.length) throw new Error(`stellar-mainnet config (see docs/e2e.md "Stellar mainnet profile"):\n  ${problems.join("\n  ")}`);
@@ -100,7 +103,7 @@ export const guardNetwork = (c: MainnetConfig): GuardNetwork => ({
 });
 
 /** The secret values of the config, which the stack keeps out of every file it writes. */
-export const mainnetSecrets = (c: MainnetConfig) => [c.intercepta.key, c.fordefi.FORDEFI_API_USER_TOKEN, c.fordefi.FORDEFI_API_SIGNING_KEY,c.accounts.verifierSecret, c.accounts.relayerSecret, c.lp.secret()];
+export const mainnetSecrets = (c: MainnetConfig) => [c.intercepta.key, c.fordefi.FORDEFI_API_USER_TOKEN, c.fordefi.FORDEFI_API_SIGNING_KEY, c.accounts.verifierSecret, c.accounts.relayerSecret, c.lp.secret()];
 
 export async function jsonRpc<T>(url: string, method: string, params?: unknown): Promise<T> {
   const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });

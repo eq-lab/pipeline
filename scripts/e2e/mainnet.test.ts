@@ -15,7 +15,7 @@ import { guard, MAINNET_PASSPHRASE } from "./lib/guard";
 import { CONTRACT_VARS, guardNetwork, instanceKey, loadMainnetConfig, readiness, type MainnetConfig } from "./lib/mainnet";
 import { stackDir } from "./lib/stack";
 import { run } from "./run";
-import { envJson, parseArgs } from "./stack";
+import { apiEnv, envJson, parseArgs } from "./stack";
 
 const home = mkdtempSync(join(tmpdir(), "e2e-mainnet-"));
 process.env.E2E_HOME = home;
@@ -40,7 +40,7 @@ const owner: Record<string, string> = {
   INTERCEPTA_API_KEY: "owner-intercepta-key",
   FORDEFI_API_USER_TOKEN: "owner-fordefi-token",
   FORDEFI_API_SIGNING_KEY: "-----BEGIN PRIVATE KEY----- owner-fordefi-key",
-  E2E_MAINNET_FORDEFI_VAULT_ID: "vault-id",
+  E2E_MAINNET_FORDEFI_VAULT_ID: "0b9e5d4c-1f2a-4c3b-8d7e-6a5f4e3d2c1b",
   E2E_MAINNET_FORDEFI_VAULT_ADDRESS: Keypair.random().publicKey(),
   E2E_MAINNET_FORDEFI_CHAIN: "stellar_mainnet",
   E2E_MAINNET_ROUTING_ASSET: `USDC:${usdcIssuer}`,
@@ -75,6 +75,17 @@ describe("stellar-mainnet config", () => {
     const c = loadMainnetConfig({ E2E_MAINNET_CONFIRM: "yes", E2E_MAINNET_ENV_FILE: file, E2E_MAINNET_DEPOSIT_USDC: "2.5" });
     assert.deepEqual(c.amounts, { deposit: 25_000_000n, withdrawal: 10_000_000n });
     assert.equal(c.lp.publicKey(), lp.publicKey());
+  });
+
+  it("refuses Fordefi and routing values the worker would refuse at startup", () => {
+    let error = "";
+    try {
+      loadMainnetConfig({ ...owner, E2E_MAINNET_FORDEFI_VAULT_ID: "vault-id", E2E_MAINNET_FORDEFI_CHAIN: "evm_ethereum_mainnet", E2E_MAINNET_ROUTING_ASSET: "USDC", E2E_MAINNET_ROUTING_FLAGGED_WALLET: owner.E2E_MAINNET_ROUTING_CLEAN_WALLET, FORDEFI_API_SIGNING_KEY: "secret-not-pem" });
+    } catch (e) {
+      error = (e as Error).message;
+    }
+    for (const name of ["E2E_MAINNET_FORDEFI_VAULT_ID: not", "E2E_MAINNET_FORDEFI_CHAIN: not", "E2E_MAINNET_ROUTING_ASSET: not", "E2E_MAINNET_ROUTING_FLAGGED_WALLET: the same", "FORDEFI_API_SIGNING_KEY: not"]) assert.ok(error.includes(name), error);
+    assert.ok(!error.includes("secret-not-pem"), error);
   });
 
   it("never withdraws more than it deposits", () => {
@@ -113,6 +124,14 @@ describe("stellar-mainnet guard", () => {
     assert.equal(env.FORDEFI_BASE_URL, undefined);
     assert.equal(env.CHAIN_99000002_RELAYER_STELLAR_SIGNER_SECRET, c.accounts.relayerSecret);
     assert.equal(envJson(env, c).CHAIN_99000002_API_STELLAR_DM_CONTRACT_ID, c.addresses.deposit_manager);
+  });
+
+  it("gives the real Fordefi and routing env to the worker only, not to the api", () => {
+    const api = apiEnv(env, c);
+    assert.deepEqual(Object.keys(api).filter((k) => /FORDEFI|DEPOSIT_ROUTING/.test(k)), []);
+    assert.ok(!JSON.stringify(api).includes("owner-fordefi"));
+    assert.equal(api.CHAIN_99000002_API_STELLAR_DM_CONTRACT_ID, c.addresses.deposit_manager);
+    assert.deepEqual(apiEnv(env), env);
   });
 });
 

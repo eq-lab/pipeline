@@ -323,9 +323,9 @@ scripts/e2e/down.sh --tag <tag>
 | `E2E_MAINNET_RELAYER_SECRET` | the relayer's signer (`S…`), holding the whitelist admin role on the access manager |
 | `E2E_MAINNET_LP_SECRET` | the funded LP's key (`S…`); its address is derived |
 | `INTERCEPTA_API_KEY` | the vendor key; `INTERCEPTA_BASE_URL` optional (default `https://api.web3antivirus.io/api/public`) |
-| `FORDEFI_API_USER_TOKEN`, `FORDEFI_API_SIGNING_KEY` | the real Fordefi API user token and PEM signing key (secrets: like the seeds, in no `env.json`) |
-| `E2E_MAINNET_FORDEFI_VAULT_ID`, `E2E_MAINNET_FORDEFI_VAULT_ADDRESS`, `E2E_MAINNET_FORDEFI_CHAIN` | the Fordefi vault (id, its `G…` address, Fordefi chain such as `stellar_mainnet`) that moves the deposits |
-| `E2E_MAINNET_ROUTING_ASSET`, `E2E_MAINNET_ROUTING_CLEAN_WALLET`, `E2E_MAINNET_ROUTING_FLAGGED_WALLET` | deposit routing: the asset (`USDC:<issuer>`) and the clean and flagged destination wallets (`G…`) |
+| `FORDEFI_API_USER_TOKEN`, `FORDEFI_API_SIGNING_KEY` | the real Fordefi API user token and PEM signing key (secrets: in no `env.json`; in a dotenv file the PEM in double quotes, multi-line or with `\n` escapes). This row and the next two reach the `worker` only, not `api` |
+| `E2E_MAINNET_FORDEFI_VAULT_ID`, `E2E_MAINNET_FORDEFI_VAULT_ADDRESS`, `E2E_MAINNET_FORDEFI_CHAIN` | the Fordefi vault (UUID, its `G…` address, Fordefi chain starting with `stellar_`) that moves the deposits |
+| `E2E_MAINNET_ROUTING_ASSET`, `E2E_MAINNET_ROUTING_CLEAN_WALLET`, `E2E_MAINNET_ROUTING_FLAGGED_WALLET` | deposit routing: the asset (`USDC:<issuer>`) and the clean and flagged destination wallets (`G…`, different) |
 | `E2E_MAINNET_DEPOSIT_USDC`, `E2E_MAINNET_WITHDRAWAL_PLUSD` | amounts in whole units, up to 7 decimals; default `1` each; the deposit at least the deposit manager's `min_deposit`, the withdrawal at most the deposit |
 
 ### Stellar mainnet journey
