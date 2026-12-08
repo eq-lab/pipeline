@@ -1639,7 +1639,12 @@ export function useDepositFlow(
             ? "Claim your PLUSD — awaiting authorization"
             : "Claim your PLUSD"
           : "Claim your USDC",
-        stellarVoucher.reason,
+        // the unauthorized label already says "awaiting authorization"
+        isDeposit &&
+          plusdTrustlineUnauthorized &&
+          stellarVoucher.reason === "not_allowed_on_chain"
+          ? undefined
+          : stellarVoucher.reason,
       ),
       actionLabel: "Claim",
       state: stellarStep3State,
