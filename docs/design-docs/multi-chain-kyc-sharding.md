@@ -114,7 +114,7 @@ The feed gates each row on its own chain kind, matching the voucher endpoints: E
 
 ### `is_on_chain_allowed` for Stellar
 
-The same SQL runs for Stellar as for EVM — no short-circuit. Stellar voucher requests return HTTP 403 until an `lp_profiles` row exists for the wallet on the Stellar chain. Populating those rows is handled by the Stellar relayer (see "Stellar Relayer Whitelist" below).
+The same SQL runs for Stellar as for EVM — no short-circuit. Stellar voucher requests return HTTP 425 (`reason: not_allowed_on_chain`) until an `lp_profiles` row exists for the wallet on the Stellar chain. Populating those rows is handled by the Stellar relayer (see "Stellar Relayer Whitelist" below).
 
 ## Stellar Relayer Whitelist (Issue #562)
 
