@@ -183,3 +183,52 @@ async fn link_address_refused_only_for_failed() {
         }
     }
 }
+
+#[tokio::test]
+async fn owner_upsert_refused_when_frozen_unless_unchanged() {
+    let Some(pool) = pool().await else { return };
+    let repo = LpRepo::new(pool.clone());
+    for status in KybStatus::ALL {
+        let (lp, account) = seed_lp(&pool, status, None).await;
+        let upsert = |name: &'static str| {
+            repo.upsert_by_owner_account_id(
+                name,
+                None,
+                "a@example.com",
+                account,
+                None,
+                None,
+                None,
+                None,
+            )
+        };
+        let changed = upsert("Renamed").await.unwrap();
+        assert_eq!(changed.is_some(), status.allows_owner_writes(), "{status}");
+        let expect = if changed.is_some() { "Renamed" } else { "Acme" };
+        let name: String = sqlx::query_scalar("SELECT legal_name FROM lps WHERE id = $1")
+            .bind(lp)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(name, expect, "{status}");
+        // An idempotent retry of the stored values is never refused.
+        assert!(upsert(expect).await.unwrap().is_some(), "{status}");
+    }
+}
+
+#[tokio::test]
+async fn owner_document_insert_and_delete_refused_when_frozen() {
+    let Some(pool) = pool().await else { return };
+    let docs = KybDocumentRepo::new(pool.clone());
+    for status in KybStatus::ALL {
+        let (lp, _) = seed_lp(&pool, status, None).await;
+        let mut conn = pool.acquire().await.unwrap();
+        let inserted = KybDocumentRepo::insert(&mut conn, lp, "k", "f.pdf", 1, "application/pdf")
+            .await
+            .unwrap();
+        assert_eq!(inserted.is_some(), status.allows_owner_writes(), "{status}");
+        let doc = seed_doc(&pool, lp, DocumentStatus::Provided).await;
+        let deleted = docs.delete(doc).await.unwrap();
+        assert_eq!(deleted, status.allows_owner_writes(), "{status}");
+    }
+}
