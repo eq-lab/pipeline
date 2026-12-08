@@ -47,14 +47,19 @@ export const readOnly = <A>(
       // Never COMMIT: a rolled-back transaction also undoes a session-level
       // `SET` or `set_config` a `query` statement made, so it cannot change
       // the pooled connection for later calls (e.g. its `search_path`). A
-      // connection that cannot roll back is dropped, not reused.
+      // connection that cannot roll back is dropped, not reused. Advisory
+      // locks and `PREPARE`d statements are not transactional, so the same
+      // simple-protocol batch clears them (`pg_advisory_unlock_all` and
+      // `DEALLOCATE ALL` run outside the rolled-back transaction).
       client.release(
         broken ??
-          (await client.query("ROLLBACK").then(
-            () => undefined,
-            (error: unknown) =>
-              error instanceof Error ? error : new Error("rollback failed"),
-          )),
+          (await client
+            .query("ROLLBACK; SELECT pg_advisory_unlock_all(); DEALLOCATE ALL")
+            .then(
+              () => undefined,
+              (error: unknown) =>
+                error instanceof Error ? error : new Error("rollback failed"),
+            )),
       );
     }
   }).pipe(
