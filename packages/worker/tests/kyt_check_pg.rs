@@ -386,6 +386,62 @@ async fn a_new_profiles_first_deposit_screens_its_address_once() {
     assert_eq!(aml_rows, 1);
 }
 
+// #2484: a sender screened in an earlier tick with several deposits and withdrawals in one tick
+// gets one address screening in that tick, not one per transfer.
+#[tokio::test]
+async fn a_repeat_sender_is_screened_once_per_tick() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let repo = KycRepo::new(pool.clone());
+    let p = &pool;
+    let c = rand::random::<u32>() as i64 + 17_000_000;
+    let lp = unique("");
+    profile(p, c, &lp).await;
+    let provider = Turning {
+        mode: std::sync::atomic::AtomicU8::new(CLEAR),
+        kyt_calls: AtomicUsize::new(0),
+    };
+    let tick = || phase_check_kyt(&provider, &provider, &repo, c, i64::MAX, RESCREEN);
+    let aml_rows = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM screenings WHERE chain_id = $1 AND check_kind = 'aml' AND subject = $2",
+        )
+        .bind(c)
+        .bind(&lp)
+        .fetch_one(p)
+        .await
+        .unwrap()
+    };
+
+    tick().await;
+    assert_eq!(profile_state(p, c, &lp).await, (Some(1), Some(0.2), true));
+    assert_eq!(aml_rows().await, 1);
+
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        ids.push(log(p, c, "DepositRequested", &unique(""), json!({ "user": lp })).await);
+        ids.push(
+            log(
+                p,
+                c,
+                "WithdrawalRequested",
+                &unique(""),
+                json!({ "withdrawer": lp }),
+            )
+            .await,
+        );
+    }
+    tick().await;
+    for id in ids {
+        assert!(log_state(p, id).await.3);
+    }
+    assert_eq!(provider.kyt_calls(), 2);
+    assert_eq!(aml_rows().await, 2);
+}
+
 // #2459: a withdrawal screens its sender's address (deep) every time and never calls KYT; a
 // flagged sender flags the withdrawal and the profile, an unavailable one leaves it for next tick.
 #[tokio::test]
