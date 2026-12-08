@@ -153,11 +153,14 @@ describe("generated env", () => {
     assert.deepEqual([generated.VITE_EVM_CLEAN_WALLET_ADDRESS, generated.VITE_STELLAR_CLEAN_WALLET_ID], [E, G]);
   });
 
-  // The stand-in cannot move mainnet USDC, so a Stellar stack without the local USDC issuer (stellar-mainnet) gets no routing env and its relayer refuses to start.
-  it("leaves Fordefi and routing unset without the local USDC issuer", () => {
+  // The stand-in cannot move mainnet USDC: a Stellar stack without the local USDC issuer (stellar-mainnet) takes the real Fordefi and routing env as given, never the stand-in's.
+  it("takes the given Fordefi and routing env, not the stand-in's, without the local USDC issuer", () => {
     const { usdcIssuer: _, ...accounts } = stellar.accounts;
-    const env = generateEnv({ ...envInput, evm: undefined, stellar: { ...stellar, accounts } });
-    assert.deepEqual(Object.keys(env).filter((k) => /FORDEFI|DEPOSIT_ROUTING|CUSTODY_ADDRESSES|CLEAN_WALLET/.test(k)), []);
+    const real = { FORDEFI_API_USER_TOKEN: "real", CHAIN_99000001_DEPOSIT_ROUTING_ASSET: "USDC:real" };
+    const bare = generateEnv({ ...envInput, evm: undefined, stellar: { ...stellar, accounts } });
+    assert.deepEqual(Object.keys(bare).filter((k) => /FORDEFI|DEPOSIT_ROUTING|CUSTODY_ADDRESSES|CLEAN_WALLET/.test(k)), []);
+    const env = generateEnv({ ...envInput, evm: undefined, stellar: { ...stellar, accounts }, fordefi: real });
+    assert.deepEqual(Object.keys(env).filter((k) => /FORDEFI|DEPOSIT_ROUTING|CUSTODY_ADDRESSES|CLEAN_WALLET/.test(k)), Object.keys(real));
   });
 });
 

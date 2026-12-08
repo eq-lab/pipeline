@@ -175,7 +175,7 @@ kinds=()
 [ "$e2e" = true ] && kinds+=(e2e)
 [ "$docs_only" = true ] && kinds+=(docs-only)
 echo "check-changes: stage=$STAGE base=${BASE:0:10}"
-echo "changed: ${kinds[*]}"
+echo "changed: ${kinds[*]-}"
 plan=""
 for n in "${names[@]}"; do plan="$plan, $n"; done
 echo "running: ${plan#, }"
