@@ -54,14 +54,12 @@ export const readOnly = <A>(
       client.release(
         broken ??
           (await client
-            .query(
-              "ROLLBACK; SELECT pg_advisory_unlock_all(); DEALLOCATE ALL",
-            )
+            .query("ROLLBACK; SELECT pg_advisory_unlock_all(); DEALLOCATE ALL")
             .then(
-            () => undefined,
-            (error: unknown) =>
-              error instanceof Error ? error : new Error("rollback failed"),
-          )),
+              () => undefined,
+              (error: unknown) =>
+                error instanceof Error ? error : new Error("rollback failed"),
+            )),
       );
     }
   }).pipe(
