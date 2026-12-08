@@ -141,6 +141,9 @@ impl DepositRouter {
         let Some(id) = r.transfer_id.as_deref() else {
             return Ok(());
         };
+        let stuck = r
+            .sent_at
+            .is_some_and(|t| (Utc::now() - t).num_seconds() > STUCK_PENDING_SECS);
         match self.custody.get_transfer(id).await {
             Ok(TransferStatus::Completed { tx_hash }) => {
                 self.repo
@@ -155,11 +158,19 @@ impl DepositRouter {
                 alert(r, "deposit routing failed", &reason);
             }
             Ok(TransferStatus::Pending) => {
-                if r.sent_at
-                    .is_some_and(|t| (Utc::now() - t).num_seconds() > STUCK_PENDING_SECS)
-                {
+                if stuck {
                     alert(r, "deposit routing transfer stuck in pending", id);
                 }
+            }
+            Err(e @ CustodyError::Rejected(_)) => {
+                alert(r, "deposit routing status lookup rejected", &e.to_string());
+            }
+            Err(e) if stuck => {
+                alert(
+                    r,
+                    "deposit routing status lookup failing",
+                    &format!("{e:#}"),
+                );
             }
             Err(e) => {
                 tracing::warn!(chain_id = self.chain_id, request_id = %r.request_id, transfer_id = id, error = format!("{e:#}"), "deposit routing status unavailable, will retry next tick");
