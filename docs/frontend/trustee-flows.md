@@ -3138,6 +3138,13 @@ unauthorized-error states).
    distinguishes the kit's unsupported-wallet rejection (`code: -3`) from a genuine user decline:
    unsupported surfaces an explanatory `unauthorized` error ("This wallet cannot sign
    authentication messages…"), while a true decline stays silent per spec.
+   **Fordefi (#2604).** The trustee sets `extraWallets: ["fordefi"]` in `setWalletConnectConfig`
+   (the LP app does not), which adds a Fordefi row on both tabs: Stellar via kit module id
+   `fordefi` (first in the list), EVM via the wagmi connector for the extension's EIP-6963
+   provider (id = its rdns, `FORDEFI_EVM_RDNS`), separate from `injected` so MetaMask and Fordefi
+   coexist. A missing extension opens fordefi.com. Sign-in and signing are unchanged; a Fordefi
+   refusal of a message signature surfaces as is. Manual follow-up: needs the Fordefi extension,
+   a testnet vault, and the AccessManager role on that vault's address.
 2. `GET /v1/auth/challenge?address=&chain_id=` — `401` = address not on the server allow-list →
    `unauthorized` + explanatory error (authorization is entirely server-side); a `400` whose
    message starts with `unknown chain_id` (the Trustee's configured chain is not in the API's

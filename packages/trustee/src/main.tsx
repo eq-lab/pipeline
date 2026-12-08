@@ -24,6 +24,7 @@ setWalletConnectConfig({
   stellarNetworkPassphrase: ENV.STELLAR_NETWORK_PASSPHRASE,
   appName: "Pipeline Trustee",
   appDescription: "Pipeline Trustee Admin Panel",
+  extraWallets: ["fordefi"],
 });
 void loadE2EWallet();
 
