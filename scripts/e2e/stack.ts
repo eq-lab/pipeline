@@ -505,7 +505,7 @@ export async function up(tag: string, reclaim: boolean, chains: readonly Chain[]
     ? { ...(await deployContracts(tag, contracts, startLedger)), startLedger }
     : mainnet && { addresses: mainnet.addresses, accounts: mainnet.accounts, startLedger };
   const evmDeployment = evm ? await deployEvmContracts(tag, evmContracts, mnemonic) : undefined;
-  const env = generateEnv({ ports: PORTS, jwt: jwtPair(), stellar: stellarDeployment, evm: evmDeployment, network: mainnet?.network, intercepta: mainnet?.intercepta });
+  const env = generateEnv({ ports: PORTS, jwt: jwtPair(), stellar: stellarDeployment, evm: evmDeployment, network: mainnet?.network, intercepta: mainnet?.intercepta, fordefi: mainnet?.fordefi });
   assertGuarded(env, mainnet && guardNetwork(mainnet));
   fs.writeFileSync(join(dir, "env.json"), JSON.stringify(envJson(env, mainnet), null, 2), { mode: 0o600 });
   const vite = Object.entries(env).filter(([k]) => k.startsWith("VITE_"));

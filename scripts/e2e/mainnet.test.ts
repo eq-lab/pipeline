@@ -38,6 +38,14 @@ const owner: Record<string, string> = {
   E2E_MAINNET_RELAYER_SECRET: Keypair.random().secret(),
   E2E_MAINNET_LP_SECRET: lp.secret(),
   INTERCEPTA_API_KEY: "owner-intercepta-key",
+  FORDEFI_API_USER_TOKEN: "owner-fordefi-token",
+  FORDEFI_API_SIGNING_KEY: "-----BEGIN PRIVATE KEY----- owner-fordefi-key",
+  E2E_MAINNET_FORDEFI_VAULT_ID: "vault-id",
+  E2E_MAINNET_FORDEFI_VAULT_ADDRESS: Keypair.random().publicKey(),
+  E2E_MAINNET_FORDEFI_CHAIN: "stellar_mainnet",
+  E2E_MAINNET_ROUTING_ASSET: `USDC:${usdcIssuer}`,
+  E2E_MAINNET_ROUTING_CLEAN_WALLET: Keypair.random().publicKey(),
+  E2E_MAINNET_ROUTING_FLAGGED_WALLET: Keypair.random().publicKey(),
 };
 
 describe("stellar-mainnet config", () => {
@@ -55,7 +63,7 @@ describe("stellar-mainnet config", () => {
     } catch (e) {
       error = (e as Error).message;
     }
-    for (const name of [...Object.values(CONTRACT_VARS), "E2E_MAINNET_HORIZON_URL", "E2E_MAINNET_VERIFIER_SECRET", "INTERCEPTA_API_KEY", "E2E_MAINNET_PLUSD_ISSUER"]) assert.match(error, new RegExp(`${name}: missing`));
+    for (const name of [...Object.values(CONTRACT_VARS), "E2E_MAINNET_HORIZON_URL", "E2E_MAINNET_VERIFIER_SECRET", "INTERCEPTA_API_KEY", "E2E_MAINNET_PLUSD_ISSUER", "FORDEFI_API_USER_TOKEN", "E2E_MAINNET_ROUTING_ASSET"]) assert.match(error, new RegExp(`${name}: missing`));
     assert.match(error, /E2E_MAINNET_LP_SECRET: not a secret seed/);
     assert.match(error, /E2E_MAINNET_RPC_URL: not an https URL/);
     assert.ok(!error.includes("but-private"), error);
@@ -77,7 +85,7 @@ describe("stellar-mainnet config", () => {
 
 describe("stellar-mainnet guard", () => {
   const c = loadMainnetConfig(owner);
-  const env = generateEnv({ ports: PORTS, jwt: { privatePem: "p", publicPem: "q" }, stellar: { addresses: c.addresses, accounts: c.accounts, startLedger: 1 }, network: c.network, intercepta: c.intercepta });
+  const env = generateEnv({ ports: PORTS, jwt: { privatePem: "p", publicPem: "q" }, stellar: { addresses: c.addresses, accounts: c.accounts, startLedger: 1 }, network: c.network, intercepta: c.intercepta, fordefi: c.fordefi });
   const net = guardNetwork(c);
 
   it("accepts the mainnet env: chain 99000002, the mainnet passphrase, the configured hosts, real Intercepta", () => {
@@ -98,7 +106,11 @@ describe("stellar-mainnet guard", () => {
 
   it("keeps the signer seeds and the vendor key out of env.json, though api and worker get them", () => {
     const written = JSON.stringify(envJson(env, c));
-    for (const s of [c.intercepta.key, c.accounts.verifierSecret, c.accounts.relayerSecret, c.lp.secret()]) assert.ok(!written.includes(s));
+    for (const s of [c.intercepta.key, c.accounts.verifierSecret, c.accounts.relayerSecret, c.lp.secret(), c.fordefi.FORDEFI_API_USER_TOKEN]) assert.ok(!written.includes(s));
+    assert.ok(!written.includes("owner-fordefi-key"));
+    assert.equal(env.FORDEFI_API_USER_TOKEN, "owner-fordefi-token");
+    assert.equal(env.CHAIN_99000002_DEPOSIT_ROUTING_ASSET, owner.E2E_MAINNET_ROUTING_ASSET);
+    assert.equal(env.FORDEFI_BASE_URL, undefined);
     assert.equal(env.CHAIN_99000002_RELAYER_STELLAR_SIGNER_SECRET, c.accounts.relayerSecret);
     assert.equal(envJson(env, c).CHAIN_99000002_API_STELLAR_DM_CONTRACT_ID, c.addresses.deposit_manager);
   });

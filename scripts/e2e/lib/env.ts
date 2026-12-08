@@ -83,15 +83,17 @@ export interface EnvInput {
   network?: StellarNetwork;
   /** The real vendor (stellar-mainnet profile); the local stand-in in fakes.ts otherwise. */
   intercepta?: { key: string; url: string };
+  /** The real Fordefi and routing env (stellar-mainnet profile); the stand-in's otherwise. */
+  fordefi?: Record<string, string>;
 }
 
-export function generateEnv({ ports: p, jwt, stellar, evm, network, intercepta }: EnvInput): Record<string, string> {
+export function generateEnv({ ports: p, jwt, stellar, evm, network, intercepta, fordefi: realFordefi }: EnvInput): Record<string, string> {
   if (!stellar && !evm) throw new Error("generateEnv needs at least one chain");
   const fakes = `http://localhost:${p.fakes}`;
   const db = `postgres://pipeline:pipeline@localhost:${p.postgres}/${E2E_DATABASE}`;
   const net = network ?? localStellar(p);
   const chains = [...(stellar ? [net.id] : []), ...(evm ? [EVM_CHAIN_ID] : [])];
-  const fordefi: Record<string, string> = evm || stellar?.accounts.usdcIssuer ? { FORDEFI_API_USER_TOKEN: FORDEFI.token, FORDEFI_API_SIGNING_KEY: FORDEFI.signingPem, FORDEFI_BASE_URL: `${fakes}/fordefi` } : {};
+  const fordefi: Record<string, string> = realFordefi ?? (evm || stellar?.accounts.usdcIssuer ? { FORDEFI_API_USER_TOKEN: FORDEFI.token, FORDEFI_API_SIGNING_KEY: FORDEFI.signingPem, FORDEFI_BASE_URL: `${fakes}/fordefi` } : {});
   return {
     ...fordefi,
     DATABASE_URL: db,
