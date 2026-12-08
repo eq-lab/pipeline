@@ -162,30 +162,46 @@ fn sender(transfer: &UnverifiedTransfer) -> anyhow::Result<&str> {
     })
 }
 
+async fn screen_sender<A: AmlProvider + ?Sized>(
+    aml: &A,
+    transfer: &UnverifiedTransfer,
+    kyc_repo: Option<&KycRepo>,
+    fresh: &mut Fresh,
+) -> anyhow::Result<(f32, serde_json::Value, bool)> {
+    let sender = sender(transfer)?;
+    let address = aml.profile_address(sender);
+    if let Some(v) = fresh.get(&address) {
+        return Ok(v.clone());
+    }
+    let verdict = aml.profile_verdict(sender).await;
+    let v = recorded(
+        kyc_repo,
+        "aml",
+        aml.name(),
+        transfer.chain_id,
+        sender,
+        verdict,
+    )
+    .await?;
+    if let Some(repo) = kyc_repo {
+        if let Err(e) = repo
+            .set_kyt_address_screening(transfer.chain_id, &address, v.0, &v.1, Utc::now(), v.2)
+            .await
+        {
+            tracing::error!(sender, error = %e, "failed to store address screening");
+        }
+    }
+    fresh.insert(address, v.clone());
+    Ok(v)
+}
+
 async fn aml_transfer<A: AmlProvider + ?Sized>(
     aml: &A,
     transfer: &UnverifiedTransfer,
     kyc_repo: Option<&KycRepo>,
     fresh: &mut Fresh,
 ) -> anyhow::Result<KytTransferResult> {
-    let sender = sender(transfer)?;
-    let address = aml.profile_address(sender);
-    let (risk, signals, risky) = if let Some(v) = fresh.get(&address) {
-        v.clone()
-    } else {
-        let verdict = aml.profile_verdict(sender).await;
-        let v = recorded(
-            kyc_repo,
-            "aml",
-            aml.name(),
-            transfer.chain_id,
-            sender,
-            verdict,
-        )
-        .await?;
-        fresh.insert(address, v.clone());
-        v
-    };
+    let (risk, signals, risky) = screen_sender(aml, transfer, kyc_repo, fresh).await?;
     Ok(KytTransferResult::screened(false, risky, risk, signals))
 }
 
@@ -196,30 +212,7 @@ async fn deposit_transfer<A: AmlProvider + ?Sized, K: KytProvider + ?Sized>(
     transfer: &UnverifiedTransfer,
     fresh: &mut Fresh,
 ) -> anyhow::Result<KytTransferResult> {
-    let sender = sender(transfer)?;
-    let address = aml.profile_address(sender);
-    let (risk, signals, risky) = if let Some(v) = fresh.get(&address) {
-        v.clone()
-    } else {
-        let verdict = aml.profile_verdict(sender).await;
-        let v = recorded(
-            Some(kyc_repo),
-            "aml",
-            aml.name(),
-            transfer.chain_id,
-            sender,
-            verdict,
-        )
-        .await?;
-        if let Err(e) = kyc_repo
-            .set_kyt_address_screening(transfer.chain_id, &address, v.0, &v.1, Utc::now(), v.2)
-            .await
-        {
-            tracing::error!(sender, error = %e, "failed to store address screening");
-        }
-        fresh.insert(address, v.clone());
-        v
-    };
+    let (risk, signals, risky) = screen_sender(aml, transfer, Some(kyc_repo), fresh).await?;
     if risky {
         return Ok(KytTransferResult::screened(false, true, risk, signals));
     }

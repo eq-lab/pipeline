@@ -478,8 +478,20 @@ async fn every_withdrawal_screens_the_sender_address_and_a_flagged_one_fails_the
     tick().await;
     assert_eq!(log_state(p, second).await, (Some(2), None, Some(0.9), true));
     assert_eq!(log_state(p, first).await, (Some(1), None, Some(0.2), true));
-    assert_eq!(profile_state(p, c, &lp).await.0, Some(2));
+    assert_eq!(profile_state(p, c, &lp).await, (Some(2), Some(0.9), true));
     assert_eq!(provider.kyt_calls(), 0);
+
+    provider.set(CLEAR);
+    log(
+        p,
+        c,
+        "WithdrawalRequested",
+        &unique(""),
+        json!({ "withdrawer": lp }),
+    )
+    .await;
+    tick().await;
+    assert_eq!(profile_state(p, c, &lp).await.1, Some(0.2));
 }
 
 async fn backdate_screening(pool: &PgPool, chain: i64, wallet: &str, days: i32) {
