@@ -79,7 +79,7 @@ scripts/wt ls                # alias for git worktree list
 
 ### Package manager
 
-This repo uses Yarn 4 (`"packageManager": "yarn@4.13.0"`) only. `pnpm` and `npm` commands do not work here; ignore them in older docs. Frontend, from the repo root:
+This repo uses Yarn 4 (`"packageManager": "yarn@4.13.0"`) only. `pnpm` and `npm` commands do not work here; ignore them in older docs (`npx tsx scripts/*.ts` is fine, and `yarn lint:docs`-style package scripts are equivalent). Frontend, from the repo root:
 
 - Lint: `yarn workspace @pipeline/frontend lint`
 - Typecheck: `yarn workspace @pipeline/frontend exec tsc -b`
