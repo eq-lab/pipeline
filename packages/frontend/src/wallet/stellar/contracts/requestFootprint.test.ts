@@ -182,11 +182,37 @@ describe("widenRequestFootprint with network fee params", () => {
     );
     const built = result.transactionData.build();
     expect(built.resources().instructions()).toBe(1_100_000);
-    // per key: (1000 + 2000 + 1024*90/1024 + 1024*512/1024) * 1.5 + 1 = 5404
+    // per key: (1000 + 2000 + 1024*92/1024 + 1024*512/1024) * 1.5 + 1 = 5407
     // instructions: ceil(100 000 * 25 / 10 000) = 250 → 250 * 1.5 + 1 = 376
-    const added = 3n * 5404n + 376n;
+    const added = 3n * 5407n + 376n;
     expect(BigInt(built.resourceFee().toString())).toBe(1000n + added);
     expect(BigInt(result.minResourceFee)).toBe(1000n + added);
+  });
+
+  it("reloads the network fee params after the cache TTL", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.resetModules();
+      const fresh = await import("./requestFootprint");
+      const getLedgerEntries = vi.mocked(server.getLedgerEntries);
+      getLedgerEntries.mockClear();
+      const widen = () =>
+        fresh.widenRequestFootprint(
+          server,
+          sim([key(contractId, "Request", 5n)]),
+          contractId,
+          ["Request"],
+        );
+      await widen();
+      vi.advanceTimersByTime(5 * 60_000);
+      await widen();
+      expect(getLedgerEntries).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(6 * 60_000);
+      await widen();
+      expect(getLedgerEntries).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

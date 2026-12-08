@@ -55,6 +55,28 @@ describe("pollUntilFinal", () => {
       "was not included",
     );
   });
+
+  it("stops at a fallback deadline when the tx has no maxTime", async () => {
+    let clock = 1_000_000_000_000;
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    try {
+      const pollTransaction = vi.fn().mockImplementation(async () => {
+        clock += 5_000;
+        return { status: "NOT_FOUND" };
+      });
+      const server = { pollTransaction } as never;
+      for (const noMax of [{}, { timeBounds: { maxTime: "0" } }]) {
+        pollTransaction.mockClear();
+        await expect(
+          pollUntilFinal(server, "h", noMax as never),
+        ).rejects.toThrow("was not included");
+        // 60 s fallback + 10 s grace at 5 s per poll.
+        expect(pollTransaction.mock.calls.length).toBeLessThanOrEqual(15);
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe("submitRequestWithRetry", () => {
