@@ -302,6 +302,12 @@ export function useStellarRequestWithdrawal(): RequestWithdrawalResult {
               const sent = await server.sendTransaction(
                 signedTx as Transaction,
               );
+              if (sent.status === "TRY_AGAIN_LATER") {
+                // Not accepted: polling would end NOT_FOUND and trigger a rebuild with an unused sequence.
+                throw new Error(
+                  "[requestWithdrawal] Network is busy, please try again in a moment",
+                );
+              }
               if (sent.status === "ERROR") {
                 throw new Error(
                   `[requestWithdrawal] sendTransaction failed: status=ERROR hash=${sent.hash}`,
