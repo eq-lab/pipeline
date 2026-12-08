@@ -161,6 +161,9 @@ impl DepositRouter {
                     alert(r, "deposit routing transfer stuck in pending", id);
                 }
             }
+            Err(e @ CustodyError::Rejected(_)) => {
+                alert(r, "deposit routing status lookup rejected", &e.to_string());
+            }
             Err(e) => {
                 tracing::warn!(chain_id = self.chain_id, request_id = %r.request_id, transfer_id = id, error = format!("{e:#}"), "deposit routing status unavailable, will retry next tick");
             }
