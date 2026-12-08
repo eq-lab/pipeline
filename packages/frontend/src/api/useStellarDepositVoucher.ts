@@ -120,7 +120,7 @@ export function useStellarDepositVoucher(
     signatureBytes,
     status,
     error: query.error,
-    reason: voucherReason(query.error ?? query.failureReason),
+    reason: voucherReason(query.failureReason ?? query.error),
     refetch: () => void query.refetch(),
     invalidate: () =>
       void queryClient.resetQueries({
