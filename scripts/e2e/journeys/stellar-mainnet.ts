@@ -6,7 +6,7 @@ import { MAINNET_CHAIN_ID as ID } from "../lib/guard";
 import { loadMainnetConfig, type MainnetConfig } from "../lib/mainnet";
 import { readJson, stackDir } from "../lib/stack";
 import { addr, i128, invoke, read, u128, useNetwork } from "../lib/stellar";
-import { http, ok, psql, sumsubGreen, until } from "../lib/stellar-world";
+import { http, psql, sumsubGreen, until, voucherReply } from "../lib/stellar-world";
 import { check, claimArgs, need, verdict } from "./stellar-lp";
 
 const RATE_ONE = 1_000_000n;
@@ -25,7 +25,7 @@ const voucher = (kind: "deposits" | "withdrawals", id: bigint) =>
     `the ${kind} voucher of request ${id}`,
     async () => {
       const r = await http("GET", `/v1/${kind}/${id}/voucher?wallet=${lp()}&chain_id=${ID}`);
-      return r.status === 403 || r.status === 404 ? undefined : (ok(r, `${kind} voucher`) as { amount: string; user: string; signature: string; deadline: string });
+      return voucherReply(r, `${kind} voucher`) as { amount: string; user: string; signature: string; deadline: string } | undefined;
     },
     SCREENING_MS,
   );

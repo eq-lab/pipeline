@@ -3,7 +3,7 @@
 import type { Address } from "viem";
 import type { Journey } from "../lib/journey";
 import { EVM_CHAIN, evmWorld, passEvmKyc, read, revertName, send, views, type EvmWorld } from "../lib/evm-world";
-import { http, ok, until } from "../lib/stellar-world";
+import { http, ok, until, voucherReply } from "../lib/stellar-world";
 import { depositManagerAbi } from "../../../packages/frontend/src/wallet/evm/abis/depositManager";
 import { erc20Abi } from "../../../packages/frontend/src/wallet/evm/abis/erc20";
 import { stakedPlusdAbi } from "../../../packages/frontend/src/wallet/evm/abis/stakedPlusd";
@@ -29,7 +29,7 @@ interface Voucher {
 export async function voucher(kind: "deposits" | "withdrawals", id: bigint): Promise<Voucher> {
   return until(`the ${kind} voucher of request ${id}`, async () => {
     const r = await http("GET", `/v1/${kind}/${id}/voucher?wallet=${me()}&${EVM_CHAIN}`);
-    return r.status === 403 || r.status === 404 ? undefined : (ok(r, `${kind} voucher`) as Voucher);
+    return voucherReply(r, `${kind} voucher`) as Voucher | undefined;
   });
 }
 const voucherSeen = (v: Voucher) => ({ amount: v.amount, user: v.user, deadline: v.deadline ?? null, servedAt: Math.floor(Date.now() / 1000) });
