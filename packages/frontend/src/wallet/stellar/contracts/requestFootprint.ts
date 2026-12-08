@@ -15,7 +15,7 @@ import {
 export const SPARE_REQUEST_KEYS = 3;
 export const MAX_REQUEST_ATTEMPTS = 3;
 
-const EXTRA_KEY_BYTES = 90;
+const EXTRA_KEY_BYTES = 92;
 const SPARE_WRITE_BYTES_PER_KEY = 512;
 const FALLBACK_FEE_PER_KEY = 200_000n;
 const FEE_MARGIN_PERCENT = 150n;
@@ -33,7 +33,8 @@ interface FeeParams {
   txMaxInstructions: bigint;
 }
 
-let feeParamsCache: Promise<FeeParams> | undefined;
+const FEE_PARAMS_TTL_MS = 10 * 60_000;
+let feeParamsCache: { at: number; value: Promise<FeeParams> } | undefined;
 
 async function loadFeeParams(server: SorobanRpc.Server): Promise<FeeParams> {
   const compute = xdr.LedgerKey.configSetting(
@@ -130,8 +131,10 @@ async function feeParams(
   server: SorobanRpc.Server,
 ): Promise<FeeParams | undefined> {
   try {
-    feeParamsCache ??= loadFeeParams(server);
-    return await feeParamsCache;
+    if (!feeParamsCache || Date.now() - feeParamsCache.at > FEE_PARAMS_TTL_MS) {
+      feeParamsCache = { at: Date.now(), value: loadFeeParams(server) };
+    }
+    return await feeParamsCache.value;
   } catch {
     feeParamsCache = undefined;
     return undefined;

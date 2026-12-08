@@ -13,18 +13,23 @@ export interface RequestOutcome {
   returnValue?: unknown;
 }
 
+const FALLBACK_POLL_SECONDS = 60;
+
 export async function pollUntilFinal(
   server: SorobanRpc.Server,
   hash: string,
   tx: Transaction,
 ): Promise<SorobanRpc.Api.GetTransactionResponse> {
-  const maxTime = Number(tx.timeBounds?.maxTime ?? 0);
+  // A tx without a maxTime timebound still gets a fixed deadline.
+  const maxTime =
+    Number(tx.timeBounds?.maxTime ?? 0) ||
+    Math.floor(Date.now() / 1000) + FALLBACK_POLL_SECONDS;
   for (;;) {
     const polled = await server.pollTransaction(hash);
     if (polled.status !== SorobanRpc.Api.GetTransactionStatus.NOT_FOUND) {
       return polled;
     }
-    if (maxTime > 0 && Date.now() / 1000 > maxTime + 10) {
+    if (Date.now() / 1000 > maxTime + 10) {
       throw new Error(
         `Transaction ${hash} was not included before it expired.`,
       );
