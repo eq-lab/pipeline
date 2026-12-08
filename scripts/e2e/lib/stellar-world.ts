@@ -56,6 +56,14 @@ export function ok(r: Reply, what: string): any {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+class Refused extends Error {}
+
+export function voucherReply(r: Reply, what: string): any {
+  if (r.status === 404 || r.status === 425) return undefined;
+  if (r.status === 403) throw new Refused(`${what}: refused, HTTP 403 ${JSON.stringify(r.body)}`);
+  return ok(r, what);
+}
+
 export async function until<T>(what: string, probe: () => Promise<T | undefined>, timeoutMs = 90_000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   let last: unknown;
@@ -64,6 +72,7 @@ export async function until<T>(what: string, probe: () => Promise<T | undefined>
       const v = await probe();
       if (v !== undefined) return v;
     } catch (e) {
+      if (e instanceof Refused) throw e;
       last = e;
     }
     await sleep(1000);

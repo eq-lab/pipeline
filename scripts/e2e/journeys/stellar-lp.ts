@@ -2,7 +2,7 @@
 
 import type { Check, Journey, Recorded } from "../lib/journey";
 import { addr, bytes, classic, contractError, i128, invoke, pay, read, u128, u64 } from "../lib/stellar";
-import { API, CHAIN, http, ok, ONE, passKyc, until, world, type World } from "../lib/stellar-world";
+import { API, CHAIN, http, ok, ONE, passKyc, until, voucherReply, world, type World } from "../lib/stellar-world";
 import { PORTS } from "../lib/env";
 
 const DEPOSIT = 100n * ONE;
@@ -34,7 +34,7 @@ const usd6 = (raw: bigint) => raw / 10n;
 export async function voucher(kind: "deposits" | "withdrawals", id: bigint) {
   return until(`the ${kind} voucher of request ${id}`, async () => {
     const r = await http("GET", `/v1/${kind}/${id}/voucher?wallet=${me()}&${CHAIN}`);
-    return r.status === 403 || r.status === 404 ? undefined : (ok(r, `${kind} voucher`) as { amount: string; user: string; signature: string; deadline: string });
+    return voucherReply(r, `${kind} voucher`) as { amount: string; user: string; signature: string; deadline: string } | undefined;
   });
 }
 export const claimArgs =(id: bigint, v: { signature: string; deadline: string }) => [u128(id), bytes(v.signature), u64(BigInt(v.deadline))];
