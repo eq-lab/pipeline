@@ -11,6 +11,8 @@ use shared::kyc_repo::{KycRepo, WhitelistCandidate};
 
 use crate::indexer::supervise::backoff_delay;
 
+const MAX_FAILED_PER_TICK: usize = 5;
+
 // shortcut: in memory only, so a restart retries every failing wallet once more (still capped
 // per tick); persist it in the DB if restarts become frequent.
 #[derive(Default)]
@@ -90,7 +92,7 @@ pub async fn revoke_confirmed(
                 tracing::warn!(chain_id, %wallet, error = %e, "revoke: authorization check failed, submitting");
             }
         }
-        if submitted >= batch_size || failed >= batch_size {
+        if submitted >= batch_size || failed >= MAX_FAILED_PER_TICK.min(batch_size) {
             break;
         }
         match chain.revoke(&wallet).await {
@@ -268,7 +270,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failed_attempts_per_tick_stop_at_the_batch_size() {
+    async fn failed_attempts_per_tick_are_capped_below_a_large_batch_size() {
+        let ws = ["A", "B", "C", "D", "E", "F", "G"];
+        let chain = FakeChain::new(&ws);
+        chain.failing.replace(ws.to_vec());
+        tick(&chain, &ws, 50, &WalletBackoff::default(), Instant::now()).await;
+        assert_eq!(*chain.attempts.borrow(), 5);
+    }
+
+    #[tokio::test]
+    async fn failed_attempts_per_tick_stop_at_a_small_batch_size() {
         let chain = FakeChain::new(&["A", "B", "C"]);
         chain.failing.replace(vec!["A", "B", "C"]);
         tick(
