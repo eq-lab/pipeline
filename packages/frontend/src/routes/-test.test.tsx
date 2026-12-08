@@ -374,7 +374,7 @@ describe("TestPage — tab param routing", () => {
       expect.anything(),
     );
     fetchSpy.mockRestore();
-  });
+  }, 30_000); // userEvent typing is slow under the parallel pre-commit gate (#2392)
 
   it("?tab=auth shows an Open Reset-link-sent screen trigger and a Reset Password route link", () => {
     renderTestPage("auth");
