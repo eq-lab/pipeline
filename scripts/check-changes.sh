@@ -175,6 +175,7 @@ kinds=()
 [ "$e2e" = true ] && kinds+=(e2e)
 [ "$docs_only" = true ] && kinds+=(docs-only)
 echo "check-changes: stage=$STAGE base=${BASE:0:10}"
+# `${kinds[*]-}`: bash before 4.4 (macOS /bin/bash 3.2) treats an empty array as unbound under `set -u`.
 echo "changed: ${kinds[*]-}"
 plan=""
 for n in "${names[@]}"; do plan="$plan, $n"; done
