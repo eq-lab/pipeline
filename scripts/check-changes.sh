@@ -171,6 +171,8 @@ kinds=()
 [ "$frontend" = true ] && kinds+=(frontend)
 [ "$trustee" = true ] && kinds+=(trustee)
 [ "$mcp" = true ] && kinds+=(mcp)
+# Every non-docs arm must add a kind: bash 3.2 under `set -u` fails on an empty "${kinds[*]}".
+[ "$e2e" = true ] && kinds+=(e2e)
 [ "$docs_only" = true ] && kinds+=(docs-only)
 echo "check-changes: stage=$STAGE base=${BASE:0:10}"
 echo "changed: ${kinds[*]}"
