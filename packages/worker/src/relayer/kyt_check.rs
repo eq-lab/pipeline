@@ -42,7 +42,14 @@ pub async fn phase_check_kyt<A: AmlProvider + ?Sized, K: KytProvider + ?Sized>(
         )
         .await;
     }
-    report_backlog(kyt.name(), kyc_repo, chain_id, backlog_warn_secs).await;
+    report_backlog(
+        kyt.name(),
+        kyc_repo,
+        chain_id,
+        backlog_warn_secs,
+        rescreen_secs,
+    )
+    .await;
 }
 
 pub fn backlog_age_secs(oldest_ts: Option<i64>, now_ts: i64) -> i64 {
@@ -74,8 +81,14 @@ pub fn error_class(e: &anyhow::Error) -> &'static str {
     }
 }
 
-async fn report_backlog(provider: &str, kyc_repo: &KycRepo, chain_id: i64, warn_secs: i64) {
-    let b = match kyc_repo.kyt_backlog(chain_id).await {
+async fn report_backlog(
+    provider: &str,
+    kyc_repo: &KycRepo,
+    chain_id: i64,
+    warn_secs: i64,
+    rescreen_secs: i64,
+) {
+    let b = match kyc_repo.kyt_backlog(chain_id, rescreen_secs).await {
         Ok(b) => b,
         Err(e) => {
             tracing::error!(provider, chain_id, error = %e, "failed to read kyt backlog");

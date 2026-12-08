@@ -365,9 +365,12 @@ pub const KYT_BACKLOG_SQL: &str = "SELECT t.n AS transfers, t.oldest AS oldest_t
                    WHERE chain_id = $1
                      AND event_name IN ('DepositRequested', 'WithdrawalRequested')
                      AND kyt_status IS NULL) t,
-                  (SELECT COUNT(*) AS n, EXTRACT(EPOCH FROM MIN(created_at))::bigint AS oldest
+                  (SELECT COUNT(*) AS n,
+                          EXTRACT(EPOCH FROM MIN(COALESCE(kyt_screened_at + make_interval(secs => $2::bigint::float8), created_at)))::bigint AS oldest
                    FROM lp_profiles
-                   WHERE chain_id = $1 AND kyt_screened_at IS NULL) p";
+                   WHERE chain_id = $1
+                     AND (kyt_screened_at IS NULL
+                          OR (kyt_status <> 2 AND kyt_screened_at < NOW() - make_interval(secs => $2::bigint::float8)))) p";
 
 pub const TRANSFER_KYT_RESULT_SQL: &str = "UPDATE contract_logs
              SET kyt_status = $2,
@@ -850,9 +853,14 @@ impl KycRepo {
         Ok(rows)
     }
 
-    pub async fn kyt_backlog(&self, chain_id: i64) -> anyhow::Result<KytBacklog> {
+    pub async fn kyt_backlog(
+        &self,
+        chain_id: i64,
+        rescreen_secs: i64,
+    ) -> anyhow::Result<KytBacklog> {
         Ok(sqlx::query_as::<_, KytBacklog>(KYT_BACKLOG_SQL)
             .bind(chain_id)
+            .bind(rescreen_secs)
             .fetch_one(&self.pool)
             .await?)
     }

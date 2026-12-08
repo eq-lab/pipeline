@@ -490,7 +490,7 @@ async fn kyt_backlog_counts_unscreened_rows_and_their_oldest_timestamps() {
     let Some(pool) = pool().await else { return };
     let repo = KycRepo::new(pool.clone());
     let (p, c) = (&pool, chain());
-    let b = repo.kyt_backlog(c).await.unwrap();
+    let b = repo.kyt_backlog(c, 30 * 24 * 3600).await.unwrap();
     assert_eq!(
         (
             b.transfers,
@@ -513,7 +513,20 @@ async fn kyt_backlog_counts_unscreened_rows_and_their_oldest_timestamps() {
     let other = profile(p, c + 1, evm(), None, false, false).await;
     age(p, c + 1, &other, 5, false).await;
 
-    let b = repo.kyt_backlog(c).await.unwrap();
+    let month = 30 * 24 * 3600;
+    let stale_clear = profile(p, c, evm(), Some(1), false, false).await;
+    let stale_failed = profile(p, c, evm(), Some(2), false, false).await;
+    sqlx::query(
+        "UPDATE lp_profiles SET kyt_screened_at = NOW() - INTERVAL '40 days' \
+         WHERE chain_id = $1 AND wallet_address = ANY($2)",
+    )
+    .bind(c)
+    .bind(vec![stale_clear, stale_failed])
+    .execute(p)
+    .await
+    .unwrap();
+
+    let b = repo.kyt_backlog(c, month).await.unwrap();
     assert_eq!(
         (
             b.transfers,
@@ -521,8 +534,10 @@ async fn kyt_backlog_counts_unscreened_rows_and_their_oldest_timestamps() {
             b.profiles,
             b.oldest_profile_ts
         ),
-        (2, Some(50), 2, Some(1000))
+        (2, Some(50), 3, Some(1000))
     );
+    let b = repo.kyt_backlog(c, 50 * 24 * 3600).await.unwrap();
+    assert_eq!((b.profiles, b.oldest_profile_ts), (2, Some(1000)));
 }
 
 #[tokio::test]
