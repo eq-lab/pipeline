@@ -21,7 +21,7 @@ pub async fn phase_check_kyt<A: AmlProvider + ?Sized, K: KytProvider + ?Sized>(
     backlog_warn_secs: i64,
     rescreen_secs: i64,
 ) {
-    let fresh = screen_addresses(aml, kyc_repo, chain_id, rescreen_secs).await;
+    let mut fresh = screen_addresses(aml, kyc_repo, chain_id, rescreen_secs).await;
     let transfers = fetch_transfers(kyt.name(), kyc_repo, chain_id).await;
     let (deposits, others): (Vec<_>, Vec<_>) = transfers.iter().partition(|t| is_deposit(t));
     for t in others {
@@ -29,7 +29,7 @@ pub async fn phase_check_kyt<A: AmlProvider + ?Sized, K: KytProvider + ?Sized>(
             aml,
             kyc_repo,
             t,
-            aml_transfer(aml, t, Some(kyc_repo), &fresh).await,
+            aml_transfer(aml, t, Some(kyc_repo), &mut fresh).await,
         )
         .await;
     }
@@ -38,7 +38,7 @@ pub async fn phase_check_kyt<A: AmlProvider + ?Sized, K: KytProvider + ?Sized>(
             kyt,
             kyc_repo,
             t,
-            deposit_transfer(aml, kyt, kyc_repo, t, &fresh).await,
+            deposit_transfer(aml, kyt, kyc_repo, t, &mut fresh).await,
         )
         .await;
     }
@@ -166,14 +166,15 @@ async fn aml_transfer<A: AmlProvider + ?Sized>(
     aml: &A,
     transfer: &UnverifiedTransfer,
     kyc_repo: Option<&KycRepo>,
-    fresh: &Fresh,
+    fresh: &mut Fresh,
 ) -> anyhow::Result<KytTransferResult> {
     let sender = sender(transfer)?;
-    let (risk, signals, risky) = if let Some(v) = fresh.get(&aml.profile_address(sender)) {
+    let address = aml.profile_address(sender);
+    let (risk, signals, risky) = if let Some(v) = fresh.get(&address) {
         v.clone()
     } else {
         let verdict = aml.profile_verdict(sender).await;
-        recorded(
+        let v = recorded(
             kyc_repo,
             "aml",
             aml.name(),
@@ -181,7 +182,9 @@ async fn aml_transfer<A: AmlProvider + ?Sized>(
             sender,
             verdict,
         )
-        .await?
+        .await?;
+        fresh.insert(address, v.clone());
+        v
     };
     Ok(KytTransferResult::screened(false, risky, risk, signals))
 }
@@ -191,7 +194,7 @@ async fn deposit_transfer<A: AmlProvider + ?Sized, K: KytProvider + ?Sized>(
     kyt: &K,
     kyc_repo: &KycRepo,
     transfer: &UnverifiedTransfer,
-    fresh: &Fresh,
+    fresh: &mut Fresh,
 ) -> anyhow::Result<KytTransferResult> {
     let sender = sender(transfer)?;
     let address = aml.profile_address(sender);
@@ -214,6 +217,7 @@ async fn deposit_transfer<A: AmlProvider + ?Sized, K: KytProvider + ?Sized>(
         {
             tracing::error!(sender, error = %e, "failed to store address screening");
         }
+        fresh.insert(address, v.clone());
         v
     };
     if risky {
