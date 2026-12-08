@@ -99,7 +99,7 @@ Every provider call the relayer makes writes a `screenings` row (migration `2026
 
 | Column | Value |
 |--------|-------|
-| `check_kind` | `aml` (profile, withdrawal sender) or `kyt` (deposit) |
+| `check_kind` | `aml` (profile, withdrawal sender, deposit sender) or `kyt` (deposit) |
 | `provider` | `ScreeningProvider::name()` |
 | `chain_id`, `subject` | the chain; the screened address (AML) or the deposit's `tx_hash` (KYT) |
 | `outcome` | `clear`, `flagged` or `unavailable` |
