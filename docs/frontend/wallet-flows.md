@@ -165,9 +165,19 @@ Always `false` on EVM.
   #11) and the step label reads "Claim your PLUSD — awaiting authorization".
 - **Voucher polling stop rule (#313).** All four voucher hooks (EVM + Stellar, deposit +
   withdrawal) poll every 3 s while pending and share one classification
-  (`api/voucherRetry.ts`): 404 "not found" / 403 "forbidden" / "not yet" states are retriable and
-  keep polling (retry cap 20); any other error stops both `retry` and `refetchInterval`, settling
-  the hook at `status: "failed"` instead of hitting the API every 3 s forever.
+  (`api/voucherRetry.ts`):
+  - **425 Too Early** is the "pending" state (the API's `reason` is `kyt_pending` or
+    `not_allowed_on_chain`). It retries **without a cap**, with a growing backoff
+    (`3 s + 1 s × failures`, max 15 s), and `refetchInterval` keeps polling.
+  - 404 "not found" / 403 "forbidden" / "not yet" messages stay retriable as a legacy fallback,
+    with the retry cap of 20. 403 is no longer the "not yet allowed" signal (that is 425); it
+    now means the permanent refusal (`flagged`).
+  - Any other error stops both `retry` and `refetchInterval`, settling the hook at
+    `status: "failed"` instead of hitting the API every 3 s forever.
+  - **Reason notes.** The 425/403 payload `reason` maps to a step note (`voucherReasonNote`):
+    `aml_pending` / `kyt_pending` "checking address and transaction…", `not_allowed_on_chain`
+    "awaiting on-chain authorization…", `kyc_pending` "complete KYC to continue", `flagged`
+    "refused by compliance screening".
 - **Claim voucher `deadline`.** The live on-chain `claim_request(request_id, verifier_signature,
   deadline)` shape (see #800) requires a `deadline`; a voucher missing or with a malformed deadline
   is not treated as claimable.
