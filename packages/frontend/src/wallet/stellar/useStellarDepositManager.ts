@@ -276,6 +276,7 @@ export function useStellarRequestDeposit(): RequestDepositResult {
                 networkPassphrase: networkPassphrase as string,
                 address,
               });
+              setNotice(null);
               const signedTx = TransactionBuilder.fromXDR(
                 signedTxXdr,
                 networkPassphrase as string,

@@ -295,6 +295,7 @@ export function useStellarRequestWithdrawal(): RequestWithdrawalResult {
                 networkPassphrase: networkPassphrase as string,
                 address,
               });
+              setNotice(null);
               const signedTx = TransactionBuilder.fromXDR(
                 signedTxXdr,
                 networkPassphrase as string,
