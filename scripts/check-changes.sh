@@ -79,7 +79,7 @@ while IFS= read -r path; do
         packages/api/* | packages/worker/* | packages/shared/* | Cargo.toml | Cargo.lock | \
             rust-toolchain | rust-toolchain.toml | rustfmt.toml | .rustfmt.toml | clippy.toml | .cargo/*)
             rust=true; docs_only=false ;;
-        scripts/e2e/*) e2e=true; all=true; docs_only=false ;;
+        scripts/e2e/*) e2e=true; docs_only=false ;; # no app build or gated check reads scripts/e2e
         packages/ui/*) ui=true; docs_only=false ;;
         packages/wallet-connect/*) wallet=true; docs_only=false ;;
         packages/frontend/*) frontend=true; docs_only=false ;;
