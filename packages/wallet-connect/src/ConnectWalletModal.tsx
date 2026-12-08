@@ -31,10 +31,10 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Logo, SegmentedTabs } from "@pipeline/ui";
 import { useEvmConnectors } from "./evm/useEvmWallet";
-import type { EvmWalletConnectorId } from "./evm/useEvmWallet";
 import { useStellarConnectors } from "./stellar/useStellarWallet";
 import heroUrl from "./assets/connect-hero-ship.webp?url";
 import { namespaceLabel } from "./namespaceLabel";
+import { getWalletConnectConfig } from "./config";
 
 // ── Focus trap ────────────────────────────────────────────────────────────────
 
@@ -315,7 +315,39 @@ function RabetIcon() {
   );
 }
 
+function FordefiIcon() {
+  return (
+    <svg
+      width={24}
+      height={24}
+      viewBox="0 0 24 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <rect width="24" height="24" rx="6" fill="#0A0A0A" />
+      <path
+        d="M8 17V7h8M8 12h6"
+        stroke="white"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 // ── Wallet catalogue definition ───────────────────────────────────────────────
+
+// shortcut: rdns is unverified against a real extension, confirm on stage run.
+export const FORDEFI_EVM_RDNS = "com.fordefi";
+
+const FORDEFI_WALLET: Omit<WalletEntry, "tab"> = {
+  id: "fordefi",
+  supportsSignMessage: true,
+  label: "Fordefi",
+  websiteUrl: "https://www.fordefi.com",
+  icon: <FordefiIcon />,
+};
 
 /** EVM connectors and their metadata. */
 const EVM_WALLETS: Omit<WalletEntry, "tab">[] = [
@@ -629,6 +661,14 @@ export function ConnectWalletModal({
   }, [open]);
 
   // Wallet list for the active tab
+  const withFordefi =
+    getWalletConnectConfig().extraWallets?.includes("fordefi");
+  const evmWallets: Omit<WalletEntry, "tab">[] = withFordefi
+    ? [...EVM_WALLETS, { ...FORDEFI_WALLET, id: FORDEFI_EVM_RDNS }]
+    : EVM_WALLETS;
+  const baseSoroban: Omit<WalletEntry, "tab">[] = withFordefi
+    ? [FORDEFI_WALLET, ...SOROBAN_WALLETS]
+    : SOROBAN_WALLETS;
   const sorobanWallets = e2eWalletId
     ? [
         {
@@ -638,20 +678,20 @@ export function ConnectWalletModal({
           websiteUrl: "about:blank",
           icon: null,
         },
-        ...SOROBAN_WALLETS,
+        ...baseSoroban,
       ]
-    : SOROBAN_WALLETS;
+    : baseSoroban;
   const sorobanEntries = signMessageOnly
     ? sorobanWallets.filter((w) => w.supportsSignMessage)
     : sorobanWallets;
-  const walletEntries = activeTab === "evm" ? EVM_WALLETS : sorobanEntries;
+  const walletEntries = activeTab === "evm" ? evmWallets : sorobanEntries;
   const needsShowMore = walletEntries.length > SHOW_MORE_THRESHOLD;
   const visibleWallets =
     needsShowMore && !showMore
       ? walletEntries.slice(0, SHOW_MORE_THRESHOLD)
       : walletEntries;
 
-  function handleEvmWalletClick(entry: (typeof EVM_WALLETS)[number]) {
+  function handleEvmWalletClick(entry: Omit<WalletEntry, "tab">) {
     // Trust wallet → open website (no dedicated connector); this is not a
     // connect attempt, so it does NOT fire `onWalletSelect`.
     if (entry.id === "trust") {
@@ -661,10 +701,13 @@ export function ConnectWalletModal({
     }
     onWalletSelect?.("evm");
     onDismiss();
-    connectEvmWallet(entry.id as EvmWalletConnectorId);
+    if (entry.id !== FORDEFI_EVM_RDNS) return connectEvmWallet(entry.id);
+    connectEvmWallet(entry.id, () =>
+      window.open(entry.websiteUrl, "_blank", "noopener,noreferrer"),
+    );
   }
 
-  function handleSorobanWalletClick(entry: (typeof SOROBAN_WALLETS)[number]) {
+  function handleSorobanWalletClick(entry: Omit<WalletEntry, "tab">) {
     onWalletSelect?.("soroban");
     onDismiss();
     void connectSorobanWallet(entry.id, () => {
@@ -734,14 +777,8 @@ export function ConnectWalletModal({
                       icon={entry.icon}
                       onClick={
                         activeTab === "evm"
-                          ? () =>
-                              handleEvmWalletClick(
-                                entry as (typeof EVM_WALLETS)[number],
-                              )
-                          : () =>
-                              handleSorobanWalletClick(
-                                entry as (typeof SOROBAN_WALLETS)[number],
-                              )
+                          ? () => handleEvmWalletClick(entry)
+                          : () => handleSorobanWalletClick(entry)
                       }
                     />
                   </div>

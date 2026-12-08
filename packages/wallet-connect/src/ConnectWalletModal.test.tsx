@@ -18,9 +18,12 @@
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ConnectWalletModal } from "./ConnectWalletModal";
+import { ConnectWalletModal, FORDEFI_EVM_RDNS } from "./ConnectWalletModal";
+import { getWalletConnectConfig, setWalletConnectConfig } from "./config";
+
+const baseConfig = getWalletConnectConfig();
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 
@@ -214,6 +217,37 @@ describe("ConnectWalletModal — EVM wallet list", () => {
     );
     expect(mockConnectEvmWallet).not.toHaveBeenCalled();
     openSpy.mockRestore();
+  });
+});
+
+describe("ConnectWalletModal — Fordefi (extraWallets)", () => {
+  afterEach(() => setWalletConnectConfig(baseConfig));
+
+  it("LP config lists no Fordefi on either tab", async () => {
+    const user = userEvent.setup();
+    renderModal();
+    expect(screen.queryByText("Fordefi")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Stellar" }));
+    expect(screen.queryByText("Fordefi")).not.toBeInTheDocument();
+  });
+
+  it("trustee config: EVM connects the rdns connector, Stellar the kit module", async () => {
+    setWalletConnectConfig({ ...baseConfig, extraWallets: ["fordefi"] });
+    const user = userEvent.setup();
+    renderModal();
+    await user.click(screen.getByRole("button", { name: "Connect Fordefi" }));
+    expect(mockConnectEvmWallet).toHaveBeenCalledWith(
+      FORDEFI_EVM_RDNS,
+      expect.any(Function),
+    );
+    cleanup();
+    renderModal();
+    await user.click(screen.getByRole("tab", { name: "Stellar" }));
+    await user.click(screen.getByRole("button", { name: "Connect Fordefi" }));
+    expect(mockConnectSorobanWallet).toHaveBeenCalledWith(
+      "fordefi",
+      expect.any(Function),
+    );
   });
 });
 

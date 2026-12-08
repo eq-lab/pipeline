@@ -151,7 +151,7 @@ export interface UseEvmConnectorsResult {
    * The gate (if any) is interposed by `ConnectModalProvider.open()` before
    * `ConnectWalletModal` opens, so it always precedes the wallet picker.
    */
-  connectWallet(connectorId: EvmWalletConnectorId): void;
+  connectWallet(connectorId: string, onUnavailable?: () => void): void;
 }
 
 export function useEvmConnectors(): UseEvmConnectorsResult {
@@ -161,7 +161,7 @@ export function useEvmConnectors(): UseEvmConnectorsResult {
 
   const mockAddress = useMock(KEYS.address, parseAddress);
 
-  function connectWallet(connectorId: EvmWalletConnectorId) {
+  function connectWallet(connectorId: string, onUnavailable?: () => void) {
     // Mock short-circuit.
     if (mockAddress !== undefined) {
       return;
@@ -170,6 +170,8 @@ export function useEvmConnectors(): UseEvmConnectorsResult {
     const connector = connectors.find((c) => c.id === connectorId);
     if (connector) {
       connect({ connector });
+    } else if (onUnavailable) {
+      onUnavailable();
     } else {
       // No matching connector — fall back to the generic AppKit modal.
       void open();
