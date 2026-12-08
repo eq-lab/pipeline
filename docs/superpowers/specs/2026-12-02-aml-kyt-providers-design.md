@@ -12,7 +12,7 @@ Until #2362 one `KytProvider` trait (#2259) answered both questions: "is this ad
 
 | Check | Trait | Input | Screens |
 |-------|-------|-------|---------|
-| AML | `shared::kyt::AmlProvider::address_verdict(address)` | an address | LP profiles (including linked Stellar settlement addresses, which are `lp_profiles` rows), the sender of a `WithdrawalRequested` |
+| AML | `shared::kyt::AmlProvider::address_verdict(address)` | an address | LP profiles (including linked Stellar settlement addresses, which are `lp_profiles` rows), the sender of a `WithdrawalRequested`, the sender of a `DepositRequested` (through `profile_verdict`, before its KYT, #2459) |
 | KYT | `shared::kyt::KytProvider::deposit_verdict(tx_hash, sender)` | a transaction | `DepositRequested` source of funds |
 
 Both extend `ScreeningProvider` (`name()`, `profile_address(sender)`): the relayer needs the provider name for logs and the `lp_profiles` key of a sender to mark its profile after a failed transfer. A common supertrait keeps both available when one client implements both traits, without ambiguous calls.
@@ -99,7 +99,7 @@ Every provider call the relayer makes writes a `screenings` row (migration `2026
 
 | Column | Value |
 |--------|-------|
-| `check_kind` | `aml` (profile, withdrawal sender) or `kyt` (deposit) |
+| `check_kind` | `aml` (profile, withdrawal sender, deposit sender) or `kyt` (deposit) |
 | `provider` | `ScreeningProvider::name()` |
 | `chain_id`, `subject` | the chain; the screened address (AML) or the deposit's `tx_hash` (KYT) |
 | `outcome` | `clear`, `flagged` or `unavailable` |
