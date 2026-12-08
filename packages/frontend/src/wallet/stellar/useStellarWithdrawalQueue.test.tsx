@@ -386,6 +386,29 @@ describe("useStellarRequestWithdrawal", () => {
     expect(result.current.isPending).toBe(false);
   });
 
+  it("sendTransaction TRY_AGAIN_LATER fails without polling", async () => {
+    mockSendTransaction.mockResolvedValue({
+      status: "TRY_AGAIN_LATER",
+      hash: "txhash-busy",
+    });
+    vi.spyOn(mockModule, "readMockStellarRequestWithdrawal").mockReturnValue(
+      undefined,
+    );
+
+    const { result } = renderHook(() => useStellarRequestWithdrawal(), {
+      wrapper: makeWrapper(),
+    });
+
+    act(() => {
+      result.current.write(10_000_000n);
+    });
+
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+
+    expect(result.current.error?.message).toMatch(/try again/);
+    expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+  });
+
   it("signTransaction rejection sets error", async () => {
     mockSignTransaction.mockRejectedValue(new Error("User rejected"));
     vi.spyOn(mockModule, "readMockStellarRequestWithdrawal").mockReturnValue(
