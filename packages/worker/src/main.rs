@@ -13,6 +13,7 @@ use pipeline_worker::price_poller::{
 use pipeline_worker::relayer::config::RelayerSettings;
 use pipeline_worker::relayer::deposit_routing::DepositRouter;
 use pipeline_worker::relayer::relayer_job::run_relayer_job;
+use pipeline_worker::trustee_actions;
 use shared::collateral_valuation_repo::CollateralValuationRepo;
 use shared::kyc_repo::KycRepo;
 use shared::loan_asset_price_repo::LoanAssetPriceRepo;
@@ -116,6 +117,29 @@ async fn main() -> anyhow::Result<()> {
         for s in settings_per_chain {
             let kyc_repo = Arc::new(KycRepo::new(pool.clone()));
             let router = DepositRouter::from_env(&s, &fordefi, pool.clone())?;
+            if let RelayerSettings::Stellar(st) = &s {
+                let chain_id = st.chain_id;
+                match trustee_actions::tracker_from_env(
+                    chain_id,
+                    &st.rpc_url,
+                    st.access_manager_id,
+                    &fordefi,
+                    pool.clone(),
+                ) {
+                    Ok(tracker) => {
+                        let period = std::time::Duration::from_secs(st.interval_secs.max(1));
+                        tracing::info!(chain_id, "trustee action tracker started");
+                        tokio::spawn(async move {
+                            let mut ticker = tokio::time::interval(period);
+                            loop {
+                                ticker.tick().await;
+                                tracker.run().await;
+                            }
+                        });
+                    }
+                    Err(e) => tracing::warn!(chain_id, "trustee actions disabled: {e:#}"),
+                }
+            }
             tracing::info!(chain_id = s.chain_id(), "relayer job started");
             tokio::spawn(async move {
                 if let Err(e) = run_relayer_job(s, kyc_repo, router).await {

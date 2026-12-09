@@ -54,6 +54,32 @@ pub trait CustodyTransfer: Send + Sync {
     async fn get_transfer(&self, transfer_id: &str) -> Result<TransferStatus, CustodyError>;
 }
 
+/// An unsigned Stellar envelope the provider signs from `vault_id` (any configured vault) and pushes.
+#[derive(Debug, Clone)]
+pub struct RawStellarTx {
+    pub vault_id: String,
+    pub network: String,
+    pub xdr: String,
+    pub note: String,
+    pub idempotence_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RawTxStatus {
+    WaitingApproval,
+    Signed,
+    Submitted,
+    Done { tx_hash: String },
+    Rejected { reason: String },
+    Failed { reason: String },
+}
+
+#[async_trait]
+pub trait CustodyRawTransaction: Send + Sync {
+    async fn send_stellar_raw(&self, tx: &RawStellarTx) -> Result<String, CustodyError>;
+    async fn get_raw(&self, id: &str) -> Result<RawTxStatus, CustodyError>;
+}
+
 /// Current sequence number of a Stellar account (the worker's Stellar RPC client implements it).
 #[async_trait]
 pub trait StellarSequence: Send + Sync {

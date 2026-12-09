@@ -25,7 +25,8 @@ use uuid::Uuid;
 
 use crate::chains::{validate_evm_address, validate_stellar_account, ChainKind};
 use crate::custody::{
-    idempotence_id, CustodyError, CustodyTransfer, StellarSequence, Transfer, TransferStatus,
+    idempotence_id, CustodyError, CustodyRawTransaction, CustodyTransfer, RawStellarTx,
+    RawTxStatus, StellarSequence, Transfer, TransferStatus,
 };
 
 const TRANSACTIONS: &str = "/api/v1/transactions";
@@ -504,13 +505,9 @@ impl FordefiClient {
             tokio::time::sleep(retry_after.unwrap_or(s.backoff * 2u32.pow(attempt - 1))).await;
         }
     }
-}
 
-#[async_trait]
-impl CustodyTransfer for FordefiClient {
-    async fn send_transfer(&self, transfer: &Transfer) -> Result<String, CustodyError> {
-        let body = self.body(transfer).await?.to_string();
-        let id = idempotence_id(&transfer.idempotency_key);
+    async fn create(&self, body: &Value, id: Uuid) -> Result<String, CustodyError> {
+        let body = body.to_string();
         let tx: Transaction = self
             .call("create transaction", Some(id), || {
                 self.signed_post(&body, id)
@@ -519,19 +516,80 @@ impl CustodyTransfer for FordefiClient {
         Ok(tx.id)
     }
 
-    async fn get_transfer(&self, transfer_id: &str) -> Result<TransferStatus, CustodyError> {
+    async fn get(&self, transfer_id: &str) -> Result<Transaction, CustodyError> {
         let id = Uuid::parse_str(transfer_id)
             .map_err(|_| rejected(format!("{transfer_id} is not a Fordefi transaction id")))?;
         let url = format!("{}{TRANSACTIONS}/{id}", self.settings.base_url);
-        let tx = self
-            .call("get transaction", None, || {
-                Ok(self
-                    .http
-                    .get(&url)
-                    .bearer_auth(&self.settings.api_user_token))
-            })
-            .await?;
-        status(tx).map_err(CustodyError::Unavailable)
+        self.call("get transaction", None, || {
+            Ok(self
+                .http
+                .get(&url)
+                .bearer_auth(&self.settings.api_user_token))
+        })
+        .await
+    }
+}
+
+#[async_trait]
+impl CustodyTransfer for FordefiClient {
+    async fn send_transfer(&self, transfer: &Transfer) -> Result<String, CustodyError> {
+        let body = self.body(transfer).await?;
+        self.create(&body, idempotence_id(&transfer.idempotency_key))
+            .await
+    }
+
+    async fn get_transfer(&self, transfer_id: &str) -> Result<TransferStatus, CustodyError> {
+        status(self.get(transfer_id).await?).map_err(CustodyError::Unavailable)
+    }
+}
+
+fn raw_status(tx: Transaction) -> Result<RawTxStatus> {
+    Ok(match tx.state.as_str() {
+        "waiting_for_approval"
+        | "approved"
+        | "waiting_for_signing_trigger"
+        | "finalized_for_signing"
+        | "pending_signature" => RawTxStatus::WaitingApproval,
+        "signed" => RawTxStatus::Signed,
+        "aborted" => RawTxStatus::Rejected {
+            reason: tx.error.unwrap_or(tx.state),
+        },
+        _ => match status(tx)? {
+            TransferStatus::Pending => RawTxStatus::Submitted,
+            TransferStatus::Completed { tx_hash } => RawTxStatus::Done { tx_hash },
+            TransferStatus::Failed { reason } => RawTxStatus::Failed { reason },
+        },
+    })
+}
+
+#[async_trait]
+impl CustodyRawTransaction for FordefiClient {
+    async fn send_stellar_raw(&self, tx: &RawStellarTx) -> Result<String, CustodyError> {
+        Uuid::parse_str(&tx.vault_id)
+            .map_err(|_| rejected(format!("{} is not a Fordefi vault id", tx.vault_id)))?;
+        if !tx.network.starts_with("stellar_") {
+            return Err(rejected(format!(
+                "{} is not a Fordefi Stellar chain",
+                tx.network
+            )));
+        }
+        let body = json!({
+            "vault_id": tx.vault_id,
+            "signer_type": "api_signer",
+            "type": "stellar_transaction",
+            "details": {
+                "type": "stellar_raw_transaction",
+                "chain": tx.network,
+                "push_mode": "auto",
+                "xdr_data": tx.xdr,
+            },
+            "note": tx.note,
+        });
+        self.create(&body, tx.idempotence_id).await
+    }
+
+    async fn get_raw(&self, id: &str) -> Result<RawTxStatus, CustodyError> {
+        raw_status(self.get(id).await?).map_err(CustodyError::Unavailable)
     }
 }
 

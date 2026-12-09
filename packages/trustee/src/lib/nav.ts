@@ -54,6 +54,13 @@ export const TRUSTEE_NAV_ITEMS: readonly TrusteeNavItem[] = [
       "Risk Council actions through the access manager: declare default, amend, write down, close, cure.",
   },
   {
+    path: "/actions",
+    navLabel: "My Actions",
+    heading: "My Actions",
+    description:
+      "Your on-chain actions sent for approval in Fordefi, with their status.",
+  },
+  {
     path: "/audit-log",
     navLabel: "Audit Log",
     heading: "Audit Log",

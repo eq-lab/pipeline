@@ -1,0 +1,50 @@
+// spec: docs/product-specs/trustee-actions.md
+import { useQuery } from "@tanstack/react-query";
+import { apiFetch } from "./client";
+
+export interface TrusteeAction {
+  id: string;
+  chain_id: number;
+  type: string;
+  params: Record<string, unknown>;
+  role: string;
+  status: string;
+  fordefi_tx_id: string | null;
+  tx_hash: string | null;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SubmitTrusteeActionInput {
+  chain_id: number;
+  type: string;
+  params: Record<string, unknown>;
+  idempotency_key: string;
+}
+
+export const FORDEFI_APP_URL = "https://app.fordefi.com";
+
+export function fordefiLink(action: TrusteeAction): string {
+  return action.fordefi_tx_id
+    ? `${FORDEFI_APP_URL}/transactions/${action.fordefi_tx_id}`
+    : FORDEFI_APP_URL;
+}
+
+export function submitTrusteeAction(
+  input: SubmitTrusteeActionInput,
+): Promise<TrusteeAction> {
+  return apiFetch<TrusteeAction>("/v1/trustee/actions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function useTrusteeActions() {
+  return useQuery<TrusteeAction[], Error>({
+    queryKey: ["trustee-actions"],
+    queryFn: () => apiFetch<TrusteeAction[]>("/v1/trustee/actions"),
+    refetchInterval: 15_000,
+  });
+}
