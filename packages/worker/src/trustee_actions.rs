@@ -10,6 +10,7 @@ use shared::custody::{
     idempotence_id, CustodyError, CustodyRawTransaction, RawStellarTx, RawTxStatus,
 };
 use shared::fordefi::STELLAR_FEE_STROOPS;
+use shared::security_actions::{self, Route};
 use shared::trustee_actions::{
     update_mutable_params, Move, TrusteeAction, TrusteeActionRepo, UPDATE_MUTABLE,
 };
@@ -67,6 +68,7 @@ pub struct SorobanBuilder {
     pub rpc: StellarRpc,
     pub access_manager: Contract,
     pub loan_registry: Contract,
+    pub security_registry: Option<Contract>,
     pub max_time: Duration,
 }
 
@@ -74,38 +76,64 @@ fn pct(v: u64, p: u64) -> u64 {
     v * p / 100
 }
 
+impl SorobanBuilder {
+    /// The contract, function and arguments the transaction invokes for `a`, called by `vault`.
+    pub fn invocation(
+        &self,
+        a: &TrusteeAction,
+        vault: &Ed25519Pub,
+    ) -> Result<(&Contract, &'static str, Vec<ScVal>), String> {
+        let (target, function, route, inner) = if a.action_type == UPDATE_MUTABLE {
+            let p = update_mutable_params(&a.params)?;
+            let uri: ScString = (p.metadata_uri.as_bytes().to_vec().try_into())
+                .map_err(|_| "metadata_uri is too long")?;
+            let status = ScVal::Vec(Some(ScVec(
+                vec![symbol(&p.status)].try_into().expect("one"),
+            )));
+            let inner = vec![ScVal::U32(p.loan_id), status, ScVal::String(uri)];
+            (&self.loan_registry, UPDATE_MUTABLE, Route::Execute, inner)
+        } else {
+            let e = security_actions::encode(&a.action_type, &a.params)?;
+            let registry = (self.security_registry.as_ref())
+                .ok_or("the SecurityRegistry address is not configured on this chain")?;
+            (registry, e.function, e.route, e.args)
+        };
+        let caller = address_account(vault);
+        let packed =
+            |inner: Vec<ScVal>| ScVal::Vec(Some(ScVec(inner.try_into().expect("args fit"))));
+        let (contract, function, args) = match route {
+            Route::Direct => (target, function, [vec![caller], inner].concat()),
+            Route::Execute => {
+                let args = vec![
+                    address_contract(target),
+                    symbol(function),
+                    packed(inner),
+                    caller,
+                ];
+                (&self.access_manager, "execute", args)
+            }
+            Route::Schedule => {
+                let args = vec![
+                    address_contract(target),
+                    symbol(function),
+                    packed(inner),
+                    ScVal::U64(0),
+                    caller,
+                ];
+                (&self.access_manager, "schedule", args)
+            }
+        };
+        Ok((contract, function, args))
+    }
+}
+
 #[async_trait]
 impl ActionBuilder for SorobanBuilder {
     async fn build(&self, a: &TrusteeAction) -> Result<Built, BuildError> {
-        if a.action_type != UPDATE_MUTABLE {
-            return Err(BuildError::Refused(format!(
-                "unsupported action type {}",
-                a.action_type
-            )));
-        }
-        let p = update_mutable_params(&a.params).map_err(BuildError::Refused)?;
         let vault = Ed25519Pub::from_string(&a.vault_address).map_err(|_| {
             BuildError::Refused("the vault address is not a Stellar account".into())
         })?;
-        let uri: ScString = p
-            .metadata_uri
-            .as_bytes()
-            .to_vec()
-            .try_into()
-            .map_err(|_| BuildError::Refused("metadata_uri is too long".into()))?;
-        let inner: Vec<ScVal> = vec![
-            ScVal::U32(p.loan_id),
-            ScVal::Vec(Some(ScVec(
-                vec![symbol(&p.status)].try_into().expect("one"),
-            ))),
-            ScVal::String(uri),
-        ];
-        let args = vec![
-            address_contract(&self.loan_registry),
-            symbol(UPDATE_MUTABLE),
-            ScVal::Vec(Some(ScVec(inner.try_into().expect("three args")))),
-            address_account(&vault),
-        ];
+        let (target, function, args) = self.invocation(a, &vault).map_err(BuildError::Refused)?;
         let unavailable = BuildError::Unavailable;
         let seq = self
             .rpc
@@ -120,8 +148,8 @@ impl ActionBuilder for SorobanBuilder {
             &vault,
             seq,
             STELLAR_FEE_STROOPS,
-            &self.access_manager,
-            "execute",
+            target,
+            function,
             args.clone(),
             vec![],
             None,
@@ -155,16 +183,8 @@ impl ActionBuilder for SorobanBuilder {
         })();
         let (data, fee, auth) = assembled.map_err(unavailable)?;
         let valid_until = Utc::now() + self.max_time;
-        let mut env = build_invoke_envelope(
-            &vault,
-            seq,
-            fee,
-            &self.access_manager,
-            "execute",
-            args,
-            auth,
-            Some(data),
-        );
+        let mut env =
+            build_invoke_envelope(&vault, seq, fee, target, function, args, auth, Some(data));
         let TransactionEnvelope::Tx(e) = &mut env else {
             unreachable!("build_invoke_envelope returns a v1 envelope")
         };
@@ -358,7 +378,13 @@ impl TrusteeActionTracker {
 fn note(a: &TrusteeAction, email: &str) -> String {
     let what = match update_mutable_params(&a.params) {
         Ok(p) => format!("update_mutable loan {} to {}", p.loan_id, p.status),
-        Err(_) => a.action_type.clone(),
+        Err(_) => format!(
+            "{} {}",
+            a.action_type,
+            a.params.get("mode").and_then(|m| m.as_str()).unwrap_or("")
+        )
+        .trim()
+        .to_string(),
     };
     format!(
         "Pipeline {what}, by {email} as {} (action {})",
@@ -382,6 +408,11 @@ pub fn tracker_from_env(
     let registry = std::env::var(&key).with_context(|| format!("{key} is not set"))?;
     let loan_registry = Contract::from_string(registry.trim())
         .map_err(|e| anyhow::anyhow!("{key} is not a Stellar contract id: {e}"))?;
+    let security_registry = std::env::var(format!(
+        "CHAIN_{chain_id}_STELLAR_INDEXER_SECURITY_REGISTRY_ADDRESS"
+    ))
+    .ok()
+    .and_then(|v| Contract::from_string(v.trim()).ok());
     let max_time = std::env::var("TRUSTEE_ACTION_MAX_TIME_SECS")
         .ok()
         .and_then(|v| v.trim().parse().ok())
@@ -394,6 +425,7 @@ pub fn tracker_from_env(
             rpc: StellarRpc::new(rpc_url),
             access_manager,
             loan_registry,
+            security_registry,
             max_time: Duration::from_secs(max_time),
         }),
         custody: Arc::new(shared::fordefi::FordefiClient::new(fordefi.clone(), None)),

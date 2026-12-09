@@ -9,7 +9,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use shared::chains::{validate_stellar_account, ChainKind};
 use shared::trustee_actions::{
-    allowed_roles, update_mutable_params, NewAction, TrusteeAction, TrusteeActionRepo,
+    allowed_roles, validate_params, NewAction, TrusteeAction, TrusteeActionRepo,
 };
 use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
@@ -74,7 +74,7 @@ async fn submit(
     let bad = ApiError::BadRequest;
     let allowed = allowed_roles(&body.action_type)
         .ok_or_else(|| bad(format!("unknown action type {}", body.action_type)))?;
-    update_mutable_params(&body.params).map_err(bad)?;
+    validate_params(&body.action_type, &body.params).map_err(bad)?;
     let key = body.idempotency_key.trim();
     if key.is_empty() || key.len() > MAX_KEY_LEN {
         return Err(bad(format!(

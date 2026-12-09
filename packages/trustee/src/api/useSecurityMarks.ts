@@ -15,9 +15,14 @@ import {
   type RelayStage,
   type SecurityRegistryCall,
 } from "@pipeline/wallet-connect";
+import { isEmailSession } from "@/auth/sessionStore";
 import { ENV } from "@/lib/env";
 import { stellarOnlyActionReason } from "@/lib/targetChains";
 import { SECURITY_NOT_CONFIGURED } from "./useRiskCouncil";
+import {
+  submitTrusteeAction,
+  type SubmitTrusteeActionInput,
+} from "./useTrusteeActions";
 
 export type { RelayStage };
 
@@ -75,11 +80,7 @@ function invalidateSecurity(queryClient: QueryClient) {
 }
 
 export function useSecurityRegistryAccess(
-  fn:
-    | "revalue"
-    | "record_extension_consent"
-    | "record_inspection"
-    | "approve_inspection",
+  fn: "revalue" | "record_extension_consent" | "record_inspection",
   enabled: boolean,
 ) {
   const { address } = useStellarWallet();
@@ -102,7 +103,11 @@ export function useSecurityRegistryAccess(
 export function useSecurityWrite<
   I extends { chainId: number | null | undefined },
   R extends { hash: string } = { hash: string },
->(configured: () => boolean, run: (input: I, ctx: WriteContext) => Promise<R>) {
+>(
+  configured: () => boolean,
+  run: (input: I, ctx: WriteContext) => Promise<R>,
+  asAction?: (input: I) => Pick<SubmitTrusteeActionInput, "type" | "params">,
+) {
   const { address, isConnected, signTransaction } = useStellarWallet();
   const [stage, setStage] = useState<RelayStage | null>(null);
   const queryClient = useQueryClient();
@@ -112,6 +117,14 @@ export function useSecurityWrite<
       setStage(null);
       const blocked = stellarOnlyActionReason(input.chainId);
       if (blocked) throw new Error(blocked);
+      if (asAction && isEmailSession() && input.chainId != null) {
+        const action = await submitTrusteeAction({
+          chain_id: input.chainId,
+          ...asAction(input),
+          idempotency_key: crypto.randomUUID(),
+        });
+        return { hash: "", inspectionId: null, action } as unknown as R;
+      }
       if (!configured()) throw new Error(SECURITY_NOT_CONFIGURED);
       if (!isConnected || !address) {
         throw new Error("Stellar wallet not connected.");
@@ -159,17 +172,28 @@ function relayExecute(call: SecurityRegistryCall, ctx: WriteContext) {
 }
 
 export function useRevalue() {
-  return useSecurityWrite<RevalueInput>(securityMarksConfigured, (input, ctx) =>
-    relayExecute(
-      {
-        fn: "revalue",
-        recordId: input.recordId,
-        valuePerUnit: input.valuePerUnit,
+  return useSecurityWrite<RevalueInput>(
+    securityMarksConfigured,
+    (input, ctx) =>
+      relayExecute(
+        {
+          fn: "revalue",
+          recordId: input.recordId,
+          valuePerUnit: input.valuePerUnit,
+          benchmark: input.benchmark,
+          reportHash: input.reportHash,
+        },
+        ctx,
+      ),
+    (input) => ({
+      type: "revalue",
+      params: {
+        record_id: input.recordId,
+        value_per_unit: input.valuePerUnit,
         benchmark: input.benchmark,
-        reportHash: input.reportHash,
+        report_hash: input.reportHash,
       },
-      ctx,
-    ),
+    }),
   );
 }
 
@@ -186,6 +210,14 @@ export function useRecordExtensionConsent() {
         },
         ctx,
       ),
+    (input) => ({
+      type: "record_extension_consent",
+      params: {
+        loan_id: input.loanId,
+        new_maturity: input.newMaturity,
+        consent_hash: input.consentHash,
+      },
+    }),
   );
 }
 

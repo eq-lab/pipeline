@@ -13,7 +13,14 @@ const MAX_URI_BYTES: usize = 2048;
 pub fn allowed_roles(action_type: &str) -> Option<&'static [&'static str]> {
     match action_type {
         UPDATE_MUTABLE => Some(&["trustee"]),
-        _ => None,
+        t => crate::security_actions::spec(t).map(|s| s.roles),
+    }
+}
+
+pub fn validate_params(action_type: &str, params: &serde_json::Value) -> Result<(), String> {
+    match action_type {
+        UPDATE_MUTABLE => update_mutable_params(params).map(drop),
+        t => crate::security_actions::encode(t, params).map(drop),
     }
 }
 

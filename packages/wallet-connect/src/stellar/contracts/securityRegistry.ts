@@ -90,6 +90,7 @@ export type SecurityRegistryCall =
   | {
       fn: "resolve_flag";
       recordId: number;
+      inspectionId?: number;
       outcome: FlagOutcome;
       reasonHash: string;
     }

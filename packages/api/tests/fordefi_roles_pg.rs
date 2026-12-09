@@ -395,6 +395,28 @@ async fn trustee_actions_check_the_current_role_queue_per_vault_and_rebuild() {
         post(&configured, &trustee_token, bad).await.0,
         StatusCode::BAD_REQUEST
     );
+    let hash = "ab".repeat(32);
+    let flag = |key: &str, params: serde_json::Value| json!({ "chain_id": 99_000_001, "type": "resolve_flag", "idempotency_key": key, "params": params });
+    let four = json!({ "mode": "schedule", "record_id": 3, "inspection_id": 9,
+        "outcome": "Accepted", "reason_hash": hash });
+    let three =
+        json!({ "mode": "schedule", "record_id": 3, "outcome": "Accepted", "reason_hash": hash });
+    assert_eq!(
+        post(&configured, &trustee_token, flag("k8", four)).await.0,
+        StatusCode::FORBIDDEN,
+        "resolve_flag is the risk council's"
+    );
+    assert_eq!(
+        post(&configured, &trustee_token, flag("k9", three)).await.0,
+        StatusCode::BAD_REQUEST,
+        "resolve_flag needs inspection_id"
+    );
+    let mut approve = flag("k10", json!({ "inspection_id": 1 }));
+    approve["type"] = json!("approve_inspection");
+    assert_eq!(
+        post(&configured, &trustee_token, approve).await.0,
+        StatusCode::BAD_REQUEST
+    );
     assert_eq!(
         post(&app(None), &trustee_token, submit("k6", 6)).await.0,
         StatusCode::SERVICE_UNAVAILABLE

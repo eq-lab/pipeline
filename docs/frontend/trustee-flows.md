@@ -858,7 +858,7 @@ Per record (`records[]`), everything verbatim from the served value:
   (`certificate_no`), Kind, Inspected, Quantity (+ record unit), Grade (`formatDecimal7`),
   Entered (address + date), Approved (address + date; "Awaiting approval" when `approved_by` is
   null and `complete !== false`; `—` otherwise), the three variances in bps, a "Flagged" pill, the
-  resolution and an action column ([Security inspections (#1857)](#security-inspections-1857)).
+  resolution ([Security inspections (#1857)](#security-inspections-1857)); there is no action column.
 - **Latest inspection** row under Counted quantity: "{`lot.latest_quantity`} {unit} · Inspection
   #{`lot.latest_inspection_id`} · {`lot.latest_inspected_at`}", `—` when no latest inspection is
   served, with the static note "Counted quantity is the smaller of the document quantity and the
@@ -961,57 +961,68 @@ cycles. Config: `VITE_STELLAR_SECURITY_REGISTRY_ID` and `VITE_STELLAR_LOAN_REGIS
 
 #### Security inspections (#1857)
 
-The two INSPECTION_OPERATOR writes on the loan detail page, Stellar loans only: `record_inspection`
-and `approve_inspection` (four-eyes: one operator enters, a second approves). No Figma frames exist
-(no-design exception granted on the Issue): everything is built from the loan-detail primitives, the
-`-RevalueDialog.tsx` dialog shell and the `-SecurityActionsCard.tsx` form controls. The app computes
-nothing: every inspection, variance, flag and panel entry is the served value, `—` when missing.
+The INSPECTION_OPERATOR write on the loan detail page, Stellar loans only: `record_inspection`. The
+current contracts apply an inspection at entry (contracts #71 removed `approve_inspection` and the
+four-eyes step), so the page has no Approve control and no "awaiting approval" state. No Figma frames
+exist (no-design exception granted on the Issue): everything is built from the loan-detail
+primitives, the `-RevalueDialog.tsx` dialog shell and the `-SecurityActionsCard.tsx` form controls.
+The app computes nothing: every inspection, variance, flag and panel entry is the served value, `—`
+when missing.
 
-**Sources.** `pipeline-stellar-contracts@e9881ac` `contracts/security-registry/src/lib.rs`:
-`record_inspection(caller: Address, record_id: u32, inspection: NewInspection) -> u32` and
-`approve_inspection(caller: Address, inspection_id: u32)`, both `#[when_not_paused]`, guarded by
-`ensure_can_inspect` and `ensure_can_call`. Types in `types.rs` (`NewInspection`, `InspectionKind`),
-errors in `error.rs`. Roles: `deployments/justfile` `setup-access` maps both functions to
-`INSPECTION_OPERATOR` with delay 0 and at least two members; user docs
-`governance/multisig-roles.md`, `technical/smart-contracts.md`, `references/glossary.md`.
+**Sources.** `pipeline-stellar-contracts` `contracts/security-registry/src/lib.rs`:
+`record_inspection(caller: Address, record_id: u32, inspection: NewInspection) -> u32`,
+`#[when_not_paused]`, guarded by `ensure_can_inspect` and `ensure_can_call`. It computes the
+variances, flags the record when one is out of tolerance, and makes the inspection the lot's latest
+when it measures quantity and is not older than the current latest. Types in `types.rs`
+(`NewInspection`, `InspectionKind`), errors in `error.rs`. Roles: `deployments/justfile`
+`setup-access` maps the function to `INSPECTION_OPERATOR` with delay 0.
 Reads: `GET /v1/loan-book/{loan_id}/security` ([loan-security-state.md](../product-specs/loan-security-state.md)).
 Code: `wallet-connect` `stellar/contracts/securityRegistry.ts` (`encodeNewInspection`,
-`recordInspection`, `approveInspection`), `api/useSecurityInspections.ts`,
-`lib/securityInspections.ts`, `routes/-InspectionDialog.tsx`, `routes/-ApproveInspectionDialog.tsx`,
-`routes/-SecurityRecordsCard.tsx`.
+`recordInspection`; the approval helper there is the wallet path's and is not used by the trustee
+app), `api/useSecurityInspections.ts`, `lib/securityInspections.ts`, `lib/securityActions.ts`,
+`routes/-InspectionDialog.tsx`, `routes/-SecurityRecordsCard.tsx`.
 
 **Direct call, no AccessManager relay.** The contract runs `caller.require_auth()` and then the
 AccessManager `can_call(caller, registry, fn).immediate`. The transaction therefore invokes the
-SecurityRegistry itself with the wallet as source and `caller` (the `checkCoverage` envelope
+SecurityRegistry itself with the signer as source and `caller` (the `checkCoverage` envelope
 pattern, `buildDirectEnvelope` / `submitDirect`), never `AM.execute`, which would make the
 AccessManager the invoker and fail the check. The stages are `awaiting-signature`, `submitting`,
 `confirming`; `recordInspection` also returns the new `inspection_id` read from the transaction's
 `u32` return value (`null` when absent).
 
+**Email sign-in goes through the API.** For an email session, `useRecordInspection` posts a
+`record_inspection` trustee action (`{ record_id, inspection: { inspector, kind, inspected_at,
+region, site_hash, quantity, grade, certificate_hash, certificate_no } }`, role
+`inspection_operator`) instead of signing in a wallet: the backend builds the same direct call with
+the role vault as source and `caller`, and sends it to Fordefi. The id is allocated on chain when
+the action lands, so the result is the action, not an `inspection_id`; follow it in **My Actions**.
+`record_inspection` allocates the registry's `InspectionCount`, so one such action is in Fordefi per
+chain at a time and the rest wait `queued` ([trustee-actions-security.md](../product-specs/trustee-actions-security.md#inspection-count)).
+The Risk Council's security calls ([Security page](#risk-council-security-actions)) and the
+Trustee's `revalue` and `record_extension_consent` take the same route for an email session.
+
 **Availability.** The buttons are hidden for an EVM loan or when `VITE_STELLAR_SECURITY_REGISTRY_ID`
 or `VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID` is unset (the executor id is only needed for the
 `can_call` read). Enter inspection is shown on a record that is `open`, has a goods protection
 (`EndorsedBl`, `WarehousePledge`, `CollateralManagement`) and a `PendingPerfection` or `Active`
-status, mirroring `ensure_can_inspect`; the contract stays the authority. Both buttons are
+status, mirroring `ensure_can_inspect`; the contract stays the authority. The button is
 disabled with a note (`loan-detail-inspection-note`) when no wallet is connected, when the served
-`paused === true`, or when `can_call` for the function is not `immediate`; Enter is also disabled
-when the served panel is empty. No copy names a role.
+`paused === true`, when `can_call` for the function is not `immediate`, or when the served panel is
+empty. No copy names a role.
 
 | Case | Copy |
 |---|---|
-| Enter, `can_call` not immediate | "This wallet is not allowed to enter inspections." |
-| Approve, `can_call` not immediate | "This wallet is not allowed to approve inspections." |
-| Row entered by the connected wallet | "Entered by this wallet. A second operator approves it." |
-| No wallet (enter / approve) | "Connect a Stellar wallet to enter an inspection." / "Connect a Stellar wallet to approve." |
-| Paused | "The SecurityRegistry is paused. Inspections can't be entered or approved until it resumes." |
+| `can_call` not immediate | "This wallet is not allowed to enter inspections." |
+| No wallet | "Connect a Stellar wallet to enter an inspection." |
+| Paused | "The SecurityRegistry is paused. Inspections can't be entered until it resumes." |
 | Empty panel | "No inspectors are on the panel. The Risk Council sets the panel." |
 
 The pause panic code is not mapped: the UI gates on the served `paused`.
 
-**Four-eyes hide rule.** Approve is offered on a row that awaits approval (`approved_by` null and
-`complete !== false`) and has a numeric `inspection_id`, unless the served `entered_by` equals the
-connected wallet (exact Strkey); then the row shows the "Entered by this wallet" note instead. When
-`entered_by` is not served, Approve is still offered and the contract decides (`SameOperator`, #31).
+**No Approve.** The Approve button, its dialog, the four-eyes hide rule and the `approve_inspection`
+call are gone. The contract has no second step: `record_inspection` applies the inspection at once.
+A flagged record is cleared only by the Risk Council's `resolve_flag`, which names the flagging
+inspection ([Security page](#risk-council-security-actions)).
 
 **Enter inspection** (`-InspectionDialog.tsx`, `inspection-dialog`). Context rows: record title,
 Commodity, Document quantity and Reference grade, verbatim. `NewInspection` fields and encoding
@@ -1032,18 +1043,12 @@ Commodity, Document quantity and Reference grade, verbatim. `NewInspection` fiel
 The contract stores `certificate_hash` as a salted sha256 of the certificate as received and
 `site_hash` as a salted sha256 of the vessel IMO or warehouse. No salting convention exists in the
 repo, so the operator computes the hash off-chain and the app never sees the file or the salt. Date
-precision is one day: two approved inspections on the same day tie and the later approval becomes
-the lot's latest (contract `>=`). Validation is input-only and shows the first failing rule in
+precision is one day: two inspections on the same day tie and the later one entered becomes the
+lot's latest (contract `>=`). Validation is input-only and shows the first failing rule in
 `inspection-validation`; errors go to `inspection-error`; the button is `inspection-confirm`
 labelled "Enter inspection" with the stage label while pending. Helper text: "An entered
-inspection counts for nothing until a second operator approves it."
-
-**Approve inspection** (`-ApproveInspectionDialog.tsx`, `approve-inspection-dialog`). Rows: kind,
-inspector, inspected date, quantity, grade, certificate no, entered by and date, and the loan's
-served `terms.tolerance_bps` / `grade_tolerance_bps` as "{n} bps". Text: "Approving computes the
-variances against the document quantity, the lot's latest inspection and the reference grade. The
-record is flagged when a variance is above the loan's tolerance; only the Risk Council clears a
-flag." Button `approve-inspection-confirm` "Approve inspection"; errors `approve-inspection-error`.
+inspection applies at once. The record is flagged when a variance is above the loan's tolerance;
+only the Risk Council clears a flag."
 
 **Errors by contract name** (`inspectionErrorCopy`). The call is direct, so `Error(Contract, #N)` is
 the SecurityRegistry's own code. The message is "{copy} ({Name})". A known code without copy reads
@@ -1073,11 +1078,10 @@ refreshed by the `inspectors_set` event and the hourly view), not the on-chain
 not be listed yet; the contract rejects an off-panel inspector with `NotInspector`.
 
 **After a write.** The result line (`loan-detail-inspection-result`) reads "Inspection #{id} entered
-on record #{r}. Transaction {hash}. It counts once a second operator approves it." ("Inspection
-entered…" when the id is not returned) or "Inspection #{id} approved. Transaction {hash}. Variances
-and any flag show once indexed." `loan-security`, `loan-book` and `audit-log` are invalidated
-immediately and at 5 s and 15 s; a new inspection and an approval's variances and flag show after one
-or two 30 s fold cycles.
+on record #{r}. Transaction {hash}. Variances and any flag show once indexed." ("Inspection
+entered…" when the id is not returned). `loan-security`, `loan-book` and `audit-log` are invalidated
+immediately and at 5 s and 15 s; a new inspection, its variances and any flag show after one or two
+30 s fold cycles.
 
 **Served fields used.** `records[].{region, site_hash, flagged_by, lot.{latest_inspection_id,
 latest_inspected_at, latest_quantity}, reference_quantity, reference_grade, protection, status,
@@ -1086,17 +1090,11 @@ certificate_no, entered_by, entered_at, approved_by, complete}`, top-level `insp
 `paused`, and `terms.{tolerance_bps, grade_tolerance_bps}`.
 
 **Scope.** Stellar only. On an EVM loan the display additions render (`/security` serves EVM) but
-Enter and Approve are hidden (`stellarOnlyActionReason`). The EVM `PipelineSecurityRecordNft` pair for
-a follow-up is `recordInspection(uint256 recordId, NewInspection newInspection) restricted returns
-(uint256)` and `approveInspection(uint256 inspectionId) restricted`, both `_requireDirectCall`
-(caller is `msg.sender`), with `NewInspection` the tuple `(address inspector, uint8 kind, uint64
-inspectedAt, uint256 quantity, uint256 grade, bytes32 siteHash, bytes32 certificateHash, string
-region, string certificateNo)`. Not built: a cross-loan awaiting-approval queue (no aggregated
-endpoint) and certificate file upload.
+Enter is hidden (`stellarOnlyActionReason`). Not built: certificate file upload, and an EVM
+`recordInspection` (the EVM contracts may still have a separate approval; that is a follow-up).
 
-Test ids: `loan-detail-enter-inspection`, `loan-detail-approve-inspection` (`data-inspection-id`),
-`loan-detail-inspection-note`, `-inspection-result`, `loan-detail-inspector-panel`,
-`loan-detail-open-flag`, `inspection-*`, `approve-inspection-*`.
+Test ids: `loan-detail-enter-inspection`, `loan-detail-inspection-note`, `-inspection-result`,
+`loan-detail-inspector-panel`, `loan-detail-open-flag`, `inspection-*`.
 
 ### Registry state & derived (#852)
 
@@ -2704,10 +2702,12 @@ Live data: QA runs in #1945 on the stage env. Not in this issue: `default_breach
 
 The same model as [Risk Council actions](#risk-council-actions): `can_call` then one `execute`, or `schedule`, wait, `execute`. The AccessManager is the same contract (`ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID`); the target is the SecurityRegistry (`ENV.STELLAR_SECURITY_REGISTRY_ID`, stored as `collateral_registry` in `addresses.json`). All four functions are `#[only_owner]` and `#[when_not_paused]`; the AM maps them to `RISK_COUNCIL`. The hooks take a `CouncilCall` (`RiskCouncilCall | SecurityRegistryCall`); `councilTarget(call)` picks the target from the function name (the names are disjoint) and the query keys include it.
 
+The `resolve_flag` row is the current contract (4 arguments): `inspection_id` is the flagging inspection (the served `records[].flagged_by`), and the call fails with `FlagChanged` if a later breach took the flag over before it executes. The Security page passes it (`FlaggedRecordRow.inspectionId`, `buildResolveFlagCall`), and the wallet encoder in `securityRegistry.ts` still sends 3 arguments until the wallet-removal child. For an email session, every call in the table is posted as a trustee action (`role` `risk_council`, `mode` `schedule` or `execute`) and built by the backend with the current signatures; see [trustee-actions-security.md](../product-specs/trustee-actions-security.md).
+
 | Page | Function | Arguments |
 |---|---|---|
 | Security | `set_terms` | `loan_id: u32`, `terms: Terms` |
-| Security | `resolve_flag` | `record_id: u32`, `outcome: FlagOutcome`, `reason_hash: BytesN<32>` |
+| Security | `resolve_flag` | `record_id: u32`, `inspection_id: u32`, `outcome: FlagOutcome`, `reason_hash: BytesN<32>` |
 | Security | `release_with_consent` | `record_id: u32`, `consent_hash: BytesN<32>` |
 | Inspector panel | `set_inspectors` | `inspectors: Vec<Address>` |
 

@@ -471,14 +471,16 @@ describe("call builders", () => {
   const HASH = "ab".repeat(32);
 
   it("builds resolve_flag and release_with_consent from record ids", () => {
-    expect(buildResolveFlagCall(2, "Escalated", HASH)).toEqual({
+    expect(buildResolveFlagCall(2, 9, "Escalated", HASH)).toEqual({
       fn: "resolve_flag",
       recordId: 2,
+      inspectionId: 9,
       outcome: "Escalated",
       reasonHash: HASH,
     });
-    expect(buildResolveFlagCall(null, "Accepted", HASH)).toBeNull();
-    expect(buildResolveFlagCall(2, "Accepted", null)).toBeNull();
+    expect(buildResolveFlagCall(null, 9, "Accepted", HASH)).toBeNull();
+    expect(buildResolveFlagCall(2, null, "Accepted", HASH)).toBeNull();
+    expect(buildResolveFlagCall(2, 9, "Accepted", null)).toBeNull();
     expect(buildReleaseCall("3", HASH)).toEqual({
       fn: "release_with_consent",
       recordId: 3,

@@ -12,7 +12,8 @@ sends the action to the API; the backend builds the Soroban transaction with the
 quorum of the vault's user group, signs and broadcasts it. Nobody keeps a tab
 open while it waits.
 
-Only `update_mutable` (LoanRegistry, through AccessManager `execute`) takes this
+`update_mutable` (LoanRegistry, through AccessManager `execute`) and the
+SecurityRegistry calls ([trustee-actions-security.md](./trustee-actions-security.md), #2618) take this
 path. Every other trustee action, and any wallet-signed-in user, stays on the
 wallet path.
 
@@ -154,7 +155,8 @@ longer holds the vault) and the cash-book index on `chain_id`.
 Code grants nothing on chain. For each role vault, grant its `vault_address`
 the AccessManager role of the functions that role may call, on every chain the
 vault serves, with the same admin step that grants a trustee wallet today: the
-trustee vault gets `TRUSTEE` (which `update_mutable` maps to). Without it the
+trustee vault gets `TRUSTEE` (which `update_mutable` maps to); the other roles'
+grants are in [trustee-actions-security.md](./trustee-actions-security.md#configuration-and-grants). Without it the
 simulation fails and the action ends `failed` with `Error(Contract, #1)`.
 
 Fund each role vault with XLM for fees (the resource fee bid includes the 50 %

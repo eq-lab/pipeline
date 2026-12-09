@@ -462,6 +462,7 @@ describe("Security page — flagged records", () => {
       call: {
         fn: "resolve_flag",
         recordId: 2,
+        inspectionId: 8,
         outcome: "TopUpRequired",
         reasonHash: HASH,
       },
