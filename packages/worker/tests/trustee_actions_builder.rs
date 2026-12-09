@@ -1,4 +1,5 @@
 // spec: docs/product-specs/trustee-actions-security.md
+// spec: docs/product-specs/trustee-actions-cash.md
 use std::time::Duration;
 
 use chrono::Utc;
@@ -20,6 +21,9 @@ const VAULT: &str = "GA3D5KRYM6CB7OWQ6TWYRR3Z4T7GNZLKERYNZGGA5SOAOPIFY6YQHES5";
 const INSPECTOR: &str = "GDH66JAF6T5MD45GUGR7T7ITDRDX3Z5OMISPQZKK6LHJ3CW3VPC53KIU";
 const HASH: &str = "ab00000000000000000000000000000000000000000000000000000000000000";
 const INSTRUCTIONS: u32 = 1_000_000;
+const AM: u8 = 1;
+const REGISTRY: u8 = 2;
+const MINTER: u8 = 4;
 
 fn contract(n: u8) -> Contract {
     Contract([n; 32])
@@ -62,7 +66,7 @@ fn action(action_type: &str, params: Value) -> TrusteeAction {
     }
 }
 
-fn cases() -> Vec<(TrusteeAction, &'static str, usize)> {
+fn cases() -> Vec<(TrusteeAction, u8, &'static str, usize, Option<ScVal>)> {
     let inspection = json!({ "record_id": 7, "inspection": {
         "inspector": INSPECTOR, "kind": "StockCount", "inspected_at": 1_700_000_000u64,
         "region": "Rotterdam", "site_hash": HASH, "quantity": "12.5", "grade": "0",
@@ -72,11 +76,24 @@ fn cases() -> Vec<(TrusteeAction, &'static str, usize)> {
         "payment_term": "Lc", "grace_period": 0, "default_rate": 0, "originator_fee_rate": 0,
         "attestation_interval": 0, "inspection_interval": 0, "tolerance_bps": 200,
         "grade_tolerance_bps": 200 });
+    let repayment = json!({ "equity_distributed": "0", "mgmt_fee": "0", "oet_alloc": "0",
+        "offtaker_received": "0", "perf_fee": "0", "senior_interest": "20",
+        "senior_principal_repaid": "500" });
+    let money = json!({ "amount": "100", "value_date": 1_700_000_000u64, "ref_hash": HASH });
+    let with = |extra: Value| {
+        let mut p = money.clone();
+        p.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        p
+    };
     vec![
         (
             action("record_inspection", inspection),
+            REGISTRY,
             "record_inspection",
             3,
+            Some(ScVal::U32(7)),
         ),
         (
             action(
@@ -84,32 +101,40 @@ fn cases() -> Vec<(TrusteeAction, &'static str, usize)> {
                 json!({ "mode": "schedule", "record_id": 3, "inspection_id": 9,
                 "outcome": "Accepted", "reason_hash": HASH }),
             ),
+            REGISTRY,
             "schedule",
             5,
+            Some(ScVal::U32(3)),
         ),
         (
             action(
                 "release_with_consent",
                 json!({ "mode": "execute", "record_id": 3, "consent_hash": HASH }),
             ),
+            REGISTRY,
             "execute",
             4,
+            Some(ScVal::U32(3)),
         ),
         (
             action(
                 "set_inspectors",
                 json!({ "mode": "execute", "inspectors": [INSPECTOR] }),
             ),
+            REGISTRY,
             "execute",
             4,
+            None,
         ),
         (
             action(
                 "set_terms",
                 json!({ "mode": "schedule", "loan_id": 1, "terms": terms }),
             ),
+            REGISTRY,
             "schedule",
             5,
+            Some(ScVal::U32(1)),
         ),
         (
             action(
@@ -117,8 +142,10 @@ fn cases() -> Vec<(TrusteeAction, &'static str, usize)> {
                 json!({ "record_id": 3, "value_per_unit": "410.25",
                 "benchmark": "LME_CU", "report_hash": HASH }),
             ),
+            REGISTRY,
             "execute",
             4,
+            Some(ScVal::U32(3)),
         ),
         (
             action(
@@ -126,8 +153,100 @@ fn cases() -> Vec<(TrusteeAction, &'static str, usize)> {
                 json!({ "loan_id": 1, "new_maturity": 1_800_000_000u64,
                 "consent_hash": HASH }),
             ),
+            REGISTRY,
             "execute",
             4,
+            Some(ScVal::U32(1)),
+        ),
+        (
+            action("record_wire_in", with(json!({ "receiver": INSPECTOR }))),
+            MINTER,
+            "record_wire_in",
+            5,
+            None,
+        ),
+        (
+            action(
+                "repay",
+                json!({ "loan_id": 6, "repayment": repayment, "value_date": 1,
+                "ref_hash": HASH, "sale_id": 0 }),
+            ),
+            MINTER,
+            "repay",
+            6,
+            Some(ScVal::U32(6)),
+        ),
+        (
+            action("record_income", money.clone()),
+            MINTER,
+            "record_income",
+            4,
+            None,
+        ),
+        (
+            action("disburse", with(json!({ "loan_id": 5 }))),
+            MINTER,
+            "execute",
+            4,
+            Some(ScVal::U32(5)),
+        ),
+        (
+            action(
+                "open_ramp",
+                json!({ "direction": "UsdcToBank", "amount": "100", "ref_hash": HASH }),
+            ),
+            MINTER,
+            "execute",
+            4,
+            None,
+        ),
+        (
+            action(
+                "close_ramp",
+                json!({ "id": 2, "received": "0", "ref_hash": HASH }),
+            ),
+            MINTER,
+            "execute",
+            4,
+            Some(ScVal::U32(2)),
+        ),
+        (
+            action(
+                "record_expense",
+                json!({ "delta": "100", "value_date": 1, "ref_hash": HASH }),
+            ),
+            MINTER,
+            "execute",
+            4,
+            None,
+        ),
+        (
+            action("assign_wire_in", json!({ "id": 8, "receiver": INSPECTOR })),
+            MINTER,
+            "execute",
+            4,
+            Some(ScVal::U32(8)),
+        ),
+        (
+            action("return_wire_in", json!({ "id": 8, "ref_hash": HASH })),
+            MINTER,
+            "execute",
+            4,
+            Some(ScVal::U32(8)),
+        ),
+        (
+            action("settle_wire_out", with(json!({ "id": 11 }))),
+            MINTER,
+            "execute",
+            4,
+            Some(ScVal::U32(11)),
+        ),
+        (
+            action("cancel_wire_out", json!({ "id": 11 })),
+            MINTER,
+            "execute",
+            4,
+            Some(ScVal::U32(11)),
         ),
     ]
 }
@@ -173,19 +292,20 @@ async fn each_call_is_built_against_the_current_signature_with_the_simulated_foo
         json!({ "latestLedger": 1, "transactionData": b64(&data), "minResourceFee": "1000",
             "results": [{ "xdr": b64(&ScVal::Void), "auth": [] }] }),
     );
-    let (am, registry) = (contract(1), contract(2));
-    let builder = SorobanBuilder {
+    let builder = |minter: Option<Contract>| SorobanBuilder {
         rpc: StellarRpc::new(&server.url()),
-        access_manager: am,
+        access_manager: contract(AM),
         loan_registry: contract(3),
-        security_registry: Some(registry),
+        security_registry: Some(contract(REGISTRY)),
         deal_token_factory: None,
+        minter,
         max_time: Duration::from_secs(3600),
     };
-    let vault = Ed25519Pub::from_string(VAULT).unwrap();
+    let configured = builder(Some(contract(MINTER)));
+    let vault = shared_vault(&Ed25519Pub::from_string(VAULT).unwrap());
 
-    for (a, function, arg_count) in cases() {
-        let Ok(built) = builder.build(&a).await else {
+    for (a, target, function, arg_count, first) in cases() {
+        let Ok(built) = configured.build(&a).await else {
             panic!("{} was not built", a.action_type)
         };
         let TransactionEnvelope::Tx(env) =
@@ -199,38 +319,54 @@ async fn each_call_is_built_against_the_current_signature_with_the_simulated_foo
         let stellar_xdr::curr::HostFunction::InvokeContract(call) = &op.host_function else {
             panic!("contract call")
         };
-        let direct = a.action_type == "record_inspection";
-        let target = if direct { &registry } else { &am };
+        let t = &a.action_type;
+        let routed = function == "execute" || function == "schedule";
+        let address = |n: u8| ScAddress::Contract(stellar_xdr::curr::ContractId(Hash([n; 32])));
         assert_eq!(
             call.contract_address,
-            ScAddress::Contract(stellar_xdr::curr::ContractId(Hash(target.0)))
+            address(if routed { AM } else { target }),
+            "{t}"
         );
-        assert_eq!(call.function_name.to_string(), function);
-        assert_eq!(call.args.len(), arg_count, "{}", a.action_type);
+        assert_eq!(call.function_name.to_string(), function, "{t}");
+        assert_eq!(call.args.len(), arg_count, "{t}");
         let TransactionExt::V1(sent) = &env.tx.ext else {
             panic!("soroban data")
         };
         assert_eq!(sent.resources.footprint, footprint());
         assert_eq!(sent.resources.instructions, INSTRUCTIONS * 120 / 100);
-        if direct {
-            assert_eq!(call.args[0], shared_vault(&vault));
-            assert_eq!(call.args[1], ScVal::U32(7));
-        } else {
+        let first_inner = if routed {
             let ScVal::Vec(Some(inner)) = &call.args[2] else {
                 panic!("args vec")
             };
-            if a.action_type == "resolve_flag" {
+            assert_eq!(call.args[0], ScVal::Address(address(target)), "{t}");
+            assert_eq!(
+                call.args[1],
+                ScVal::Symbol(t.as_str().try_into().unwrap()),
+                "{t}"
+            );
+            if t == "resolve_flag" {
                 assert_eq!(inner.len(), 4);
                 assert_eq!(inner[1], ScVal::U32(9));
             }
-            assert_eq!(call.args[arg_count - 1], shared_vault(&vault));
+            assert_eq!(call.args[arg_count - 1], vault, "{t}");
+            inner.first().cloned()
+        } else {
+            assert_eq!(call.args[0], vault, "{t}");
+            call.args.get(1).cloned()
+        };
+        if let Some(first) = first {
+            assert_eq!(first_inner, Some(first), "{t}");
         }
     }
 
-    let refused = builder
+    let refused = configured
         .build(&action("approve_inspection", json!({ "inspection_id": 1 })))
         .await;
     assert!(matches!(refused, Err(BuildError::Refused(_))));
+    let no_minter = builder(None)
+        .build(&action("cancel_wire_out", json!({ "id": 1 })))
+        .await;
+    assert!(matches!(no_minter, Err(BuildError::Refused(_))));
 }
 
 fn shared_vault(vault: &Ed25519Pub) -> ScVal {

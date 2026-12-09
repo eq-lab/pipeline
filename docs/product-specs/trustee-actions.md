@@ -12,8 +12,9 @@ the API; the backend builds the Soroban transaction with the **role vault** (a F
 source and caller, and Fordefi collects the quorum of the vault's user group, signs and broadcasts
 it. Nobody keeps a tab open while it waits.
 
-The LoanRegistry and DealTokenFactory writes (see [Calls](#calls)) and the SecurityRegistry calls
-([trustee-actions-security.md](./trustee-actions-security.md), #2618) take this path. Every other
+The LoanRegistry and DealTokenFactory writes (see [Calls](#calls)), the SecurityRegistry calls
+([trustee-actions-security.md](./trustee-actions-security.md), #2618) and the Minter cash and wire
+calls ([trustee-actions-cash.md](./trustee-actions-cash.md), #2615) take this path. Every other
 trustee action, any wallet-signed-in user and any EVM target stay on the wallet path.
 
 ## Calls
@@ -76,14 +77,15 @@ longer covers the new key; the chain fails it with a footprint or
 
 ## Cash book
 
-Minter calls that allocate `NextEntryId` → `CashEntry(n)` are never in Fordefi
-at the same time on a chain, whichever role vault sends them: `disburse`,
-`record_expense`, `close_ramp` (trustee), `record_income` (cash reporter),
-`reverse_disburse`, `record_correction` (risk council). A partial unique index
-on `chain_id` over these types in the Fordefi statuses enforces it; the worker
-only reacts to its refusal. `close_ramp` counts whether or not it books a loss,
-since the loss depends on the ramp on chain. These types still go through the
-wallet today; the lock holds as soon as they are accepted as actions.
+Minter calls that allocate `NextEntryId` → `CashEntry(n)` are never in Fordefi at the same time on
+a chain, whichever role vault sends them: `disburse`, `record_expense`, `close_ramp` (trustee),
+`record_income` (cash reporter), `reverse_disburse`, `record_correction` (risk council). A partial
+unique index on `chain_id` over these types in the Fordefi statuses enforces it; the worker only
+reacts to its refusal. `close_ramp` counts whether or not it books a loss, since the loss depends
+on the ramp on chain. The trustee and cash reporter types are actions since #2615; the risk
+council's still go through the wallet, and the lock holds as soon as they are accepted as actions.
+`record_wire_in` (`NextWireInId`) and `open_ramp` (`NextRampId`) have their own per-chain indexes
+([trustee-actions-cash.md](./trustee-actions-cash.md#counters)).
 
 ## Lifecycle
 
@@ -100,32 +102,28 @@ wallet today; the lock holds as soon as they are accepted as actions.
 | `rebuild_needed` | It failed because state moved while it waited: `txBAD_SEQ`, `txTOO_LATE`, a footprint or resource mismatch (`txSOROBAN_INVALID`, resource limits, `ExceededLimit`, archived entry), or `maxTime` (plus 5 minutes of clock grace) passed before it reached the chain. `error` holds the reason. |
 | `expired` | Only on actions from before #2614; expiry is now `rebuild_needed`. |
 
-Fordefi states map as: `waiting_for_approval`, `approved`,
-`waiting_for_signing_trigger`, `finalized_for_signing`, `pending_signature` →
-`waiting_approval`; `signed` → `signed`; `completed` → `done`; `aborted` →
-`rejected`; the deposit-routing failure states → `rebuild_needed` when the
-reason names one of the moved-state codes above and no `Error(Contract, …)`,
-or after `maxTime`, else `failed`; every other pending state → `submitted`.
+Fordefi states map as: `waiting_for_approval`, `approved`, `waiting_for_signing_trigger`,
+`finalized_for_signing`, `pending_signature` → `waiting_approval`; `signed` → `signed`;
+`completed` → `done`; `aborted` → `rejected`; the deposit-routing failure states →
+`rebuild_needed` when the reason names one of the moved-state codes above and no
+`Error(Contract, …)`, or after `maxTime`, else `failed`; every other pending state → `submitted`.
 
-Safe to repeat and across restarts: each move is conditional on the current
-status, so concurrent workers move an action once, and the queue lives only in
-the database. A claim cut off by a restart (`creating` for 15 minutes) or a
-create with an unknown outcome is not re-sent: it ends `failed` with "outcome
-unknown", to be reconciled by its note in Fordefi. `creating`,
-`waiting_approval`, `signed` and `submitted` hold the vault; a terminal status
-(`done`, `failed`, `rejected`, `expired`, `rebuild_needed`) frees it.
+Safe to repeat and across restarts: each move is conditional on the current status, so concurrent
+workers move an action once, and the queue lives only in the database. A claim cut off by a restart
+(`creating` for 15 minutes) or a create with an unknown outcome is not re-sent: it ends `failed`
+with "outcome unknown", to be reconciled by its note in Fordefi. `creating`, `waiting_approval`,
+`signed` and `submitted` hold the vault; a terminal status (`done`, `failed`, `rejected`,
+`expired`, `rebuild_needed`) frees it.
 
 ## Rebuild
 
-`POST /v1/trustee/actions/{id}/rebuild` on the caller's own `rebuild_needed`
-action, while the caller still holds its role, queues a new action with the
-same chain, type, params, role and vault and `rebuild_of` = the original id.
-It is built against the current state at dispatch and asks for approval again
-as a new Fordefi request. Only `rebuild_needed` (a terminal status: its Fordefi
-transaction failed, or its `maxTime` has passed so it cannot land) can be
-rebuilt, so the old signed transaction never lands as well. An action is
-rebuilt at most once; repeating the call returns the same rebuild. A rebuild
-that itself ends `rebuild_needed` can be rebuilt in turn.
+`POST /v1/trustee/actions/{id}/rebuild` on the caller's own `rebuild_needed` action, while the
+caller still holds its role, queues a new action with the same chain, type, params, role and vault
+and `rebuild_of` = the original id. It is built against the current state at dispatch and asks for
+approval again as a new Fordefi request. Only `rebuild_needed` (a terminal status: its Fordefi
+transaction failed, or its `maxTime` has passed so it cannot land) can be rebuilt, so the old
+signed transaction never lands as well. An action is rebuilt at most once; repeating the call
+returns the same rebuild. A rebuild that itself ends `rebuild_needed` can be rebuilt in turn.
 
 Every status change appends a row to `trustee_action_status_history` (when,
 from → to, reason; the submitting account for the `queued` row).
@@ -163,6 +161,8 @@ transaction hash, refreshed every 15 s. A `queued` action shows "Queued"; a `reb
 the `rebuild_needed` status, `rebuild_of` (unique, references the original),
 a partial unique index on `vault_id` over the Fordefi statuses (`queued` no
 longer holds the vault) and the cash-book index on `chain_id`.
+`20261212000001` and `20261213000001` add the same kind of index for
+`record_inspection`, `record_wire_in` and `open_ramp`.
 
 ## Configuration
 
@@ -180,7 +180,8 @@ Code grants nothing on chain. For each role vault, grant its `vault_address`
 the AccessManager role of the functions that role may call, on every chain the
 vault serves, with the same admin step that grants a trustee wallet today: the
 trustee vault gets `TRUSTEE` (which every call in [Calls](#calls) maps to); the other roles'
-grants are in [trustee-actions-security.md](./trustee-actions-security.md#configuration-and-grants). Without it the
+grants are in [trustee-actions-security.md](./trustee-actions-security.md#configuration-and-grants)
+and [trustee-actions-cash.md](./trustee-actions-cash.md#configuration-and-grants). Without it the
 simulation fails and the action ends `failed` with `Error(Contract, #1)`.
 
 Fund each role vault with XLM for fees (the resource fee bid includes the 50 %

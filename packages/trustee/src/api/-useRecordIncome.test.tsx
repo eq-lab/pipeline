@@ -21,15 +21,18 @@ vi.mock("@pipeline/wallet-connect", () => ({
   useStellarWallet: () => walletState,
 }));
 
-const ENV_CONFIGURED = {
-  STELLAR_NETWORK_PASSPHRASE: "Test SDF Network ; September 2015",
-  STELLAR_RPC_URL: "https://soroban-testnet.stellar.org",
-  STELLAR_YIELD_MINTER_ID: "CMINTER",
-};
-let envMock = { ...ENV_CONFIGURED };
+// Hoisted: useTrusteeActions imports targetChains, which reads ENV at load.
+const { ENV_CONFIGURED, envState } = vi.hoisted(() => {
+  const ENV_CONFIGURED = {
+    STELLAR_NETWORK_PASSPHRASE: "Test SDF Network ; September 2015",
+    STELLAR_RPC_URL: "https://soroban-testnet.stellar.org",
+    STELLAR_YIELD_MINTER_ID: "CMINTER",
+  };
+  return { ENV_CONFIGURED, envState: { current: { ...ENV_CONFIGURED } } };
+});
 vi.mock("@/lib/env", () => ({
   get ENV() {
-    return envMock;
+    return envState.current;
   },
 }));
 
@@ -53,7 +56,7 @@ beforeEach(() => {
   recordIncomeMock.mockReset();
   readRefHashSeenMock.mockReset();
   readRefHashSeenMock.mockResolvedValue(false);
-  envMock = { ...ENV_CONFIGURED };
+  envState.current = { ...ENV_CONFIGURED };
   walletState = {
     address: "GCALLER",
     isConnected: true,
@@ -75,7 +78,7 @@ function fakeRelayTimers() {
 
 describe("useRecordIncome", () => {
   it("short-circuits when the minter id is unset", async () => {
-    envMock = { ...ENV_CONFIGURED, STELLAR_YIELD_MINTER_ID: "" };
+    envState.current = { ...ENV_CONFIGURED, STELLAR_YIELD_MINTER_ID: "" };
     const { result } = renderHook(() => useRecordIncome(), { wrapper });
     await act(async () => {
       await expect(result.current.mutateAsync(INPUT)).rejects.toThrow(

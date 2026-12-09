@@ -6,6 +6,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use shared::cash_actions;
 use shared::custody::{
     idempotence_id, CustodyError, CustodyRawTransaction, RawStellarTx, RawTxStatus,
 };
@@ -73,6 +74,7 @@ pub struct SorobanBuilder {
     pub loan_registry: Contract,
     pub security_registry: Option<Contract>,
     pub deal_token_factory: Option<Contract>,
+    pub minter: Option<Contract>,
     pub max_time: Duration,
 }
 
@@ -186,7 +188,13 @@ impl SorobanBuilder {
         a: &TrusteeAction,
         vault: &Ed25519Pub,
     ) -> Result<(Contract, &'static str, Vec<ScVal>), String> {
-        let (target, function, route, inner) = if security_actions::spec(&a.action_type).is_some() {
+        let (target, function, route, inner) = if cash_actions::spec(&a.action_type).is_some() {
+            let e = cash_actions::encode(&a.action_type, &a.params)?;
+            let minter = self
+                .minter
+                .ok_or("the Minter address is not configured on this chain")?;
+            (minter, e.function, e.route, e.args)
+        } else if security_actions::spec(&a.action_type).is_some() {
             let e = security_actions::encode(&a.action_type, &a.params)?;
             let registry = self
                 .security_registry
@@ -516,11 +524,12 @@ pub fn tracker_from_env(
     let registry = std::env::var(&key).with_context(|| format!("{key} is not set"))?;
     let loan_registry = Contract::from_string(registry.trim())
         .map_err(|e| anyhow::anyhow!("{key} is not a Stellar contract id: {e}"))?;
-    let security_registry = std::env::var(format!(
-        "CHAIN_{chain_id}_STELLAR_INDEXER_SECURITY_REGISTRY_ADDRESS"
-    ))
-    .ok()
-    .and_then(|v| Contract::from_string(v.trim()).ok());
+    let contract = |name: &str| {
+        std::env::var(format!("CHAIN_{chain_id}_STELLAR_INDEXER_{name}_ADDRESS"))
+            .ok()
+            .and_then(|v| Contract::from_string(v.trim()).ok())
+    };
+    let (security_registry, minter) = (contract("SECURITY_REGISTRY"), contract("MINTER"));
     let dtf_key = format!("CHAIN_{chain_id}_STELLAR_INDEXER_DEAL_TOKEN_FACTORY_ADDRESS");
     let deal_token_factory = match std::env::var(&dtf_key) {
         Ok(v) if !v.trim().is_empty() => Some(
@@ -543,6 +552,7 @@ pub fn tracker_from_env(
             loan_registry,
             security_registry,
             deal_token_factory,
+            minter,
             max_time: Duration::from_secs(max_time),
         }),
         custody: Arc::new(shared::fordefi::FordefiClient::new(fordefi.clone(), None)),

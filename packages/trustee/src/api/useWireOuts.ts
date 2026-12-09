@@ -16,7 +16,9 @@ import {
   type RelayStage,
   type WireOutRecord,
 } from "@pipeline/wallet-connect";
+import { isEmailSession } from "@/auth/sessionStore";
 import { ENV } from "@/lib/env";
+import { sendForApproval } from "./useTrusteeActions";
 
 export type WireOutFn = "settle_wire_out" | "cancel_wire_out";
 
@@ -108,6 +110,7 @@ function useWireOutMutation<I extends { id: number }>(
       onStageChange: (stage: RelayStage) => void;
     },
   ) => Promise<{ hash: string }>,
+  asAction: (input: I) => [WireOutFn, Record<string, unknown>],
 ): UseWireOutMutationResult<I> {
   const { address, isConnected, signTransaction } = useStellarWallet();
   const [stage, setStage] = useState<RelayStage | null>(null);
@@ -117,6 +120,7 @@ function useWireOutMutation<I extends { id: number }>(
     mutationFn: async (input) => {
       setStage(null);
       if (!configured()) throw new Error(NOT_CONFIGURED);
+      if (isEmailSession()) return sendForApproval(...asAction(input));
       if (!isConnected || !address) {
         throw new Error("Stellar wallet not connected.");
       }
@@ -166,6 +170,10 @@ export function useSettleWireOut(): UseWireOutMutationResult<SettleWireOutInput>
         onStageChange,
         ...rpc(),
       }),
+    ({ id, amountRaw, valueDate, refHash }) => [
+      "settle_wire_out",
+      { id, amount: amountRaw, value_date: valueDate, ref_hash: refHash },
+    ],
   );
 }
 
@@ -181,5 +189,6 @@ export function useCancelWireOut(): UseWireOutMutationResult<CancelWireOutInput>
         onStageChange,
         ...rpc(),
       }),
+    ({ id }) => ["cancel_wire_out", { id }],
   );
 }

@@ -27,6 +27,7 @@ import {
   type LoanDisbursementState,
   type RelayStage,
 } from "@pipeline/wallet-connect";
+import { isEmailSession } from "@/auth/sessionStore";
 import { ENV } from "@/lib/env";
 import { pickChainWallet, useChainWallet } from "@/lib/chainWallet";
 import { evmPreflight } from "@/lib/evmPreflight";
@@ -38,6 +39,7 @@ import {
   type DebtTrustlineRead,
 } from "@/lib/disburse";
 import { fetchMinterPaused, minterPoolStateKey } from "./useConversions";
+import { sendForApproval } from "./useTrusteeActions";
 
 export type { RelayStage };
 
@@ -260,7 +262,8 @@ export function useDisburse() {
         });
       }
 
-      if (!stellar.isConnected || !stellar.address) {
+      const email = isEmailSession();
+      if (!email && (!stellar.isConnected || !stellar.address)) {
         throw new Error("Stellar wallet not connected.");
       }
       const refHash = await bankReferenceRefHash(reference);
@@ -271,10 +274,19 @@ export function useDisburse() {
       });
       if (seen) throw new Error(REUSED_DISBURSE_REFERENCE);
       if (await fetchMinterPaused()) throw new Error(MINTER_PAUSED);
+      if (email) {
+        const params = {
+          loan_id: loanId,
+          amount: amountRaw,
+          value_date: valueDate,
+          ref_hash: refHash,
+        };
+        return sendForApproval("disburse", params, chainId ?? undefined);
+      }
       return disburse({
         accessManagerId: ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
         minterId: ENV.STELLAR_YIELD_MINTER_ID,
-        caller: stellar.address,
+        caller: stellar.address!,
         loanId,
         amountRaw,
         valueDate,

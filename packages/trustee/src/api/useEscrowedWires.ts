@@ -18,7 +18,9 @@ import {
   type MinterWireIn,
   type RelayStage,
 } from "@pipeline/wallet-connect";
+import { isEmailSession } from "@/auth/sessionStore";
 import { ENV } from "@/lib/env";
+import { sendForApproval } from "./useTrusteeActions";
 
 export type WireEscrowFn = "assign_wire_in" | "return_wire_in";
 
@@ -132,6 +134,7 @@ function useWireEscrowMutation<I extends { id: number }>(
       onStageChange: (stage: RelayStage) => void;
     },
   ) => Promise<{ hash: string }>,
+  asAction: (input: I) => [WireEscrowFn, Record<string, unknown>],
 ): UseWireEscrowMutationResult<I> {
   const { address, isConnected, signTransaction } = useStellarWallet();
   const [stage, setStage] = useState<RelayStage | null>(null);
@@ -141,6 +144,7 @@ function useWireEscrowMutation<I extends { id: number }>(
     mutationFn: async (input) => {
       setStage(null);
       if (!configured()) throw new Error(NOT_CONFIGURED);
+      if (isEmailSession()) return sendForApproval(...asAction(input));
       if (!isConnected || !address) {
         throw new Error("Stellar wallet not connected.");
       }
@@ -185,6 +189,7 @@ export function useAssignWireIn(): UseWireEscrowMutationResult<AssignWireInput> 
         onStageChange,
         ...rpc(),
       }),
+    ({ id, receiver }) => ["assign_wire_in", { id, receiver }],
   );
 }
 
@@ -201,5 +206,6 @@ export function useReturnWireIn(): UseWireEscrowMutationResult<ReturnWireInput> 
         onStageChange,
         ...rpc(),
       }),
+    ({ id, refHash }) => ["return_wire_in", { id, ref_hash: refHash }],
   );
 }

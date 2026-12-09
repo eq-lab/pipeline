@@ -163,6 +163,7 @@ fn builder(url: &str, factory: Option<Contract>) -> SorobanBuilder {
         loan_registry: Contract(REGISTRY),
         security_registry: None,
         deal_token_factory: factory,
+        minter: None,
         max_time: Duration::from_secs(3600),
     }
 }

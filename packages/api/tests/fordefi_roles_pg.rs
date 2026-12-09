@@ -417,6 +417,28 @@ async fn trustee_actions_check_the_current_role_queue_per_vault_and_rebuild() {
         post(&configured, &trustee_token, approve).await.0,
         StatusCode::BAD_REQUEST
     );
+    let cash = |key: &str, kind: &str, ref_hash: &str| {
+        json!({ "chain_id": 99_000_001, "type": kind, "idempotency_key": key,
+                "params": { "loan_id": 1, "amount": "100", "value_date": 1, "ref_hash": ref_hash } })
+    };
+    let mut income = cash("k11", "record_income", &hash);
+    income["params"].as_object_mut().unwrap().remove("loan_id");
+    assert_eq!(
+        post(&configured, &trustee_token, income).await.0,
+        StatusCode::FORBIDDEN,
+        "record_income is the cash reporter's"
+    );
+    assert_eq!(
+        post(
+            &configured,
+            &trustee_token,
+            cash("k12", "disburse", &"0".repeat(64))
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST,
+        "disburse refuses the zero ref"
+    );
     assert_eq!(
         post(&app(None), &trustee_token, submit("k6", 6)).await.0,
         StatusCode::SERVICE_UNAVAILABLE
