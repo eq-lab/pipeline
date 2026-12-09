@@ -125,6 +125,7 @@ vi.mock("./contracts/requestFootprint", async (importOriginal) => ({
 
 // ── Mock @stellar/stellar-sdk ─────────────────────────────────────────────────
 
+const { mockTxTimeout } = vi.hoisted(() => ({ mockTxTimeout: vi.fn() }));
 const mockPollTransaction = vi.fn();
 const mockSendTransaction = vi.fn();
 const mockGetAccount = vi.fn();
@@ -145,7 +146,8 @@ vi.mock("@stellar/stellar-sdk", async () => {
     addOperation() {
       return this;
     }
-    setTimeout() {
+    setTimeout(seconds: number) {
+      mockTxTimeout(seconds);
       return this;
     }
     build() {
@@ -654,6 +656,36 @@ describe("useChangeTrust", () => {
 
     expect(result.current.isSuccess).toBe(false);
     expect(result.current.error?.message).toMatch(/rejected/i);
+  });
+
+  // #2607: the kit rejects with a plain `{ code, message }`, not an Error.
+  it("wallet object rejection shows its message; tx gets a 300 s window", async () => {
+    mockLoadAccount.mockResolvedValue({
+      id: "GADDR",
+      sequence: "100",
+      accountId: () => "GADDR",
+      sequenceNumber: () => "100",
+      incrementSequenceNumber: vi.fn(),
+    });
+    mockSignTransaction.mockRejectedValue({
+      code: -4,
+      message: "transaction expired",
+    });
+
+    const { result } = renderHook(() => useChangeTrust(), {
+      wrapper: makeWrapper(),
+    });
+
+    act(() => {
+      result.current.submit();
+    });
+
+    await waitFor(() => expect(result.current.isPending).toBe(false), {
+      timeout: 2000,
+    });
+
+    expect(result.current.error?.message).toBe("transaction expired");
+    expect(mockTxTimeout).toHaveBeenCalledWith(300);
   });
 });
 

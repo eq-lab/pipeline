@@ -31,6 +31,7 @@
 import { useState, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toError, REQUEST_QUEUE_MOVED_NOTICE } from "@/utils/userError";
+import { WALLET_TX_TIMEOUT_SECONDS } from "./txTimeout";
 import {
   pollUntilFinal,
   submitRequestWithRetry,
@@ -683,7 +684,7 @@ export function useStellarChangeTrustUsdc(): UseStellarChangeTrustUsdcResult {
           networkPassphrase: networkPassphrase as string,
         })
           .addOperation(Operation.changeTrust({ asset }))
-          .setTimeout(30)
+          .setTimeout(WALLET_TX_TIMEOUT_SECONDS)
           .build();
 
         // 3. Sign via wallet.
