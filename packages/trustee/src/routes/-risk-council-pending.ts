@@ -1036,8 +1036,12 @@ export function usePendingOperationView({
   executeGate: string | null;
   expectedTarget: string;
 }): ActionView {
-  const { address } = useChainWallet(chainId);
-  const execute = usePendingOperationExecute();
+  const { address: wallet } = useChainWallet(chainId);
+  const execute = usePendingOperationExecute(chainId);
+  const address =
+    item.targetKind === "loan_registry"
+      ? (execute.vaultAddress ?? wallet)
+      : wallet;
 
   const blocked = riskCouncilChainReason(chainId);
   const isCaller =
@@ -1104,6 +1108,7 @@ export function usePendingOperationView({
     stageText: execute.isPending ? stageLabel(execute.stage, "Working…") : "",
     error: userError,
     hash: execute.hash ?? item.executed?.hash ?? null,
+    sentAction: execute.sentAction,
     noLongerScheduled:
       error instanceof NoLongerScheduledError ? NO_LONGER_SCHEDULED : null,
     chip: null,

@@ -19,6 +19,7 @@ import {
   stageLabel,
   type AccessAction,
 } from "@/lib/accessManagerAction";
+import type { TrusteeAction } from "@/api/useTrusteeActions";
 import { findLoanEntry } from "@/lib/loanRoute";
 import { councilTarget, useScheduledOp } from "@/lib/riskCouncilOps";
 import { isStellarTarget, riskCouncilChainReason } from "@/lib/targetChains";
@@ -53,6 +54,7 @@ export interface ActionView {
   stageText: string;
   error: UserFacingError | null;
   hash: string | null;
+  sentAction?: TrusteeAction | null;
   noLongerScheduled: string | null;
   chip: string | null;
   run: () => void;
@@ -272,6 +274,7 @@ export function useRiskCouncilActionView({
     stageText: relay.isPending ? stageLabel(relay.stage, "Working…") : "",
     error: relayError ?? accessError,
     hash: relay.hash,
+    sentAction: relay.sentAction,
     noLongerScheduled: noLonger ? NO_LONGER_SCHEDULED : null,
     chip: chipFor(action, canCall?.delay),
     run: () => {

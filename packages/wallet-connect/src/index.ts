@@ -325,6 +325,7 @@ export type {
 } from "./stellar/contracts/dealTokenFactory";
 
 export {
+  decodeRiskCouncilCall,
   encodeRiskCouncilArgs,
   riskCouncilArgsXdr,
   relayRiskCouncil,

@@ -27,9 +27,14 @@ const STATUS_LABELS: Record<string, string> = {
 
 function describe(a: TrusteeAction): string {
   const p = a.params;
-  return a.type === "update_mutable"
-    ? `Update lifecycle — loan ${String(p.loan_id)} → ${String(p.status)}`
-    : a.type;
+  if (a.type === "update_mutable") {
+    return `Update lifecycle — loan ${String(p.loan_id)} → ${String(p.status)}`;
+  }
+  if (p.mode == null) return a.type;
+  const verb = p.mode === "schedule" ? "Schedule" : "Execute";
+  return p.loan_id == null
+    ? `${verb} ${a.type}`
+    : `${verb} ${a.type} — loan ${String(p.loan_id)}`;
 }
 
 function RebuildButton({ id }: { id: string }) {

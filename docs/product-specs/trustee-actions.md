@@ -1,7 +1,7 @@
 # Trustee actions signed by a Fordefi role vault
 
-Part of epic #2611, children #2613, #2614 (queue, cash book, rebuild) and #2616
-(loans and deal tokens). Related:
+Part of epic #2611, children #2613, #2614 (queue, cash book, rebuild), #2616
+(loans and deal tokens) and #2617 (Risk Council and scheduled operations). Related:
 [api-authorization-fordefi-roles.md](./api-authorization-fordefi-roles.md),
 [smart-contracts-registry.md](./smart-contracts-registry.md).
 
@@ -12,9 +12,11 @@ the API; the backend builds the Soroban transaction with the **role vault** (a F
 source and caller, and Fordefi collects the quorum of the vault's user group, signs and broadcasts
 it. Nobody keeps a tab open while it waits.
 
-The LoanRegistry and DealTokenFactory writes (see [Calls](#calls)), the SecurityRegistry calls
-([trustee-actions-security.md](./trustee-actions-security.md), #2618) and the Minter cash and wire
-calls ([trustee-actions-cash.md](./trustee-actions-cash.md), #2615) take this path. Every other
+The LoanRegistry and DealTokenFactory writes (see [Calls](#calls)), the Risk Council's LoanRegistry
+calls (through AccessManager `execute` or `schedule`,
+[trustee-actions-risk-council.md](./trustee-actions-risk-council.md), #2617), the SecurityRegistry
+calls ([trustee-actions-security.md](./trustee-actions-security.md), #2618) and the Minter cash and
+wire calls ([trustee-actions-cash.md](./trustee-actions-cash.md), #2615) take this path. Every other
 trustee action, any wallet-signed-in user and any EVM target stay on the wallet path.
 
 ## Calls
@@ -31,49 +33,50 @@ the params (no other keys); the worker encodes them as the wallet path does.
 | `close_loan` | LoanRegistry | `{ loan_id: u32, reason: ScheduledMaturity \| EarlyRepayment }` | `[u32, [Symbol(reason)]]` |
 | `register_deal` | DealTokenFactory | `{ loan_id: u32 }` | `[u32]` |
 
-**Counters.** `draw_loan` allocates `NextLoanId` and `rollover` the loan's next
-economics epoch. They are built only when claimed, from the trustee vault's
-queue, so actions of that vault never race each other. If another transaction
-(a wallet call) moves the counter between build and apply, the footprint no
-longer covers the new key; the chain fails it with a footprint or
+**Counters.** `draw_loan` allocates `NextLoanId` and `rollover` the loan's next economics epoch.
+They are built only when claimed, from the trustee vault's queue, so actions of that vault never
+race each other. If another transaction (a wallet call) moves the counter between build and apply,
+the footprint no longer covers the new key; the chain fails it with a footprint or
 `Error(Storage, ExceededLimit)` error and the action ends `rebuild_needed`.
 
 ## Flow
 
-1. **Submit (API).** `POST /v1/trustee/actions` with
-   `{ chain_id, type, params, idempotency_key }`. The API checks, in order:
-   - `type` is known, `params` valid ([Calls](#calls)), `chain_id` a configured
-     Stellar chain → else `400`;
-   - the session is an email sign-in, and the caller's **current** Fordefi
-     groups (the same fresh membership rows as the role resolve) hold a signing
-     role allowed for the type (every type → `trustee`) → else `403`;
-   - `FORDEFI_ROLES` is set and the role has a vault (UUID + `G…` address) on
-     the chain → else `503` naming what is missing;
-   - `draw_loan`: no other draw of its `metadata_uri` on the chain is open or
-     done (not `failed`/`rejected`/`expired`, nor a rebuilt `rebuild_needed`)
-     → else `409`; a retry with the same `idempotency_key` returns its action.
+1. **Submit (API).** `POST /v1/trustee/actions` with `{ chain_id, type, params, idempotency_key }`.
+   The API checks, in order:
+   - `type` is known, `params` valid ([Calls](#calls); Risk Council types: see
+     [Risk Council](#risk-council)), `chain_id` a configured Stellar chain → else `400`;
+   - the session is an email sign-in, and the caller's **current** Fordefi groups (the same fresh
+     membership rows as the role resolve) hold a signing role allowed for the type
+     ([Calls](#calls) types → `trustee`, Risk Council types → `risk_council`) → else `403`;
+   - `FORDEFI_ROLES` is set and the role has a vault (UUID + `G…` address) on the chain → else
+     `503` naming what is missing;
+   - `draw_loan`: no other draw of its `metadata_uri` on the chain is open or done (not
+     `failed`/`rejected`/`expired`, nor a rebuilt `rebuild_needed`) → else `409`; a retry with the
+     same `idempotency_key` returns its action.
 
-   It records a `queued` row with the role, the vault and the caller, and
-   answers `202` with it at once. The same `idempotency_key` from the same
-   caller returns the existing action. A busy vault does not refuse: the
-   action waits `queued` behind the vault's earlier ones.
-2. **Dispatch, build and create (worker).** Per Stellar chain, every relayer
-   tick, the tracker takes the oldest `queued` action of each vault, oldest
-   first, and claims it (`queued` → `creating`) only if the database allows
-   it: the vault has no action in Fordefi (`creating`, `waiting_approval`,
-   `signed`, `submitted`) and, for a cash-book action, no other cash-book action
-   on the chain is in Fordefi (see [Cash book](#cash-book)). A refused head
-   stays first in its vault's queue; nothing behind it jumps it. The
-   transaction is built only now, against the current state: the tracker
-   builds `execute(target, type, args, vault)` ([Calls](#calls)) with the vault
-   as source at its sequence + 1,
-   simulates it, adds 20 % to instructions and read/write bytes and 50 % to the
-   resource fee, sets `maxTime` to now + `TRUSTEE_ACTION_MAX_TIME_SECS`, and
-   creates a Fordefi `stellar_raw_transaction` with `push_mode: auto` from the
-   role vault. The Fordefi idempotence id is derived from the action id; the
-   note names the action, the person's email, the role and the action id.
-   An unreachable RPC or Fordefi returns it to `queued`, still first in line.
+   It records a `queued` row with the role, the vault and the caller, and answers `202` with it at
+   once. The same `idempotency_key` from the same caller returns the existing action. A busy vault
+   does not refuse: the action waits `queued` behind the vault's earlier ones.
+2. **Dispatch, build and create (worker).** Per Stellar chain, every relayer tick, the tracker
+   takes the oldest `queued` action of each vault, oldest first, and claims it (`queued` →
+   `creating`) only if the database allows it: the vault has no action in Fordefi (`creating`,
+   `waiting_approval`, `signed`, `submitted`) and, for a cash-book action, no other cash-book
+   action on the chain is in Fordefi (see [Cash book](#cash-book)). A refused head stays first in
+   its vault's queue; nothing behind it jumps it. The transaction is built only now, against the
+   current state: the tracker builds `execute(target, type, args, vault)` ([Calls](#calls)) (or,
+   for a Risk Council `mode: schedule`, `schedule(loan_registry, type, args, 0, vault)`) with the
+   vault as source at its sequence + 1, simulates it, adds 20 % to instructions and read/write
+   bytes and 50 % to the resource fee, sets `maxTime` to now + `TRUSTEE_ACTION_MAX_TIME_SECS`, and
+   creates a Fordefi `stellar_raw_transaction` with `push_mode: auto` from the role vault. The
+   Fordefi idempotence id is derived from the action id; the note names the action, the person's
+   email, the role and the action id. An unreachable RPC or Fordefi returns it to `queued`, still
+   first in line.
 3. **Track (worker).** The tracker polls Fordefi and moves the status forward.
+
+## Risk Council
+
+Types, params, schedule/execute and the trustee-app path:
+[trustee-actions-risk-council.md](./trustee-actions-risk-council.md).
 
 ## Cash book
 
@@ -136,10 +139,10 @@ from → to, reason; the submitting account for the `queued` row).
 | `GET /v1/trustee/actions` | any session | the caller's own actions, newest first, at most 100 |
 | `GET /v1/trustee/actions/{id}` | any session | the caller's own action, else `404` |
 | `POST /v1/trustee/actions/{id}/rebuild` | email session still holding the action's role | `202` and the rebuild; `404` not the caller's; `403` role gone; `409` not `rebuild_needed` |
+| `GET /v1/trustee/vaults` | email session | `[{ role, chain_id, vault_address }]` for the roles the caller holds now; the app reads AccessManager state as that vault |
 
-An action is `{ id, chain_id, type, params, role, vault_id, vault_address,
-created_by, idempotency_key, fordefi_tx_id, status, tx_hash, error,
-valid_until, rebuild_of, created_at, updated_at }`.
+An action is `{ id, chain_id, type, params, role, vault_id, vault_address, created_by,
+idempotency_key, fordefi_tx_id, status, tx_hash, error, valid_until, rebuild_of, created_at, updated_at }`.
 
 ## Trustee app
 
@@ -155,13 +158,11 @@ transaction hash, refreshed every 15 s. A `queued` action shows "Queued"; a `reb
 
 ## Data model
 
-`20261210000001_trustee_actions.sql`: `trustee_actions` (unique
-`(created_by, idempotency_key)`) and the append-only
-`trustee_action_status_history`. `20261211000001_trustee_action_queue.sql`:
-the `rebuild_needed` status, `rebuild_of` (unique, references the original),
-a partial unique index on `vault_id` over the Fordefi statuses (`queued` no
-longer holds the vault) and the cash-book index on `chain_id`.
-`20261212000001` and `20261213000001` add the same kind of index for
+`20261210000001_trustee_actions.sql`: `trustee_actions` (unique `(created_by, idempotency_key)`)
+and the append-only `trustee_action_status_history`. `20261211000001_trustee_action_queue.sql`: the
+`rebuild_needed` status, `rebuild_of` (unique, references the original), a partial unique index on
+`vault_id` over the Fordefi statuses (`queued` no longer holds the vault) and the cash-book index on
+`chain_id`. `20261212000001` and `20261213000001` add the same kind of index for
 `record_inspection`, `record_wire_in` and `open_ramp`.
 
 ## Configuration
@@ -176,18 +177,17 @@ longer holds the vault) and the cash-book index on `chain_id`.
 
 ## Deployment
 
-Code grants nothing on chain. For each role vault, grant its `vault_address`
-the AccessManager role of the functions that role may call, on every chain the
-vault serves, with the same admin step that grants a trustee wallet today: the
-trustee vault gets `TRUSTEE` (which every call in [Calls](#calls) maps to); the other roles'
-grants are in [trustee-actions-security.md](./trustee-actions-security.md#configuration-and-grants)
-and [trustee-actions-cash.md](./trustee-actions-cash.md#configuration-and-grants). Without it the
+Code grants nothing on chain. For each role vault, grant its `vault_address` the AccessManager role
+of the functions that role may call, on every chain the vault serves, with the same admin step that
+grants a trustee wallet today: the trustee vault gets `TRUSTEE` (which every call in
+[Calls](#calls) maps to), the Risk Council vault gets `RISK_COUNCIL`; the other roles' grants are
+in [trustee-actions-security.md](./trustee-actions-security.md#configuration-and-grants) and
+[trustee-actions-cash.md](./trustee-actions-cash.md#configuration-and-grants). Without it the
 simulation fails and the action ends `failed` with `Error(Contract, #1)`.
 
-Fund each role vault with XLM for fees (the resource fee bid includes the 50 %
-margin; unused resource fee is refunded). In Fordefi, the role vault's policy
-must require the group's quorum for `stellar_raw_transaction` and let the API
-User create transactions from the vault.
+Fund each role vault with XLM for fees (the resource fee bid includes the 50 % margin; unused
+resource fee is refunded). In Fordefi, the role vault's policy must require the group's quorum for
+`stellar_raw_transaction` and let the API User create transactions from the vault.
 
 ## Open points
 
@@ -195,5 +195,5 @@ User create transactions from the vault.
   checked against the live console.
 - An expired action's Fordefi transaction is not cancelled in Fordefi; it
   cannot land after `maxTime`, so its vault is freed anyway.
-- Moved-state failures are recognised by result-code words in Fordefi's error
-  text, not checked against live Fordefi failure messages.
+- Moved-state failures are recognised by result-code words in Fordefi's error text, not checked
+  against live Fordefi failure messages.

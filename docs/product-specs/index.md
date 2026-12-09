@@ -53,6 +53,7 @@ Typical sections: **Overview** → **Behavior** → **API Contract** → **Data 
 | [trustee-actions-cash.md](./trustee-actions-cash.md) | Minter Cash and Wire Trustee Actions | The Minter cash and wire calls as trustee actions: roles, direct and `execute` routes, params, wire-in and ramp counter serialization (#2615) |
 | [trustee-actions-security.md](./trustee-actions-security.md) | SecurityRegistry Trustee Actions | The SecurityRegistry calls as trustee actions: roles, routes, params, `resolve_flag` with 4 arguments, no `approve_inspection`, inspection-count serialization (#2618) |
 | [trustee-actions.md](./trustee-actions.md) | Trustee Actions | On-chain trustee actions signed by a Fordefi role vault: submit, Fordefi approval, status lifecycle, deployment grants (#2613) |
+| [trustee-actions-risk-council.md](./trustee-actions-risk-council.md) | Trustee Actions: Risk Council | Risk Council LoanRegistry calls and scheduled operations as trustee actions: types, params, schedule/execute (#2617) |
 | [operations-console.md](./operations-console.md) | Operations Console | Overview, shared operator authentication and account lifecycle |
 | [operations-console-team.md](./operations-console-team.md) | Operations Console | Team view, Originator view, security considerations |
 | [trustee-dashboard.md](./trustee-dashboard.md) | Operations Console | Trustee dashboard technical-assignment spec: business flows by signing rail, data layer, API contracts |
