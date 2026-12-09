@@ -30,9 +30,11 @@ function describe(a: TrusteeAction): string {
   if (a.type === "update_mutable") {
     return `Update lifecycle — loan ${String(p.loan_id)} → ${String(p.status)}`;
   }
-  return p.mode == null
-    ? a.type
-    : `${p.mode === "schedule" ? "Schedule" : "Execute"} ${a.type} — loan ${String(p.loan_id)}`;
+  if (p.mode == null) return a.type;
+  const verb = p.mode === "schedule" ? "Schedule" : "Execute";
+  return p.loan_id == null
+    ? `${verb} ${a.type}`
+    : `${verb} ${a.type} — loan ${String(p.loan_id)}`;
 }
 
 function RebuildButton({ id }: { id: string }) {
