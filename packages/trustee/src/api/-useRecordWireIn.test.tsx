@@ -20,18 +20,20 @@ vi.mock("@pipeline/wallet-connect", () => ({
   useStellarWallet: () => stellarWalletState,
 }));
 
-const ENV_CONFIGURED = {
-  STELLAR_NETWORK_PASSPHRASE: "Test SDF Network ; September 2015",
-  STELLAR_RPC_URL: "https://soroban-testnet.stellar.org",
-  STELLAR_YIELD_MINTER_ID:
-    "CAPL5WN3FAUAD3TTUNU7NTEMKCW24D7GM7UXJMNYRS6BHO3WTAJKAIFK",
-};
-
-let envMock = { ...ENV_CONFIGURED };
+// Hoisted: useTrusteeActions imports targetChains, which reads ENV at load.
+const { ENV_CONFIGURED, envState } = vi.hoisted(() => {
+  const ENV_CONFIGURED = {
+    STELLAR_NETWORK_PASSPHRASE: "Test SDF Network ; September 2015",
+    STELLAR_RPC_URL: "https://soroban-testnet.stellar.org",
+    STELLAR_YIELD_MINTER_ID:
+      "CAPL5WN3FAUAD3TTUNU7NTEMKCW24D7GM7UXJMNYRS6BHO3WTAJKAIFK",
+  };
+  return { ENV_CONFIGURED, envState: { current: { ...ENV_CONFIGURED } } };
+});
 
 vi.mock("@/lib/env", () => ({
   get ENV() {
-    return envMock;
+    return envState.current;
   },
 }));
 
@@ -58,7 +60,7 @@ const INPUT = {
 };
 
 beforeEach(() => {
-  envMock = { ...ENV_CONFIGURED };
+  envState.current = { ...ENV_CONFIGURED };
   stellarWalletState = {
     address: "GCALLER0000000000000000000000000000000000000000000000000",
     isConnected: true,
@@ -151,7 +153,7 @@ describe("useRecordWireIn", () => {
   });
 
   it("short-circuits when the minter id is unconfigured", async () => {
-    envMock = { ...ENV_CONFIGURED, STELLAR_YIELD_MINTER_ID: "" };
+    envState.current = { ...ENV_CONFIGURED, STELLAR_YIELD_MINTER_ID: "" };
 
     const { result } = renderHook(() => useRecordWireIn(), {
       wrapper: makeWrapper(),
