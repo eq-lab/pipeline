@@ -34,6 +34,7 @@ import {
   stellarOnlyActionReason,
 } from "@/lib/targetChains";
 import { DEBT_TOKEN_NOT_CONFIGURED } from "@/lib/dealToken";
+import { viaBackend, type SentOrHash } from "./useTrusteeActions";
 
 export type { RelayStage };
 
@@ -207,7 +208,7 @@ export function useRegisterDeal() {
   const [stage, setStage] = useState<RelayStage | null>(null);
   const queryClient = useQueryClient();
 
-  const mutation = useMutation<{ hash: string }, Error, RegisterDealInput>({
+  const mutation = useMutation<SentOrHash, Error, RegisterDealInput>({
     mutationFn: async ({ mode, loanId, chainId }) => {
       setStage(null);
       const wallet = pickChainWallet(chainId, stellar, evm);
@@ -216,6 +217,8 @@ export function useRegisterDeal() {
       if (!dealTokenConfigured(chainId)) {
         throw new Error(DEBT_TOKEN_NOT_CONFIGURED);
       }
+      const sent = viaBackend(chainId, "register_deal", { loan_id: loanId });
+      if (sent) return { hash: "", action: await sent };
       if (!wallet.isConnected || !wallet.address) {
         throw new Error(
           wallet.kind === "evm"
@@ -260,6 +263,7 @@ export function useRegisterDeal() {
     mutateAsync: mutation.mutateAsync,
     isPending: mutation.isPending,
     isSuccess: mutation.isSuccess,
+    data: mutation.data,
     error: mutation.error,
     stage,
     reset,

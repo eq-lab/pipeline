@@ -10,6 +10,7 @@ import {
 } from "@pipeline/wallet-connect";
 import { ENV } from "@/lib/env";
 import { pickChainWallet } from "@/lib/chainWallet";
+import { viaBackend, type SentOrHash } from "./useTrusteeActions";
 import { evmLoanRegistryConfig, evmPreflight } from "@/lib/evmPreflight";
 
 export type { RolloverStage };
@@ -23,7 +24,7 @@ export interface UseRolloverInput {
 
 export interface UseRolloverResult {
   mutate: (input: UseRolloverInput) => void;
-  mutateAsync: (input: UseRolloverInput) => Promise<{ hash: string }>;
+  mutateAsync: (input: UseRolloverInput) => Promise<SentOrHash>;
   isPending: boolean;
   isSuccess: boolean;
   error: Error | null;
@@ -37,9 +38,15 @@ export function useRollover(): UseRolloverResult {
   const [stage, setStage] = useState<RolloverStage | null>(null);
   const queryClient = useQueryClient();
 
-  const mutation = useMutation<{ hash: string }, Error, UseRolloverInput>({
+  const mutation = useMutation<SentOrHash, Error, UseRolloverInput>({
     mutationFn: async ({ loanId, newRateBps, newMaturity, chainId }) => {
       setStage(null);
+      const sent = viaBackend(chainId, "rollover", {
+        loan_id: loanId,
+        new_rate_bps: newRateBps,
+        new_maturity: newMaturity,
+      });
+      if (sent) return { hash: "", action: await sent };
       const wallet = pickChainWallet(chainId, stellar, evm);
 
       if (wallet.kind === "evm") {

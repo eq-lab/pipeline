@@ -3,6 +3,7 @@ import { parseLoanRouteSearch } from "@/lib/loanRoute";
 import { useRecordRepayment, type WaterfallRow } from "./-record-repayment";
 import { useRecordPayment } from "@/api/useRecordPayment";
 import { useCloseLoan } from "@/api/useCloseLoan";
+import { SentForApproval } from "@/components/SentForApproval";
 import { toUserError } from "@/utils/userError";
 import { InlineError } from "@pipeline/ui";
 import { lastLoanBookSearch } from "./-loanBookSearch";
@@ -250,9 +251,15 @@ function RecordRepayment() {
         reason: view.closureReason,
         chainId: chain,
       })
-      .then(() =>
-        navigate({ to: "/loans/$id", params: { id }, search: { chain } }),
-      )
+      .then((r) => {
+        if (!r.action) {
+          void navigate({
+            to: "/loans/$id",
+            params: { id },
+            search: { chain },
+          });
+        }
+      })
       .catch(() => {
         // Error surfaces inline via `closeLoan.error`; stay on the page to retry.
       });
@@ -669,6 +676,10 @@ function RecordRepayment() {
                 ? closeStageLabel(closeLoan.stage)
                 : "Next step — close loan"}
             </button>
+            <SentForApproval
+              action={closeLoan.data?.action}
+              what="Loan closing"
+            />
           </div>
         </div>
       </div>

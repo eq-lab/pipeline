@@ -5,6 +5,7 @@ import { RejectReasonDialog } from "./-RejectReasonDialog";
 import { RequestChangesDialog } from "./-RequestChangesDialog";
 import { ApproveMintDialog } from "./-ApproveMintDialog";
 import { DocumentIcon } from "@/components/DocumentIcon";
+import { SentForApproval } from "@/components/SentForApproval";
 import { InlineError } from "@pipeline/ui";
 import { RegisterDebtTokenAction } from "./-RegisterDebtTokenAction";
 
@@ -568,6 +569,7 @@ function OriginationDetail() {
               : review.errorDetails
           }
         />
+        <SentForApproval action={review.sentAction} what="Loan draw" />
       </div>
 
       <ApproveMintDialog

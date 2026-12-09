@@ -10,6 +10,7 @@ import {
 } from "@pipeline/wallet-connect";
 import { ENV } from "@/lib/env";
 import { pickChainWallet } from "@/lib/chainWallet";
+import { viaBackend, type SentOrHash } from "./useTrusteeActions";
 import { evmLoanRegistryConfig, evmPreflight } from "@/lib/evmPreflight";
 
 export type { CloseLoanStage };
@@ -22,9 +23,10 @@ export interface UseCloseLoanInput {
 
 export interface UseCloseLoanResult {
   mutate: (input: UseCloseLoanInput) => void;
-  mutateAsync: (input: UseCloseLoanInput) => Promise<{ hash: string }>;
+  mutateAsync: (input: UseCloseLoanInput) => Promise<SentOrHash>;
   isPending: boolean;
   isSuccess: boolean;
+  data: SentOrHash | undefined;
   error: Error | null;
   stage: CloseLoanStage | null;
   reset: () => void;
@@ -36,9 +38,14 @@ export function useCloseLoan(): UseCloseLoanResult {
   const [stage, setStage] = useState<CloseLoanStage | null>(null);
   const queryClient = useQueryClient();
 
-  const mutation = useMutation<{ hash: string }, Error, UseCloseLoanInput>({
+  const mutation = useMutation<SentOrHash, Error, UseCloseLoanInput>({
     mutationFn: async ({ loanId, reason, chainId }) => {
       setStage(null);
+      const sent = viaBackend(chainId, "close_loan", {
+        loan_id: loanId,
+        reason,
+      });
+      if (sent) return { hash: "", action: await sent };
       const wallet = pickChainWallet(chainId, stellar, evm);
 
       if (wallet.kind === "evm") {
@@ -110,6 +117,7 @@ export function useCloseLoan(): UseCloseLoanResult {
     mutateAsync: mutation.mutateAsync,
     isPending: mutation.isPending,
     isSuccess: mutation.isSuccess,
+    data: mutation.data,
     error: mutation.error,
     stage,
     reset,

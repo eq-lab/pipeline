@@ -15,6 +15,7 @@
 import { useState } from "react";
 import { useReviewSubmission } from "@/api/useReviewSubmission";
 import { useDrawLoan, type DrawLoanStage } from "@/api/useDrawLoan";
+import { type TrusteeAction } from "@/api/useTrusteeActions";
 import { drawChainReason } from "@/lib/targetChains";
 import { useLoanSubmissions } from "@/api/useLoanSubmissions";
 import { drawLoanBlockedReason, readyDrawLoanArgs } from "@/lib/drawLoanArgs";
@@ -85,6 +86,7 @@ export interface UseOriginationReviewResult {
    * idempotency marker).
    */
   mintedLoanId: number | null;
+  sentAction: TrusteeAction | null;
 }
 
 /**
@@ -175,15 +177,20 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
     !!submission &&
     submission.status === "InReview" &&
     submission.loan_id != null;
-  const reviewOnly = drawLoanMutation.isSuccess || alreadyDrawn;
+  const sentAction = drawLoanMutation.data?.action ?? null;
+  const drawnHere = drawLoanMutation.isSuccess && !sentAction;
+  const reviewOnly = drawnHere || alreadyDrawn;
   const approveReviewOnlyNotice = reviewOnly
     ? "Already on-chain — confirm to record the review."
     : null;
+  // shortcut: the sent-draw guard lives in this page's state, so after a reload Approve can queue a second draw_loan until the indexer links the loan; add a server-side open-draw check per metadata_uri if approvers see duplicates.
   const approveBlockedReason =
     !submission || reviewOnly
       ? null
-      : (drawChainReason(submission.target_chain_id) ??
-        drawLoanBlockedReason(submission.draw_loan));
+      : sentAction
+        ? "The draw is waiting for approval in Fordefi. Approve again once the loan is on-chain to record the review."
+        : (drawChainReason(submission.target_chain_id) ??
+          drawLoanBlockedReason(submission.draw_loan));
 
   // Fires the review call and, on success, closes the approve dialog (issue
   // #838) — the footer then flips to the Approved banner via the existing
@@ -212,10 +219,14 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
     if (!args) return;
     void (async () => {
       try {
-        await drawLoanMutation.mutateAsync({
+        const r = await drawLoanMutation.mutateAsync({
           args,
           chainId: submission.target_chain_id,
         });
+        if (r.action) {
+          setApproveOpen(false);
+          return;
+        }
       } catch {
         // Mint failed / wallet rejected — stay InReview, no review call.
         return;
@@ -284,7 +295,7 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
   const mappedError: UserFacingError | null = drawLoanMutation.error
     ? mapMintError(drawLoanMutation.error)
     : reviewMutation.error
-      ? drawLoanMutation.isSuccess
+      ? drawnHere
         ? {
             message:
               "The loan was drawn on-chain, but marking it Approved failed. Click Approve again — it only records the review and does not draw the loan again.",
@@ -320,5 +331,6 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
     rejectOpen,
     requestChangesOpen,
     mintedLoanId: drawLoanMutation.mintedLoanId,
+    sentAction,
   };
 }

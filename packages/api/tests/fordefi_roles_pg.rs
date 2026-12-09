@@ -481,6 +481,62 @@ async fn trustee_actions_check_the_current_role_queue_per_vault_and_rebuild() {
     );
     assert_eq!(rebuild_as(&trustee_token).await.1["id"], rebuilt["id"]);
 
+    let economics = json!({ "borrower_ref": "ab".repeat(32), "original_facility_size": "1000",
+        "original_senior_tranche": "800", "original_equity_tranche": "200",
+        "original_offtaker_price": "5", "senior_interest_rate": 120_000,
+        "origination_date": 1, "original_maturity_date": 2 });
+    let loan_calls = [
+        (
+            "draw_loan",
+            json!({ "metadata_uri": "ipfs://d", "economics": economics }),
+        ),
+        (
+            "rollover",
+            json!({ "loan_id": 1, "new_rate_bps": 1250, "new_maturity": 9 }),
+        ),
+        (
+            "close_loan",
+            json!({ "loan_id": 1, "reason": "ScheduledMaturity" }),
+        ),
+        ("register_deal", json!({ "loan_id": 1 })),
+    ];
+    let mut bad_economics = economics.clone();
+    bad_economics["original_senior_tranche"] = json!("-1");
+    let bad_calls = [
+        (
+            "draw_loan",
+            json!({ "metadata_uri": "ipfs://d", "economics": bad_economics }),
+        ),
+        (
+            "draw_loan",
+            json!({ "metadata_uri": "", "economics": economics }),
+        ),
+        (
+            "rollover",
+            json!({ "loan_id": 1, "new_rate_bps": u32::MAX, "new_maturity": 9 }),
+        ),
+        (
+            "close_loan",
+            json!({ "loan_id": 1, "reason": "OtherWriteDown" }),
+        ),
+        ("register_deal", json!({ "loan_id": 1, "extra": true })),
+    ];
+    let typed = |t: &str, params: &serde_json::Value, key: &str| json!({ "chain_id": 99_000_001, "type": t, "params": params, "idempotency_key": key });
+    for (t, params) in &loan_calls {
+        let (s, a) = post(&configured, &trustee_token, typed(t, params, t)).await;
+        assert_eq!(
+            (s, &a["status"], &a["role"]),
+            (StatusCode::ACCEPTED, &json!("queued"), &json!("trustee")),
+            "{t}"
+        );
+        let (s, _) = post(&configured, &originator_token, typed(t, params, t)).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{t}: wrong role");
+    }
+    for (t, params) in &bad_calls {
+        let (s, _) = post(&configured, &trustee_token, typed(t, params, "bad")).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{t} {params}");
+    }
+
     replace(&pool, &[member(&originator_email, "pipeline-originator")])
         .await
         .unwrap();

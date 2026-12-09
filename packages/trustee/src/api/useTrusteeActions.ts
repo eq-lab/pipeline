@@ -1,5 +1,7 @@
 // spec: docs/product-specs/trustee-actions.md
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isEmailSession } from "@/auth/sessionStore";
+import { isStellarTarget } from "@/lib/targetChains";
 import { apiFetch } from "./client";
 
 export interface TrusteeAction {
@@ -15,6 +17,11 @@ export interface TrusteeAction {
   rebuild_of: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface SentOrHash {
+  hash: string;
+  action?: TrusteeAction;
 }
 
 export interface SubmitTrusteeActionInput {
@@ -39,6 +46,22 @@ export function submitTrusteeAction(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
+  });
+}
+
+export function viaBackend(
+  chainId: number | null | undefined,
+  type: string,
+  params: Record<string, unknown>,
+): Promise<TrusteeAction> | null {
+  if (!isEmailSession() || !isStellarTarget(chainId) || chainId == null) {
+    return null;
+  }
+  return submitTrusteeAction({
+    chain_id: chainId,
+    type,
+    params,
+    idempotency_key: crypto.randomUUID(),
   });
 }
 

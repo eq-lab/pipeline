@@ -13,7 +13,7 @@ Shortcuts, structural gaps, and deferred cleanup. Log here, don't fix inline.
 - **Suggested fix:** approach when we address it
 ```
 
-**Next free number: TD-209.**
+**Next free number: TD-210.**
 
 The whole file is one `TD-<N>` sequence: a new entry takes the next free number and bumps this
 line, whichever section it lands in.
@@ -21,6 +21,14 @@ line, whichever section it lands in.
 ---
 
 ## Known Gaps
+
+### TD-209: A sent draw_loan action is guarded against a second draw only in page state
+
+- **Date:** 2026-12-09
+- **Location:** `packages/trustee/src/routes/-useOriginationReview.ts` — Issue #2616.
+- **Gap:** After an email trustee sends a `draw_loan` action, Approve is blocked only while the page keeps the mutation result. After a reload, and until the indexer links the drawn loan to the submission, Approve can queue a second `draw_loan` for the same submission. The API does not check for an open or done draw of the same `metadata_uri`.
+- **Impact:** Fordefi approvers see two draw requests for one submission; approving both mints two loans.
+- **Suggested fix:** in `POST /v1/trustee/actions`, refuse a `draw_loan` while another `draw_loan` with the same `metadata_uri` is not `failed`/`rejected`/`rebuild_needed` (409), and show the existing action on the origination page.
 
 ### TD-208: Trustee action failures are classified by words in Fordefi's error text
 
