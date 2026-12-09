@@ -6,7 +6,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use shared::chains::{validate_stellar_account, ChainKind};
 use shared::trustee_actions::{
     action_params, allowed_roles, validate_params, ActionParams, NewAction, TrusteeAction,
@@ -35,8 +35,8 @@ pub struct SubmitAction {
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(submit, list, get_one, rebuild),
-    components(schemas(SubmitAction)),
+    paths(submit, list, get_one, rebuild, vaults),
+    components(schemas(SubmitAction, HeldVault)),
     modifiers(&SecurityAddon),
     tags((name = "TrusteeActions", description = "On-chain trustee actions signed by a Fordefi role vault"))
 )]
@@ -47,6 +47,7 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/trustee/actions", get(list).post(submit))
         .route("/trustee/actions/{id}", get(get_one))
         .route("/trustee/actions/{id}/rebuild", post(rebuild))
+        .route("/trustee/vaults", get(vaults))
 }
 
 fn not_configured(what: &str) -> ApiError {
@@ -141,12 +142,10 @@ async fn submit(
     Ok((StatusCode::ACCEPTED, Json(action)))
 }
 
-async fn current_role<'a, 'r>(
+async fn fresh_groups<'a>(
     state: &'a AppState,
     claims: &Claims,
-    allowed: &[&'r str],
-    action_type: &str,
-) -> Result<(&'a FordefiRoles, &'r str), ApiError> {
+) -> Result<(&'a FordefiRoles, Vec<(String, String)>), ApiError> {
     if claims.chain_id.is_some() {
         return Err(ApiError::Forbidden(
             "trustee actions need an email sign-in".into(),
@@ -162,6 +161,16 @@ async fn current_role<'a, 'r>(
         config.max_age_secs,
     )
     .await?;
+    Ok((config, groups))
+}
+
+async fn current_role<'a, 'r>(
+    state: &'a AppState,
+    claims: &Claims,
+    allowed: &[&'r str],
+    action_type: &str,
+) -> Result<(&'a FordefiRoles, &'r str), ApiError> {
+    let (config, groups) = fresh_groups(state, claims).await?;
     let role = allowed
         .iter()
         .find(|r| config.holds(r, &groups))
@@ -214,6 +223,46 @@ async fn rebuild(
     }
     let action = repo.rebuild(id).await?.ok_or_else(not_rebuildable)?;
     Ok((StatusCode::ACCEPTED, Json(action)))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct HeldVault {
+    pub role: String,
+    pub chain_id: i64,
+    pub vault_address: String,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/trustee/vaults",
+    responses(
+        (status = 200, description = "The role vaults the caller's current Fordefi roles sign from", body = Vec<HeldVault>),
+        (status = 401, description = "Missing, invalid, or expired token"),
+        (status = 403, description = "Not an email sign-in"),
+        (status = 503, description = "FORDEFI_ROLES is not set"),
+    ),
+    security(("bearer_auth" = [])),
+    tag = "TrusteeActions"
+)]
+async fn vaults(
+    AuthClaims(claims): AuthClaims,
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Vec<HeldVault>>, ApiError> {
+    let (config, groups) = fresh_groups(&state, &claims).await?;
+    Ok(Json(
+        config
+            .roles
+            .iter()
+            .filter(|(role, _)| config.holds(role, &groups))
+            .flat_map(|(role, r)| {
+                r.vaults.iter().map(|(chain_id, v)| HeldVault {
+                    role: role.clone(),
+                    chain_id: *chain_id,
+                    vault_address: v.vault_address.clone(),
+                })
+            })
+            .collect(),
+    ))
 }
 
 #[utoipa::path(

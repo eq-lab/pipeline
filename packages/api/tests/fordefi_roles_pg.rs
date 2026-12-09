@@ -612,3 +612,135 @@ async fn trustee_actions_check_the_current_role_queue_per_vault_and_rebuild() {
     );
     assert_eq!(rebuild_as(&trustee_token).await.0, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn risk_council_actions_need_the_risk_council_role_and_valid_params() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let _table = TABLE.lock().await;
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let tag = Uuid::new_v4().simple().to_string();
+    let (rc_email, trustee_email) = (
+        format!("rc-r-{tag}@example.com"),
+        format!("rc-t-{tag}@example.com"),
+    );
+    let rc = account(&pool, &rc_email, true).await;
+    let trustee = account(&pool, &trustee_email, true).await;
+    let (rc_vault, trustee_vault) = (Uuid::new_v4(), Uuid::new_v4());
+    let rc_address = stellar_strkey::ed25519::PublicKey([8; 32]).to_string();
+    let trustee_address = stellar_strkey::ed25519::PublicKey([9; 32]).to_string();
+    let roles = format!(
+        r#"{{ "risk_council": {{ "group": "pipeline-risk-council", "app_roles": ["trustee"],
+              "vaults": {{ "99000001": {{ "vault_id": "{rc_vault}", "vault_address": "{rc_address}" }} }} }},
+             "trustee": {{ "group": "pipeline-trustee", "app_roles": ["trustee"],
+              "vaults": {{ "99000001": {{ "vault_id": "{trustee_vault}", "vault_address": "{trustee_address}" }} }} }} }}"#
+    );
+    let mut s = state(pool.clone(), config(&[("FORDEFI_ROLES", roles.as_str())]));
+    s.chains = vec![pipeline_api::config::ConfiguredChain {
+        chain_id: 99_000_001,
+        kind: shared::chains::ChainKind::Stellar,
+    }];
+    let app = pipeline_api::routes::trustee_actions::router().with_state(Arc::new(s));
+    replace(
+        &pool,
+        &[
+            member(&rc_email, "pipeline-risk-council"),
+            member(&trustee_email, "pipeline-trustee"),
+        ],
+    )
+    .await
+    .unwrap();
+    let k = keys();
+    let (rc_token, trustee_token) = (
+        k.issue_email_token(rc, vec![]).unwrap(),
+        k.issue_email_token(trustee, vec![]).unwrap(),
+    );
+    let post = |token: &str, key: &str, t: &str, params: serde_json::Value| {
+        let (app, token) = (app.clone(), token.to_owned());
+        let body =
+            json!({ "chain_id": 99_000_001, "type": t, "idempotency_key": key, "params": params });
+        async move { call(&app, Method::POST, "/trustee/actions", &token, Some(body)).await }
+    };
+
+    let schedule =
+        json!({ "mode": "schedule", "loan_id": 3, "rate_bps": 1450, "maturity": 1_900_000_000u64 });
+    let (st, a) = post(&rc_token, "r1", "amend_economics", schedule.clone()).await;
+    assert_eq!(st, StatusCode::ACCEPTED, "{a}");
+    assert_eq!(
+        (&a["role"], &a["vault_id"], &a["params"]),
+        (
+            &json!("risk_council"),
+            &json!(rc_vault.to_string()),
+            &schedule
+        )
+    );
+    let (st, a) = post(
+        &rc_token,
+        "r2",
+        "set_default",
+        json!({ "mode": "execute", "loan_id": 3 }),
+    )
+    .await;
+    assert_eq!(
+        (st, &a["status"]),
+        (StatusCode::ACCEPTED, &json!("queued")),
+        "{a}"
+    );
+
+    assert_eq!(
+        post(
+            &trustee_token,
+            "t1",
+            "set_default",
+            json!({ "mode": "execute", "loan_id": 3 })
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN,
+        "the trustee role may not act for the Risk Council"
+    );
+    assert_eq!(
+        post(
+            &rc_token,
+            "r3",
+            "update_mutable",
+            json!({ "loan_id": 3, "status": "WatchList", "metadata_uri": "ipfs://x" })
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN,
+        "the Risk Council may not update the lifecycle"
+    );
+    for (t, params) in [
+        ("set_default", json!({ "loan_id": 3 })),
+        ("cure", json!({ "mode": "cancel", "loan_id": 3 })),
+        (
+            "amend_economics",
+            json!({ "mode": "schedule", "loan_id": 3, "rate_bps": 10_001, "maturity": 1 }),
+        ),
+        (
+            "write_down",
+            json!({ "mode": "schedule", "loan_id": 3, "amount": "0" }),
+        ),
+        (
+            "close_defaulted",
+            json!({ "mode": "execute", "loan_id": 3, "reason": "Default", "extra": 1 }),
+        ),
+        (
+            "reverse_disburse",
+            json!({ "mode": "execute", "loan_id": 3 }),
+        ),
+    ] {
+        let (st, body) = post(&rc_token, "bad", t, params.clone()).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{t} {params}: {body}");
+    }
+
+    let (st, vaults) = call(&app, Method::GET, "/trustee/vaults", &rc_token, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        vaults,
+        json!([{ "role": "risk_council", "chain_id": 99_000_001, "vault_address": rc_address.as_str() }])
+    );
+}

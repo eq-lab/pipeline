@@ -13,8 +13,8 @@ use shared::custody::{
 use shared::fordefi::STELLAR_FEE_STROOPS;
 use shared::security_actions::{self, Route};
 use shared::trustee_actions::{
-    action_params, ActionParams, Move, TrusteeAction, TrusteeActionRepo, CLOSE_LOAN, DRAW_LOAN,
-    REGISTER_DEAL, ROLLOVER, UPDATE_MUTABLE,
+    action_params, call, is_risk_council_call, ActionParams, Mode, Move, TrusteeAction,
+    TrusteeActionRepo, CLOSE_LOAN, DRAW_LOAN, REGISTER_DEAL, ROLLOVER, UPDATE_MUTABLE,
 };
 use stellar_strkey::{ed25519::PublicKey as Ed25519Pub, Contract};
 use stellar_xdr::curr::{
@@ -200,6 +200,13 @@ impl SorobanBuilder {
                 .security_registry
                 .ok_or("the SecurityRegistry address is not configured on this chain")?;
             (registry, e.function, e.route, e.args)
+        } else if is_risk_council_call(&a.action_type) {
+            let c = call(&a.action_type, &a.params)?;
+            let route = match c.mode {
+                Mode::Execute => Route::Execute,
+                Mode::Schedule => Route::Schedule,
+            };
+            (self.loan_registry, c.function, route, c.args)
         } else {
             let (target, function, inner) = encode(
                 &a.action_type,
@@ -259,7 +266,7 @@ impl ActionBuilder for SorobanBuilder {
             seq,
             STELLAR_FEE_STROOPS,
             target,
-            function,
+            &function,
             args.clone(),
             vec![],
             None,
@@ -294,7 +301,7 @@ impl ActionBuilder for SorobanBuilder {
         let (data, fee, auth) = assembled.map_err(unavailable)?;
         let valid_until = Utc::now() + self.max_time;
         let mut env =
-            build_invoke_envelope(&vault, seq, fee, target, function, args, auth, Some(data));
+            build_invoke_envelope(&vault, seq, fee, target, &function, args, auth, Some(data));
         let TransactionEnvelope::Tx(e) = &mut env else {
             unreachable!("build_invoke_envelope returns a v1 envelope")
         };
@@ -486,7 +493,18 @@ impl TrusteeActionTracker {
 }
 
 fn note(a: &TrusteeAction, email: &str) -> String {
+    let p = |k: &str, prefix: &str, suffix: &str| {
+        a.params.get(k).map_or(String::new(), |v| {
+            format!("{prefix}{}{suffix}", v.to_string().trim_matches('"'))
+        })
+    };
     let what = match action_params(&a.action_type, &a.params) {
+        _ if is_risk_council_call(&a.action_type) => format!(
+            "{}{}{}",
+            p("mode", "", " "),
+            a.action_type,
+            p("loan_id", " loan ", "")
+        ),
         Ok(ActionParams::UpdateMutable(p)) => {
             format!("update_mutable loan {} to {}", p.loan_id, p.status)
         }

@@ -3,6 +3,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
+use stellar_xdr::curr::{Int128Parts, ScBytes, ScSymbol, ScVal, ScVec, UInt128Parts};
 use uuid::Uuid;
 
 pub const UPDATE_MUTABLE: &str = "update_mutable";
@@ -13,29 +14,207 @@ pub const REGISTER_DEAL: &str = "register_deal";
 const UPDATE_MUTABLE_STATUSES: &[&str] = &["Approved", "Performing", "WatchList", "Default"];
 const TRUSTEE_CLOSE_REASONS: &[&str] = &["ScheduledMaturity", "EarlyRepayment"];
 const MAX_URI_BYTES: usize = 2048;
+pub const RISK_COUNCIL_FNS: &[&str] = &[
+    "set_default",
+    "cure",
+    "amend_economics",
+    "adjust_interest",
+    "write_down",
+    "close_defaulted",
+];
+const MAX_RATE_BPS: u32 = 10_000;
+const RATE_SCALE: u32 = 100;
 
 /// The Fordefi signing roles (`FORDEFI_ROLES` keys) that may submit an action type.
 pub fn allowed_roles(action_type: &str) -> Option<&'static [&'static str]> {
     match action_type {
         UPDATE_MUTABLE | DRAW_LOAN | ROLLOVER | CLOSE_LOAN | REGISTER_DEAL => Some(&["trustee"]),
+        t if is_risk_council_call(t) => Some(&["risk_council"]),
         t => crate::cash_actions::spec(t)
             .or_else(|| crate::security_actions::spec(t))
             .map(|s| s.roles),
     }
 }
 
-/// Validates the params of any action type (loan and deal-token calls, Minter cash calls, or
-/// SecurityRegistry calls).
+/// Whether the action is a Risk Council LoanRegistry call encoded by [`call`].
+pub fn is_risk_council_call(action_type: &str) -> bool {
+    RISK_COUNCIL_FNS.contains(&action_type)
+}
+
+/// Validates the params of any action type (loan and deal-token calls, Risk Council calls, Minter
+/// cash calls, or SecurityRegistry calls).
 pub fn validate_params(action_type: &str, params: &serde_json::Value) -> Result<(), String> {
     match action_type {
         UPDATE_MUTABLE | DRAW_LOAN | ROLLOVER | CLOSE_LOAN | REGISTER_DEAL => {
             action_params(action_type, params).map(drop)
         }
+        t if is_risk_council_call(t) => call(t, params).map(drop),
         t if crate::cash_actions::spec(t).is_some() => {
             crate::cash_actions::encode(t, params).map(drop)
         }
         t => crate::security_actions::encode(t, params).map(drop),
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Execute,
+    Schedule,
+}
+
+/// A LoanRegistry call relayed by AccessManager `execute` or `schedule`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Call {
+    pub mode: Mode,
+    pub function: &'static str,
+    pub args: Vec<ScVal>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "fn", rename_all = "snake_case", deny_unknown_fields)]
+enum RiskCouncilArgs {
+    SetDefault {
+        loan_id: u32,
+    },
+    Cure {
+        loan_id: u32,
+    },
+    AmendEconomics {
+        loan_id: u32,
+        rate_bps: u32,
+        maturity: u64,
+    },
+    AdjustInterest {
+        loan_id: u32,
+        delta: String,
+        reason_hash: String,
+    },
+    WriteDown {
+        loan_id: u32,
+        amount: String,
+    },
+    CloseDefaulted {
+        loan_id: u32,
+        reason: ClosureReason,
+    },
+}
+
+#[derive(Deserialize)]
+enum ClosureReason {
+    Default,
+    OtherWriteDown,
+}
+
+fn sym(s: &str) -> ScVal {
+    ScVal::Symbol(ScSymbol(s.try_into().expect("short symbol")))
+}
+
+fn enum_val(tag: &str) -> ScVal {
+    ScVal::Vec(Some(ScVec(vec![sym(tag)].try_into().expect("one"))))
+}
+
+fn digits(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn risk_council_args(action_type: &str, params: &serde_json::Value) -> Result<Call, String> {
+    let mut obj = params
+        .as_object()
+        .cloned()
+        .ok_or("params must be an object")?;
+    let mode: Mode = serde_json::from_value(obj.remove("mode").ok_or("mode is required")?)
+        .map_err(|_| "mode must be execute or schedule".to_string())?;
+    obj.insert("fn".into(), action_type.into());
+    let args: RiskCouncilArgs = serde_json::from_value(obj.into())
+        .map_err(|e| format!("invalid {action_type} params: {e}"))?;
+    let id = |loan_id: u32| ScVal::U32(loan_id);
+    let args = match args {
+        RiskCouncilArgs::SetDefault { loan_id } | RiskCouncilArgs::Cure { loan_id } => {
+            vec![id(loan_id)]
+        }
+        RiskCouncilArgs::AmendEconomics {
+            loan_id,
+            rate_bps,
+            maturity,
+        } => {
+            if !(1..=MAX_RATE_BPS).contains(&rate_bps) {
+                return Err(format!("rate_bps must be 1 to {MAX_RATE_BPS}"));
+            }
+            if maturity == 0 {
+                return Err("maturity must be a positive unix time".into());
+            }
+            vec![
+                id(loan_id),
+                ScVal::U32(rate_bps * RATE_SCALE),
+                ScVal::U64(maturity),
+            ]
+        }
+        RiskCouncilArgs::AdjustInterest {
+            loan_id,
+            delta,
+            reason_hash,
+        } => {
+            let d: i128 = Some(delta.as_str())
+                .filter(|s| digits(s.strip_prefix('-').unwrap_or(s)))
+                .and_then(|s| s.parse().ok())
+                .filter(|&d| d != 0)
+                .ok_or("delta must be a non-zero integer")?;
+            let hash: [u8; 32] = Some(reason_hash.as_str())
+                .filter(|s| s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+                .and_then(|s| hex::decode(s).ok())
+                .and_then(|b| b.try_into().ok())
+                .ok_or("reason_hash must be 64 lowercase hex characters")?;
+            vec![
+                id(loan_id),
+                ScVal::I128(Int128Parts {
+                    hi: (d >> 64) as i64,
+                    lo: d as u64,
+                }),
+                ScVal::Bytes(ScBytes(hash.to_vec().try_into().expect("32 bytes"))),
+            ]
+        }
+        RiskCouncilArgs::WriteDown { loan_id, amount } => {
+            let a: u128 = Some(amount.as_str())
+                .filter(|s| digits(s))
+                .and_then(|s| s.parse().ok())
+                .filter(|&a| a != 0)
+                .ok_or("amount must be a positive integer in base units")?;
+            vec![
+                id(loan_id),
+                ScVal::U128(UInt128Parts {
+                    hi: (a >> 64) as u64,
+                    lo: a as u64,
+                }),
+            ]
+        }
+        RiskCouncilArgs::CloseDefaulted { loan_id, reason } => vec![
+            id(loan_id),
+            enum_val(match reason {
+                ClosureReason::Default => "Default",
+                ClosureReason::OtherWriteDown => "OtherWriteDown",
+            }),
+        ],
+    };
+    let function = RISK_COUNCIL_FNS
+        .iter()
+        .find(|f| **f == action_type)
+        .copied()
+        .ok_or_else(|| format!("unknown action type {action_type}"))?;
+    Ok(Call {
+        mode,
+        function,
+        args,
+    })
+}
+
+/// Validates a Risk Council action's params and encodes its LoanRegistry call; the API and the
+/// worker share it.
+pub fn call(action_type: &str, params: &serde_json::Value) -> Result<Call, String> {
+    if !is_risk_council_call(action_type) {
+        return Err(format!("unknown action type {action_type}"));
+    }
+    risk_council_args(action_type, params)
 }
 
 #[derive(Debug, Clone, Deserialize)]
