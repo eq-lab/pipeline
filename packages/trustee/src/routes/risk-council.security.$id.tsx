@@ -207,6 +207,7 @@ function FlaggedRecord({
     chainId,
     loanId: loanNumber,
     recordNumber: row.recordNumber,
+    inspectionId: row.inspectionId,
     executeGate,
   });
   const prefix = `risk-council-security-flag-${row.recordId}`;

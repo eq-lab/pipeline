@@ -420,6 +420,7 @@ export function termsFieldEcho(
 export interface FlaggedRecordRow {
   recordId: string;
   recordNumber: number | null;
+  inspectionId: number | null;
   protection: string;
   lot: string;
   commodity: string;
@@ -465,6 +466,7 @@ export function flaggedRows(
       return {
         recordId,
         recordNumber: recordNumber(recordId),
+        inspectionId: recordNumber(String(r.flagged_by)),
         protection: dash(r.protection),
         lot: dash(r.lot_id),
         commodity: dash(r.commodity),
@@ -504,11 +506,20 @@ export function openRecordOptions(
 
 export function buildResolveFlagCall(
   recordNumber: number | null,
+  inspectionId: number | null,
   outcome: FlagOutcome,
   reasonHash: string | null,
 ): SecurityRegistryCall | null {
-  if (recordNumber === null || reasonHash === null) return null;
-  return { fn: "resolve_flag", recordId: recordNumber, outcome, reasonHash };
+  if (recordNumber === null || inspectionId === null || reasonHash === null) {
+    return null;
+  }
+  return {
+    fn: "resolve_flag",
+    recordId: recordNumber,
+    inspectionId,
+    outcome,
+    reasonHash,
+  };
 }
 
 export function buildReleaseCall(
@@ -726,17 +737,24 @@ export function useResolveFlagForm({
   chainId,
   loanId,
   recordNumber,
+  inspectionId,
   executeGate,
 }: {
   chainId: number;
   loanId: number | null;
   recordNumber: number | null;
+  inspectionId: number | null;
   executeGate: string | null;
 }): ResolveFlagFormView {
   const [outcome, setOutcome] = useState<FlagOutcome>(FLAG_OUTCOMES[0]!);
   const [reason, setReason] = useState("");
   const reasonHash = useTextHash(reason, securityReasonHash);
-  const call = buildResolveFlagCall(recordNumber, outcome, reasonHash);
+  const call = buildResolveFlagCall(
+    recordNumber,
+    inspectionId,
+    outcome,
+    reasonHash,
+  );
   const action = useRiskCouncilActionView({
     chainId,
     call,

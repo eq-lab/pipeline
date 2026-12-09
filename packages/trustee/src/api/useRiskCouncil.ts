@@ -54,7 +54,10 @@ import {
   type SecurityRegistryCall,
 } from "@pipeline/wallet-connect";
 import type { PendingTargetKind } from "@/api/pendingOperations";
+import { isEmailSession } from "@/auth/sessionStore";
 import { otherWalletCopy } from "@/lib/accessManagerAction";
+import { securityActionOf } from "@/lib/securityActions";
+import { submitTrusteeAction } from "./useTrusteeActions";
 import { pickChainWallet, useChainWallet } from "@/lib/chainWallet";
 import { ENV } from "@/lib/env";
 import { evmPreflight } from "@/lib/evmPreflight";
@@ -487,6 +490,19 @@ export function useRiskCouncilRelay() {
       setStage(null);
       const blocked = riskCouncilChainReason(chainId);
       if (blocked) throw new Error(blocked);
+      if (
+        isEmailSession() &&
+        isStellarTarget(chainId) &&
+        chainId != null &&
+        councilTarget(call) === "security_registry"
+      ) {
+        await submitTrusteeAction({
+          chain_id: chainId,
+          ...securityActionOf(call as SecurityRegistryCall, mode),
+          idempotency_key: crypto.randomUUID(),
+        });
+        return { hash: "" };
+      }
       const wallet = pickChainWallet(chainId, stellarWallet, evmWallet);
       const { address, isConnected } = wallet;
       const target = councilTarget(call);

@@ -1,0 +1,398 @@
+// SecurityRegistry trustee actions: role, route and params of each call, encoded as the current contract's arguments.
+// spec: docs/product-specs/trustee-actions-security.md
+use serde_json::Value;
+use stellar_strkey::Strkey;
+use stellar_xdr::curr::{
+    AccountId, ContractId, Hash, Int128Parts, PublicKey, ScAddress, ScBytes, ScMap, ScMapEntry,
+    ScString, ScSymbol, ScVal, ScVec, Uint256,
+};
+
+const MAX_TEXT_BYTES: usize = 256;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Route {
+    /// The registry itself, with the vault as `caller` (the contract checks `can_call` itself).
+    Direct,
+    /// AccessManager `execute`.
+    Execute,
+    /// AccessManager `schedule`, for the Risk Council's delayed calls.
+    Schedule,
+}
+
+#[derive(Clone, Copy)]
+enum F {
+    U32,
+    U64,
+    Hash,
+    Dec7,
+    Text,
+    Addr,
+    Addrs,
+    Symbol,
+    Variant(&'static [&'static str]),
+    Map(&'static [(&'static str, F)]),
+    Zero,
+}
+
+pub struct Spec {
+    pub function: &'static str,
+    pub roles: &'static [&'static str],
+    /// `None`: the Risk Council's calls, whose `mode` param (`schedule` | `execute`) picks the route.
+    route: Option<Route>,
+    args: &'static [(&'static str, F)],
+}
+
+pub struct Encoded {
+    pub function: &'static str,
+    pub route: Route,
+    pub args: Vec<ScVal>,
+}
+
+const KINDS: &[&str] = &[
+    "LoadingTally",
+    "DraftSurvey",
+    "SamplingAssay",
+    "DischargeSurvey",
+    "StockCount",
+];
+const INSPECTION: &[(&str, F)] = &[
+    ("certificate_hash", F::Hash),
+    ("certificate_no", F::Text),
+    ("grade", F::Dec7),
+    ("inspected_at", F::U64),
+    ("inspector", F::Addr),
+    ("kind", F::Variant(KINDS)),
+    ("quantity", F::Dec7),
+    ("region", F::Text),
+    ("site_hash", F::Hash),
+];
+const TERMS: &[(&str, F)] = &[
+    ("advance_ratio_bps", F::U32),
+    ("attestation_interval", F::U64),
+    ("cure_period", F::U64),
+    ("default_breach_at", F::Zero),
+    ("default_rate", F::U32),
+    ("default_ratio_bps", F::U32),
+    ("grace_period", F::U64),
+    ("grade_tolerance_bps", F::U32),
+    ("inspection_interval", F::U64),
+    ("margin_call_at", F::Zero),
+    ("margin_call_ratio_bps", F::U32),
+    ("originator_fee_rate", F::U32),
+    (
+        "payment_term",
+        F::Variant(&["Lc", "Dp", "Da", "OpenAccount"]),
+    ),
+    ("price_stale_after", F::U64),
+    ("tolerance_bps", F::U32),
+];
+
+const COUNCIL: &[&str] = &["risk_council"];
+const TRUSTEE: &[&str] = &["trustee"];
+
+pub fn spec(action_type: &str) -> Option<Spec> {
+    let (function, roles, route, args): (_, _, _, &'static [(&str, F)]) = match action_type {
+        "record_inspection" => (
+            "record_inspection",
+            &["inspection_operator"][..],
+            Some(Route::Direct),
+            &[("record_id", F::U32), ("inspection", F::Map(INSPECTION))],
+        ),
+        "set_terms" => (
+            "set_terms",
+            COUNCIL,
+            None,
+            &[("loan_id", F::U32), ("terms", F::Map(TERMS))],
+        ),
+        "resolve_flag" => (
+            "resolve_flag",
+            COUNCIL,
+            None,
+            &[
+                ("record_id", F::U32),
+                ("inspection_id", F::U32),
+                (
+                    "outcome",
+                    F::Variant(&["Accepted", "TopUpRequired", "Escalated"]),
+                ),
+                ("reason_hash", F::Hash),
+            ],
+        ),
+        "release_with_consent" => (
+            "release_with_consent",
+            COUNCIL,
+            None,
+            &[("record_id", F::U32), ("consent_hash", F::Hash)],
+        ),
+        "set_inspectors" => ("set_inspectors", COUNCIL, None, &[("inspectors", F::Addrs)]),
+        "revalue" => (
+            "revalue",
+            TRUSTEE,
+            Some(Route::Execute),
+            &[
+                ("record_id", F::U32),
+                ("value_per_unit", F::Dec7),
+                ("benchmark", F::Symbol),
+                ("report_hash", F::Hash),
+            ],
+        ),
+        "record_extension_consent" => (
+            "record_extension_consent",
+            TRUSTEE,
+            Some(Route::Execute),
+            &[
+                ("loan_id", F::U32),
+                ("new_maturity", F::U64),
+                ("consent_hash", F::Hash),
+            ],
+        ),
+        _ => return None,
+    };
+    Some(Spec {
+        function,
+        roles,
+        route,
+        args,
+    })
+}
+
+/// Checks `params` against the call's shape (no unknown or missing keys) and encodes its arguments,
+/// without the caller. Whether the contract accepts the values (ratios, record state) is its own check at simulation.
+pub fn encode(action_type: &str, params: &Value) -> Result<Encoded, String> {
+    let s = spec(action_type).ok_or_else(|| format!("unknown action type {action_type}"))?;
+    let obj = params.as_object().ok_or("params must be an object")?;
+    let mode = obj.get("mode");
+    let route = match (s.route, mode.and_then(Value::as_str)) {
+        (Some(r), None) => r,
+        (None, Some("schedule")) => Route::Schedule,
+        (None, Some("execute")) => Route::Execute,
+        (None, _) => return Err("mode must be schedule or execute".into()),
+        (Some(_), Some(_)) => return Err("unknown param mode".into()),
+    };
+    let shaped = s.args.len() + usize::from(mode.is_some());
+    let args = s
+        .args
+        .iter()
+        .map(|(k, f)| enc(obj.get(*k), *f).map_err(|e| format!("{k}: {e}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    if obj.len() != shaped {
+        return Err("unknown params".into());
+    }
+    Ok(Encoded {
+        function: s.function,
+        route,
+        args,
+    })
+}
+
+fn text(v: &Value) -> Result<&str, String> {
+    v.as_str().ok_or_else(|| "must be a string".into())
+}
+
+fn sym(t: &str) -> Result<ScVal, String> {
+    let ok =
+        (1..=32).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    let s = ok.then(|| t.as_bytes().to_vec().try_into().ok()).flatten();
+    s.map(|s| ScVal::Symbol(ScSymbol(s)))
+        .ok_or_else(|| "must be 1 to 32 letters, digits or _".into())
+}
+
+fn vec_of(items: Vec<ScVal>) -> Result<ScVal, String> {
+    let items = items.try_into().map_err(|_| "too many items")?;
+    Ok(ScVal::Vec(Some(ScVec(items))))
+}
+
+fn addr(t: &str) -> Result<ScVal, String> {
+    Ok(ScVal::Address(match Strkey::from_string(t) {
+        Ok(Strkey::PublicKeyEd25519(k)) => {
+            ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(k.0))))
+        }
+        Ok(Strkey::Contract(c)) => ScAddress::Contract(ContractId(Hash(c.0))),
+        _ => return Err("must be a Stellar G… or C… address".into()),
+    }))
+}
+
+fn enc(v: Option<&Value>, f: F) -> Result<ScVal, String> {
+    if let F::Zero = f {
+        return Ok(ScVal::U64(0));
+    }
+    let v = v.ok_or("missing")?;
+    match f {
+        F::U32 => v
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .map(ScVal::U32)
+            .ok_or_else(|| "must be a u32".into()),
+        F::U64 => v
+            .as_u64()
+            .map(ScVal::U64)
+            .ok_or_else(|| "must be a non-negative integer".into()),
+        F::Hash => {
+            let t = text(v)?;
+            let ok = t.len() == 64 && t.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+            let bytes = hex::decode(t).ok().filter(|_| ok);
+            bytes
+                .and_then(|b| b.try_into().ok())
+                .map(|b| ScVal::Bytes(ScBytes(b)))
+                .ok_or_else(|| "must be 64 lowercase hex characters".into())
+        }
+        F::Dec7 => {
+            let t = text(v)?;
+            let (whole, frac) = t.split_once('.').unwrap_or((t, ""));
+            let digits = whole
+                .bytes()
+                .chain(frac.bytes())
+                .all(|b| b.is_ascii_digit());
+            let raw = (digits && !whole.is_empty() && frac.len() <= 7)
+                .then(|| {
+                    let scaled = whole.parse::<i128>().ok()?.checked_mul(10_000_000)?;
+                    scaled.checked_add(format!("{frac:0<7}").parse::<i128>().ok()?)
+                })
+                .flatten()
+                .ok_or("must be a decimal with at most 7 places")?;
+            Ok(ScVal::I128(Int128Parts {
+                hi: (raw >> 64) as i64,
+                lo: raw as u64,
+            }))
+        }
+        F::Text => {
+            let t = text(v)?;
+            let s: Option<ScString> = (!t.trim().is_empty() && t.len() <= MAX_TEXT_BYTES)
+                .then(|| t.as_bytes().to_vec().try_into().ok())
+                .flatten();
+            s.map(ScVal::String)
+                .ok_or_else(|| format!("must be 1 to {MAX_TEXT_BYTES} bytes"))
+        }
+        F::Addr => addr(text(v)?),
+        F::Addrs => {
+            let list = v.as_array().ok_or("must be an array")?;
+            let mut seen = std::collections::HashSet::new();
+            let items = list
+                .iter()
+                .map(|a| {
+                    let t = text(a)?;
+                    if !seen.insert(t) {
+                        return Err(format!("duplicate {t}"));
+                    }
+                    addr(t)
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            vec_of(items)
+        }
+        F::Symbol => sym(text(v)?),
+        F::Variant(names) => {
+            let t = text(v)?;
+            if !names.contains(&t) {
+                return Err(format!("must be one of {}", names.join(", ")));
+            }
+            vec_of(vec![sym(t)?])
+        }
+        F::Map(fields) => {
+            let obj = v.as_object().ok_or("must be an object")?;
+            let given = fields.iter().filter(|(_, f)| !matches!(f, F::Zero)).count();
+            let entries = fields
+                .iter()
+                .map(|(k, f)| {
+                    Ok(ScMapEntry {
+                        key: sym(k)?,
+                        val: enc(obj.get(*k), *f).map_err(|e| format!("{k}: {e}"))?,
+                    })
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            if obj.len() != given {
+                return Err("unknown or missing fields".into());
+            }
+            let entries = entries.try_into().map_err(|_| "too many fields")?;
+            Ok(ScVal::Map(Some(ScMap(entries))))
+        }
+        F::Zero => unreachable!("handled above"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const H: &str = "ab00000000000000000000000000000000000000000000000000000000000000";
+    const G: &str = "GDH66JAF6T5MD45GUGR7T7ITDRDX3Z5OMISPQZKK6LHJ3CW3VPC53KIU";
+
+    fn inspection() -> Value {
+        json!({ "record_id": 7, "inspection": {
+            "inspector": G,
+            "kind": "StockCount", "inspected_at": 1_700_000_000u64, "region": "Rotterdam",
+            "site_hash": H, "quantity": "12.5", "grade": "0", "certificate_hash": H,
+            "certificate_no": "C-1" } })
+    }
+
+    #[test]
+    fn record_inspection_is_direct_and_encodes_the_new_inspection_map() {
+        let e = encode("record_inspection", &inspection()).unwrap();
+        assert_eq!(e.route, Route::Direct);
+        assert_eq!(e.args[0], ScVal::U32(7));
+        let ScVal::Map(Some(m)) = &e.args[1] else {
+            panic!("map")
+        };
+        let keys: Vec<_> = m.0.iter().map(|x| format!("{:?}", x.key)).collect();
+        let mut sorted = keys.clone();
+        sorted.sort();
+        assert_eq!(keys, sorted);
+        assert_eq!(m.0.len(), 9);
+        let quantity = &m.0[6].val;
+        assert_eq!(
+            *quantity,
+            ScVal::I128(Int128Parts {
+                hi: 0,
+                lo: 125_000_000
+            })
+        );
+    }
+
+    #[test]
+    fn resolve_flag_has_four_arguments_and_needs_a_mode() {
+        let p = json!({ "mode": "schedule", "record_id": 3, "inspection_id": 9,
+            "outcome": "Accepted", "reason_hash": H });
+        let e = encode("resolve_flag", &p).unwrap();
+        assert_eq!((e.args.len(), e.route), (4, Route::Schedule));
+        assert_eq!(e.args[1], ScVal::U32(9));
+        let mut no_id = p.clone();
+        no_id.as_object_mut().unwrap().remove("inspection_id");
+        assert!(encode("resolve_flag", &no_id).is_err());
+        let mut no_mode = p;
+        no_mode.as_object_mut().unwrap().remove("mode");
+        assert!(encode("resolve_flag", &no_mode).is_err());
+    }
+
+    #[test]
+    fn bad_params_are_refused() {
+        let mut bad = inspection();
+        bad["inspection"]["kind"] = json!("Nope");
+        assert!(encode("record_inspection", &bad).is_err());
+        let mut bad = inspection();
+        bad["inspection"]["quantity"] = json!("1.123456789");
+        assert!(encode("record_inspection", &bad).is_err());
+        let mut bad = inspection();
+        bad["inspection"]["site_hash"] = json!("AB");
+        assert!(encode("record_inspection", &bad).is_err());
+        let mut bad = inspection();
+        bad["extra"] = json!(1);
+        assert!(encode("record_inspection", &bad).is_err());
+        let dup = json!({ "mode": "execute", "inspectors": [G, G] });
+        assert!(encode("set_inspectors", &dup).is_err());
+        assert!(encode("approve_inspection", &json!({ "inspection_id": 1 })).is_err());
+    }
+
+    #[test]
+    fn set_terms_fills_the_contracts_own_fields_with_zero() {
+        let p = json!({ "mode": "execute", "loan_id": 1, "terms": {
+            "advance_ratio_bps": 6000, "margin_call_ratio_bps": 7000, "default_ratio_bps": 8000,
+            "cure_period": 86400, "price_stale_after": 0, "payment_term": "Lc", "grace_period": 0,
+            "default_rate": 0, "originator_fee_rate": 0, "attestation_interval": 0,
+            "inspection_interval": 0, "tolerance_bps": 200, "grade_tolerance_bps": 200 } });
+        let e = encode("set_terms", &p).unwrap();
+        let ScVal::Map(Some(m)) = &e.args[1] else {
+            panic!("map")
+        };
+        assert_eq!(m.0.len(), 15);
+    }
+}
