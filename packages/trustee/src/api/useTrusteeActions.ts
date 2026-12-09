@@ -1,5 +1,5 @@
 // spec: docs/product-specs/trustee-actions.md
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "./client";
 
 export interface TrusteeAction {
@@ -12,6 +12,7 @@ export interface TrusteeAction {
   fordefi_tx_id: string | null;
   tx_hash: string | null;
   error: string | null;
+  rebuild_of: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -38,6 +39,18 @@ export function submitTrusteeAction(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
+  });
+}
+
+export function useRebuildTrusteeAction() {
+  const queryClient = useQueryClient();
+  return useMutation<TrusteeAction, Error, string>({
+    mutationFn: (id) =>
+      apiFetch<TrusteeAction>(`/v1/trustee/actions/${id}/rebuild`, {
+        method: "POST",
+      }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["trustee-actions"] }),
   });
 }
 

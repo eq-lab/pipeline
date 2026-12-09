@@ -305,7 +305,7 @@ async fn call(
 }
 
 #[tokio::test]
-async fn trustee_actions_check_the_current_role_and_are_idempotent_one_per_vault() {
+async fn trustee_actions_check_the_current_role_queue_per_vault_and_rebuild() {
     let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
         return;
     };
@@ -370,9 +370,11 @@ async fn trustee_actions_check_the_current_role_and_are_idempotent_one_per_vault
     );
     let (s, again) = post(&configured, &trustee_token, submit("k1", 1)).await;
     assert_eq!((s, &again["id"]), (StatusCode::ACCEPTED, &first["id"]));
+    let (s, behind) = post(&configured, &trustee_token, submit("k2", 2)).await;
     assert_eq!(
-        post(&configured, &trustee_token, submit("k2", 2)).await.0,
-        StatusCode::CONFLICT
+        (s, &behind["status"]),
+        (StatusCode::ACCEPTED, &json!("queued")),
+        "a busy vault queues instead of refusing"
     );
     assert_eq!(
         post(&configured, &originator_token, submit("k3", 3))
@@ -406,7 +408,7 @@ async fn trustee_actions_check_the_current_role_and_are_idempotent_one_per_vault
         None,
     )
     .await;
-    assert_eq!((s, list.as_array().unwrap().len()), (StatusCode::OK, 1));
+    assert_eq!((s, list.as_array().unwrap().len()), (StatusCode::OK, 2));
     let one = format!("/trustee/actions/{}", first["id"].as_str().unwrap());
     assert_eq!(
         call(&configured, Method::GET, &one, &trustee_token, None)
@@ -433,6 +435,30 @@ async fn trustee_actions_check_the_current_role_and_are_idempotent_one_per_vault
     .unwrap()
     .is_empty());
 
+    let rebuild_uri = format!("{one}/rebuild");
+    let rebuild_as = |token: &str| {
+        let (app, token, uri) = (configured.clone(), token.to_owned(), rebuild_uri.clone());
+        async move { call(&app, Method::POST, &uri, &token, None).await }
+    };
+    assert_eq!(rebuild_as(&trustee_token).await.0, StatusCode::CONFLICT);
+    sqlx::query("UPDATE trustee_actions SET status = 'rebuild_needed' WHERE id = $1")
+        .bind(Uuid::parse_str(first["id"].as_str().unwrap()).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rebuild_as(&originator_token).await.0, StatusCode::NOT_FOUND);
+    let (s, rebuilt) = rebuild_as(&trustee_token).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{rebuilt}");
+    assert_eq!(
+        (
+            &rebuilt["status"],
+            &rebuilt["rebuild_of"],
+            &rebuilt["params"]
+        ),
+        (&json!("queued"), &first["id"], &first["params"])
+    );
+    assert_eq!(rebuild_as(&trustee_token).await.1["id"], rebuilt["id"]);
+
     replace(&pool, &[member(&originator_email, "pipeline-originator")])
         .await
         .unwrap();
@@ -440,4 +466,5 @@ async fn trustee_actions_check_the_current_role_and_are_idempotent_one_per_vault
         post(&configured, &trustee_token, submit("k7", 7)).await.0,
         StatusCode::FORBIDDEN
     );
+    assert_eq!(rebuild_as(&trustee_token).await.0, StatusCode::FORBIDDEN);
 }

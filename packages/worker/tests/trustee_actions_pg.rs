@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{Duration, Utc};
 use pipeline_worker::trustee_actions::{
-    fordefi_idempotence_id, ActionBuilder, BuildError, Built, TrusteeActionTracker,
+    fordefi_idempotence_id, state_moved, ActionBuilder, BuildError, Built, TrusteeActionTracker,
 };
 use serde_json::json;
 use shared::custody::{CustodyError, CustodyRawTransaction, RawStellarTx, RawTxStatus};
@@ -23,7 +23,7 @@ impl ActionBuilder for FakeBuilder {
             )),
             Some(4) => Ok(Built {
                 xdr: "xdr".into(),
-                valid_until: Utc::now() - Duration::seconds(1),
+                valid_until: Utc::now() - Duration::hours(1),
             }),
             _ => Ok(Built {
                 xdr: "xdr".into(),
@@ -155,7 +155,7 @@ async fn actions_move_from_submit_to_a_final_state_with_reasons() {
             None
         )
     );
-    assert_eq!(status(&repo, ids[&4].id).await.0, "expired");
+    assert_eq!(status(&repo, ids[&4].id).await.0, "rebuild_needed");
 
     fordefi_says(1, RawTxStatus::Submitted);
     tracker().run().await;
@@ -317,5 +317,173 @@ async fn an_unreachable_fordefi_retries_the_same_create_and_an_unknown_outcome_i
         fordefi.sent.lock().unwrap().len(),
         3,
         "an unknown create outcome is not re-sent"
+    );
+}
+
+#[test]
+fn failures_from_moved_state_need_a_rebuild_and_contract_errors_do_not() {
+    for moved in [
+        "failed: txBAD_SEQ",
+        "failed: tx_too_late",
+        "failed: txSOROBAN_INVALID",
+        "failed: footprint mismatch",
+        "failed: ResourceLimitExceeded",
+    ] {
+        assert!(state_moved(moved), "{moved}");
+    }
+    for business in [
+        "failed: HostError: Error(Contract, #12) resource",
+        "failed: paused",
+        "simulation failed: WrongCurrentStatus",
+    ] {
+        assert!(!state_moved(business), "{business}");
+    }
+}
+
+#[tokio::test]
+async fn queues_per_vault_serialize_the_cash_book_and_rebuild_only_terminal_actions() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let chain = rand::random::<u32>() as i64 + 1_000_000;
+    let person = Uuid::new_v4();
+    sqlx::query("INSERT INTO accounts (id, email, email_verified_at) VALUES ($1, $2, now())")
+        .bind(person)
+        .bind(format!("trustee-{person}@example.com"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let repo = TrusteeActionRepo::new(pool.clone());
+    let (trustee, reporter) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
+    let submit = |key: &'static str, kind: &'static str, vault: &String| {
+        let (repo, vault) = (repo.clone(), vault.clone());
+        async move {
+            let params = json!({ "loan_id": 1, "status": "WatchList", "metadata_uri": "ipfs://x" });
+            repo.submit(&NewAction {
+                chain_id: chain,
+                action_type: kind,
+                params: &params,
+                role: "trustee",
+                vault_id: &vault,
+                vault_address: "G",
+                created_by: person,
+                idempotency_key: key,
+            })
+            .await
+            .unwrap()
+        }
+    };
+    let first = submit("first", "update_mutable", &trustee).await;
+    let expense = submit("expense", "record_expense", &trustee).await;
+    let income = submit("income", "record_income", &reporter).await;
+    let third = submit("third", "update_mutable", &trustee).await;
+    let fordefi = Arc::new(FakeFordefi::default());
+    let tracker = || TrusteeActionTracker {
+        chain_id: chain,
+        network: "stellar_testnet".into(),
+        builder: Arc::new(FakeBuilder),
+        custody: fordefi.clone(),
+        repo: repo.clone(),
+    };
+    let fordefi_says = |a: &TrusteeAction, s: RawTxStatus| {
+        let id = format!("fd-{}", fordefi_idempotence_id(a));
+        fordefi.states.lock().unwrap().insert(id, s);
+    };
+    let statuses = || async {
+        let mut out = vec![];
+        for a in [&first, &expense, &income, &third] {
+            out.push(status(&repo, a.id).await.0);
+        }
+        out
+    };
+
+    tracker().run().await;
+    assert_eq!(
+        statuses().await,
+        ["waiting_approval", "queued", "waiting_approval", "queued"],
+        "a busy vault queues; the other vault's cash-book action takes the cash-book lock"
+    );
+    tracker().run().await;
+    assert_eq!(
+        fordefi.sent.lock().unwrap().len(),
+        2,
+        "a restart re-sends nothing"
+    );
+
+    fordefi_says(
+        &first,
+        RawTxStatus::Done {
+            tx_hash: "h1".into(),
+        },
+    );
+    tracker().run().await;
+    tracker().run().await;
+    assert_eq!(
+        statuses().await,
+        ["done", "queued", "waiting_approval", "queued"],
+        "the vault's head waits for the cash book and nothing jumps it"
+    );
+    let busy = sqlx::query("UPDATE trustee_actions SET status = 'waiting_approval' WHERE id = $1")
+        .bind(expense.id)
+        .execute(&pool)
+        .await
+        .unwrap_err();
+    assert!(
+        busy.as_database_error().unwrap().is_unique_violation(),
+        "the database refuses a second pending cash-book action: {busy}"
+    );
+
+    fordefi_says(
+        &income,
+        RawTxStatus::Failed {
+            reason: "failed: txBAD_SEQ".into(),
+        },
+    );
+    tracker().run().await;
+    tracker().run().await;
+    assert_eq!(
+        statuses().await,
+        ["done", "waiting_approval", "rebuild_needed", "queued"]
+    );
+    fordefi_says(
+        &expense,
+        RawTxStatus::Failed {
+            reason: "failed: Error(Contract, #12)".into(),
+        },
+    );
+    tracker().run().await;
+    tracker().run().await;
+    assert_eq!(
+        statuses().await,
+        ["done", "failed", "rebuild_needed", "waiting_approval"],
+        "the queue goes on in submit order after a failure"
+    );
+
+    for not_rebuildable in [&first, &expense, &third] {
+        assert!(repo.rebuild(not_rebuildable.id).await.unwrap().is_none());
+    }
+    let rebuilt = repo.rebuild(income.id).await.unwrap().unwrap();
+    assert_eq!(
+        (
+            rebuilt.status.as_str(),
+            rebuilt.rebuild_of,
+            &rebuilt.params,
+            &rebuilt.vault_id
+        ),
+        ("queued", Some(income.id), &income.params, &income.vault_id)
+    );
+    assert_eq!(
+        repo.rebuild(income.id).await.unwrap().unwrap().id,
+        rebuilt.id,
+        "one rebuild per action"
+    );
+    tracker().run().await;
+    assert_eq!(status(&repo, rebuilt.id).await.0, "waiting_approval");
+    assert_ne!(
+        fordefi_idempotence_id(&rebuilt),
+        fordefi_idempotence_id(&income),
+        "the rebuild is a new Fordefi request"
     );
 }

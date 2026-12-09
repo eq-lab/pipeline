@@ -13,7 +13,7 @@ Shortcuts, structural gaps, and deferred cleanup. Log here, don't fix inline.
 - **Suggested fix:** approach when we address it
 ```
 
-**Next free number: TD-208.**
+**Next free number: TD-209.**
 
 The whole file is one `TD-<N>` sequence: a new entry takes the next free number and bumps this
 line, whichever section it lands in.
@@ -21,6 +21,14 @@ line, whichever section it lands in.
 ---
 
 ## Known Gaps
+
+### TD-208: Trustee action failures are classified by words in Fordefi's error text
+
+- **Date:** 2026-12-09
+- **Location:** `packages/worker/src/trustee_actions.rs` (`state_moved`, `EXPIRY_GRACE_SECS` 5 min) — Issue #2614.
+- **Gap:** `rebuild_needed` versus `failed` is decided by result-code words (`txBAD_SEQ`, `txTOO_LATE`, `txSOROBAN_INVALID`, footprint, resource, archived entry) and the absence of `Error(Contract, …)` in Fordefi's free-text error, not by the transaction result XDR. The cash-book type list is duplicated between the migration's partial index and future action types, and counts every `close_ramp`, not only one with a loss.
+- **Impact:** A moved-state failure Fordefi words differently ends `failed` (the trustee resubmits by hand instead of one click); a `close_ramp` without loss waits for the cash book needlessly.
+- **Suggested fix:** read the result XDR by `tx_hash` from the Stellar RPC and classify on the result code; decide the loss from the ramp amount at submit when cash-book types become actions.
 
 ### TD-207: Trustee action thresholds and margins are constants; Fordefi outages re-queue every tick
 

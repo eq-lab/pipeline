@@ -1,6 +1,6 @@
 # Trustee actions signed by a Fordefi role vault
 
-Part of epic #2611, child #2613. Related:
+Part of epic #2611, children #2613 and #2614 (queue, cash book, rebuild). Related:
 [api-authorization-fordefi-roles.md](./api-authorization-fordefi-roles.md),
 [smart-contracts-registry.md](./smart-contracts-registry.md).
 
@@ -32,44 +32,78 @@ wallet path.
 
    It records a `queued` row with the role, the vault and the caller, and
    answers `202` with it at once. The same `idempotency_key` from the same
-   caller returns the existing action. A second open action on the same vault
-   is refused with `409`.
-2. **Build and create (worker).** Per Stellar chain, every relayer tick, the
-   tracker builds `execute(loan_registry, "update_mutable", [loan_id,
+   caller returns the existing action. A busy vault does not refuse: the
+   action waits `queued` behind the vault's earlier ones.
+2. **Dispatch, build and create (worker).** Per Stellar chain, every relayer
+   tick, the tracker takes the oldest `queued` action of each vault, oldest
+   first, and claims it (`queued` → `creating`) only if the database allows
+   it: the vault has no action in Fordefi (`creating`, `waiting_approval`,
+   `signed`, `submitted`) and, for a cash-book action, no other cash-book action
+   on the chain is in Fordefi (see [Cash book](#cash-book)). A refused head
+   stays first in its vault's queue; nothing behind it jumps it. The
+   transaction is built only now, against the current state: the tracker
+   builds `execute(loan_registry, "update_mutable", [loan_id,
    [status], metadata_uri], vault)` with the vault as source at its sequence + 1,
    simulates it, adds 20 % to instructions and read/write bytes and 50 % to the
    resource fee, sets `maxTime` to now + `TRUSTEE_ACTION_MAX_TIME_SECS`, and
    creates a Fordefi `stellar_raw_transaction` with `push_mode: auto` from the
    role vault. The Fordefi idempotence id is derived from the action id; the
    note names the action, the person's email, the role and the action id.
+   An unreachable RPC or Fordefi returns it to `queued`, still first in line.
 3. **Track (worker).** The tracker polls Fordefi and moves the status forward.
+
+## Cash book
+
+Minter calls that allocate `NextEntryId` → `CashEntry(n)` are never in Fordefi
+at the same time on a chain, whichever role vault sends them: `disburse`,
+`record_expense`, `close_ramp` (trustee), `record_income` (cash reporter),
+`reverse_disburse`, `record_correction` (risk council). A partial unique index
+on `chain_id` over these types in the Fordefi statuses enforces it; the worker
+only reacts to its refusal. `close_ramp` counts whether or not it books a loss,
+since the loss depends on the ramp on chain. These types still go through the
+wallet today; the lock holds as soon as they are accepted as actions.
 
 ## Lifecycle
 
 | Status | Meaning |
 |---|---|
-| `queued` | Recorded; the worker has not created it in Fordefi yet (also after Fordefi was unreachable). |
-| `creating` | The worker is creating it in Fordefi. |
+| `queued` | Recorded; waiting for its vault (and, for a cash-book action, the cash book), or for Fordefi or the RPC to come back. Not built yet. |
+| `creating` | Claimed by the worker: being built and created in Fordefi. |
 | `waiting_approval` | In Fordefi, waiting for the vault group's quorum. |
 | `signed` | Signed by Fordefi, not yet on chain. |
 | `submitted` | Pushed to the chain, not final. |
 | `done` | On chain; `tx_hash` is set. |
 | `rejected` | Aborted in Fordefi (an approver rejected it or policy blocked it); `error` holds the reason. |
-| `failed` | The simulation refused it (e.g. missing AccessManager role, wrong current status), Fordefi refused or failed it, or its creation outcome is unknown; `error` holds the reason. |
-| `expired` | `maxTime` passed before it reached the chain. |
+| `failed` | A business precondition refused it: the simulation at build (e.g. missing AccessManager role, wrong current status, reference already used, paused) or the chain with a contract error; or Fordefi refused it, or its creation outcome is unknown. `error` holds the reason. |
+| `rebuild_needed` | It failed because state moved while it waited: `txBAD_SEQ`, `txTOO_LATE`, a footprint or resource mismatch (`txSOROBAN_INVALID`, resource limits, archived entry), or `maxTime` (plus 5 minutes of clock grace) passed before it reached the chain. `error` holds the reason. |
+| `expired` | Only on actions from before #2614; expiry is now `rebuild_needed`. |
 
 Fordefi states map as: `waiting_for_approval`, `approved`,
 `waiting_for_signing_trigger`, `finalized_for_signing`, `pending_signature` →
 `waiting_approval`; `signed` → `signed`; `completed` → `done`; `aborted` →
-`rejected`; the deposit-routing failure states → `failed` (`expired` after
-`maxTime`); every other pending state → `submitted`.
+`rejected`; the deposit-routing failure states → `rebuild_needed` when the
+reason names one of the moved-state codes above and no `Error(Contract, …)`,
+or after `maxTime`, else `failed`; every other pending state → `submitted`.
 
 Safe to repeat and across restarts: each move is conditional on the current
-status, so concurrent workers move an action once. A create cut off by a
-restart (`creating` for 15 minutes) or with an unknown outcome is not re-sent:
-it ends `failed` with "outcome unknown", to be reconciled by its note in
-Fordefi. `queued`, `creating`, `waiting_approval`, `signed` and `submitted` hold
-the vault; a terminal status frees it.
+status, so concurrent workers move an action once, and the queue lives only in
+the database. A claim cut off by a restart (`creating` for 15 minutes) or a
+create with an unknown outcome is not re-sent: it ends `failed` with "outcome
+unknown", to be reconciled by its note in Fordefi. `creating`,
+`waiting_approval`, `signed` and `submitted` hold the vault; a terminal status
+(`done`, `failed`, `rejected`, `expired`, `rebuild_needed`) frees it.
+
+## Rebuild
+
+`POST /v1/trustee/actions/{id}/rebuild` on the caller's own `rebuild_needed`
+action, while the caller still holds its role, queues a new action with the
+same chain, type, params, role and vault and `rebuild_of` = the original id.
+It is built against the current state at dispatch and asks for approval again
+as a new Fordefi request. Only `rebuild_needed` (a terminal status: its Fordefi
+transaction failed, or its `maxTime` has passed so it cannot land) can be
+rebuilt, so the old signed transaction never lands as well. An action is
+rebuilt at most once; repeating the call returns the same rebuild. A rebuild
+that itself ends `rebuild_needed` can be rebuilt in turn.
 
 Every status change appends a row to `trustee_action_status_history` (when,
 from → to, reason; the submitting account for the `queued` row).
@@ -81,10 +115,11 @@ from → to, reason; the submitting account for the `queued` row).
 | `POST /v1/trustee/actions` | email session with an allowed role | `202` and the action |
 | `GET /v1/trustee/actions` | any session | the caller's own actions, newest first, at most 100 |
 | `GET /v1/trustee/actions/{id}` | any session | the caller's own action, else `404` |
+| `POST /v1/trustee/actions/{id}/rebuild` | email session still holding the action's role | `202` and the rebuild; `404` not the caller's; `403` role gone; `409` not `rebuild_needed` |
 
 An action is `{ id, chain_id, type, params, role, vault_id, vault_address,
 created_by, idempotency_key, fordefi_tx_id, status, tx_hash, error,
-valid_until, created_at, updated_at }`.
+valid_until, rebuild_of, created_at, updated_at }`.
 
 ## Trustee app
 
@@ -92,13 +127,18 @@ For an email session on a Stellar loan, **Update lifecycle** posts the action
 instead of asking a wallet to sign, closes the dialog and shows "Lifecycle
 update sent for approval" with links to Fordefi and to **My Actions**
 (`/actions`), which lists the caller's actions with status, reason, Fordefi
-link and transaction hash, refreshed every 15 s.
+link and transaction hash, refreshed every 15 s. A `queued` action shows
+"Queued"; a `rebuild_needed` one shows "Needs rebuild" with its reason and a
+**Rebuild and send for approval** button until it has a rebuild.
 
 ## Data model
 
 `20261210000001_trustee_actions.sql`: `trustee_actions` (unique
-`(created_by, idempotency_key)`; partial unique index on `vault_id` over the
-open statuses) and the append-only `trustee_action_status_history`.
+`(created_by, idempotency_key)`) and the append-only
+`trustee_action_status_history`. `20261211000001_trustee_action_queue.sql`:
+the `rebuild_needed` status, `rebuild_of` (unique, references the original),
+a partial unique index on `vault_id` over the Fordefi statuses (`queued` no
+longer holds the vault) and the cash-book index on `chain_id`.
 
 ## Configuration
 
@@ -126,4 +166,7 @@ User create transactions from the vault.
 
 - The Fordefi console link is `https://app.fordefi.com/transactions/<id>`, not
   checked against the live console.
-- An expired action's Fordefi transaction is not cancelled in Fordefi.
+- An expired action's Fordefi transaction is not cancelled in Fordefi; it
+  cannot land after `maxTime`, so its vault is freed anyway.
+- Moved-state failures are recognised by result-code words in Fordefi's error
+  text, not checked against live Fordefi failure messages.

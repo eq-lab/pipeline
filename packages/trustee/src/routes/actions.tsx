@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { InlineError } from "@pipeline/ui";
 import {
   fordefiLink,
+  useRebuildTrusteeAction,
   useTrusteeActions,
   type TrusteeAction,
 } from "@/api/useTrusteeActions";
@@ -12,7 +13,7 @@ const CELL =
   "px-[14px] py-[14px] text-left align-top font-[family-name:var(--font-body)] text-[15px]";
 
 const STATUS_LABELS: Record<string, string> = {
-  queued: "Pending",
+  queued: "Queued",
   creating: "Pending",
   waiting_approval: "Waiting for approval",
   signed: "Signed",
@@ -21,6 +22,7 @@ const STATUS_LABELS: Record<string, string> = {
   failed: "Failed",
   expired: "Expired",
   rejected: "Rejected",
+  rebuild_needed: "Needs rebuild",
 };
 
 function describe(a: TrusteeAction): string {
@@ -30,7 +32,28 @@ function describe(a: TrusteeAction): string {
     : a.type;
 }
 
-function ActionRow({ a }: { a: TrusteeAction }) {
+function RebuildButton({ id }: { id: string }) {
+  const rebuild = useRebuildTrusteeAction();
+  return (
+    <div>
+      <button
+        type="button"
+        className="mt-[6px] underline disabled:opacity-50"
+        disabled={rebuild.isPending}
+        onClick={() => rebuild.mutate(id)}
+      >
+        Rebuild and send for approval
+      </button>
+      {rebuild.error && (
+        <div className="text-[13px] text-[color:var(--color-pipeline-negative)]">
+          {rebuild.error.message}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ActionRow({ a, rebuilt }: { a: TrusteeAction; rebuilt: boolean }) {
   return (
     <tr
       data-testid="trustee-action-row"
@@ -44,6 +67,9 @@ function ActionRow({ a }: { a: TrusteeAction }) {
           <div className="text-[13px] text-[color:var(--color-pipeline-negative)]">
             {a.error}
           </div>
+        )}
+        {a.status === "rebuild_needed" && !rebuilt && (
+          <RebuildButton id={a.id} />
         )}
       </td>
       <td className={CELL}>
@@ -99,7 +125,11 @@ function Actions() {
           </thead>
           <tbody>
             {data.map((a) => (
-              <ActionRow key={a.id} a={a} />
+              <ActionRow
+                key={a.id}
+                a={a}
+                rebuilt={data.some((r) => r.rebuild_of === a.id)}
+              />
             ))}
           </tbody>
         </table>
