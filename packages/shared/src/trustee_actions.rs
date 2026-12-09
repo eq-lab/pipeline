@@ -5,14 +5,6 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-pub const OPEN: &[&str] = &[
-    "queued",
-    "creating",
-    "waiting_approval",
-    "signed",
-    "submitted",
-];
-
 pub const UPDATE_MUTABLE: &str = "update_mutable";
 const UPDATE_MUTABLE_STATUSES: &[&str] = &["Approved", "Performing", "WatchList", "Default"];
 const MAX_URI_BYTES: usize = 2048;
@@ -66,6 +58,7 @@ pub struct TrusteeAction {
     pub tx_hash: Option<String>,
     pub error: Option<String>,
     pub valid_until: Option<DateTime<Utc>>,
+    pub rebuild_of: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -90,7 +83,8 @@ pub struct Move<'a> {
 }
 
 const COLUMNS: &str = "id, chain_id, type, params, role, vault_id, vault_address, created_by, \
-     idempotency_key, fordefi_tx_id, status, tx_hash, error, valid_until, created_at, updated_at";
+     idempotency_key, fordefi_tx_id, status, tx_hash, error, valid_until, rebuild_of, created_at, \
+     updated_at";
 
 #[derive(Clone)]
 pub struct TrusteeActionRepo {
@@ -103,7 +97,6 @@ impl TrusteeActionRepo {
     }
 
     /// Inserts a `queued` action, or returns the caller's existing one with the same key.
-    /// A second open action on the same vault fails with a unique violation.
     pub async fn submit(&self, a: &NewAction<'_>) -> Result<TrusteeAction, sqlx::Error> {
         sqlx::query(
             "WITH a AS (
@@ -133,6 +126,60 @@ impl TrusteeActionRepo {
         .bind(a.idempotency_key)
         .fetch_one(&self.pool)
         .await
+    }
+
+    /// Queues a new action from a `rebuild_needed` one's stored params, linked by `rebuild_of`;
+    /// returns the existing rebuild when there is one, `None` when `id` is not `rebuild_needed`.
+    pub async fn rebuild(&self, id: Uuid) -> Result<Option<TrusteeAction>, sqlx::Error> {
+        sqlx::query(
+            "WITH a AS (
+                 INSERT INTO trustee_actions
+                     (id, chain_id, type, params, role, vault_id, vault_address, created_by,
+                      idempotency_key, rebuild_of)
+                 SELECT $1, chain_id, type, params, role, vault_id, vault_address, created_by,
+                        'rebuild:' || id, id
+                 FROM trustee_actions WHERE id = $2 AND status = 'rebuild_needed'
+                 ON CONFLICT DO NOTHING
+                 RETURNING id, created_by)
+             INSERT INTO trustee_action_status_history (action_id, from_status, to_status, actor)
+             SELECT id, NULL, 'queued', created_by FROM a",
+        )
+        .bind(Uuid::new_v4())
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        sqlx::query_as(&format!(
+            "SELECT {COLUMNS} FROM trustee_actions WHERE rebuild_of = $1"
+        ))
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+    }
+
+    /// The oldest `queued` action of each vault on the chain, oldest first.
+    pub async fn queue_heads(&self, chain_id: i64) -> Result<Vec<TrusteeAction>, sqlx::Error> {
+        sqlx::query_as(&format!(
+            "SELECT * FROM (
+                 SELECT DISTINCT ON (vault_id) {COLUMNS} FROM trustee_actions
+                 WHERE chain_id = $1 AND status = 'queued'
+                 ORDER BY vault_id, created_at, id) h
+             ORDER BY created_at, id"
+        ))
+        .bind(chain_id)
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    /// Moves a `queued` action to `creating`. False when it is no longer queued, or when the
+    /// database refuses it: its vault, or the chain's cash book, already has one in Fordefi.
+    pub async fn claim(&self, id: Uuid) -> Result<bool, sqlx::Error> {
+        match self
+            .transition(id, "queued", "creating", Move::default())
+            .await
+        {
+            Err(sqlx::Error::Database(e)) if e.is_unique_violation() => Ok(false),
+            r => r,
+        }
     }
 
     pub async fn get(&self, id: Uuid) -> Result<Option<TrusteeAction>, sqlx::Error> {
@@ -199,7 +246,7 @@ impl TrusteeActionRepo {
             "WITH u AS (
                  UPDATE trustee_actions
                  SET status = $3,
-                     error = CASE WHEN $3 IN ('failed', 'expired', 'rejected') THEN $4 END,
+                     error = CASE WHEN $3 IN ('failed', 'expired', 'rejected', 'rebuild_needed') THEN $4 END,
                      fordefi_tx_id = COALESCE($5, fordefi_tx_id),
                      tx_hash = COALESCE($6, tx_hash),
                      valid_until = COALESCE($7, valid_until),

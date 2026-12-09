@@ -29,7 +29,24 @@ const BATCH: i64 = 50;
 const STALE_CREATING_SECS: i64 = 900;
 const RESOURCE_MARGIN_PCT: u64 = 120;
 const FEE_MARGIN_PCT: u64 = 150;
+const EXPIRY_GRACE_SECS: i64 = 300;
 pub const DEFAULT_MAX_TIME_SECS: u64 = 7 * 24 * 3600;
+
+// shortcut: matches result-code words in Fordefi's free-text error; switch to the transaction result XDR if Fordefi words them differently.
+pub fn state_moved(reason: &str) -> bool {
+    let r = reason.to_ascii_lowercase().replace(['_', ' '], "");
+    !r.contains("error(contract")
+        && [
+            "txbadseq",
+            "txtoolate",
+            "txsorobaninvalid",
+            "footprint",
+            "resource",
+            "entryarchived",
+        ]
+        .iter()
+        .any(|k| r.contains(k))
+}
 
 pub struct Built {
     pub xdr: String,
@@ -200,11 +217,13 @@ impl TrusteeActionTracker {
             .stale_creating(self.chain_id, STALE_CREATING_SECS)
             .await?
         {
-            let reason = "outcome unknown, not re-sent: the worker stopped during the Fordefi create; find the transaction by its note in Fordefi";
+            let reason = "outcome unknown, not re-sent: the worker stopped during the build or the Fordefi create; find the transaction by its note in Fordefi";
             self.finish(id, "creating", "failed", reason).await?;
         }
-        for a in self.repo.list(self.chain_id, &["queued"], BATCH).await? {
-            self.create(&a).await?;
+        for a in self.repo.queue_heads(self.chain_id).await? {
+            if self.repo.claim(a.id).await? {
+                self.create(&a).await?;
+            }
         }
         let open = ["waiting_approval", "signed", "submitted"];
         for a in self.repo.list(self.chain_id, &open, BATCH).await? {
@@ -236,20 +255,18 @@ impl TrusteeActionTracker {
         let built = match self.builder.build(a).await {
             Ok(b) => b,
             Err(BuildError::Refused(reason)) => {
-                return self.finish(a.id, "queued", "failed", &reason).await
+                return self.finish(a.id, "creating", "failed", &reason).await
             }
             Err(BuildError::Unavailable(e)) => {
-                tracing::warn!(chain_id = self.chain_id, action_id = %a.id, error = format!("{e:#}"), "trustee action build unavailable, will retry next tick");
+                let reason = format!("build unavailable, will retry: {e:#}");
+                let m = Move {
+                    reason: Some(&reason),
+                    ..Move::default()
+                };
+                self.repo.transition(a.id, "creating", "queued", m).await?;
                 return Ok(());
             }
         };
-        if !self
-            .repo
-            .transition(a.id, "queued", "creating", Move::default())
-            .await?
-        {
-            return Ok(());
-        }
         let email = self.repo.creator_email(a.id).await?;
         let tx = RawStellarTx {
             vault_id: a.vault_id.clone(),
@@ -290,7 +307,9 @@ impl TrusteeActionTracker {
         let Some(id) = a.fordefi_tx_id.as_deref() else {
             return Ok(());
         };
-        let expired = a.valid_until.is_some_and(|t| Utc::now() > t);
+        let expired = a
+            .valid_until
+            .is_some_and(|t| Utc::now() > t + chrono::Duration::seconds(EXPIRY_GRACE_SECS));
         let status = match self.custody.get_raw(id).await {
             Ok(s) => s,
             Err(e) => {
@@ -311,15 +330,17 @@ impl TrusteeActionTracker {
             RawTxStatus::Rejected { reason } => {
                 return self.finish(a.id, &a.status, "rejected", &reason).await
             }
-            RawTxStatus::Failed { reason } if expired => {
-                return self.finish(a.id, &a.status, "expired", &reason).await
+            RawTxStatus::Failed { reason } if expired || state_moved(&reason) => {
+                return self
+                    .finish(a.id, &a.status, "rebuild_needed", &reason)
+                    .await
             }
             RawTxStatus::Failed { reason } => {
                 return self.finish(a.id, &a.status, "failed", &reason).await
             }
             RawTxStatus::WaitingApproval | RawTxStatus::Signed if expired => {
                 let reason = "the validity window ended before the transaction reached the chain";
-                return self.finish(a.id, &a.status, "expired", reason).await;
+                return self.finish(a.id, &a.status, "rebuild_needed", reason).await;
             }
             RawTxStatus::WaitingApproval => "waiting_approval",
             RawTxStatus::Signed => "signed",
