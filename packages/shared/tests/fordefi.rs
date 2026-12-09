@@ -574,6 +574,23 @@ async fn a_short_or_misshapen_listing_is_an_error_not_an_empty_one() {
     assert!(c.list_user_groups().await.is_err());
 }
 
+#[tokio::test]
+async fn a_misshapen_user_listing_error_does_not_carry_the_emails() {
+    let mut server = mockito::Server::new_async().await;
+    let (pem, _) = pem_key();
+    server
+        .mock("GET", "/api/v1/users")
+        .match_query(Matcher::Any)
+        .with_body(
+            json!({ "total": 1, "members": [{ "id": "u1", "email": "alice@example.com" }] })
+                .to_string(),
+        )
+        .create_async()
+        .await;
+    let err = client(&server.url(), &pem).list_users().await.unwrap_err();
+    assert!(!format!("{err:#}").contains("alice@example.com"), "{err:#}");
+}
+
 #[test]
 fn memberships_keep_active_people_with_an_email_lowercased() {
     use shared::fordefi::memberships::memberships;

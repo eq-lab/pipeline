@@ -579,7 +579,7 @@ impl FordefiClient {
                 "{}{path}?page={page}&size={PAGE_SIZE}",
                 self.settings.base_url
             );
-            let got: Page<T> = self
+            let body: Value = self
                 .call(path, None, || {
                     Ok(self
                         .http
@@ -587,6 +587,8 @@ impl FordefiClient {
                         .bearer_auth(&self.settings.api_user_token))
                 })
                 .await?;
+            let got: Page<T> = serde_json::from_value(body)
+                .with_context(|| format!("unexpected Fordefi {path} page {page} shape"))?;
             let empty = got.items.is_empty();
             all.extend(got.items);
             if all.len() >= got.total {
