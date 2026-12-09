@@ -7,6 +7,7 @@ use axum::http::{Method, Request, StatusCode};
 use pipeline_api::auth::JwtKeys;
 use pipeline_api::fordefi_roles::{resolve_email_roles, FordefiRoles};
 use pipeline_api::AppState;
+use serde_json::json;
 use shared::fordefi::memberships::{replace, Membership};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -281,4 +282,162 @@ async fn the_extractor_replaces_email_token_roles_and_keeps_wallet_token_roles()
     let unconfigured = pipeline_api::routes::auth::router().with_state(Arc::new(state(pool, None)));
     assert!(me(&unconfigured, &email_token).await.is_empty());
     assert_eq!(me(&unconfigured, &wallet_token).await, baked);
+}
+
+async fn call(
+    app: &axum::Router,
+    method: Method,
+    uri: &str,
+    token: &str,
+    body: Option<serde_json::Value>,
+) -> (StatusCode, serde_json::Value) {
+    let req = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let body = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+    (status, serde_json::from_slice(&body).unwrap_or_default())
+}
+
+#[tokio::test]
+async fn trustee_actions_check_the_current_role_and_are_idempotent_one_per_vault() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let _table = TABLE.lock().await;
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let tag = Uuid::new_v4().simple().to_string();
+    let (trustee_email, originator_email) = (
+        format!("act-t-{tag}@example.com"),
+        format!("act-o-{tag}@example.com"),
+    );
+    let trustee = account(&pool, &trustee_email, true).await;
+    let originator = account(&pool, &originator_email, true).await;
+    let vault = Uuid::new_v4();
+    let address = stellar_strkey::ed25519::PublicKey([7; 32]).to_string();
+    let roles = format!(
+        r#"{{ "trustee": {{ "group": "pipeline-trustee", "app_roles": ["trustee"],
+              "vaults": {{ "99000001": {{ "vault_id": "{vault}", "vault_address": "{address}" }} }} }},
+             "originator": {{ "group": "pipeline-originator", "app_roles": ["originator"] }} }}"#
+    );
+    let app = |cfg: Option<FordefiRoles>| {
+        let mut s = state(pool.clone(), cfg);
+        s.chains = vec![pipeline_api::config::ConfiguredChain {
+            chain_id: 99_000_001,
+            kind: shared::chains::ChainKind::Stellar,
+        }];
+        pipeline_api::routes::trustee_actions::router().with_state(Arc::new(s))
+    };
+    let configured = app(config(&[("FORDEFI_ROLES", roles.as_str())]));
+    replace(
+        &pool,
+        &[
+            member(&trustee_email, "pipeline-trustee"),
+            member(&originator_email, "pipeline-originator"),
+        ],
+    )
+    .await
+    .unwrap();
+    let k = keys();
+    let (trustee_token, originator_token) = (
+        k.issue_email_token(trustee, vec![]).unwrap(),
+        k.issue_email_token(originator, vec![]).unwrap(),
+    );
+    let submit = |key: &str, loan: u32| {
+        json!({ "chain_id": 99_000_001, "type": "update_mutable", "idempotency_key": key,
+                "params": { "loan_id": loan, "status": "WatchList", "metadata_uri": "ipfs://x" } })
+    };
+    let post = |app: &axum::Router, token: &str, body: serde_json::Value| {
+        let (app, token) = (app.clone(), token.to_owned());
+        async move { call(&app, Method::POST, "/trustee/actions", &token, Some(body)).await }
+    };
+
+    let (s, first) = post(&configured, &trustee_token, submit("k1", 1)).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{first}");
+    assert_eq!(
+        (&first["status"], &first["role"], &first["vault_id"]),
+        (
+            &json!("queued"),
+            &json!("trustee"),
+            &json!(vault.to_string())
+        )
+    );
+    let (s, again) = post(&configured, &trustee_token, submit("k1", 1)).await;
+    assert_eq!((s, &again["id"]), (StatusCode::ACCEPTED, &first["id"]));
+    assert_eq!(
+        post(&configured, &trustee_token, submit("k2", 2)).await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        post(&configured, &originator_token, submit("k3", 3))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    let wallet = k
+        .issue_wallet_token("0xabc", 1, trustee, vec!["trustee".into()])
+        .unwrap();
+    assert_eq!(
+        post(&configured, &wallet, submit("k4", 4)).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let mut bad = submit("k5", 5);
+    bad["params"]["status"] = json!("Closed");
+    assert_eq!(
+        post(&configured, &trustee_token, bad).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        post(&app(None), &trustee_token, submit("k6", 6)).await.0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+
+    let (s, list) = call(
+        &configured,
+        Method::GET,
+        "/trustee/actions",
+        &trustee_token,
+        None,
+    )
+    .await;
+    assert_eq!((s, list.as_array().unwrap().len()), (StatusCode::OK, 1));
+    let one = format!("/trustee/actions/{}", first["id"].as_str().unwrap());
+    assert_eq!(
+        call(&configured, Method::GET, &one, &trustee_token, None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(&configured, Method::GET, &one, &originator_token, None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert!(call(
+        &configured,
+        Method::GET,
+        "/trustee/actions",
+        &originator_token,
+        None
+    )
+    .await
+    .1
+    .as_array()
+    .unwrap()
+    .is_empty());
+
+    replace(&pool, &[member(&originator_email, "pipeline-originator")])
+        .await
+        .unwrap();
+    assert_eq!(
+        post(&configured, &trustee_token, submit("k7", 7)).await.0,
+        StatusCode::FORBIDDEN
+    );
 }

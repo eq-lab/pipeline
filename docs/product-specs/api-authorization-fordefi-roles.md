@@ -55,7 +55,7 @@ never fails. Unknown keys and env vars are ignored.
 |---|---|---|
 | worker | `FORDEFI_API_USER_TOKEN`, `FORDEFI_API_SIGNING_KEY`, `FORDEFI_BASE_URL` | The deposit-routing credentials. Absent → the sync does not run. |
 | worker | `FORDEFI_ROLE_SYNC_INTERVAL_SECS` | Sync period, default `300`. |
-| api | `FORDEFI_ROLES` | JSON: signing role → `{ group, app_roles, vaults }`. `group` is the Fordefi group id or name. `vaults` maps a chain id to `{ vault_id, vault_address }`; it is read here and first used by the transaction children of #2611. Absent → email sessions have no roles. |
+| api | `FORDEFI_ROLES` | JSON: signing role → `{ group, app_roles, vaults }`. `group` is the Fordefi group id or name. `vaults` maps a chain id to `{ vault_id, vault_address }`; trustee actions sign from it (#2613, `trustee-actions.md`). Absent → email sessions have no roles. |
 | api | `FORDEFI_ROLE_SYNC_MAX_AGE_SECS` | Staleness bound, default `900`. Keep it at least 2–3 × the worker interval. |
 | trustee | `VITE_SIGNUP_URL` | Optional link to the LP app's signup page. |
 

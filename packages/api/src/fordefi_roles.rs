@@ -55,16 +55,20 @@ impl FordefiRoles {
         })
     }
 
+    pub fn holds(&self, role: &str, groups: &[(String, String)]) -> bool {
+        self.roles.get(role).is_some_and(|r| {
+            groups
+                .iter()
+                .any(|(id, name)| *id == r.group || *name == r.group)
+        })
+    }
+
     pub fn app_roles(&self, groups: &[(String, String)]) -> Vec<String> {
         let mut out: Vec<String> = self
             .roles
-            .values()
-            .filter(|r| {
-                groups
-                    .iter()
-                    .any(|(id, name)| *id == r.group || *name == r.group)
-            })
-            .flat_map(|r| r.app_roles.iter().cloned())
+            .iter()
+            .filter(|(key, _)| self.holds(key, groups))
+            .flat_map(|(_, r)| r.app_roles.iter().cloned())
             .collect();
         out.sort();
         out.dedup();

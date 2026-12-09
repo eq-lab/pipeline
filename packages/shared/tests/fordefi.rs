@@ -15,7 +15,8 @@ use ring::signature::{
 use serde_json::{json, Value};
 use shared::chains::ChainKind;
 use shared::custody::{
-    idempotence_id, CustodyError, CustodyTransfer, StellarSequence, Transfer, TransferStatus,
+    idempotence_id, CustodyError, CustodyRawTransaction, CustodyTransfer, RawStellarTx,
+    RawTxStatus, StellarSequence, Transfer, TransferStatus,
 };
 use shared::fordefi::{FordefiClient, FordefiSettings, STELLAR_FEE_STROOPS};
 use stellar_xdr::curr::{
@@ -274,6 +275,90 @@ async fn stellar_sends_a_raw_usdc_payment_xdr_from_the_vault() {
             reason: "aborted: Transaction was blocked by policy".into()
         }
     );
+}
+
+#[tokio::test]
+async fn raw_stellar_transaction_from_a_role_vault_and_its_stages() {
+    let mut server = mockito::Server::new_async().await;
+    let (pem, public) = pem_key();
+    let role_vault = Uuid::new_v4().to_string();
+    let id = idempotence_id("trustee-action:1");
+    let create = server
+        .mock("POST", "/api/v1/transactions")
+        .match_header("x-idempotence-id", id.to_string().as_str())
+        .match_body(Matcher::Json(json!({
+            "vault_id": role_vault,
+            "signer_type": "api_signer",
+            "type": "stellar_transaction",
+            "note": "Pipeline update_mutable",
+            "details": {
+                "type": "stellar_raw_transaction",
+                "chain": "stellar_testnet",
+                "push_mode": "auto",
+                "xdr_data": "AAAA",
+            },
+        })))
+        .match_request(signature_is_valid(Arc::new(public)))
+        .with_body(fixture("synthetic-aborted.json"))
+        .expect(1)
+        .create_async()
+        .await;
+    let c = client(&server.url(), &pem);
+    let tx = RawStellarTx {
+        vault_id: role_vault,
+        network: "stellar_testnet".into(),
+        xdr: "AAAA".into(),
+        note: "Pipeline update_mutable".into(),
+        idempotence_id: id,
+    };
+    assert_eq!(c.send_stellar_raw(&tx).await.unwrap(), STELLAR_TX);
+    create.assert_async().await;
+
+    let path = format!("/api/v1/transactions/{STELLAR_TX}");
+    for (state, want) in [
+        ("waiting_for_approval", RawTxStatus::WaitingApproval),
+        ("signed", RawTxStatus::Signed),
+        ("pushed_to_blockchain", RawTxStatus::Submitted),
+        (
+            "aborted",
+            RawTxStatus::Rejected {
+                reason: "Transaction was blocked by policy".into(),
+            },
+        ),
+        (
+            "error_pushing_to_blockchain",
+            RawTxStatus::Failed {
+                reason: "error_pushing_to_blockchain: Transaction was blocked by policy".into(),
+            },
+        ),
+    ] {
+        let m = server
+            .mock("GET", path.as_str())
+            .with_body(
+                json!({ "id": STELLAR_TX, "state": state, "error": "Transaction was blocked by policy" })
+                    .to_string(),
+            )
+            .create_async()
+            .await;
+        assert_eq!(c.get_raw(STELLAR_TX).await.unwrap(), want, "{state}");
+        m.remove_async().await;
+    }
+    let m = server
+        .mock("GET", path.as_str())
+        .with_body(fixture("synthetic-stellar-completed.json"))
+        .create_async()
+        .await;
+    assert!(
+        matches!(c.get_raw(STELLAR_TX).await.unwrap(), RawTxStatus::Done { tx_hash } if tx_hash.len() == 64)
+    );
+    m.remove_async().await;
+
+    let mut evm = tx.clone();
+    evm.network = "evm_ethereum_hoodi".into();
+    assert!(matches!(
+        c.send_stellar_raw(&evm).await,
+        Err(CustodyError::Rejected(_))
+    ));
 }
 
 #[tokio::test]

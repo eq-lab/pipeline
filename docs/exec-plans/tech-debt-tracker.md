@@ -13,7 +13,7 @@ Shortcuts, structural gaps, and deferred cleanup. Log here, don't fix inline.
 - **Suggested fix:** approach when we address it
 ```
 
-**Next free number: TD-207.**
+**Next free number: TD-208.**
 
 The whole file is one `TD-<N>` sequence: a new entry takes the next free number and bumps this
 line, whichever section it lands in.
@@ -21,6 +21,14 @@ line, whichever section it lands in.
 ---
 
 ## Known Gaps
+
+### TD-207: Trustee action thresholds and margins are constants; Fordefi outages re-queue every tick
+
+- **Date:** 2026-12-09
+- **Location:** `packages/worker/src/trustee_actions.rs` (`STALE_CREATING_SECS` 15 min, resource margin 20 %, fee margin 50 %) — Issue #2613.
+- **Gap:** The stale-`creating` threshold and the simulation margins are not configurable. While Fordefi is unreachable, a `queued` action goes `queued → creating → queued` on every tick, adding two history rows each time. An expired action's Fordefi transaction is not cancelled in Fordefi.
+- **Impact:** History noise during an outage; an expired transaction stays visible to approvers in Fordefi (approving it fails on chain).
+- **Suggested fix:** env-configurable values; a `next_attempt_at` backoff as in deposit routing; abort the Fordefi transaction when an action expires.
 
 ### TD-206: Deposit routing thresholds are constants and `unknown` rows need a manual fix
 

@@ -11,6 +11,8 @@ import {
   type UpdateMutableStage,
 } from "@pipeline/wallet-connect";
 import { ENV } from "@/lib/env";
+import { isEmailSession } from "@/auth/sessionStore";
+import { submitTrusteeAction, type TrusteeAction } from "./useTrusteeActions";
 import { pickChainWallet } from "@/lib/chainWallet";
 import { evmLoanRegistryConfig, evmPreflight } from "@/lib/evmPreflight";
 import { isStellarTarget, loanActionChainReason } from "@/lib/targetChains";
@@ -64,9 +66,16 @@ export function useLoanMutableState(
   });
 }
 
+export interface UpdateLifecycleResult {
+  hash: string;
+  action?: TrusteeAction;
+}
+
 export interface UseUpdateLifecycleResult {
   mutate: (input: UseUpdateLifecycleInput) => void;
-  mutateAsync: (input: UseUpdateLifecycleInput) => Promise<{ hash: string }>;
+  mutateAsync: (
+    input: UseUpdateLifecycleInput,
+  ) => Promise<UpdateLifecycleResult>;
   isPending: boolean;
   isSuccess: boolean;
   error: Error | null;
@@ -81,12 +90,21 @@ export function useUpdateLifecycle(): UseUpdateLifecycleResult {
   const queryClient = useQueryClient();
 
   const mutation = useMutation<
-    { hash: string },
+    UpdateLifecycleResult,
     Error,
     UseUpdateLifecycleInput
   >({
     mutationFn: async ({ loanId, status, metadataUri, chainId }) => {
       setStage(null);
+      if (isEmailSession() && isStellarTarget(chainId) && chainId != null) {
+        const action = await submitTrusteeAction({
+          chain_id: chainId,
+          type: "update_mutable",
+          params: { loan_id: loanId, status, metadata_uri: metadataUri },
+          idempotency_key: crypto.randomUUID(),
+        });
+        return { hash: "", action };
+      }
       const wallet = pickChainWallet(chainId, stellar, evm);
 
       if (wallet.kind === "evm") {
@@ -144,6 +162,7 @@ export function useUpdateLifecycle(): UseUpdateLifecycleResult {
       void queryClient.invalidateQueries({ queryKey: ["loan-security"] });
       void queryClient.invalidateQueries({ queryKey: ["loan-mutable"] });
       void queryClient.invalidateQueries({ queryKey: ["risk-council-loan"] });
+      void queryClient.invalidateQueries({ queryKey: ["trustee-actions"] });
     },
   });
 
