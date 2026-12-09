@@ -7,23 +7,20 @@ Part of epic #2611, children #2613, #2614 (queue, cash book, rebuild) and #2616
 
 ## Overview
 
-A trustee signed in by email does not sign on-chain calls in a wallet. The app
-sends the action to the API; the backend builds the Soroban transaction with the
-**role vault** (a Fordefi vault) as source and caller, and Fordefi collects the
-quorum of the vault's user group, signs and broadcasts it. Nobody keeps a tab
-open while it waits.
+A trustee signed in by email does not sign on-chain calls in a wallet. The app sends the action to
+the API; the backend builds the Soroban transaction with the **role vault** (a Fordefi vault) as
+source and caller, and Fordefi collects the quorum of the vault's user group, signs and broadcasts
+it. Nobody keeps a tab open while it waits.
 
-The LoanRegistry and DealTokenFactory writes (see [Calls](#calls)) and the
-SecurityRegistry calls ([trustee-actions-security.md](./trustee-actions-security.md), #2618) take this
-path. Every other trustee action, any wallet-signed-in user and any EVM target
-stay on the wallet path.
+The LoanRegistry and DealTokenFactory writes (see [Calls](#calls)) and the SecurityRegistry calls
+([trustee-actions-security.md](./trustee-actions-security.md), #2618) take this path. Every other
+trustee action, any wallet-signed-in user and any EVM target stay on the wallet path.
 
 ## Calls
 
-Every call is `AccessManager.execute(target, fn, args, vault)`: each needs the
-`TRUSTEE` role, which is immediate, so none is scheduled. Only the `trustee`
-signing role may submit them. The API checks the params (no other keys); the
-worker encodes them as the wallet path does.
+Every call is `AccessManager.execute(target, fn, args, vault)`: each needs the `TRUSTEE` role, which
+is immediate, so none is scheduled. Only the `trustee` signing role may submit them. The API checks
+the params (no other keys); the worker encodes them as the wallet path does.
 
 | `type` | Target | `params` | Encoded args |
 |---|---|---|---|

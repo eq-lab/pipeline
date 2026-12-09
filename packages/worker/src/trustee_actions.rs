@@ -186,8 +186,7 @@ impl SorobanBuilder {
         a: &TrusteeAction,
         vault: &Ed25519Pub,
     ) -> Result<(Contract, &'static str, Vec<ScVal>), String> {
-        let (target, function, route, inner) = if security_actions::spec(&a.action_type).is_some()
-        {
+        let (target, function, route, inner) = if security_actions::spec(&a.action_type).is_some() {
             let e = security_actions::encode(&a.action_type, &a.params)?;
             let registry = self
                 .security_registry
