@@ -388,6 +388,8 @@ async function deployContracts(tag: string, contracts: string, startLedger: numb
     await friendbot(kp.publicKey());
     await classic(kp, [trust(new Asset("USDC", addr["usdc-issuer"]))]);
   }
+  const roleVaults = Object.fromEntries(Object.entries(FORDEFI.roles).map(([role, r]) => [role, r.vault.publicKey()]));
+  for (const a of Object.values(roleVaults)) await friendbot(a);
   const work = join(dir, "contracts");
   fs.mkdirSync(work, { recursive: true });
   fs.cpSync(join(contracts, "deployments"), join(work, "deployments"), { recursive: true });
@@ -412,10 +414,11 @@ async function deployContracts(tag: string, contracts: string, startLedger: numb
     minter: { treasury: addr.capital, custodians: [addr.capital], tx_limit: "10000000000000", window_limit: "100000000000000", window: "86400", shift: "0" },
     access: {
       whitelist_admin: [...now(addr.deployer), ...now(addr.relayer)],
-      trustee: now(addr.trustee),
-      risk_council: now(addr["risk-council"]),
+      // The Fordefi stand-in's role vaults sign trustee actions; the Risk Council vault holds its role behind a delay, so it schedules, then executes.
+      trustee: [...now(addr.trustee), ...now(roleVaults.trustee)],
+      risk_council: [...now(addr["risk-council"]), { address: roleVaults.risk_council, delay: "5" }],
       security_agent: now(addr.trustee),
-      cash_reporter: now(addr.trustee),
+      cash_reporter: [...now(addr.trustee), ...now(roleVaults.cash_reporter)],
       guardian: now(addr.deployer),
       // The risk council pauses (fast pause); the pinned justfile leaves `unpause` to ADMIN, so the deployer unpauses.
       pauser: [...now(addr.deployer), ...now(addr["risk-council"])],
@@ -530,7 +533,7 @@ export async function up(tag: string, reclaim: boolean, chains: readonly Chain[]
     const s = startService(tag, name, cmd, args, e, cwd);
     services.push([name, s, probe(s.pid)]);
   };
-  start("fakes", process.execPath, [join(REPO, "node_modules/.bin/tsx"), join(HERE,"fakes.ts"), String(PORTS.fakes), join(dir, "ipfs"), `http://localhost:${PORTS.minio}/${SPACES.bucket}/ipfs`], {}, () => () => http(`http://localhost:${PORTS.fakes}/health`));
+  start("fakes", process.execPath, [join(REPO, "node_modules/.bin/tsx"), join(HERE,"fakes.ts"), String(PORTS.fakes), join(dir, "ipfs"), `http://localhost:${PORTS.minio}/${SPACES.bucket}/ipfs`], { E2E_FORDEFI_QUORUM_MS: process.env.E2E_FORDEFI_QUORUM_MS ?? String(FORDEFI.quorumMs) }, () => () => http(`http://localhost:${PORTS.fakes}/health`));
   start("api", join(bin, "pipeline-api"), [], apiEnv(env, mainnet), () => async () => (await fetch(`http://localhost:${PORTS.api}/v1/stats`)).status === 200); // public, reads the database
   start("worker", join(bin, "pipeline-worker"), [], env, alive);
   start("lp", process.execPath, viteArgs(tag, "frontend", PORTS.lp), { ...viteEnv, E2E_VITE_APP: "frontend" }, () => () => http(`http://localhost:${PORTS.lp}/`), join(REPO, "packages/frontend"));
