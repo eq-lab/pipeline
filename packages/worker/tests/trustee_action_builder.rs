@@ -129,6 +129,7 @@ async fn build(
         loan_registry: Contract(REGISTRY),
         security_registry: None,
         deal_token_factory: None,
+        minter: None,
         max_time: Duration::from_secs(3600),
     };
     let built = builder.build(a).await.map_err(|e| match e {

@@ -141,9 +141,8 @@ from → to, reason; the submitting account for the `queued` row).
 | `POST /v1/trustee/actions/{id}/rebuild` | email session still holding the action's role | `202` and the rebuild; `404` not the caller's; `403` role gone; `409` not `rebuild_needed` |
 | `GET /v1/trustee/vaults` | email session | `[{ role, chain_id, vault_address }]` for the roles the caller holds now; the app reads AccessManager state as that vault |
 
-An action is `{ id, chain_id, type, params, role, vault_id, vault_address,
-created_by, idempotency_key, fordefi_tx_id, status, tx_hash, error,
-valid_until, rebuild_of, created_at, updated_at }`.
+An action is `{ id, chain_id, type, params, role, vault_id, vault_address, created_by,
+idempotency_key, fordefi_tx_id, status, tx_hash, error, valid_until, rebuild_of, created_at, updated_at }`.
 
 ## Trustee app
 
@@ -159,13 +158,11 @@ transaction hash, refreshed every 15 s. A `queued` action shows "Queued"; a `reb
 
 ## Data model
 
-`20261210000001_trustee_actions.sql`: `trustee_actions` (unique
-`(created_by, idempotency_key)`) and the append-only
-`trustee_action_status_history`. `20261211000001_trustee_action_queue.sql`:
-the `rebuild_needed` status, `rebuild_of` (unique, references the original),
-a partial unique index on `vault_id` over the Fordefi statuses (`queued` no
-longer holds the vault) and the cash-book index on `chain_id`.
-`20261212000001` and `20261213000001` add the same kind of index for
+`20261210000001_trustee_actions.sql`: `trustee_actions` (unique `(created_by, idempotency_key)`)
+and the append-only `trustee_action_status_history`. `20261211000001_trustee_action_queue.sql`: the
+`rebuild_needed` status, `rebuild_of` (unique, references the original), a partial unique index on
+`vault_id` over the Fordefi statuses (`queued` no longer holds the vault) and the cash-book index on
+`chain_id`. `20261212000001` and `20261213000001` add the same kind of index for
 `record_inspection`, `record_wire_in` and `open_ramp`.
 
 ## Configuration
@@ -180,19 +177,17 @@ longer holds the vault) and the cash-book index on `chain_id`.
 
 ## Deployment
 
-Code grants nothing on chain. For each role vault, grant its `vault_address`
-the AccessManager role of the functions that role may call, on every chain the
-vault serves, with the same admin step that grants a trustee wallet today: the
-trustee vault gets `TRUSTEE` (which every call in [Calls](#calls) maps to), the Risk Council
-vault gets `RISK_COUNCIL`; the other roles' grants are in
-[trustee-actions-security.md](./trustee-actions-security.md#configuration-and-grants)
-and [trustee-actions-cash.md](./trustee-actions-cash.md#configuration-and-grants). Without it the
+Code grants nothing on chain. For each role vault, grant its `vault_address` the AccessManager role
+of the functions that role may call, on every chain the vault serves, with the same admin step that
+grants a trustee wallet today: the trustee vault gets `TRUSTEE` (which every call in
+[Calls](#calls) maps to), the Risk Council vault gets `RISK_COUNCIL`; the other roles' grants are
+in [trustee-actions-security.md](./trustee-actions-security.md#configuration-and-grants) and
+[trustee-actions-cash.md](./trustee-actions-cash.md#configuration-and-grants). Without it the
 simulation fails and the action ends `failed` with `Error(Contract, #1)`.
 
-Fund each role vault with XLM for fees (the resource fee bid includes the 50 %
-margin; unused resource fee is refunded). In Fordefi, the role vault's policy
-must require the group's quorum for `stellar_raw_transaction` and let the API
-User create transactions from the vault.
+Fund each role vault with XLM for fees (the resource fee bid includes the 50 % margin; unused
+resource fee is refunded). In Fordefi, the role vault's policy must require the group's quorum for
+`stellar_raw_transaction` and let the API User create transactions from the vault.
 
 ## Open points
 
@@ -200,5 +195,5 @@ User create transactions from the vault.
   checked against the live console.
 - An expired action's Fordefi transaction is not cancelled in Fordefi; it
   cannot land after `maxTime`, so its vault is freed anyway.
-- Moved-state failures are recognised by result-code words in Fordefi's error
-  text, not checked against live Fordefi failure messages.
+- Moved-state failures are recognised by result-code words in Fordefi's error text, not checked
+  against live Fordefi failure messages.
