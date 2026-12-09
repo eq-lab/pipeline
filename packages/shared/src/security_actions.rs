@@ -4,7 +4,7 @@ use serde_json::Value;
 use stellar_strkey::Strkey;
 use stellar_xdr::curr::{
     AccountId, ContractId, Hash, Int128Parts, PublicKey, ScAddress, ScBytes, ScMap, ScMapEntry,
-    ScString, ScSymbol, ScVal, ScVec, Uint256,
+    ScString, ScSymbol, ScVal, ScVec, UInt128Parts, Uint256,
 };
 
 const MAX_TEXT_BYTES: usize = 256;
@@ -20,11 +20,15 @@ pub enum Route {
 }
 
 #[derive(Clone, Copy)]
-enum F {
+pub(crate) enum F {
     U32,
     U64,
+    U128,
     Hash,
+    Ref,
     Dec7,
+    Amount,
+    AmountOrZero,
     Text,
     Addr,
     Addrs,
@@ -38,8 +42,8 @@ pub struct Spec {
     pub function: &'static str,
     pub roles: &'static [&'static str],
     /// `None`: the Risk Council's calls, whose `mode` param (`schedule` | `execute`) picks the route.
-    route: Option<Route>,
-    args: &'static [(&'static str, F)],
+    pub(crate) route: Option<Route>,
+    pub(crate) args: &'static [(&'static str, F)],
 }
 
 pub struct Encoded {
@@ -160,6 +164,10 @@ pub fn spec(action_type: &str) -> Option<Spec> {
 /// without the caller. Whether the contract accepts the values (ratios, record state) is its own check at simulation.
 pub fn encode(action_type: &str, params: &Value) -> Result<Encoded, String> {
     let s = spec(action_type).ok_or_else(|| format!("unknown action type {action_type}"))?;
+    encode_spec(&s, params)
+}
+
+pub(crate) fn encode_spec(s: &Spec, params: &Value) -> Result<Encoded, String> {
     let obj = params.as_object().ok_or("params must be an object")?;
     let mode = obj.get("mode");
     let route = match (s.route, mode.and_then(Value::as_str)) {
@@ -187,6 +195,12 @@ pub fn encode(action_type: &str, params: &Value) -> Result<Encoded, String> {
 
 fn text(v: &Value) -> Result<&str, String> {
     v.as_str().ok_or_else(|| "must be a string".into())
+}
+
+fn integer(v: &Value) -> Option<u128> {
+    let t = v.as_str()?;
+    let digits = !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    digits.then(|| t.parse().ok()).flatten()
 }
 
 fn sym(t: &str) -> Result<ScVal, String> {
@@ -227,14 +241,39 @@ fn enc(v: Option<&Value>, f: F) -> Result<ScVal, String> {
             .as_u64()
             .map(ScVal::U64)
             .ok_or_else(|| "must be a non-negative integer".into()),
-        F::Hash => {
+        F::U128 => integer(v)
+            .map(|n| {
+                ScVal::U128(UInt128Parts {
+                    hi: (n >> 64) as u64,
+                    lo: n as u64,
+                })
+            })
+            .ok_or_else(|| "must be a non-negative integer string".into()),
+        F::Amount | F::AmountOrZero => {
+            let zero_ok = matches!(f, F::AmountOrZero);
+            integer(v)
+                .and_then(|n| i128::try_from(n).ok())
+                .filter(|n| zero_ok || *n > 0)
+                .map(|n| {
+                    ScVal::I128(Int128Parts {
+                        hi: (n >> 64) as i64,
+                        lo: n as u64,
+                    })
+                })
+                .ok_or_else(|| {
+                    let min = if zero_ok { "non-negative" } else { "positive" };
+                    format!("must be a {min} integer string")
+                })
+        }
+        F::Hash | F::Ref => {
             let t = text(v)?;
             let ok = t.len() == 64 && t.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
             let bytes = hex::decode(t).ok().filter(|_| ok);
-            bytes
-                .and_then(|b| b.try_into().ok())
-                .map(|b| ScVal::Bytes(ScBytes(b)))
-                .ok_or_else(|| "must be 64 lowercase hex characters".into())
+            let bytes = bytes.ok_or("must be 64 lowercase hex characters")?;
+            if matches!(f, F::Ref) && bytes.iter().all(|b| *b == 0) {
+                return Err("must not be the zero hash".into());
+            }
+            Ok(ScVal::Bytes(ScBytes(bytes.try_into().expect("32 bytes"))))
         }
         F::Dec7 => {
             let t = text(v)?;

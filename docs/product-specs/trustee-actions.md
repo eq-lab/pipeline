@@ -12,8 +12,9 @@ the API; the backend builds the Soroban transaction with the **role vault** (a F
 source and caller, and Fordefi collects the quorum of the vault's user group, signs and broadcasts
 it. Nobody keeps a tab open while it waits.
 
-The LoanRegistry and DealTokenFactory writes (see [Calls](#calls)) and the SecurityRegistry calls
-([trustee-actions-security.md](./trustee-actions-security.md), #2618) take this path. Every other
+The LoanRegistry and DealTokenFactory writes (see [Calls](#calls)), the SecurityRegistry calls
+([trustee-actions-security.md](./trustee-actions-security.md), #2618) and the Minter cash and wire
+calls ([trustee-actions-cash.md](./trustee-actions-cash.md), #2615) take this path. Every other
 trustee action, any wallet-signed-in user and any EVM target stay on the wallet path.
 
 ## Calls
@@ -82,8 +83,11 @@ at the same time on a chain, whichever role vault sends them: `disburse`,
 `reverse_disburse`, `record_correction` (risk council). A partial unique index
 on `chain_id` over these types in the Fordefi statuses enforces it; the worker
 only reacts to its refusal. `close_ramp` counts whether or not it books a loss,
-since the loss depends on the ramp on chain. These types still go through the
-wallet today; the lock holds as soon as they are accepted as actions.
+since the loss depends on the ramp on chain. The trustee and cash reporter
+types are actions since #2615; the risk council's still go through the wallet,
+and the lock holds as soon as they are accepted as actions. `record_wire_in`
+(`NextWireInId`) and `open_ramp` (`NextRampId`) have their own per-chain
+indexes ([trustee-actions-cash.md](./trustee-actions-cash.md#counters)).
 
 ## Lifecycle
 
@@ -163,6 +167,8 @@ transaction hash, refreshed every 15 s. A `queued` action shows "Queued"; a `reb
 the `rebuild_needed` status, `rebuild_of` (unique, references the original),
 a partial unique index on `vault_id` over the Fordefi statuses (`queued` no
 longer holds the vault) and the cash-book index on `chain_id`.
+`20261212000001` and `20261213000001` add the same kind of index for
+`record_inspection`, `record_wire_in` and `open_ramp`.
 
 ## Configuration
 
@@ -180,7 +186,8 @@ Code grants nothing on chain. For each role vault, grant its `vault_address`
 the AccessManager role of the functions that role may call, on every chain the
 vault serves, with the same admin step that grants a trustee wallet today: the
 trustee vault gets `TRUSTEE` (which every call in [Calls](#calls) maps to); the other roles'
-grants are in [trustee-actions-security.md](./trustee-actions-security.md#configuration-and-grants). Without it the
+grants are in [trustee-actions-security.md](./trustee-actions-security.md#configuration-and-grants)
+and [trustee-actions-cash.md](./trustee-actions-cash.md#configuration-and-grants). Without it the
 simulation fails and the action ends `failed` with `Error(Contract, #1)`.
 
 Fund each role vault with XLM for fees (the resource fee bid includes the 50 %

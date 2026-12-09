@@ -13,9 +13,11 @@ import {
   type RepayStage,
   type RepaymentInput,
 } from "@pipeline/wallet-connect";
+import { isEmailSession } from "@/auth/sessionStore";
 import { ENV } from "@/lib/env";
 import { pickChainWallet } from "@/lib/chainWallet";
 import { evmPreflight } from "@/lib/evmPreflight";
+import { sendForApproval } from "./useTrusteeActions";
 
 export type { RepayStage, RepaymentInput };
 
@@ -101,7 +103,8 @@ export function useRecordPayment(): UseRecordPaymentResult {
           "On-chain payment recording is not configured for this environment.",
         );
       }
-      if (!stellar.isConnected || !stellar.address) {
+      const email = isEmailSession();
+      if (!email && (!stellar.isConnected || !stellar.address)) {
         throw new Error("Stellar wallet not connected.");
       }
 
@@ -119,9 +122,19 @@ export function useRecordPayment(): UseRecordPaymentResult {
         nextRepaymentId,
       });
 
+      if (email) {
+        const params = {
+          loan_id: loanId,
+          repayment,
+          value_date: valueDate,
+          ref_hash: refHash,
+          sale_id: 0,
+        };
+        return sendForApproval("repay", params, chainId ?? undefined);
+      }
       return repay({
         minterId: ENV.STELLAR_YIELD_MINTER_ID,
-        caller: stellar.address,
+        caller: stellar.address!,
         loanId,
         repayment,
         valueDate,

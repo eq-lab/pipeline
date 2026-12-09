@@ -2,14 +2,17 @@
 import { useState, useCallback } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  parseUsdDollarsToI128,
   recordWireIn,
   readRefHashSeen,
   useStellarWallet,
   type RecordWireInStage,
   type RecordWireInResult,
 } from "@pipeline/wallet-connect";
+import { isEmailSession } from "@/auth/sessionStore";
 import { ENV } from "@/lib/env";
 import { lpBankDepositsKey } from "./useLpBankDeposits";
+import { sendForApproval } from "./useTrusteeActions";
 
 export type { RecordWireInStage };
 
@@ -56,7 +59,8 @@ export function useRecordWireIn(): UseRecordWireInResult {
             "On-chain PLUSD minting is not configured for this environment.",
           );
         }
-        if (!isConnected || !address) {
+        const email = isEmailSession();
+        if (!email && (!isConnected || !address)) {
           throw new Error("Stellar wallet not connected.");
         }
         if (!receiver) {
@@ -79,12 +83,22 @@ export function useRecordWireIn(): UseRecordWireInResult {
           );
         }
 
+        const valueDate = toValueDateSeconds(occurredAt);
+        if (email) {
+          const sent = await sendForApproval("record_wire_in", {
+            receiver,
+            amount: parseUsdDollarsToI128(amount).toString(),
+            value_date: valueDate,
+            ref_hash: refHash,
+          });
+          return { ...sent, wireId: null };
+        }
         return recordWireIn({
           minterId: ENV.STELLAR_YIELD_MINTER_ID,
-          caller: address,
+          caller: address!,
           receiver,
           amount,
-          valueDate: toValueDateSeconds(occurredAt),
+          valueDate,
           refHash,
           rpcUrl,
           networkPassphrase,

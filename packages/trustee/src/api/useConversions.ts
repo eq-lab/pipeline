@@ -21,7 +21,9 @@ import {
   type RampDirection,
   type RelayStage,
 } from "@pipeline/wallet-connect";
+import { isEmailSession } from "@/auth/sessionStore";
 import { ENV } from "@/lib/env";
+import { sendForApproval } from "./useTrusteeActions";
 
 export type ConversionFn = "open_ramp" | "close_ramp" | "record_expense";
 
@@ -153,6 +155,7 @@ interface RunContext {
 function useConversionMutation<I>(
   run: (input: I, ctx: RunContext) => Promise<{ hash: string }>,
   rampId: (input: I) => number | null,
+  asAction: (input: I) => [ConversionFn, Record<string, unknown>],
 ): UseConversionMutationResult<I> {
   const { address, isConnected, signTransaction } = useStellarWallet();
   const [stage, setStage] = useState<RelayStage | null>(null);
@@ -162,6 +165,7 @@ function useConversionMutation<I>(
     mutationFn: async (input) => {
       setStage(null);
       if (!configured()) throw new Error(NOT_CONFIGURED);
+      if (isEmailSession()) return sendForApproval(...asAction(input));
       if (!isConnected || !address) {
         throw new Error("Stellar wallet not connected.");
       }
@@ -217,6 +221,10 @@ export function useOpenRamp(): UseConversionMutationResult<OpenRampInput> {
         ...rpc(),
       }),
     () => null,
+    ({ direction, amountRaw, refHash }) => [
+      "open_ramp",
+      { direction, amount: amountRaw, ref_hash: refHash },
+    ],
   );
 }
 
@@ -238,6 +246,10 @@ export function useCloseRamp(): UseConversionMutationResult<CloseRampInput> {
         ...rpc(),
       }),
     ({ id }) => id,
+    ({ id, receivedRaw, refHash }) => [
+      "close_ramp",
+      { id, received: receivedRaw, ref_hash: refHash },
+    ],
   );
 }
 
@@ -259,5 +271,9 @@ export function useRecordExpense(): UseConversionMutationResult<RecordExpenseInp
         ...rpc(),
       }),
     () => null,
+    ({ deltaRaw, valueDate, refHash }) => [
+      "record_expense",
+      { delta: deltaRaw, value_date: valueDate, ref_hash: refHash },
+    ],
   );
 }

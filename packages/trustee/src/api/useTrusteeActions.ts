@@ -1,6 +1,7 @@
 // spec: docs/product-specs/trustee-actions.md
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isEmailSession } from "@/auth/sessionStore";
+import { ENV } from "@/lib/env";
 import { isStellarTarget } from "@/lib/targetChains";
 import { apiFetch } from "./client";
 
@@ -63,6 +64,20 @@ export function viaBackend(
     params,
     idempotency_key: crypto.randomUUID(),
   });
+}
+
+export async function sendForApproval(
+  type: string,
+  params: Record<string, unknown>,
+  chainId: number = ENV.STELLAR_CHAIN_ID,
+): Promise<{ hash: string; action: TrusteeAction }> {
+  const action = await submitTrusteeAction({
+    chain_id: chainId,
+    type,
+    params,
+    idempotency_key: crypto.randomUUID(),
+  });
+  return { hash: "", action };
 }
 
 export function useRebuildTrusteeAction() {

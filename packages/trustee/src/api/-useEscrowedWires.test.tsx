@@ -30,14 +30,17 @@ const envMock = vi.hoisted(() => ({
   STELLAR_YIELD_MINTER_ID: "CMINTER",
   STELLAR_LOAN_REGISTRY_EXECUTOR_ID: "CAM",
   API_BASE_URL: "http://api.test",
+  STELLAR_CHAIN_ID: 99_000_001,
 }));
 vi.mock("@/lib/env", () => ({
   get ENV() {
     return envMock;
   },
 }));
+const session = vi.hoisted(() => ({ email: false }));
 vi.mock("@/auth/sessionStore", () => ({
   getSessionToken: () => "tok",
+  isEmailSession: () => session.email,
 }));
 
 import {
@@ -67,6 +70,7 @@ beforeEach(() => {
   walletMock.returnWireIn.mockReset();
   walletMock.readCanCall.mockReset();
   fetchMock.mockReset();
+  session.email = false;
 });
 
 describe("useWireEscrowAccess", () => {
@@ -155,6 +159,28 @@ describe("mutations", () => {
     expect(walletMock.returnWireIn).toHaveBeenCalledWith(
       expect.objectContaining({ id: 3, refHash: "ab".repeat(32) }),
     );
+  });
+
+  it("email session: posts return_wire_in to the API instead of a wallet", async () => {
+    session.email = true;
+    walletMock.state.isConnected = false;
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ id: "a1", status: "queued" }), {
+        status: 202,
+      }),
+    );
+    const { result } = renderHook(() => useReturnWireIn(), { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync({ id: 3, refHash: "ab".repeat(32) });
+    });
+    expect(walletMock.returnWireIn).not.toHaveBeenCalled();
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe("http://api.test/v1/trustee/actions");
+    expect(JSON.parse(init!.body as string)).toMatchObject({
+      chain_id: 99_000_001,
+      type: "return_wire_in",
+      params: { id: 3, ref_hash: "ab".repeat(32) },
+    });
   });
 });
 

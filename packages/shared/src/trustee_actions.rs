@@ -18,15 +18,21 @@ const MAX_URI_BYTES: usize = 2048;
 pub fn allowed_roles(action_type: &str) -> Option<&'static [&'static str]> {
     match action_type {
         UPDATE_MUTABLE | DRAW_LOAN | ROLLOVER | CLOSE_LOAN | REGISTER_DEAL => Some(&["trustee"]),
-        t => crate::security_actions::spec(t).map(|s| s.roles),
+        t => crate::cash_actions::spec(t)
+            .or_else(|| crate::security_actions::spec(t))
+            .map(|s| s.roles),
     }
 }
 
-/// Validates the params of any action type (loan and deal-token calls, or SecurityRegistry calls).
+/// Validates the params of any action type (loan and deal-token calls, Minter cash calls, or
+/// SecurityRegistry calls).
 pub fn validate_params(action_type: &str, params: &serde_json::Value) -> Result<(), String> {
     match action_type {
         UPDATE_MUTABLE | DRAW_LOAN | ROLLOVER | CLOSE_LOAN | REGISTER_DEAL => {
             action_params(action_type, params).map(drop)
+        }
+        t if crate::cash_actions::spec(t).is_some() => {
+            crate::cash_actions::encode(t, params).map(drop)
         }
         t => crate::security_actions::encode(t, params).map(drop),
     }

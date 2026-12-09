@@ -490,12 +490,19 @@ async fn queues_per_vault_serialize_the_cash_book_and_rebuild_only_terminal_acti
 }
 
 // spec: docs/product-specs/trustee-actions-security.md#inspection-count
+// spec: docs/product-specs/trustee-actions-cash.md#counters
 #[tokio::test]
-async fn record_inspection_is_one_in_fordefi_per_chain_across_vaults() {
+async fn counter_allocating_calls_are_one_in_fordefi_per_chain_across_vaults() {
     let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
         return;
     };
-    let pool = PgPool::connect(&url).await.unwrap();
+    for kind in ["record_inspection", "record_wire_in", "open_ramp"] {
+        one_in_fordefi_per_chain(&url, kind).await;
+    }
+}
+
+async fn one_in_fordefi_per_chain(url: &str, kind: &'static str) {
+    let pool = PgPool::connect(url).await.unwrap();
     shared::migrations::run(&pool, Some(1)).await.unwrap();
     let chain = rand::random::<u32>() as i64 + 1_000_000;
     let person = Uuid::new_v4();
@@ -529,8 +536,8 @@ async fn record_inspection_is_one_in_fordefi_per_chain_across_vaults() {
             .unwrap()
         }
     };
-    let first = submit("i1", "record_inspection", "inspection_operator", &one).await;
-    let second = submit("i2", "record_inspection", "inspection_operator", &two).await;
+    let first = submit("i1", kind, "operator", &one).await;
+    let second = submit("i2", kind, "operator", &two).await;
     let other = submit("u1", "revalue", "trustee", &trustee).await;
     let fordefi = Arc::new(FakeFordefi::default());
     let tracker = || TrusteeActionTracker {
@@ -553,7 +560,7 @@ async fn record_inspection_is_one_in_fordefi_per_chain_across_vaults() {
     assert_eq!(
         statuses().await,
         ["waiting_approval", "queued", "waiting_approval"],
-        "a second record_inspection waits even from another vault; other types do not"
+        "a second {kind} waits even from another vault; other types do not"
     );
     let busy = sqlx::query("UPDATE trustee_actions SET status = 'waiting_approval' WHERE id = $1")
         .bind(second.id)
@@ -562,7 +569,7 @@ async fn record_inspection_is_one_in_fordefi_per_chain_across_vaults() {
         .unwrap_err();
     assert!(
         busy.as_database_error().unwrap().is_unique_violation(),
-        "the database refuses a second pending record_inspection: {busy}"
+        "the database refuses a second pending {kind}: {busy}"
     );
 
     let id = format!("fd-{}", fordefi_idempotence_id(&first));
@@ -577,6 +584,6 @@ async fn record_inspection_is_one_in_fordefi_per_chain_across_vaults() {
     assert_eq!(
         statuses().await,
         ["done", "waiting_approval", "waiting_approval"],
-        "the next record_inspection goes once the first lands"
+        "the next {kind} goes once the first lands"
     );
 }

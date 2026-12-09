@@ -50,6 +50,7 @@ Typical sections: **Overview** → **Behavior** → **API Contract** → **Data 
 | [api-authorization-email.md](./api-authorization-email.md) | API Authorization | LP self-serve email/password signup, OTP verification, Turnstile bot defense |
 | [api-authorization-password-reset.md](./api-authorization-password-reset.md) | API Authorization | Forgot/reset password by single-use emailed link, session cut-off on reset |
 | [api-authorization-fordefi-roles.md](./api-authorization-fordefi-roles.md) | API Authorization | Trustee email sign-in with roles from Fordefi user groups, periodic sync, fail-closed staleness, role → page matrix |
+| [trustee-actions-cash.md](./trustee-actions-cash.md) | Minter Cash and Wire Trustee Actions | The Minter cash and wire calls as trustee actions: roles, direct and `execute` routes, params, wire-in and ramp counter serialization (#2615) |
 | [trustee-actions-security.md](./trustee-actions-security.md) | SecurityRegistry Trustee Actions | The SecurityRegistry calls as trustee actions: roles, routes, params, `resolve_flag` with 4 arguments, no `approve_inspection`, inspection-count serialization (#2618) |
 | [trustee-actions.md](./trustee-actions.md) | Trustee Actions | On-chain trustee actions signed by a Fordefi role vault: submit, Fordefi approval, status lifecycle, deployment grants (#2613) |
 | [operations-console.md](./operations-console.md) | Operations Console | Overview, shared operator authentication and account lifecycle |

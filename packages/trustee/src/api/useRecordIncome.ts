@@ -2,6 +2,7 @@
 import { useState, useCallback } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  parseUsdDollarsToI128,
   recordIncome,
   readRefHashSeen,
   bankReferenceRefHash,
@@ -9,7 +10,9 @@ import {
   type RecordIncomeStage,
   type RecordIncomeResult,
 } from "@pipeline/wallet-connect";
+import { isEmailSession } from "@/auth/sessionStore";
 import { ENV } from "@/lib/env";
+import { sendForApproval } from "./useTrusteeActions";
 
 export type { RecordIncomeStage };
 
@@ -43,7 +46,8 @@ export function useRecordIncome(): UseRecordIncomeResult {
             "On-chain bank income booking is not configured for this environment.",
           );
         }
-        if (!isConnected || !address) {
+        const email = isEmailSession();
+        if (!email && (!isConnected || !address)) {
           throw new Error("Stellar wallet not connected.");
         }
 
@@ -62,9 +66,16 @@ export function useRecordIncome(): UseRecordIncomeResult {
           );
         }
 
+        if (email) {
+          return sendForApproval("record_income", {
+            amount: parseUsdDollarsToI128(amount).toString(),
+            value_date: valueDate,
+            ref_hash: refHash,
+          });
+        }
         return recordIncome({
           minterId: ENV.STELLAR_YIELD_MINTER_ID,
-          caller: address,
+          caller: address!,
           amount,
           valueDate,
           refHash,

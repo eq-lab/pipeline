@@ -9,6 +9,7 @@ pub mod auth_user_repo;
 pub mod bank_account;
 pub mod bitgo;
 pub mod book_weighting;
+pub mod cash_actions;
 pub mod chains;
 pub mod collateral_valuation;
 pub mod collateral_valuation_repo;
