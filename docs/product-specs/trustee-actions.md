@@ -33,54 +33,44 @@ the params (no other keys); the worker encodes them as the wallet path does.
 | `close_loan` | LoanRegistry | `{ loan_id: u32, reason: ScheduledMaturity \| EarlyRepayment }` | `[u32, [Symbol(reason)]]` |
 | `register_deal` | DealTokenFactory | `{ loan_id: u32 }` | `[u32]` |
 
-**Counters.** `draw_loan` allocates `NextLoanId` and `rollover` the loan's next
-economics epoch. They are built only when claimed, from the trustee vault's
-queue, so actions of that vault never race each other. If another transaction
-(a wallet call) moves the counter between build and apply, the footprint no
-longer covers the new key; the chain fails it with a footprint or
+**Counters.** `draw_loan` allocates `NextLoanId` and `rollover` the loan's next economics epoch.
+They are built only when claimed, from the trustee vault's queue, so actions of that vault never
+race each other. If another transaction (a wallet call) moves the counter between build and apply,
+the footprint no longer covers the new key; the chain fails it with a footprint or
 `Error(Storage, ExceededLimit)` error and the action ends `rebuild_needed`.
-
-The Risk Council's calls (`risk_council` role, `execute` or `schedule`) are in
-[Risk Council](#risk-council).
 
 ## Flow
 
-1. **Submit (API).** `POST /v1/trustee/actions` with
-   `{ chain_id, type, params, idempotency_key }`. The API checks, in order:
+1. **Submit (API).** `POST /v1/trustee/actions` with `{ chain_id, type, params, idempotency_key }`.
+   The API checks, in order:
    - `type` is known, `params` valid ([Calls](#calls); Risk Council types: see
-     [Risk Council](#risk-council)), `chain_id` a configured Stellar chain →
-     else `400`;
-   - the session is an email sign-in, and the caller's **current** Fordefi
-     groups (the same fresh membership rows as the role resolve) hold a signing
-     role allowed for the type ([Calls](#calls) types → `trustee`, Risk Council
-     types → `risk_council`) → else `403`;
-   - `FORDEFI_ROLES` is set and the role has a vault (UUID + `G…` address) on
-     the chain → else `503` naming what is missing;
-   - `draw_loan`: no other draw of its `metadata_uri` on the chain is open or
-     done (not `failed`/`rejected`/`expired`, nor a rebuilt `rebuild_needed`)
-     → else `409`; a retry with the same `idempotency_key` returns its action.
+     [Risk Council](#risk-council)), `chain_id` a configured Stellar chain → else `400`;
+   - the session is an email sign-in, and the caller's **current** Fordefi groups (the same fresh
+     membership rows as the role resolve) hold a signing role allowed for the type
+     ([Calls](#calls) types → `trustee`, Risk Council types → `risk_council`) → else `403`;
+   - `FORDEFI_ROLES` is set and the role has a vault (UUID + `G…` address) on the chain → else
+     `503` naming what is missing;
+   - `draw_loan`: no other draw of its `metadata_uri` on the chain is open or done (not
+     `failed`/`rejected`/`expired`, nor a rebuilt `rebuild_needed`) → else `409`; a retry with the
+     same `idempotency_key` returns its action.
 
-   It records a `queued` row with the role, the vault and the caller, and
-   answers `202` with it at once. The same `idempotency_key` from the same
-   caller returns the existing action. A busy vault does not refuse: the
-   action waits `queued` behind the vault's earlier ones.
-2. **Dispatch, build and create (worker).** Per Stellar chain, every relayer
-   tick, the tracker takes the oldest `queued` action of each vault, oldest
-   first, and claims it (`queued` → `creating`) only if the database allows
-   it: the vault has no action in Fordefi (`creating`, `waiting_approval`,
-   `signed`, `submitted`) and, for a cash-book action, no other cash-book action
-   on the chain is in Fordefi (see [Cash book](#cash-book)). A refused head
-   stays first in its vault's queue; nothing behind it jumps it. The
-   transaction is built only now, against the current state: the tracker
-   builds `execute(target, type, args, vault)` ([Calls](#calls)) (or, for a
-   Risk Council `mode: schedule`, `schedule(loan_registry, type, args, 0,
-   vault)`) with the vault as source at its sequence + 1,
-   simulates it, adds 20 % to instructions and read/write bytes and 50 % to the
-   resource fee, sets `maxTime` to now + `TRUSTEE_ACTION_MAX_TIME_SECS`, and
-   creates a Fordefi `stellar_raw_transaction` with `push_mode: auto` from the
-   role vault. The Fordefi idempotence id is derived from the action id; the
-   note names the action, the person's email, the role and the action id.
-   An unreachable RPC or Fordefi returns it to `queued`, still first in line.
+   It records a `queued` row with the role, the vault and the caller, and answers `202` with it at
+   once. The same `idempotency_key` from the same caller returns the existing action. A busy vault
+   does not refuse: the action waits `queued` behind the vault's earlier ones.
+2. **Dispatch, build and create (worker).** Per Stellar chain, every relayer tick, the tracker
+   takes the oldest `queued` action of each vault, oldest first, and claims it (`queued` →
+   `creating`) only if the database allows it: the vault has no action in Fordefi (`creating`,
+   `waiting_approval`, `signed`, `submitted`) and, for a cash-book action, no other cash-book
+   action on the chain is in Fordefi (see [Cash book](#cash-book)). A refused head stays first in
+   its vault's queue; nothing behind it jumps it. The transaction is built only now, against the
+   current state: the tracker builds `execute(target, type, args, vault)` ([Calls](#calls)) (or,
+   for a Risk Council `mode: schedule`, `schedule(loan_registry, type, args, 0, vault)`) with the
+   vault as source at its sequence + 1, simulates it, adds 20 % to instructions and read/write
+   bytes and 50 % to the resource fee, sets `maxTime` to now + `TRUSTEE_ACTION_MAX_TIME_SECS`, and
+   creates a Fordefi `stellar_raw_transaction` with `push_mode: auto` from the role vault. The
+   Fordefi idempotence id is derived from the action id; the note names the action, the person's
+   email, the role and the action id. An unreachable RPC or Fordefi returns it to `queued`, still
+   first in line.
 3. **Track (worker).** The tracker polls Fordefi and moves the status forward.
 
 ## Risk Council

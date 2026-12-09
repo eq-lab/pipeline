@@ -1,5 +1,7 @@
 use serde_json::json;
-use shared::trustee_actions::{allowed_roles, call, Mode, RISK_COUNCIL_FNS, UPDATE_MUTABLE};
+use shared::trustee_actions::{
+    allowed_roles, call, validate_params, Mode, RISK_COUNCIL_FNS, UPDATE_MUTABLE,
+};
 
 #[test]
 fn risk_council_calls_are_allowed_only_to_the_risk_council_and_update_mutable_only_to_the_trustee()
@@ -34,6 +36,11 @@ fn the_shared_encoder_keeps_the_mode_and_rejects_unknown_keys() {
         &json!({ "mode": "execute", "loan_id": 3, "extra": 1 })
     )
     .is_err());
+    // update_mutable is a trustee call the worker always relays through AccessManager execute:
+    // it validates without a mode and refuses one, so it can never be scheduled.
     let um = json!({ "loan_id": 3, "status": "Approved", "metadata_uri": "ipfs://x" });
-    assert_eq!(call(UPDATE_MUTABLE, &um).unwrap().mode, Mode::Execute);
+    assert!(validate_params(UPDATE_MUTABLE, &um).is_ok());
+    assert!(call(UPDATE_MUTABLE, &um).is_err());
+    let scheduled = json!({ "mode": "schedule", "loan_id": 3, "status": "Approved", "metadata_uri": "ipfs://x" });
+    assert!(validate_params(UPDATE_MUTABLE, &scheduled).is_err());
 }

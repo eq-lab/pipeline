@@ -266,7 +266,7 @@ impl ActionBuilder for SorobanBuilder {
             seq,
             STELLAR_FEE_STROOPS,
             target,
-            &function,
+            function,
             args.clone(),
             vec![],
             None,
@@ -301,7 +301,7 @@ impl ActionBuilder for SorobanBuilder {
         let (data, fee, auth) = assembled.map_err(unavailable)?;
         let valid_until = Utc::now() + self.max_time;
         let mut env =
-            build_invoke_envelope(&vault, seq, fee, target, &function, args, auth, Some(data));
+            build_invoke_envelope(&vault, seq, fee, target, function, args, auth, Some(data));
         let TransactionEnvelope::Tx(e) = &mut env else {
             unreachable!("build_invoke_envelope returns a v1 envelope")
         };
