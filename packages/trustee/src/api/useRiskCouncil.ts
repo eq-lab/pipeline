@@ -17,6 +17,7 @@ import {
   evmSecuritySelector,
   type EvmSecurityFn,
   evmSecurityTarget,
+  decodeRiskCouncilCall,
   executeEvmScheduledOperation,
   executeScheduledOperation,
   readCanCall,
@@ -54,10 +55,14 @@ import {
   type SecurityRegistryCall,
 } from "@pipeline/wallet-connect";
 import type { PendingTargetKind } from "@/api/pendingOperations";
+import {
+  submitTrusteeAction,
+  useTrusteeVaultAddress,
+  type TrusteeAction,
+} from "@/api/useTrusteeActions";
 import { isEmailSession } from "@/auth/sessionStore";
 import { otherWalletCopy } from "@/lib/accessManagerAction";
 import { securityActionOf } from "@/lib/securityActions";
-import { submitTrusteeAction } from "./useTrusteeActions";
 import { pickChainWallet, useChainWallet } from "@/lib/chainWallet";
 import { ENV } from "@/lib/env";
 import { evmPreflight } from "@/lib/evmPreflight";
@@ -141,6 +146,7 @@ export interface PendingOperationExecuteInput {
 
 interface RelayOutcome {
   hash: string;
+  action?: TrusteeAction;
   schedule?: OperationSchedule;
   caller?: string;
   target?: string;
@@ -347,14 +353,70 @@ function readScheduleFor(
     : readRiskCouncilSchedule({ call: call as RiskCouncilCall, ...params });
 }
 
+function viaTrusteeActions(
+  chainId: number | null | undefined,
+  target: string,
+): chainId is number {
+  return (
+    isEmailSession() &&
+    chainId != null &&
+    isStellarTarget(chainId) &&
+    target === "loan_registry"
+  );
+}
+
+function useCouncilVault(chainId: number | null | undefined) {
+  return useTrusteeVaultAddress(
+    "risk_council",
+    chainId,
+    viaTrusteeActions(chainId, "loan_registry"),
+  );
+}
+
+function submitCouncilAction(
+  chainId: number,
+  mode: RelayMode,
+  call: RiskCouncilCall,
+): Promise<TrusteeAction> {
+  const params: Record<string, unknown> = { mode, loan_id: call.loanId };
+  switch (call.fn) {
+    case "amend_economics":
+      Object.assign(params, {
+        rate_bps: call.rateBps,
+        maturity: call.maturity,
+      });
+      break;
+    case "adjust_interest":
+      Object.assign(params, {
+        delta: call.delta,
+        reason_hash: call.reasonHash,
+      });
+      break;
+    case "write_down":
+      params.amount = call.amount;
+      break;
+    case "close_defaulted":
+      params.reason = call.reason;
+      break;
+  }
+  return submitTrusteeAction({
+    chain_id: chainId,
+    type: call.fn,
+    params,
+    idempotency_key: crypto.randomUUID(),
+  });
+}
+
 export function useRiskCouncilAccess(
   chainId: number | null | undefined,
   call: CouncilCall | null,
   fn: CouncilCall["fn"],
 ) {
-  const { address } = useChainWallet(chainId);
-  const callKey = call == null ? null : riskCouncilCallKey(call);
   const target = councilTarget(fn);
+  const { address: wallet } = useChainWallet(chainId);
+  const vault = useCouncilVault(chainId);
+  const address = viaTrusteeActions(chainId, target) ? vault : wallet;
+  const callKey = call == null ? null : riskCouncilCallKey(call);
   const queryClient = useQueryClient();
 
   return useQuery<RiskCouncilAccess, Error>({
@@ -490,11 +552,12 @@ export function useRiskCouncilRelay() {
       setStage(null);
       const blocked = riskCouncilChainReason(chainId);
       if (blocked) throw new Error(blocked);
+      const target = councilTarget(call);
       if (
         isEmailSession() &&
         isStellarTarget(chainId) &&
         chainId != null &&
-        councilTarget(call) === "security_registry"
+        target === "security_registry"
       ) {
         await submitTrusteeAction({
           chain_id: chainId,
@@ -503,9 +566,16 @@ export function useRiskCouncilRelay() {
         });
         return { hash: "" };
       }
+      if (viaTrusteeActions(chainId, target)) {
+        const action = await submitCouncilAction(
+          chainId,
+          mode,
+          call as RiskCouncilCall,
+        );
+        return { hash: "", action };
+      }
       const wallet = pickChainWallet(chainId, stellarWallet, evmWallet);
       const { address, isConnected } = wallet;
-      const target = councilTarget(call);
       if (wallet.kind === "evm") {
         const { config: evm, caller: evmCaller } = evmPreflight({
           chainId,
@@ -610,7 +680,9 @@ export function useRiskCouncilRelay() {
       };
     },
     onSuccess: (data, { mode, call, chainId, loanId }) => {
-      if (mode === "schedule") {
+      if (data.action) {
+        void queryClient.invalidateQueries({ queryKey: ["trustee-actions"] });
+      } else if (mode === "schedule") {
         recordScheduledOp({
           chainId,
           call,
@@ -650,13 +722,15 @@ export function useRiskCouncilRelay() {
     isPending: mutation.isPending,
     isSuccess: mutation.isSuccess,
     error: mutation.error,
-    hash: mutation.data?.hash ?? null,
+    hash: mutation.data?.hash || null,
+    sentAction: mutation.data?.action ?? null,
     stage,
     reset,
   };
 }
 
-export function usePendingOperationExecute() {
+export function usePendingOperationExecute(chainId?: number) {
+  const vaultAddress = useCouncilVault(chainId);
   const stellarWallet = useStellarWallet();
   const evmWallet = useEvmWallet();
   const { signTransaction } = stellarWallet;
@@ -664,7 +738,7 @@ export function usePendingOperationExecute() {
   const queryClient = useQueryClient();
 
   const mutation = useMutation<
-    { hash: string; readyAt: number },
+    { hash: string; readyAt: number; action?: TrusteeAction },
     Error,
     PendingOperationExecuteInput
   >({
@@ -687,6 +761,16 @@ export function usePendingOperationExecute() {
         throw new PendingTargetMismatchError(target);
       }
       if (paused) throw new RegistryPausedError();
+      if (viaTrusteeActions(chainId, targetKind)) {
+        let call: RiskCouncilCall;
+        try {
+          call = decodeRiskCouncilCall(fn, argsXdr ?? "");
+        } catch {
+          throw new PendingArgsMismatchError();
+        }
+        const action = await submitCouncilAction(chainId, "execute", call);
+        return { hash: "", readyAt: 0, action };
+      }
       const wallet = pickChainWallet(chainId, stellarWallet, evmWallet);
       const { address, isConnected } = wallet;
       if (wallet.kind === "evm") {
@@ -751,7 +835,11 @@ export function usePendingOperationExecute() {
       });
       return { hash, readyAt: schedule.readyAt };
     },
-    onSuccess: ({ hash, readyAt }, { chainId, operationId }) => {
+    onSuccess: ({ hash, readyAt, action }, { chainId, operationId }) => {
+      if (action) {
+        void queryClient.invalidateQueries({ queryKey: ["trustee-actions"] });
+        return;
+      }
       markOperationExecuted(chainId, operationId, hash, readyAt);
       invalidatePendingExecute(queryClient);
       for (const delayMs of [5_000, 15_000]) {
@@ -769,7 +857,9 @@ export function usePendingOperationExecute() {
     mutateAsync: mutation.mutateAsync,
     isPending: mutation.isPending,
     error: mutation.error,
-    hash: mutation.data?.hash ?? null,
+    hash: mutation.data?.hash || null,
+    sentAction: mutation.data?.action ?? null,
+    vaultAddress,
     stage,
     reset,
   };

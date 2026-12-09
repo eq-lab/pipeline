@@ -92,6 +92,29 @@ export function useRebuildTrusteeAction() {
   });
 }
 
+export interface TrusteeVault {
+  role: string;
+  chain_id: number;
+  vault_address: string;
+}
+
+export function useTrusteeVaultAddress(
+  role: string,
+  chainId: number | null | undefined,
+  enabled: boolean,
+): string | undefined {
+  const { data } = useQuery<TrusteeVault[], Error>({
+    queryKey: ["trustee-vaults"],
+    queryFn: () => apiFetch<TrusteeVault[]>("/v1/trustee/vaults"),
+    enabled,
+    staleTime: 60_000,
+  });
+  return enabled
+    ? data?.find((v) => v.role === role && v.chain_id === chainId)
+        ?.vault_address
+    : undefined;
+}
+
 export function useTrusteeActions() {
   return useQuery<TrusteeAction[], Error>({
     queryKey: ["trustee-actions"],

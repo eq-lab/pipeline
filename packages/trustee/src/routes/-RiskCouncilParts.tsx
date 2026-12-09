@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { InlineError } from "@pipeline/ui";
 import { useChainWallet } from "@/lib/chainWallet";
+import { fordefiLink } from "@/api/useTrusteeActions";
 import {
   callerText,
   pendingActionLabel,
@@ -366,6 +367,23 @@ export function ActionControls({
       )}
       {view.hash && (
         <Muted testId={`${prefix}-hash`}>Submitted · {view.hash}</Muted>
+      )}
+      {view.sentAction && (
+        <Muted testId={`${prefix}-sent`}>
+          Sent for approval in Fordefi.{" "}
+          <a
+            className="underline"
+            href={fordefiLink(view.sentAction)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open Fordefi
+          </a>{" "}
+          ·{" "}
+          <Link className="underline" to="/actions">
+            My actions
+          </Link>
+        </Muted>
       )}
       {confirmOpen && confirmText && (
         <ConfirmDialog

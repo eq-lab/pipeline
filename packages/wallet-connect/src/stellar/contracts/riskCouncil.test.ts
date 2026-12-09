@@ -17,6 +17,9 @@ vi.mock("./accessManager", () => ({
 vi.mock("./simulateRead", () => ({ simulateRead: mockSimulateRead }));
 
 import {
+  decodeRiskCouncilCall,
+  riskCouncilArgsXdr,
+  type RiskCouncilCall,
   encodeRiskCouncilArgs,
   relayRiskCouncil,
   readRiskCouncilSchedule,
@@ -34,6 +37,30 @@ const base = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+describe("decodeRiskCouncilCall", () => {
+  it("reads back every call from its scheduled args and refuses a mismatch", () => {
+    const calls: RiskCouncilCall[] = [
+      { fn: "set_default", loanId: 4 },
+      { fn: "cure", loanId: 4 },
+      { fn: "amend_economics", loanId: 4, rateBps: 1450, maturity: 1900000000 },
+      { fn: "adjust_interest", loanId: 4, delta: "-5", reasonHash: HASH },
+      { fn: "write_down", loanId: 4, amount: "18446744073709551616" },
+      { fn: "close_defaulted", loanId: 4, reason: "OtherWriteDown" },
+    ];
+    for (const call of calls) {
+      expect(decodeRiskCouncilCall(call.fn, riskCouncilArgsXdr(call))).toEqual(
+        call,
+      );
+    }
+    expect(() =>
+      decodeRiskCouncilCall("cure", riskCouncilArgsXdr(calls[4]!)),
+    ).toThrow();
+    expect(() =>
+      decodeRiskCouncilCall("set_terms", riskCouncilArgsXdr(calls[0]!)),
+    ).toThrow();
+  });
 });
 
 describe("encodeRiskCouncilArgs", () => {

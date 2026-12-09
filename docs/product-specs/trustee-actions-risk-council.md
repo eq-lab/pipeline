@@ -37,6 +37,22 @@ operation that is not ready or no longer scheduled fails at simulation
 that waits in the queue builds the same way later; an `execute` after the delay
 waits in the same per-vault queue.
 
+## Trustee app
+
+For an email session on a Stellar chain, the Risk Council pages (Escalate,
+Amend economics, Default resolution) read `can_call` and the schedule as the
+Risk Council vault (`GET /v1/trustee/vaults`), not a wallet. Their action
+button posts the call as an action with `mode` from that read (`schedule` while
+the delay applies, else `execute`) and shows "Sent for approval in Fordefi"
+with links to Fordefi and **My actions**. **Execute** on a LoanRegistry row of
+"Scheduled operations" is enabled when the vault scheduled it and the row is
+ready; it decodes the served `args_xdr` back to the call (a row whose args do
+not re-encode to the same XDR shows the argument-mismatch copy) and posts it
+with `mode: execute`. The session bridge of scheduled operations is not used on
+this path: the operation is served by the pending-operations read API once
+Fordefi has landed it. Wallet sessions, EVM chains and SecurityRegistry or
+Minter rows are unchanged.
+
 ## Not on this path
 
 - Cancelling a scheduled operation (`AccessManager.cancel`): the Guardian's,
