@@ -12,11 +12,13 @@ use shared::custody::{
 use shared::fordefi::STELLAR_FEE_STROOPS;
 use shared::security_actions::{self, Route};
 use shared::trustee_actions::{
-    update_mutable_params, Move, TrusteeAction, TrusteeActionRepo, UPDATE_MUTABLE,
+    action_params, ActionParams, Move, TrusteeAction, TrusteeActionRepo, CLOSE_LOAN, DRAW_LOAN,
+    REGISTER_DEAL, ROLLOVER, UPDATE_MUTABLE,
 };
 use stellar_strkey::{ed25519::PublicKey as Ed25519Pub, Contract};
 use stellar_xdr::curr::{
-    Preconditions, ScString, ScVal, ScVec, TimeBounds, TimePoint, TransactionEnvelope,
+    BytesM, Preconditions, ScBytes, ScMap, ScMapEntry, ScString, ScVal, ScVec, TimeBounds,
+    TimePoint, TransactionEnvelope, UInt128Parts,
 };
 
 use crate::indexer::stellar::rpc::StellarRpc;
@@ -43,6 +45,7 @@ pub fn state_moved(reason: &str) -> bool {
             "txsorobaninvalid",
             "footprint",
             "resource",
+            "exceededlimit",
             "entryarchived",
         ]
         .iter()
@@ -69,11 +72,111 @@ pub struct SorobanBuilder {
     pub access_manager: Contract,
     pub loan_registry: Contract,
     pub security_registry: Option<Contract>,
+    pub deal_token_factory: Option<Contract>,
     pub max_time: Duration,
 }
 
 fn pct(v: u64, p: u64) -> u64 {
     v * p / 100
+}
+
+fn vec_val(v: Vec<ScVal>) -> ScVal {
+    ScVal::Vec(Some(ScVec(v.try_into().expect("few args"))))
+}
+
+fn variant(name: &str) -> ScVal {
+    vec_val(vec![symbol(name)])
+}
+
+fn string_val(s: &str) -> Result<ScVal, String> {
+    let v: ScString = s
+        .as_bytes()
+        .to_vec()
+        .try_into()
+        .map_err(|_| "metadata_uri is too long".to_string())?;
+    Ok(ScVal::String(v))
+}
+
+fn u128_val(v: u128) -> ScVal {
+    ScVal::U128(UInt128Parts {
+        hi: (v >> 64) as u64,
+        lo: v as u64,
+    })
+}
+
+fn map_val(entries: Vec<(&str, ScVal)>) -> ScVal {
+    let mut entries: Vec<ScMapEntry> = entries
+        .into_iter()
+        .map(|(k, val)| ScMapEntry {
+            key: symbol(k),
+            val,
+        })
+        .collect();
+    entries.sort_by(|a, b| a.key.cmp(&b.key));
+    ScVal::Map(Some(ScMap(entries.try_into().expect("few entries"))))
+}
+
+/// The contract an action calls through AccessManager `execute`, the function and its args.
+pub fn encode(
+    action_type: &str,
+    params: &serde_json::Value,
+    registry: Contract,
+    deal_token_factory: Option<Contract>,
+) -> Result<(Contract, &'static str, Vec<ScVal>), String> {
+    Ok(match action_params(action_type, params)? {
+        ActionParams::UpdateMutable(p) => (
+            registry,
+            UPDATE_MUTABLE,
+            vec![
+                ScVal::U32(p.loan_id),
+                variant(&p.status),
+                string_val(&p.metadata_uri)?,
+            ],
+        ),
+        ActionParams::DrawLoan(p) => {
+            let e = &p.economics;
+            let mut fields: Vec<(&str, ScVal)> = e
+                .amounts()?
+                .into_iter()
+                .map(|(k, v)| (k, u128_val(v)))
+                .collect();
+            let borrower_ref: BytesM = e.borrower_ref_bytes()?.to_vec().try_into().expect("32");
+            fields.extend([
+                ("borrower_ref", ScVal::Bytes(ScBytes(borrower_ref))),
+                ("senior_interest_rate", ScVal::U32(e.senior_interest_rate)),
+                ("origination_date", ScVal::U64(e.origination_date)),
+                (
+                    "original_maturity_date",
+                    ScVal::U64(e.original_maturity_date),
+                ),
+            ]);
+            (
+                registry,
+                DRAW_LOAN,
+                vec![string_val(&p.metadata_uri)?, map_val(fields)],
+            )
+        }
+        ActionParams::Rollover(p) => (
+            registry,
+            ROLLOVER,
+            vec![
+                ScVal::U32(p.loan_id),
+                ScVal::U32(p.new_rate_bps * 100),
+                ScVal::U64(p.new_maturity),
+            ],
+        ),
+        ActionParams::CloseLoan(p) => (
+            registry,
+            CLOSE_LOAN,
+            vec![ScVal::U32(p.loan_id), variant(&p.reason)],
+        ),
+        ActionParams::RegisterDeal(p) => (
+            deal_token_factory
+                .ok_or("the deal token factory address is not configured on this chain")?,
+            REGISTER_DEAL,
+            vec![ScVal::U32(p.loan_id)],
+        ),
+    })
 }
 
 impl SorobanBuilder {
@@ -82,45 +185,43 @@ impl SorobanBuilder {
         &self,
         a: &TrusteeAction,
         vault: &Ed25519Pub,
-    ) -> Result<(&Contract, &'static str, Vec<ScVal>), String> {
-        let (target, function, route, inner) = if a.action_type == UPDATE_MUTABLE {
-            let p = update_mutable_params(&a.params)?;
-            let uri: ScString = (p.metadata_uri.as_bytes().to_vec().try_into())
-                .map_err(|_| "metadata_uri is too long")?;
-            let status = ScVal::Vec(Some(ScVec(
-                vec![symbol(&p.status)].try_into().expect("one"),
-            )));
-            let inner = vec![ScVal::U32(p.loan_id), status, ScVal::String(uri)];
-            (&self.loan_registry, UPDATE_MUTABLE, Route::Execute, inner)
-        } else {
+    ) -> Result<(Contract, &'static str, Vec<ScVal>), String> {
+        let (target, function, route, inner) = if security_actions::spec(&a.action_type).is_some() {
             let e = security_actions::encode(&a.action_type, &a.params)?;
-            let registry = (self.security_registry.as_ref())
+            let registry = self
+                .security_registry
                 .ok_or("the SecurityRegistry address is not configured on this chain")?;
             (registry, e.function, e.route, e.args)
+        } else {
+            let (target, function, inner) = encode(
+                &a.action_type,
+                &a.params,
+                self.loan_registry,
+                self.deal_token_factory,
+            )?;
+            (target, function, Route::Execute, inner)
         };
         let caller = address_account(vault);
-        let packed =
-            |inner: Vec<ScVal>| ScVal::Vec(Some(ScVec(inner.try_into().expect("args fit"))));
         let (contract, function, args) = match route {
             Route::Direct => (target, function, [vec![caller], inner].concat()),
             Route::Execute => {
                 let args = vec![
-                    address_contract(target),
+                    address_contract(&target),
                     symbol(function),
-                    packed(inner),
+                    vec_val(inner),
                     caller,
                 ];
-                (&self.access_manager, "execute", args)
+                (self.access_manager, "execute", args)
             }
             Route::Schedule => {
                 let args = vec![
-                    address_contract(target),
+                    address_contract(&target),
                     symbol(function),
-                    packed(inner),
+                    vec_val(inner),
                     ScVal::U64(0),
                     caller,
                 ];
-                (&self.access_manager, "schedule", args)
+                (self.access_manager, "schedule", args)
             }
         };
         Ok((contract, function, args))
@@ -134,6 +235,7 @@ impl ActionBuilder for SorobanBuilder {
             BuildError::Refused("the vault address is not a Stellar account".into())
         })?;
         let (target, function, args) = self.invocation(a, &vault).map_err(BuildError::Refused)?;
+        let target = &target;
         let unavailable = BuildError::Unavailable;
         let seq = self
             .rpc
@@ -376,8 +478,14 @@ impl TrusteeActionTracker {
 }
 
 fn note(a: &TrusteeAction, email: &str) -> String {
-    let what = match update_mutable_params(&a.params) {
-        Ok(p) => format!("update_mutable loan {} to {}", p.loan_id, p.status),
+    let what = match action_params(&a.action_type, &a.params) {
+        Ok(ActionParams::UpdateMutable(p)) => {
+            format!("update_mutable loan {} to {}", p.loan_id, p.status)
+        }
+        Ok(ActionParams::DrawLoan(p)) => format!("draw_loan {}", p.metadata_uri),
+        Ok(ActionParams::Rollover(p)) => format!("rollover loan {}", p.loan_id),
+        Ok(ActionParams::CloseLoan(p)) => format!("close_loan loan {} ({})", p.loan_id, p.reason),
+        Ok(ActionParams::RegisterDeal(p)) => format!("register_deal loan {}", p.loan_id),
         Err(_) => format!(
             "{} {}",
             a.action_type,
@@ -413,6 +521,14 @@ pub fn tracker_from_env(
     ))
     .ok()
     .and_then(|v| Contract::from_string(v.trim()).ok());
+    let dtf_key = format!("CHAIN_{chain_id}_STELLAR_INDEXER_DEAL_TOKEN_FACTORY_ADDRESS");
+    let deal_token_factory = match std::env::var(&dtf_key) {
+        Ok(v) if !v.trim().is_empty() => Some(
+            Contract::from_string(v.trim())
+                .map_err(|e| anyhow::anyhow!("{dtf_key} is not a Stellar contract id: {e}"))?,
+        ),
+        _ => None,
+    };
     let max_time = std::env::var("TRUSTEE_ACTION_MAX_TIME_SECS")
         .ok()
         .and_then(|v| v.trim().parse().ok())
@@ -426,6 +542,7 @@ pub fn tracker_from_env(
             access_manager,
             loan_registry,
             security_registry,
+            deal_token_factory,
             max_time: Duration::from_secs(max_time),
         }),
         custody: Arc::new(shared::fordefi::FordefiClient::new(fordefi.clone(), None)),

@@ -8,7 +8,8 @@ import {
   useLoanMutableState,
   useUpdateLifecycle,
 } from "@/api/useUpdateLifecycle";
-import { fordefiLink, type TrusteeAction } from "@/api/useTrusteeActions";
+import { type TrusteeAction } from "@/api/useTrusteeActions";
+import { SentForApproval } from "@/components/SentForApproval";
 import { DocumentIcon } from "@/components/DocumentIcon";
 import { DetailHero } from "@/components/detail/DetailHero";
 import { CardTitle } from "@/components/detail/DetailCard";
@@ -1268,7 +1269,10 @@ function LoanDetail() {
   const [rolloverOpen, setRolloverOpen] = useState(false);
   const updateLifecycle = useUpdateLifecycle();
   const [updateOpen, setUpdateOpen] = useState(false);
-  const [sentAction, setSentAction] = useState<TrusteeAction | null>(null);
+  const [sentAction, setSentAction] = useState<{
+    action: TrusteeAction;
+    what: string;
+  } | null>(null);
   const mutableState = useLoanMutableState(chain, Number(id), updateOpen);
   const recoveryCard = useRecoveryCard(chain, id);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
@@ -1450,7 +1454,12 @@ function LoanDetail() {
                   newMaturity,
                   chainId: chain,
                 })
-                .then(() => setRolloverOpen(false))
+                .then((r) => {
+                  setRolloverOpen(false);
+                  setSentAction(
+                    r.action ? { action: r.action, what: "Rollover" } : null,
+                  );
+                })
                 .catch(() => {});
             }}
           />
@@ -1535,26 +1544,10 @@ function LoanDetail() {
         onClose={() => setRecoveryOpen(false)}
       />
 
-      {sentAction && (
-        <p
-          data-testid="update-lifecycle-sent"
-          className="font-[family-name:var(--font-body)] text-[14px] text-[color:var(--color-pipeline-ink)]"
-        >
-          Lifecycle update sent for approval.{" "}
-          <a
-            className="underline"
-            href={fordefiLink(sentAction)}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Open Fordefi
-          </a>{" "}
-          ·{" "}
-          <Link className="underline" to="/actions">
-            My actions
-          </Link>
-        </p>
-      )}
+      <SentForApproval
+        action={sentAction?.action}
+        what={sentAction?.what ?? ""}
+      />
 
       {/* Update-lifecycle modal (#872) — opened by the "Update lifecycle" action
           in any variant; self-guards on `open`. */}
@@ -1579,7 +1572,11 @@ function LoanDetail() {
             .mutateAsync({ loanId: Number(id), ...input, chainId: chain })
             .then((r) => {
               setUpdateOpen(false);
-              setSentAction(r.action ?? null);
+              setSentAction(
+                r.action
+                  ? { action: r.action, what: "Lifecycle update" }
+                  : null,
+              );
             })
             .catch(() => {});
         }}

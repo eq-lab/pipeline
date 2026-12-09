@@ -179,6 +179,7 @@ async fn each_call_is_built_against_the_current_signature_with_the_simulated_foo
         access_manager: am,
         loan_registry: contract(3),
         security_registry: Some(registry),
+        deal_token_factory: None,
         max_time: Duration::from_secs(3600),
     };
     let vault = Ed25519Pub::from_string(VAULT).unwrap();

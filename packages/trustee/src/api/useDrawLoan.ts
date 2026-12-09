@@ -13,6 +13,7 @@ import { ENV } from "@/lib/env";
 import { pickChainWallet } from "@/lib/chainWallet";
 import { evmLoanRegistryConfig, evmPreflight } from "@/lib/evmPreflight";
 import { drawChainReason } from "@/lib/targetChains";
+import { viaBackend, type SentOrHash } from "./useTrusteeActions";
 
 export type { DrawLoanStage };
 
@@ -21,8 +22,7 @@ export interface UseDrawLoanInput {
   chainId: number | null | undefined;
 }
 
-export interface DrawLoanOutcome {
-  hash: string;
+export interface DrawLoanOutcome extends SentOrHash {
   loanId: number | null;
 }
 
@@ -33,6 +33,7 @@ export interface UseDrawLoanResult {
   error: Error | null;
   stage: DrawLoanStage | null;
   mintedLoanId: number | null;
+  data: DrawLoanOutcome | undefined;
   reset: () => void;
 }
 
@@ -44,6 +45,8 @@ export function useDrawLoan(): UseDrawLoanResult {
   const mutation = useMutation<DrawLoanOutcome, Error, UseDrawLoanInput>({
     mutationFn: async ({ args, chainId }) => {
       setStage(null);
+      const sent = viaBackend(chainId, "draw_loan", { ...args });
+      if (sent) return { hash: "", loanId: null, action: await sent };
       const wallet = pickChainWallet(chainId, stellar, evm);
 
       if (wallet.kind === "evm") {
@@ -106,6 +109,7 @@ export function useDrawLoan(): UseDrawLoanResult {
     error: mutation.error,
     stage,
     mintedLoanId: mutation.data?.loanId ?? null,
+    data: mutation.data,
     reset,
   };
 }

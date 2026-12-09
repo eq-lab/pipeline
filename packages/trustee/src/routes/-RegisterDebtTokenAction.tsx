@@ -7,6 +7,9 @@ import {
   useRegisterDealAccess,
 } from "@/api/useDealToken";
 import { useChainWallet } from "@/lib/chainWallet";
+import { isEmailSession } from "@/auth/sessionStore";
+import { isStellarTarget } from "@/lib/targetChains";
+import { SentForApproval } from "@/components/SentForApproval";
 import { CardTitle } from "@/components/detail/DetailCard";
 import {
   BRAND,
@@ -69,19 +72,21 @@ export function RegisterDebtTokenAction({
     ) : null;
   }
 
-  const action = accessAction(
-    access.data?.canCall,
-    access.data?.schedule ?? undefined,
-  );
+  const backend = isEmailSession() && isStellarTarget(chainId);
+  const action = backend
+    ? "execute-now"
+    : accessAction(access.data?.canCall, access.data?.schedule ?? undefined);
   const accessReason =
     view.kind === "blocked"
       ? view.reason
-      : registerDealAccessReason({
-          connected: isConnected && !!address,
-          access: access.data?.canCall,
-          isPending: access.isPending,
-          isError: access.isError,
-        });
+      : backend
+        ? null
+        : registerDealAccessReason({
+            connected: isConnected && !!address,
+            access: access.data?.canCall,
+            isPending: access.isPending,
+            isError: access.isError,
+          });
   const mode =
     action === "schedule" ? "schedule" : ("execute" as "schedule" | "execute");
   const roleLine =
@@ -138,6 +143,10 @@ export function RegisterDebtTokenAction({
           {stageLabel(register.stage, idle)}
         </button>
       )}
+      <SentForApproval
+        action={register.data?.action}
+        what="Debt token registration"
+      />
       {error && (
         <div data-testid="register-debt-token-error">
           <InlineError

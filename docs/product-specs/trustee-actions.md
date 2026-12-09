@@ -1,35 +1,56 @@
 # Trustee actions signed by a Fordefi role vault
 
-Part of epic #2611, children #2613 and #2614 (queue, cash book, rebuild). Related:
+Part of epic #2611, children #2613, #2614 (queue, cash book, rebuild) and #2616
+(loans and deal tokens). Related:
 [api-authorization-fordefi-roles.md](./api-authorization-fordefi-roles.md),
 [smart-contracts-registry.md](./smart-contracts-registry.md).
 
 ## Overview
 
-A trustee signed in by email does not sign on-chain calls in a wallet. The app
-sends the action to the API; the backend builds the Soroban transaction with the
-**role vault** (a Fordefi vault) as source and caller, and Fordefi collects the
-quorum of the vault's user group, signs and broadcasts it. Nobody keeps a tab
-open while it waits.
+A trustee signed in by email does not sign on-chain calls in a wallet. The app sends the action to
+the API; the backend builds the Soroban transaction with the **role vault** (a Fordefi vault) as
+source and caller, and Fordefi collects the quorum of the vault's user group, signs and broadcasts
+it. Nobody keeps a tab open while it waits.
 
-`update_mutable` (LoanRegistry, through AccessManager `execute`) and the
-SecurityRegistry calls ([trustee-actions-security.md](./trustee-actions-security.md), #2618) take this
-path. Every other trustee action, and any wallet-signed-in user, stays on the
-wallet path.
+The LoanRegistry and DealTokenFactory writes (see [Calls](#calls)) and the SecurityRegistry calls
+([trustee-actions-security.md](./trustee-actions-security.md), #2618) take this path. Every other
+trustee action, any wallet-signed-in user and any EVM target stay on the wallet path.
+
+## Calls
+
+Every call is `AccessManager.execute(target, fn, args, vault)`: each needs the `TRUSTEE` role, which
+is immediate, so none is scheduled. Only the `trustee` signing role may submit them. The API checks
+the params (no other keys); the worker encodes them as the wallet path does.
+
+| `type` | Target | `params` | Encoded args |
+|---|---|---|---|
+| `update_mutable` | LoanRegistry | `{ loan_id: u32, status: Approved \| Performing \| WatchList \| Default, metadata_uri: 1–2048 bytes }` | `[u32, [Symbol(status)], String]` |
+| `draw_loan` | LoanRegistry | `{ metadata_uri: 1–2048 bytes, economics: { borrower_ref: 64 hex, original_facility_size, original_senior_tranche, original_equity_tranche, original_offtaker_price: u128 integer strings, senior_interest_rate: u32, origination_date: u64, original_maturity_date: u64 } }` (the submission's served `draw_loan` block) | `[String, ImmutableLoanData map]` |
+| `rollover` | LoanRegistry | `{ loan_id: u32, new_rate_bps: u32 (× 100 fits u32), new_maturity: u64 }` | `[u32, u32 new_rate_bps × 100, u64]` |
+| `close_loan` | LoanRegistry | `{ loan_id: u32, reason: ScheduledMaturity \| EarlyRepayment }` | `[u32, [Symbol(reason)]]` |
+| `register_deal` | DealTokenFactory | `{ loan_id: u32 }` | `[u32]` |
+
+**Counters.** `draw_loan` allocates `NextLoanId` and `rollover` the loan's next
+economics epoch. They are built only when claimed, from the trustee vault's
+queue, so actions of that vault never race each other. If another transaction
+(a wallet call) moves the counter between build and apply, the footprint no
+longer covers the new key; the chain fails it with a footprint or
+`Error(Storage, ExceededLimit)` error and the action ends `rebuild_needed`.
 
 ## Flow
 
 1. **Submit (API).** `POST /v1/trustee/actions` with
    `{ chain_id, type, params, idempotency_key }`. The API checks, in order:
-   - `type` is known and `params` are valid for it (`update_mutable`:
-     `{ loan_id: u32, status: Approved | Performing | WatchList | Default,
-     metadata_uri: 1–2048 bytes }`, no other keys) → else `400`;
-   - `chain_id` is a configured Stellar chain → else `400`;
+   - `type` is known, `params` valid ([Calls](#calls)), `chain_id` a configured
+     Stellar chain → else `400`;
    - the session is an email sign-in, and the caller's **current** Fordefi
      groups (the same fresh membership rows as the role resolve) hold a signing
-     role allowed for the type (`update_mutable` → `trustee`) → else `403`;
+     role allowed for the type (every type → `trustee`) → else `403`;
    - `FORDEFI_ROLES` is set and the role has a vault (UUID + `G…` address) on
-     the chain → else `503` naming what is missing.
+     the chain → else `503` naming what is missing;
+   - `draw_loan`: no other draw of its `metadata_uri` on the chain is open or
+     done (not `failed`/`rejected`/`expired`, nor a rebuilt `rebuild_needed`)
+     → else `409`; a retry with the same `idempotency_key` returns its action.
 
    It records a `queued` row with the role, the vault and the caller, and
    answers `202` with it at once. The same `idempotency_key` from the same
@@ -43,8 +64,8 @@ wallet path.
    on the chain is in Fordefi (see [Cash book](#cash-book)). A refused head
    stays first in its vault's queue; nothing behind it jumps it. The
    transaction is built only now, against the current state: the tracker
-   builds `execute(loan_registry, "update_mutable", [loan_id,
-   [status], metadata_uri], vault)` with the vault as source at its sequence + 1,
+   builds `execute(target, type, args, vault)` ([Calls](#calls)) with the vault
+   as source at its sequence + 1,
    simulates it, adds 20 % to instructions and read/write bytes and 50 % to the
    resource fee, sets `maxTime` to now + `TRUSTEE_ACTION_MAX_TIME_SECS`, and
    creates a Fordefi `stellar_raw_transaction` with `push_mode: auto` from the
@@ -76,7 +97,7 @@ wallet today; the lock holds as soon as they are accepted as actions.
 | `done` | On chain; `tx_hash` is set. |
 | `rejected` | Aborted in Fordefi (an approver rejected it or policy blocked it); `error` holds the reason. |
 | `failed` | A business precondition refused it: the simulation at build (e.g. missing AccessManager role, wrong current status, reference already used, paused) or the chain with a contract error; or Fordefi refused it, or its creation outcome is unknown. `error` holds the reason. |
-| `rebuild_needed` | It failed because state moved while it waited: `txBAD_SEQ`, `txTOO_LATE`, a footprint or resource mismatch (`txSOROBAN_INVALID`, resource limits, archived entry), or `maxTime` (plus 5 minutes of clock grace) passed before it reached the chain. `error` holds the reason. |
+| `rebuild_needed` | It failed because state moved while it waited: `txBAD_SEQ`, `txTOO_LATE`, a footprint or resource mismatch (`txSOROBAN_INVALID`, resource limits, `ExceededLimit`, archived entry), or `maxTime` (plus 5 minutes of clock grace) passed before it reached the chain. `error` holds the reason. |
 | `expired` | Only on actions from before #2614; expiry is now `rebuild_needed`. |
 
 Fordefi states map as: `waiting_for_approval`, `approved`,
@@ -124,13 +145,15 @@ valid_until, rebuild_of, created_at, updated_at }`.
 
 ## Trustee app
 
-For an email session on a Stellar loan, **Update lifecycle** posts the action
-instead of asking a wallet to sign, closes the dialog and shows "Lifecycle
-update sent for approval" with links to Fordefi and to **My Actions**
-(`/actions`), which lists the caller's actions with status, reason, Fordefi
-link and transaction hash, refreshed every 15 s. A `queued` action shows
-"Queued"; a `rebuild_needed` one shows "Needs rebuild" with its reason and a
-**Rebuild and send for approval** button until it has a rebuild.
+For an email session on a Stellar target, **Update lifecycle**, **Rollover**, **Close loan**,
+**Register debt token** and the origination **Approve** draw post the action instead of asking a
+wallet to sign, and show "<action> sent for approval" with links to Fordefi and to **My Actions**.
+Register debt token skips the wallet `can_call` read. A sent draw records no review: Approve stays
+blocked on the page until the indexer links the drawn loan, then records the review only, as for a
+loan already on-chain; after a reload, Approve gets the API's `409` instead.
+**My Actions** (`/actions`) lists the caller's actions with status, reason, Fordefi link and
+transaction hash, refreshed every 15 s. A `queued` action shows "Queued"; a `rebuild_needed` one
+"Needs rebuild" with its reason and a **Rebuild and send for approval** button until rebuilt.
 
 ## Data model
 
@@ -148,6 +171,7 @@ longer holds the vault) and the cash-book index on `chain_id`.
 | api | `FORDEFI_ROLES` | Role → `{ group, app_roles, vaults }`; the `vaults` entry of the action's chain is the source vault. |
 | worker | Fordefi credentials, `CHAIN_<id>_FORDEFI_CHAIN` | As for deposit routing. |
 | worker | `CHAIN_<id>_RELAYER_STELLAR_ACCESS_MANAGER_ID`, `CHAIN_<id>_STELLAR_INDEXER_LOAN_REGISTRY_ADDRESS`, the Stellar RPC | The `execute` target and the registry. Missing → the tracker does not start on that chain (a log line), the worker still starts. |
+| worker | `CHAIN_<id>_STELLAR_INDEXER_DEAL_TOKEN_FACTORY_ADDRESS` | The `register_deal` target. Missing → `register_deal` actions end `failed`; the others run. |
 | worker | `TRUSTEE_ACTION_MAX_TIME_SECS` | Validity window of the transaction, default `604800` (7 days). |
 
 ## Deployment
@@ -155,7 +179,7 @@ longer holds the vault) and the cash-book index on `chain_id`.
 Code grants nothing on chain. For each role vault, grant its `vault_address`
 the AccessManager role of the functions that role may call, on every chain the
 vault serves, with the same admin step that grants a trustee wallet today: the
-trustee vault gets `TRUSTEE` (which `update_mutable` maps to); the other roles'
+trustee vault gets `TRUSTEE` (which every call in [Calls](#calls) maps to); the other roles'
 grants are in [trustee-actions-security.md](./trustee-actions-security.md#configuration-and-grants). Without it the
 simulation fails and the action ends `failed` with `Error(Contract, #1)`.
 

@@ -6,20 +6,28 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 pub const UPDATE_MUTABLE: &str = "update_mutable";
+pub const DRAW_LOAN: &str = "draw_loan";
+pub const ROLLOVER: &str = "rollover";
+pub const CLOSE_LOAN: &str = "close_loan";
+pub const REGISTER_DEAL: &str = "register_deal";
 const UPDATE_MUTABLE_STATUSES: &[&str] = &["Approved", "Performing", "WatchList", "Default"];
+const TRUSTEE_CLOSE_REASONS: &[&str] = &["ScheduledMaturity", "EarlyRepayment"];
 const MAX_URI_BYTES: usize = 2048;
 
 /// The Fordefi signing roles (`FORDEFI_ROLES` keys) that may submit an action type.
 pub fn allowed_roles(action_type: &str) -> Option<&'static [&'static str]> {
     match action_type {
-        UPDATE_MUTABLE => Some(&["trustee"]),
+        UPDATE_MUTABLE | DRAW_LOAN | ROLLOVER | CLOSE_LOAN | REGISTER_DEAL => Some(&["trustee"]),
         t => crate::security_actions::spec(t).map(|s| s.roles),
     }
 }
 
+/// Validates the params of any action type (loan and deal-token calls, or SecurityRegistry calls).
 pub fn validate_params(action_type: &str, params: &serde_json::Value) -> Result<(), String> {
     match action_type {
-        UPDATE_MUTABLE => update_mutable_params(params).map(drop),
+        UPDATE_MUTABLE | DRAW_LOAN | ROLLOVER | CLOSE_LOAN | REGISTER_DEAL => {
+            action_params(action_type, params).map(drop)
+        }
         t => crate::security_actions::encode(t, params).map(drop),
     }
 }
@@ -32,19 +40,135 @@ pub struct UpdateMutableParams {
     pub metadata_uri: String,
 }
 
-pub fn update_mutable_params(params: &serde_json::Value) -> Result<UpdateMutableParams, String> {
-    let p: UpdateMutableParams = serde_json::from_value(params.clone())
-        .map_err(|e| format!("invalid update_mutable params: {e}"))?;
-    if !UPDATE_MUTABLE_STATUSES.contains(&p.status.as_str()) {
-        return Err(format!(
-            "status must be one of {}",
-            UPDATE_MUTABLE_STATUSES.join(", ")
-        ));
-    }
-    if p.metadata_uri.trim().is_empty() || p.metadata_uri.len() > MAX_URI_BYTES {
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DrawLoanParams {
+    pub metadata_uri: String,
+    pub economics: DrawLoanEconomics,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DrawLoanEconomics {
+    pub borrower_ref: String,
+    pub original_facility_size: String,
+    pub original_senior_tranche: String,
+    pub original_equity_tranche: String,
+    pub original_offtaker_price: String,
+    pub senior_interest_rate: u32,
+    pub origination_date: u64,
+    pub original_maturity_date: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RolloverParams {
+    pub loan_id: u32,
+    pub new_rate_bps: u32,
+    pub new_maturity: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CloseLoanParams {
+    pub loan_id: u32,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LoanIdParams {
+    pub loan_id: u32,
+}
+
+#[derive(Debug, Clone)]
+pub enum ActionParams {
+    UpdateMutable(UpdateMutableParams),
+    DrawLoan(DrawLoanParams),
+    Rollover(RolloverParams),
+    CloseLoan(CloseLoanParams),
+    RegisterDeal(LoanIdParams),
+}
+
+fn parse<T: serde::de::DeserializeOwned>(t: &str, params: &serde_json::Value) -> Result<T, String> {
+    serde_json::from_value(params.clone()).map_err(|e| format!("invalid {t} params: {e}"))
+}
+
+fn check_uri(uri: &str) -> Result<(), String> {
+    if uri.trim().is_empty() || uri.len() > MAX_URI_BYTES {
         return Err(format!("metadata_uri must be 1 to {MAX_URI_BYTES} bytes"));
     }
-    Ok(p)
+    Ok(())
+}
+
+fn one_of(field: &str, v: &str, allowed: &[&str]) -> Result<(), String> {
+    if !allowed.contains(&v) {
+        return Err(format!("{field} must be one of {}", allowed.join(", ")));
+    }
+    Ok(())
+}
+
+fn parse_u128(field: &str, v: &str) -> Result<u128, String> {
+    let err = || format!("economics.{field} must be a base-unit integer string up to u128");
+    if !v.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(err());
+    }
+    v.parse().map_err(|_| err())
+}
+
+impl DrawLoanEconomics {
+    pub fn borrower_ref_bytes(&self) -> Result<[u8; 32], String> {
+        let err = || "economics.borrower_ref must be 32 bytes as 64 hex characters".to_string();
+        let v = hex::decode(&self.borrower_ref).map_err(|_| err())?;
+        v.try_into().map_err(|_| err())
+    }
+
+    pub fn amounts(&self) -> Result<[(&'static str, u128); 4], String> {
+        let a = |k: &'static str, v: &str| Ok::<_, String>((k, parse_u128(k, v)?));
+        Ok([
+            a("original_equity_tranche", &self.original_equity_tranche)?,
+            a("original_facility_size", &self.original_facility_size)?,
+            a("original_offtaker_price", &self.original_offtaker_price)?,
+            a("original_senior_tranche", &self.original_senior_tranche)?,
+        ])
+    }
+}
+
+/// Parses and validates the params of an action type; the API refuses with `400` on `Err`.
+pub fn action_params(
+    action_type: &str,
+    params: &serde_json::Value,
+) -> Result<ActionParams, String> {
+    let t = action_type;
+    match t {
+        UPDATE_MUTABLE => {
+            let p: UpdateMutableParams = parse(t, params)?;
+            one_of("status", &p.status, UPDATE_MUTABLE_STATUSES)?;
+            check_uri(&p.metadata_uri)?;
+            Ok(ActionParams::UpdateMutable(p))
+        }
+        DRAW_LOAN => {
+            let p: DrawLoanParams = parse(t, params)?;
+            check_uri(&p.metadata_uri)?;
+            p.economics.borrower_ref_bytes()?;
+            p.economics.amounts()?;
+            Ok(ActionParams::DrawLoan(p))
+        }
+        ROLLOVER => {
+            let p: RolloverParams = parse(t, params)?;
+            if p.new_rate_bps.checked_mul(100).is_none() {
+                return Err("new_rate_bps is too large".into());
+            }
+            Ok(ActionParams::Rollover(p))
+        }
+        CLOSE_LOAN => {
+            let p: CloseLoanParams = parse(t, params)?;
+            one_of("reason", &p.reason, TRUSTEE_CLOSE_REASONS)?;
+            Ok(ActionParams::CloseLoan(p))
+        }
+        REGISTER_DEAL => Ok(ActionParams::RegisterDeal(parse(t, params)?)),
+        _ => Err(format!("unknown action type {t}")),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -132,6 +256,33 @@ impl TrusteeActionRepo {
         .bind(a.created_by)
         .bind(a.idempotency_key)
         .fetch_one(&self.pool)
+        .await
+    }
+
+    /// Another `draw_loan` of `metadata_uri` on the chain that is open or done: anything but
+    /// `failed`/`rejected`/`expired`, and a `rebuild_needed` one only until it has a rebuild
+    /// (the rebuild then counts). The caller's own action with `idempotency_key` is not "another".
+    pub async fn other_open_draw(
+        &self,
+        chain_id: i64,
+        metadata_uri: &str,
+        created_by: Uuid,
+        idempotency_key: &str,
+    ) -> Result<Option<Uuid>, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT t.id FROM trustee_actions t
+             WHERE t.chain_id = $1 AND t.type = 'draw_loan' AND t.params->>'metadata_uri' = $2
+               AND t.status NOT IN ('failed', 'rejected', 'expired')
+               AND NOT (t.status = 'rebuild_needed'
+                        AND EXISTS (SELECT 1 FROM trustee_actions r WHERE r.rebuild_of = t.id))
+               AND NOT (t.created_by = $3 AND t.idempotency_key = $4)
+             ORDER BY t.created_at LIMIT 1",
+        )
+        .bind(chain_id)
+        .bind(metadata_uri)
+        .bind(created_by)
+        .bind(idempotency_key)
+        .fetch_optional(&self.pool)
         .await
     }
 

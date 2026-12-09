@@ -143,6 +143,7 @@ function mockReview(overrides?: Partial<UseOriginationReviewResult>) {
     mintedLoanId: null,
     approveBlockedReason: null,
     approveReviewOnlyNotice: null,
+    sentAction: null,
     ...overrides,
   });
 }

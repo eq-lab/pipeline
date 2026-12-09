@@ -328,6 +328,7 @@ fn failures_from_moved_state_need_a_rebuild_and_contract_errors_do_not() {
         "failed: txSOROBAN_INVALID",
         "failed: footprint mismatch",
         "failed: ResourceLimitExceeded",
+        "failed: HostError: Error(Storage, ExceededLimit)",
     ] {
         assert!(state_moved(moved), "{moved}");
     }

@@ -11,8 +11,7 @@ import {
   type UpdateMutableStage,
 } from "@pipeline/wallet-connect";
 import { ENV } from "@/lib/env";
-import { isEmailSession } from "@/auth/sessionStore";
-import { submitTrusteeAction, type TrusteeAction } from "./useTrusteeActions";
+import { viaBackend, type TrusteeAction } from "./useTrusteeActions";
 import { pickChainWallet } from "@/lib/chainWallet";
 import { evmLoanRegistryConfig, evmPreflight } from "@/lib/evmPreflight";
 import { isStellarTarget, loanActionChainReason } from "@/lib/targetChains";
@@ -96,15 +95,12 @@ export function useUpdateLifecycle(): UseUpdateLifecycleResult {
   >({
     mutationFn: async ({ loanId, status, metadataUri, chainId }) => {
       setStage(null);
-      if (isEmailSession() && isStellarTarget(chainId) && chainId != null) {
-        const action = await submitTrusteeAction({
-          chain_id: chainId,
-          type: "update_mutable",
-          params: { loan_id: loanId, status, metadata_uri: metadataUri },
-          idempotency_key: crypto.randomUUID(),
-        });
-        return { hash: "", action };
-      }
+      const sent = viaBackend(chainId, "update_mutable", {
+        loan_id: loanId,
+        status,
+        metadata_uri: metadataUri,
+      });
+      if (sent) return { hash: "", action: await sent };
       const wallet = pickChainWallet(chainId, stellar, evm);
 
       if (wallet.kind === "evm") {

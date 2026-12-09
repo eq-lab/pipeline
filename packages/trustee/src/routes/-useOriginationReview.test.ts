@@ -38,9 +38,11 @@ vi.mock("@/api/useDrawLoan", () => ({
     isSuccess: mockDrawLoanState.isSuccess,
     error: mockDrawLoanState.error,
     stage: mockDrawLoanState.stage,
+    data: mockDrawLoanData,
     reset: mockDrawLoanReset,
   }),
 }));
+let mockDrawLoanData: unknown;
 
 // ── Mock @/api/useLoanSubmissions ──────────────────────────────────────────────
 
@@ -136,6 +138,7 @@ beforeEach(() => {
     error: null,
     stage: null,
   };
+  mockDrawLoanData = undefined;
   mockSubmissions = [makeSubmission()];
 });
 
@@ -183,6 +186,28 @@ describe("useOriginationReview", () => {
 
     expect(mockMutateAsync).toHaveBeenCalledTimes(1);
     expect(mockMutate).not.toHaveBeenCalled();
+  });
+
+  it("a draw sent to Fordefi records no review and blocks a second draw", async () => {
+    const action = { id: "a1", status: "queued" };
+    mockMutateAsync.mockResolvedValue({ hash: "", loanId: null, action });
+
+    const { result, rerender } = renderHook(() => useOriginationReview("7"));
+    await act(async () => {
+      result.current.approve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockMutate).not.toHaveBeenCalled();
+
+    mockDrawLoanState = { ...mockDrawLoanState, isSuccess: true };
+    mockDrawLoanData = { hash: "", loanId: null, action };
+    rerender();
+    expect(result.current.approveReviewOnlyNotice).toBeNull();
+    expect(result.current.approveBlockedReason).not.toBeNull();
+    act(() => result.current.approve());
+    expect(mockMutate).not.toHaveBeenCalled();
+    expect(mockMutateAsync).toHaveBeenCalledTimes(1);
   });
 
   it("skips the mint entirely for an already-Approved submission (no-double-mint guard)", async () => {
