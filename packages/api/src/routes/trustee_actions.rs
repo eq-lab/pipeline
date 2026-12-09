@@ -9,7 +9,8 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use shared::chains::{validate_stellar_account, ChainKind};
 use shared::trustee_actions::{
-    allowed_roles, validate_params, NewAction, TrusteeAction, TrusteeActionRepo,
+    action_params, allowed_roles, validate_params, ActionParams, NewAction, TrusteeAction,
+    TrusteeActionRepo,
 };
 use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
@@ -61,6 +62,7 @@ fn not_configured(what: &str) -> ApiError {
         (status = 400, description = "Unknown type, invalid params or chain"),
         (status = 401, description = "Missing, invalid, or expired token"),
         (status = 403, description = "The caller's current Fordefi roles do not allow this action"),
+        (status = 409, description = "draw_loan only: another draw_loan of the same metadata_uri on the chain is open or done"),
         (status = 503, description = "FORDEFI_ROLES or the role's vault for the chain is missing"),
     ),
     security(("bearer_auth" = [])),
@@ -75,6 +77,10 @@ async fn submit(
     let allowed = allowed_roles(&body.action_type)
         .ok_or_else(|| bad(format!("unknown action type {}", body.action_type)))?;
     validate_params(&body.action_type, &body.params).map_err(bad)?;
+    let draw = match action_params(&body.action_type, &body.params) {
+        Ok(ActionParams::DrawLoan(p)) => Some(p),
+        _ => None,
+    };
     let key = body.idempotency_key.trim();
     if key.is_empty() || key.len() > MAX_KEY_LEN {
         return Err(bad(format!(
@@ -109,7 +115,18 @@ async fn submit(
             body.chain_id
         )));
     }
-    let action = TrusteeActionRepo::new(state.pool.clone())
+    let repo = TrusteeActionRepo::new(state.pool.clone());
+    if let Some(p) = &draw {
+        if let Some(id) = repo
+            .other_open_draw(body.chain_id, &p.metadata_uri, claims.account_id, key)
+            .await?
+        {
+            return Err(ApiError::Conflict(format!(
+                "a draw_loan of this metadata_uri is already open or done: action {id}"
+            )));
+        }
+    }
+    let action = repo
         .submit(&NewAction {
             chain_id: body.chain_id,
             action_type: &body.action_type,

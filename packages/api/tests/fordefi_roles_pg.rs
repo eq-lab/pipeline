@@ -537,6 +537,50 @@ async fn trustee_actions_check_the_current_role_queue_per_vault_and_rebuild() {
         assert_eq!(s, StatusCode::BAD_REQUEST, "{t} {params}");
     }
 
+    // A second draw of the same metadata_uri is refused while the first is open; the
+    // caller's idempotent retry still returns the first, and another uri is accepted.
+    let draw = |uri: &str| json!({ "metadata_uri": uri, "economics": economics });
+    let first = post(
+        &configured,
+        &trustee_token,
+        typed("draw_loan", &draw("ipfs://d"), "draw_loan"),
+    )
+    .await;
+    assert_eq!(first.0, StatusCode::ACCEPTED);
+    let (s, again) = post(
+        &configured,
+        &trustee_token,
+        typed("draw_loan", &draw("ipfs://d"), "draw-2"),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CONFLICT, "second open draw: {again}");
+    let other = post(
+        &configured,
+        &trustee_token,
+        typed("draw_loan", &draw("ipfs://e"), "draw-3"),
+    )
+    .await;
+    assert_eq!(other.0, StatusCode::ACCEPTED);
+    assert_ne!(other.1["id"], first.1["id"]);
+    let draw_id: Uuid = first.1["id"].as_str().unwrap().parse().unwrap();
+    sqlx::query("UPDATE trustee_actions SET status = 'failed' WHERE id = $1")
+        .bind(draw_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let retry = post(
+        &configured,
+        &trustee_token,
+        typed("draw_loan", &draw("ipfs://d"), "draw-4"),
+    )
+    .await;
+    assert_eq!(
+        retry.0,
+        StatusCode::ACCEPTED,
+        "a failed draw does not block: {}",
+        retry.1
+    );
+
     replace(&pool, &[member(&originator_email, "pipeline-originator")])
         .await
         .unwrap();

@@ -259,6 +259,33 @@ impl TrusteeActionRepo {
         .await
     }
 
+    /// Another `draw_loan` of `metadata_uri` on the chain that is open or done: anything but
+    /// `failed`/`rejected`/`expired`, and a `rebuild_needed` one only until it has a rebuild
+    /// (the rebuild then counts). The caller's own action with `idempotency_key` is not "another".
+    pub async fn other_open_draw(
+        &self,
+        chain_id: i64,
+        metadata_uri: &str,
+        created_by: Uuid,
+        idempotency_key: &str,
+    ) -> Result<Option<Uuid>, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT t.id FROM trustee_actions t
+             WHERE t.chain_id = $1 AND t.type = 'draw_loan' AND t.params->>'metadata_uri' = $2
+               AND t.status NOT IN ('failed', 'rejected', 'expired')
+               AND NOT (t.status = 'rebuild_needed'
+                        AND EXISTS (SELECT 1 FROM trustee_actions r WHERE r.rebuild_of = t.id))
+               AND NOT (t.created_by = $3 AND t.idempotency_key = $4)
+             ORDER BY t.created_at LIMIT 1",
+        )
+        .bind(chain_id)
+        .bind(metadata_uri)
+        .bind(created_by)
+        .bind(idempotency_key)
+        .fetch_optional(&self.pool)
+        .await
+    }
+
     /// Queues a new action from a `rebuild_needed` one's stored params, linked by `rebuild_of`;
     /// returns the existing rebuild when there is one, `None` when `id` is not `rebuild_needed`.
     pub async fn rebuild(&self, id: Uuid) -> Result<Option<TrusteeAction>, sqlx::Error> {

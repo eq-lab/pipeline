@@ -183,7 +183,7 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
   const approveReviewOnlyNotice = reviewOnly
     ? "Already on-chain — confirm to record the review."
     : null;
-  // shortcut: the sent-draw guard lives in this page's state, so after a reload Approve can queue a second draw_loan until the indexer links the loan; add a server-side open-draw check per metadata_uri if approvers see duplicates.
+  // After a reload this page no longer knows about a sent draw; the API then refuses a second draw_loan of the same metadata_uri with 409.
   const approveBlockedReason =
     !submission || reviewOnly
       ? null

@@ -44,14 +44,16 @@ longer covers the new key; the chain fails it with a footprint or
 
 1. **Submit (API).** `POST /v1/trustee/actions` with
    `{ chain_id, type, params, idempotency_key }`. The API checks, in order:
-   - `type` is known and `params` are valid for it ([Calls](#calls)) → else
-     `400`;
-   - `chain_id` is a configured Stellar chain → else `400`;
+   - `type` is known, `params` valid ([Calls](#calls)), `chain_id` a configured
+     Stellar chain → else `400`;
    - the session is an email sign-in, and the caller's **current** Fordefi
      groups (the same fresh membership rows as the role resolve) hold a signing
      role allowed for the type (every type → `trustee`) → else `403`;
    - `FORDEFI_ROLES` is set and the role has a vault (UUID + `G…` address) on
-     the chain → else `503` naming what is missing.
+     the chain → else `503` naming what is missing;
+   - `draw_loan`: no other draw of its `metadata_uri` on the chain is open or
+     done (not `failed`/`rejected`/`expired`, nor a rebuilt `rebuild_needed`)
+     → else `409`; a retry with the same `idempotency_key` returns its action.
 
    It records a `queued` row with the role, the vault and the caller, and
    answers `202` with it at once. The same `idempotency_key` from the same
@@ -146,16 +148,15 @@ valid_until, rebuild_of, created_at, updated_at }`.
 
 ## Trustee app
 
-For an email session on a Stellar target, **Update lifecycle**, **Rollover**,
-**Close loan**, **Register debt token** and the origination **Approve** draw
-post the action instead of asking a wallet to sign, and show "<action> sent for
-approval" with links to Fordefi and to **My Actions**. Register debt token skips
-the wallet `can_call` read. A sent draw records no review: Approve stays blocked
-on the page until the indexer links the drawn loan, then records the review
-only, as for a loan already on-chain. **My Actions** (`/actions`) which lists the caller's actions with status, reason, Fordefi
-link and transaction hash, refreshed every 15 s. A `queued` action shows
-"Queued"; a `rebuild_needed` one shows "Needs rebuild" with its reason and a
-**Rebuild and send for approval** button until it has a rebuild.
+For an email session on a Stellar target, **Update lifecycle**, **Rollover**, **Close loan**,
+**Register debt token** and the origination **Approve** draw post the action instead of asking a
+wallet to sign, and show "<action> sent for approval" with links to Fordefi and to **My Actions**.
+Register debt token skips the wallet `can_call` read. A sent draw records no review: Approve stays
+blocked on the page until the indexer links the drawn loan, then records the review only, as for a
+loan already on-chain; after a reload, Approve gets the API's `409` instead.
+**My Actions** (`/actions`) lists the caller's actions with status, reason, Fordefi link and
+transaction hash, refreshed every 15 s. A `queued` action shows "Queued"; a `rebuild_needed` one
+"Needs rebuild" with its reason and a **Rebuild and send for approval** button until rebuilt.
 
 ## Data model
 
