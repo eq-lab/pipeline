@@ -18,6 +18,9 @@ import { stackKey, stackStellarEnv } from "./lib/stellar";
 import { acquireStackLock, deployEnv, down, EVM_ROLES, parseArgs, patchChainValues, startService, up, viteArgs } from "./stack";
 import { createServer } from "node:net";
 import { once } from "node:events";
+import { setTimeout as sleep } from "node:timers/promises";
+import { Account, Asset, Contract, TransactionBuilder } from "@stellar/stellar-sdk";
+import { STANDALONE_PASSPHRASE } from "./lib/guard";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, "../..");
@@ -602,6 +605,36 @@ describe("fakes", () => {
       assert.equal((await parsed(poll(aborted.id))).state, "pushed_to_blockchain");
       assert.equal((await parsed(poll(aborted.id))).state, "aborted");
       assert.equal(moves.length, n);
+    });
+
+    it("holds a role-vault Soroban call for the quorum, then submits it signed by that vault; a rejection before stops it", async () => {
+      const r = FORDEFI.roles.trustee;
+      const call = new Contract(Asset.native().contractId(STANDALONE_PASSPHRASE)).call("decimals");
+      const xdr = new TransactionBuilder(new Account(r.vault.publicKey(), "1"), { fee: "100", networkPassphrase: STANDALONE_PASSPHRASE }).addOperation(call).setTimeout(60).build().toXDR();
+      const body = JSON.stringify({ vault_id: r.vaultId, signer_type: "api_signer", type: "stellar_transaction", details: { type: "stellar_raw_transaction", chain: FORDEFI.stellar.chain, push_mode: "auto", xdr_data: xdr } });
+      const send = () => parsed(fordefi("POST", "/fordefi/api/v1/transactions", headers(body), body, move, 50));
+      const n = moves.length;
+      const [landing, rejected] = [await send(), await send()];
+      assert.deepEqual([landing.state, (await parsed(poll(landing.id))).state], ["waiting_for_approval", "waiting_for_approval"]);
+      assert.equal((await fordefi("POST", `/fordefi/e2e/transactions/${rejected.id}/reject`, {}, ""))?.status, 200);
+      await sleep(200);
+      assert.equal((await parsed(poll(landing.id))).state, "completed");
+      assert.equal((await parsed(poll(rejected.id))).state, "aborted");
+      assert.equal(moves.length, n + 1);
+      const last = moves.at(-1);
+      assert.ok(last?.chain === "stellar" && last.signer === r.vault);
+    });
+
+    it("serves users and user groups as the members route sets them", async () => {
+      const dir = (p: string) => parsed(fordefi("GET", `/fordefi/api/v1/${p}`, { authorization: `Bearer ${FORDEFI.token}` }, ""));
+      const members = (groups: string[]) => fordefi("POST", "/fordefi/e2e/members", {}, JSON.stringify({ email: "t@example.com", groups }));
+      const trusteeGroup = async () => (await dir("user-groups")).user_groups.find((g: { name: string }) => g.name === FORDEFI.roles.trustee.group).users;
+      assert.equal((await members(["pipeline-unknown"]))?.status, 400);
+      await members([FORDEFI.roles.trustee.group]);
+      const user = (await dir("users")).users.find((u: { email: string }) => u.email === "t@example.com");
+      assert.deepEqual([user.user_type, user.state, await trusteeGroup()], ["person", "active", [{ id: user.id }]]);
+      await members([]);
+      assert.deepEqual(await trusteeGroup(), []);
     });
   });
 });

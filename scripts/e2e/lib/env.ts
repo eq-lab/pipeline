@@ -214,6 +214,10 @@ function stellarEnv({ id: ID, passphrase, rpc }: StellarNetwork, { addresses: a,
       [`CHAIN_${ID}_DEPOSIT_ROUTING_FLAGGED_WALLET`]: FORDEFI.stellarFlaggedWallet.publicKey(),
       [`CHAIN_${ID}_API_STELLAR_CUSTODY_ADDRESSES`]: k.withdrawalCustodian,
       VITE_STELLAR_CLEAN_WALLET_ID: k.withdrawalCustodian,
+      FORDEFI_ROLES: JSON.stringify(
+        Object.fromEntries(Object.entries(FORDEFI.roles).map(([role, r]) => [role, { group: r.group, app_roles: ["trustee"], vaults: { [ID]: { vault_id: r.vaultId, vault_address: r.vault.publicKey() } } }])),
+      ),
+      FORDEFI_ROLE_SYNC_INTERVAL_SECS: "5",
     }),
   };
 }

@@ -122,7 +122,7 @@ const TRANSACTIONS = "/api/v1/transactions";
 const FORDEFI_FIXTURES = join(FIXTURES, "fordefi");
 const fordefiFixture = (name: string) => JSON.parse(readFileSync(join(FORDEFI_FIXTURES, `${name}.json`), "utf8")) as Record<string, unknown>;
 
-export type FordefiSend = { chain: "evm"; token: string; to: string; amount: bigint } | { chain: "stellar"; tx: Transaction; amount: bigint };
+export type FordefiSend = { chain: "evm"; token: string; to: string; amount: bigint } | { chain: "stellar"; tx: Transaction; amount: bigint; signer: Keypair; quorum?: true };
 interface FordefiTx {
   id: string;
   type: string;
@@ -130,9 +130,15 @@ interface FordefiTx {
   final: "completed" | "aborted" | "failed";
   hash?: string;
   error?: string;
+  /** Role-vault transactions: their Fordefi state, moved by the quorum timer or a rejection. */
+  state?: string;
 }
 const fordefiTxs = new Map<string, FordefiTx>();
 const byIdempotence = new Map<string, FordefiTx>();
+const ROLE_VAULTS = new Map<string, Keypair>(Object.values(FORDEFI.roles).map((r) => [r.vaultId, r.vault]));
+const QUORUM_MS = Number(process.env.E2E_FORDEFI_QUORUM_MS ?? FORDEFI.quorumMs);
+const fordefiUsers = new Map<string, string>();
+const fordefiGroups = new Map<string, Set<string>>(Object.values(FORDEFI.roles).map((r) => [r.group, new Set()]));
 
 function fordefiParse(raw: string): FordefiSend | string {
   let b: { vault_id?: unknown; signer_type?: unknown; type?: unknown; details?: Record<string, any> };
@@ -150,7 +156,8 @@ function fordefiParse(raw: string): FordefiSend | string {
     if (!isAddress(d.to ?? "", { strict: false }) || !isAddress(token ?? "", { strict: false }) || !/^\d+$/.test(value ?? "")) return "evm_transfer needs to, asset_identifier.details.token.hex_repr and value.value";
     return { chain: "evm", token, to: d.to, amount: BigInt(value) };
   }
-  if (b.vault_id === FORDEFI.stellar.vaultId) {
+  const roleVault = ROLE_VAULTS.get(String(b.vault_id));
+  if (b.vault_id === FORDEFI.stellar.vaultId || roleVault) {
     if (b.type !== "stellar_transaction" || d.type !== "stellar_raw_transaction") return "the Stellar vault takes a stellar_transaction of type stellar_raw_transaction";
     let tx: Transaction;
     try {
@@ -159,8 +166,12 @@ function fordefiParse(raw: string): FordefiSend | string {
       return "xdr_data is not a transaction envelope";
     }
     const op = tx.operations[0];
+    if (roleVault) {
+      if (tx.source !== roleVault.publicKey() || tx.operations.length !== 1 || op.type !== "invokeHostFunction") return "xdr_data must be one Soroban call from the role vault account";
+      return { chain: "stellar", tx, amount: 0n, signer: roleVault, quorum: true };
+    }
     if (tx.source !== FORDEFI.stellar.vault.publicKey() || tx.operations.length !== 1 || op.type !== "payment") return "xdr_data must be one payment from the vault account";
-    return { chain: "stellar", tx, amount: BigInt(op.amount.replace(".", "")) };
+    return { chain: "stellar", tx, amount: BigInt(op.amount.replace(".", "")), signer: FORDEFI.stellar.vault };
   }
   return `unknown vault_id ${String(b.vault_id)}`;
 }
@@ -181,7 +192,7 @@ async function moveOnChain(s: FordefiSend): Promise<string> {
     const data = encodeFunctionData({ abi: parseAbi(["function transfer(address, uint256) returns (bool)"]), functionName: "transfer", args: [s.to as `0x${string}`, s.amount] });
     return anvilRpc("eth_sendTransaction", [{ from, to: s.token, data }]);
   }
-  s.tx.sign(FORDEFI.stellar.vault);
+  s.tx.sign(s.signer);
   const r = await fetch(`http://localhost:${PORTS.stellar}/transactions`, { method: "POST", body: new URLSearchParams({ tx: s.tx.toXDR() }) });
   const out = (await r.json()) as { hash?: string; extras?: { result_codes?: unknown } };
   if (!r.ok || !out.hash) throw new Error(`Horizon ${r.status}: ${JSON.stringify(out.extras?.result_codes ?? out)}`);
@@ -190,6 +201,7 @@ async function moveOnChain(s: FordefiSend): Promise<string> {
 
 function fordefiView(tx: FordefiTx): Record<string, unknown> {
   const created = { ...fordefiFixture("synthetic-evm-created"), id: tx.id, type: tx.type };
+  if (tx.state) return { ...created, state: tx.state, hash: tx.hash, error: tx.error };
   if (tx.polls === 0) return created;
   if (tx.polls === 1) return { ...created, state: "pushed_to_blockchain" };
   if (tx.final === "aborted") return { ...fordefiFixture("synthetic-aborted"), id: tx.id, type: tx.type };
@@ -206,11 +218,59 @@ function signedBy(body: string, ts: unknown, sig: unknown): boolean {
   }
 }
 
-/** Fordefi create (`POST`) and get (`GET /{id}`) transaction: bearer and request signature checked, idempotent by `x-idempotence-id`, scripted failures by amount. */
-export async function fordefi(method: string, path: string, headers: IncomingHttpHeaders, body: string, move: (s: FordefiSend) => Promise<string> = moveOnChain): Promise<Reply | undefined> {
-  if (!path.startsWith(`/fordefi${TRANSACTIONS}`)) return undefined;
+/** A role-vault transaction after its group's quorum: signed by the vault and submitted, unless an approver rejected it first. */
+async function approve(tx: FordefiTx, send: () => Promise<string>) {
+  if (tx.state !== "waiting_for_approval") return;
+  tx.state = "pushed_to_blockchain";
+  try {
+    [tx.hash, tx.state] = [await send(), "completed"];
+  } catch (e) {
+    [tx.state, tx.error] = ["failed", e instanceof Error ? e.message : String(e)];
+  }
+}
+
+/** The journeys' hand on the stand-in: `POST /fordefi/e2e/members` sets an email's groups, `POST /fordefi/e2e/transactions/{id}/reject` rejects a pending role-vault transaction. */
+function fordefiControl(method: string, path: string, body: string): Reply {
+  const fail = (status: number, detail: string) => ({ ...json({ detail }), status });
+  const reject = /^\/fordefi\/e2e\/transactions\/([0-9a-f-]{36})\/reject$/.exec(path);
+  if (method === "POST" && reject) {
+    const tx = fordefiTxs.get(reject[1]);
+    if (tx?.state !== "waiting_for_approval") return fail(409, `transaction ${reject[1]} is not waiting for approval`);
+    [tx.state, tx.error] = ["aborted", "rejected by an approver"];
+    return json(fordefiView(tx));
+  }
+  if (method !== "POST" || path !== "/fordefi/e2e/members") return fail(404, "not found");
+  let m: { email?: unknown; groups?: unknown };
+  try {
+    m = JSON.parse(body);
+  } catch {
+    return fail(400, "body is not JSON");
+  }
+  const groups: unknown[] = Array.isArray(m.groups) ? m.groups : [];
+  if (typeof m.email !== "string" || !m.email || !Array.isArray(m.groups) || groups.some((g) => typeof g !== "string" || !fordefiGroups.has(g))) return fail(400, `{ email, groups } with groups among ${[...fordefiGroups.keys()].join(", ")}`);
+  const id = fordefiUsers.get(m.email) ?? randomUUID();
+  fordefiUsers.set(m.email, id);
+  for (const [name, members] of fordefiGroups) members[groups.includes(name) ? "add" : "delete"](id);
+  return json({ email: m.email, groups });
+}
+
+/** `GET /api/v1/users` and `/api/v1/user-groups`, all on one page. */
+function fordefiDirectory(path: string): Reply {
+  if (path.endsWith("/users")) {
+    const users = [...fordefiUsers].map(([email, id]) => ({ id, user_type: "person", state: "active", email }));
+    return json({ users, total: users.length, page: 1, size: users.length });
+  }
+  const groups = [...fordefiGroups].map(([name, members]) => ({ id: `e2e-${name}`, name, users: [...members].map((id) => ({ id })) }));
+  return json({ user_groups: groups, total: groups.length, page: 1, size: groups.length });
+}
+
+/** Fordefi create (`POST`) and get (`GET /{id}`) transaction: bearer and request signature checked, idempotent by `x-idempotence-id`, scripted failures by amount; role-vault transactions wait `quorumMs` for approval. Users and user groups; the e2e control routes. */
+export async function fordefi(method: string, path: string, headers: IncomingHttpHeaders, body: string, move: (s: FordefiSend) => Promise<string> = moveOnChain, quorumMs = QUORUM_MS): Promise<Reply | undefined> {
+  if (path.startsWith("/fordefi/e2e/")) return fordefiControl(method, path, body);
+  if (!path.startsWith("/fordefi/api/v1/")) return undefined;
   const fail = (status: number, detail: string) => ({ ...json({ title: "Request failed", detail }), status });
   if (headers.authorization !== `Bearer ${FORDEFI.token}`) return fail(401, "invalid API user token");
+  if (method === "GET" && (path === "/fordefi/api/v1/users" || path === "/fordefi/api/v1/user-groups")) return fordefiDirectory(path);
   const get = /^\/fordefi\/api\/v1\/transactions\/([0-9a-f-]{36})$/.exec(path);
   if (method === "GET" && get) {
     const tx = fordefiTxs.get(get[1]);
@@ -228,6 +288,13 @@ export async function fordefi(method: string, path: string, headers: IncomingHtt
   if (typeof s === "string") return fail(400, s);
   if (s.amount === FORDEFI.failures.policyBlocked) return { ...json(fordefiFixture("synthetic-policy-blocked")), status: 400 };
   if (s.amount === FORDEFI.failures.serverError) return { status: 500, body: "Internal Server Error", type: "text/plain" };
+  if (s.chain === "stellar" && s.quorum) {
+    const tx: FordefiTx = { id: randomUUID(), type: "stellar_transaction", polls: 0, final: "completed", state: "waiting_for_approval" };
+    fordefiTxs.set(tx.id, tx);
+    byIdempotence.set(idempotence, tx);
+    setTimeout(() => void approve(tx, () => move(s)), quorumMs);
+    return json(fordefiView(tx));
+  }
   const tx: FordefiTx = { id: randomUUID(), type: `${s.chain}_transaction`, polls: 0, final: s.amount === FORDEFI.failures.aborted ? "aborted" : "completed" };
   if (tx.final === "completed") {
     try {
