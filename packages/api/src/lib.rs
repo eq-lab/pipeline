@@ -8,6 +8,7 @@ pub mod auth;
 pub mod captcha;
 pub mod config;
 pub mod error;
+pub mod fordefi_roles;
 pub mod formatting;
 pub mod intervals;
 mod middleware;
@@ -153,4 +154,5 @@ pub struct AppState {
     /// it carries no captcha.
     pub login_attempt_repo: LoginAttemptRepo,
     pub password_reset: PasswordResetConfig,
+    pub fordefi_roles: Option<crate::fordefi_roles::FordefiRoles>,
 }

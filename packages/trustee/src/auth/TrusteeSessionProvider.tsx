@@ -18,10 +18,17 @@ import {
   useConnectModal,
 } from "@pipeline/wallet-connect";
 import { ENV } from "@/lib/env";
-import { getAuthChallenge, postAuthVerify } from "@/api/auth";
+import {
+  getAuthChallenge,
+  getAuthRoles,
+  postAuthVerify,
+  postEmailLogin,
+} from "@/api/auth";
+import { ApiError } from "@/api/client";
 import { isChainIdError } from "@/utils/userError";
 import {
   useSessionState,
+  isEmailSession,
   setSession,
   setSessionStatus,
   type SessionState,
@@ -29,7 +36,26 @@ import {
 
 export interface TrusteeSessionContextValue extends SessionState {
   signIn(): void;
+  signInWithEmail(email: string, password: string): Promise<void>;
   signOut(): void;
+}
+
+const NO_ROLE_MESSAGE =
+  "Your account has no Pipeline role. Ask your administrator to add your email to a Fordefi role group.";
+const ROLE_REFRESH_MS = 60_000;
+
+function emailSignInError(err: unknown): string {
+  if (isNotAuthorized(err)) return "Incorrect email or password.";
+  if (err instanceof ApiError && err.message === "email_not_verified") {
+    return "Verify your email first: finish signup with the code we emailed you.";
+  }
+  if (err instanceof ApiError && err.message === "account_suspended") {
+    return "This account is suspended. Contact your administrator.";
+  }
+  if (err instanceof ApiError && err.status === 429) {
+    return "Too many sign-in attempts. Try again in a minute.";
+  }
+  return "Could not reach the sign-in service. Please try again.";
 }
 
 const TrusteeSessionContext = createContext<TrusteeSessionContextValue | null>(
@@ -243,6 +269,47 @@ export function TrusteeSessionProvider({
     openConnectModal();
   }, [openConnectModal]);
 
+  const signInWithEmail = useCallback(
+    async (email: string, password: string) => {
+      setSessionStatus("connecting");
+      try {
+        const { token, expiresIn } = await postEmailLogin(email, password);
+        const roles = await getAuthRoles(token);
+        if (roles.length === 0) {
+          setSessionStatus("unauthorized", NO_ROLE_MESSAGE);
+          return;
+        }
+        setSession({
+          token,
+          address: email.trim().toLowerCase(),
+          chainId: ENV.STELLAR_CHAIN_ID,
+          expiresAt: Date.now() + expiresIn * 1000,
+          kind: "email",
+        });
+      } catch (err) {
+        setSessionStatus("unauthorized", emailSignInError(err));
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (sessionState.status !== "authenticated" || !isEmailSession()) return;
+    const id = setInterval(() => {
+      getAuthRoles().then(
+        (roles) => {
+          if (roles.length > 0) return;
+          setSession(undefined);
+          setSessionStatus("unauthorized", NO_ROLE_MESSAGE);
+        },
+        (err: unknown) => {
+          if (isNotAuthorized(err)) setSession(undefined);
+        },
+      );
+    }, ROLE_REFRESH_MS);
+    return () => clearInterval(id);
+  }, [sessionState.status]);
+
   const signOut = useCallback(() => {
     setSession(undefined);
     if (evmWallet.isConnected) evmWallet.disconnect();
@@ -252,6 +319,7 @@ export function TrusteeSessionProvider({
   const value: TrusteeSessionContextValue = {
     ...sessionState,
     signIn,
+    signInWithEmail,
     signOut,
   };
 

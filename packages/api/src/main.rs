@@ -207,6 +207,7 @@ async fn main() -> anyhow::Result<()> {
         email_sender,
         login_attempt_repo,
         password_reset,
+        fordefi_roles: pipeline_api::fordefi_roles::FordefiRoles::from_env(),
     });
 
     let mut api_docs = pipeline_api::routes::kyc::ApiDoc::openapi();

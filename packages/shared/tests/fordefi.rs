@@ -490,3 +490,116 @@ fn every_served_chain_needs_complete_config() {
     ];
     assert!(parse(&stellar_only, &wrong_address).is_err());
 }
+
+#[tokio::test]
+async fn users_and_groups_are_read_across_pages() {
+    let mut server = mockito::Server::new_async().await;
+    let (pem, _) = pem_key();
+    let page = |n: &str| {
+        Matcher::AllOf(vec![
+            Matcher::UrlEncoded("page".into(), n.into()),
+            Matcher::UrlEncoded("size".into(), "100".into()),
+        ])
+    };
+    let user = |id: &str| json!({ "id": id, "user_type": "person", "state": "active", "email": format!("{id}@x.io") });
+    let mut mocks = vec![];
+    for (n, body) in [
+        (
+            "1",
+            json!({ "total": 3, "page": 1, "size": 100, "users": [user("u1"), user("u2")] }),
+        ),
+        (
+            "2",
+            json!({ "total": 3, "page": 2, "size": 100, "users": [user("u3")] }),
+        ),
+    ] {
+        mocks.push(
+            server
+                .mock("GET", "/api/v1/users")
+                .match_query(page(n))
+                .match_header("authorization", format!("Bearer {TOKEN}").as_str())
+                .with_body(body.to_string())
+                .expect(1)
+                .create_async()
+                .await,
+        );
+    }
+    mocks.push(
+        server
+            .mock("GET", "/api/v1/user-groups")
+            .match_query(page("1"))
+            .with_body(
+                json!({ "total": 1, "page": 1, "size": 100, "user_groups": [
+                    { "id": "g1", "name": "pipeline-trustee", "users": [{ "id": "u1" }] }
+                ] })
+                .to_string(),
+            )
+            .create_async()
+            .await,
+    );
+    let c = client(&server.url(), &pem);
+    let ids: Vec<_> = c
+        .list_users()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|u| u.id)
+        .collect();
+    assert_eq!(ids, ["u1", "u2", "u3"]);
+    let groups = c.list_user_groups().await.unwrap();
+    assert_eq!(groups[0].users[0].id, "u1");
+    for m in mocks {
+        m.assert_async().await;
+    }
+}
+
+#[tokio::test]
+async fn a_short_or_misshapen_listing_is_an_error_not_an_empty_one() {
+    let mut server = mockito::Server::new_async().await;
+    let (pem, _) = pem_key();
+    server
+        .mock("GET", "/api/v1/users")
+        .match_query(Matcher::Any)
+        .with_body(json!({ "total": 5, "users": [] }).to_string())
+        .create_async()
+        .await;
+    server
+        .mock("GET", "/api/v1/user-groups")
+        .match_query(Matcher::Any)
+        .with_body(json!({ "total": 1, "user_groups": [{ "id": "g1", "name": "n" }] }).to_string())
+        .create_async()
+        .await;
+    let c = client(&server.url(), &pem);
+    assert!(c.list_users().await.is_err());
+    assert!(c.list_user_groups().await.is_err());
+}
+
+#[test]
+fn memberships_keep_active_people_with_an_email_lowercased() {
+    use shared::fordefi::memberships::memberships;
+    use shared::fordefi::{FordefiUser, FordefiUserGroup, FordefiUserRef};
+    let user = |id: &str, kind: &str, state: &str, email: Option<&str>| FordefiUser {
+        id: id.into(),
+        user_type: kind.into(),
+        state: state.into(),
+        email: email.map(Into::into),
+    };
+    let users = [
+        user("u1", "person", "active", Some(" Alice@Example.COM ")),
+        user("u2", "api_user", "active", Some("bot@example.com")),
+        user("u3", "person", "disabled", Some("gone@example.com")),
+        user("u4", "person", "active", None),
+    ];
+    let groups = [FordefiUserGroup {
+        id: "g1".into(),
+        name: "pipeline-trustee".into(),
+        users: ["u1", "u2", "u3", "u4", "missing"]
+            .map(|id| FordefiUserRef { id: id.into() })
+            .to_vec(),
+    }];
+    let got = memberships(&users, &groups);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].email, "alice@example.com");
+    assert_eq!(got[0].fordefi_user_id, "u1");
+    assert_eq!(got[0].group_name, "pipeline-trustee");
+}
