@@ -57,11 +57,13 @@ Minter rows are unchanged.
 
 - Cancelling a scheduled operation (`AccessManager.cancel`): the Guardian's,
   with no Guardian vault in `FORDEFI_ROLES` and no screen (TD-159).
-- SecurityRegistry and Minter Risk Council calls (`set_terms`, `resolve_flag`,
-  `release_with_consent`, `set_inspectors`, `reverse_repay`,
-  `reverse_disburse`, `record_correction`): wallet path until their own
-  children of #2611. `reverse_disburse` and `record_correction` are already in
-  the cash-book index, so they serialize as soon as they are accepted.
+- SecurityRegistry Risk Council calls (`set_terms`, `resolve_flag`,
+  `release_with_consent`, `set_inspectors`) are trustee actions of #2618, not
+  of this path; see [trustee-actions-security.md](./trustee-actions-security.md).
+- Minter Risk Council calls (`reverse_repay`, `reverse_disburse`,
+  `record_correction`): wallet path until their own children of #2611.
+  `reverse_disburse` and `record_correction` are already in the cash-book
+  index, so they serialize as soon as they are accepted.
 - The wallet path stays for wallet sessions until the wallet-removal child.
 
 ## Deployment
