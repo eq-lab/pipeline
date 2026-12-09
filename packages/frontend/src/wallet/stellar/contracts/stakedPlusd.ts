@@ -43,6 +43,7 @@ import {
   networkPassphrase,
   READ_SIMULATION_SOURCE,
 } from "../chain";
+import { WALLET_TX_TIMEOUT_SECONDS } from "../txTimeout";
 import { INCLUSION_FEE_STROOPS } from "../inclusionFee";
 
 // ── Client ────────────────────────────────────────────────────────────────────
@@ -79,7 +80,7 @@ export class StakedPlusdClient {
       networkPassphrase,
     })
       .addOperation(operation)
-      .setTimeout(30)
+      .setTimeout(WALLET_TX_TIMEOUT_SECONDS)
       .build();
 
     const result = await this.server.simulateTransaction(tx);
@@ -212,7 +213,7 @@ export class StakedPlusdClient {
       networkPassphrase,
     })
       .addOperation(op)
-      .setTimeout(30)
+      .setTimeout(WALLET_TX_TIMEOUT_SECONDS)
       .build();
 
     const simResult = await this.server.simulateTransaction(tx);
@@ -258,7 +259,7 @@ export class StakedPlusdClient {
       networkPassphrase,
     })
       .addOperation(op)
-      .setTimeout(30)
+      .setTimeout(WALLET_TX_TIMEOUT_SECONDS)
       .build();
 
     const simResult = await this.server.simulateTransaction(tx);
@@ -304,7 +305,7 @@ export class StakedPlusdClient {
       networkPassphrase,
     })
       .addOperation(op)
-      .setTimeout(30)
+      .setTimeout(WALLET_TX_TIMEOUT_SECONDS)
       .build();
 
     const simResult = await this.server.simulateTransaction(tx);

@@ -44,7 +44,8 @@ import {
   createDepositManagerClient,
   type DepositRequest,
 } from "./contracts/depositManager";
-import { REQUEST_QUEUE_MOVED_NOTICE } from "@/utils/userError";
+import { REQUEST_QUEUE_MOVED_NOTICE, toError } from "@/utils/userError";
+import { WALLET_TX_TIMEOUT_SECONDS } from "./txTimeout";
 import {
   pollUntilFinal,
   submitRequestWithRetry,
@@ -350,7 +351,7 @@ export function useStellarRequestDeposit(): RequestDepositResult {
             createdAt: Date.now(),
           });
         } catch (err) {
-          setError(err instanceof Error ? err : new Error(String(err)));
+          setError(toError(err));
         } finally {
           setNotice(null);
           setIsPending(false);
@@ -503,7 +504,7 @@ export function useStellarClaim(): StellarClaimResult {
           setIsSuccess(true);
           clearInflightDeposit(address);
         } catch (err) {
-          setError(err instanceof Error ? err : new Error(String(err)));
+          setError(toError(err));
         } finally {
           setIsPending(false);
           setIsInFlight(false);
@@ -663,7 +664,7 @@ export function useChangeTrust(): UseChangeTrustResult {
           networkPassphrase: networkPassphrase as string,
         })
           .addOperation(Operation.changeTrust({ asset }))
-          .setTimeout(30)
+          .setTimeout(WALLET_TX_TIMEOUT_SECONDS)
           .build();
 
         // 3. Sign via wallet.
@@ -686,7 +687,7 @@ export function useChangeTrust(): UseChangeTrustResult {
         setIsSuccess(true);
         void pollTrustlineUntilPresent(refetchPlusdTrustline);
       } catch (err) {
-        setError(err instanceof Error ? err : new Error(String(err)));
+        setError(toError(err));
       } finally {
         setIsPending(false);
         setIsInFlight(false);

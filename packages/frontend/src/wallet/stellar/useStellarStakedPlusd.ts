@@ -67,6 +67,8 @@ import {
   StakedPlusdClient,
   createStakedPlusdClient,
 } from "./contracts/stakedPlusd";
+import { toError } from "@/utils/userError";
+import { WALLET_TX_TIMEOUT_SECONDS } from "./txTimeout";
 import { useStellarWallet } from "./useStellarWallet";
 import {
   stakedPlusdId,
@@ -323,7 +325,7 @@ export function useStellarStake(): StellarStakeResult {
           setData({ hash: sendResult.hash, shares: sharesStr });
           setIsSuccess(true);
         } catch (err) {
-          setError(err instanceof Error ? err : new Error(String(err)));
+          setError(toError(err));
         } finally {
           setIsPending(false);
           setIsInFlight(false);
@@ -476,7 +478,7 @@ export function useStellarUnstake(): StellarUnstakeResult {
           setData({ hash: sendResult.hash, assets: assetsStr });
           setIsSuccess(true);
         } catch (err) {
-          setError(err instanceof Error ? err : new Error(String(err)));
+          setError(toError(err));
         } finally {
           setIsPending(false);
           setIsInFlight(false);
@@ -917,7 +919,7 @@ export function useStellarChangeTrustStakedPlusd(): UseStellarChangeTrustStakedP
           networkPassphrase: networkPassphrase as string,
         })
           .addOperation(Operation.changeTrust({ asset }))
-          .setTimeout(30)
+          .setTimeout(WALLET_TX_TIMEOUT_SECONDS)
           .build();
 
         // 3. Sign via wallet.
@@ -940,7 +942,7 @@ export function useStellarChangeTrustStakedPlusd(): UseStellarChangeTrustStakedP
         setIsSuccess(true);
         void pollTrustlineUntilPresent(refetchSPlusdTrustline);
       } catch (err) {
-        setError(err instanceof Error ? err : new Error(String(err)));
+        setError(toError(err));
       } finally {
         setIsPending(false);
         setIsInFlight(false);

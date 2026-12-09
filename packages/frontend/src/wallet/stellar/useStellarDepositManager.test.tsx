@@ -125,6 +125,11 @@ vi.mock("./contracts/requestFootprint", async (importOriginal) => ({
 
 // ── Mock @stellar/stellar-sdk ─────────────────────────────────────────────────
 
+const { mockTxTimeout, lastBuilt } = vi.hoisted(() => ({
+  mockTxTimeout: vi.fn(),
+  // maxTime (unix s) of the last tx the builder produced, as the real SDK sets it.
+  lastBuilt: { maxTime: 0 },
+}));
 const mockPollTransaction = vi.fn();
 const mockSendTransaction = vi.fn();
 const mockGetAccount = vi.fn();
@@ -145,10 +150,14 @@ vi.mock("@stellar/stellar-sdk", async () => {
     addOperation() {
       return this;
     }
-    setTimeout() {
+    seconds = 0;
+    setTimeout(seconds: number) {
+      mockTxTimeout(seconds);
+      this.seconds = seconds;
       return this;
     }
     build() {
+      lastBuilt.maxTime = Math.floor(Date.now() / 1000) + this.seconds;
       return { toXDR: () => "unsigned-xdr", hash: "txhash" };
     }
   }
@@ -654,6 +663,83 @@ describe("useChangeTrust", () => {
 
     expect(result.current.isSuccess).toBe(false);
     expect(result.current.error?.message).toMatch(/rejected/i);
+  });
+
+  // #2607: the kit rejects with a plain `{ code, message }`, not an Error.
+  it("wallet object rejection shows its message; tx gets a 300 s window", async () => {
+    mockLoadAccount.mockResolvedValue({
+      id: "GADDR",
+      sequence: "100",
+      accountId: () => "GADDR",
+      sequenceNumber: () => "100",
+      incrementSequenceNumber: vi.fn(),
+    });
+    mockSignTransaction.mockRejectedValue({
+      code: -4,
+      message: "transaction expired",
+    });
+
+    const { result } = renderHook(() => useChangeTrust(), {
+      wrapper: makeWrapper(),
+    });
+
+    act(() => {
+      result.current.submit();
+    });
+
+    await waitFor(() => expect(result.current.isPending).toBe(false), {
+      timeout: 2000,
+    });
+
+    expect(result.current.error?.message).toBe("transaction expired");
+    expect(mockTxTimeout).toHaveBeenCalledWith(300);
+  });
+
+  // #2607: a custodial wallet (Fordefi) takes over 30 s to sign.
+  it("wallet signs 60 s later → submitted before the tx maxTime", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      mockLoadAccount.mockResolvedValue({
+        id: "GADDR",
+        sequence: "100",
+        accountId: () => "GADDR",
+        sequenceNumber: () => "100",
+        incrementSequenceNumber: vi.fn(),
+      });
+      mockSignTransaction.mockImplementation(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve({ signedTxXdr: "signed-xdr" }), 60_000),
+          ),
+      );
+      let submittedAt = 0;
+      mockSubmitTransaction.mockImplementation(async () => {
+        submittedAt = Date.now() / 1000;
+        if (submittedAt > lastBuilt.maxTime) throw new Error("tx_too_late");
+        return { hash: "slow-sign-hash" };
+      });
+      const startedAt = Date.now() / 1000;
+
+      const { result } = renderHook(() => useChangeTrust(), {
+        wrapper: makeWrapper(),
+      });
+
+      act(() => {
+        result.current.submit();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+
+      expect(result.current.error).toBeNull();
+      expect(result.current.isSuccess).toBe(true);
+      expect(result.current.data?.hash).toBe("slow-sign-hash");
+      expect(submittedAt - startedAt).toBeGreaterThanOrEqual(60);
+      expect(lastBuilt.maxTime - submittedAt).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
