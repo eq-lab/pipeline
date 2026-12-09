@@ -1,6 +1,11 @@
-import { Button } from "@pipeline/ui";
+import { useState } from "react";
+import { Button, TextField } from "@pipeline/ui";
 import { LockIcon } from "@/components/LockIcon";
 import { useTrusteeSession } from "@/auth/TrusteeSessionProvider";
+import { ENV } from "@/lib/env";
+
+const CAPTION_CLASSNAME =
+  "w-full text-center font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)] leading-[var(--text-pipeline-caption--line-height)] text-[color:var(--color-pipeline-ink-muted)]";
 
 /**
  * SignInCard — the "Login Prompt" card from the Trustee sign-in overlay.
@@ -9,9 +14,12 @@ import { useTrusteeSession } from "@/auth/TrusteeSessionProvider";
  * (Figma → token mapping), docs/frontend/trustee-flows.md#sign-in-flow-791-hardened-793794795.
  */
 export function SignInCard() {
-  const { status, error, signIn, signOut } = useTrusteeSession();
+  const { status, error, signIn, signInWithEmail, signOut } =
+    useTrusteeSession();
   const isConnecting = status === "connecting";
   const isUnauthorized = status === "unauthorized";
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
 
   return (
     <div
@@ -52,6 +60,48 @@ export function SignInCard() {
           {error}
         </div>
       ) : null}
+
+      <form
+        className="flex w-full flex-col items-start gap-3"
+        data-testid="email-sign-in"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void signInWithEmail(email, password);
+        }}
+      >
+        <TextField
+          type="email"
+          placeholder="Email"
+          autoComplete="username"
+          value={email}
+          onChange={setEmail}
+          disabled={isConnecting}
+        />
+        <TextField
+          type="password"
+          placeholder="Password"
+          autoComplete="current-password"
+          value={password}
+          onChange={setPassword}
+          disabled={isConnecting}
+        />
+        <Button
+          type="submit"
+          variant="primary-dark"
+          className="!w-full !min-w-0 !rounded-[var(--radius-pipeline-pill)]"
+          disabled={isConnecting || !email || !password}
+        >
+          Sign in with email
+        </Button>
+        {ENV.SIGNUP_URL ? (
+          <p className={CAPTION_CLASSNAME}>
+            No account?{" "}
+            <a className="underline" href={ENV.SIGNUP_URL}>
+              Sign up and verify your email
+            </a>
+          </p>
+        ) : null}
+      </form>
 
       <div className="flex w-full flex-col items-start gap-3">
         <Button

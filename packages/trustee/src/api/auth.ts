@@ -58,3 +58,26 @@ export async function postAuthVerify(
   );
   return { token: response.token, expiresIn: response.expires_in };
 }
+
+export async function postEmailLogin(
+  email: string,
+  password: string,
+): Promise<VerifyResponse> {
+  const response = await apiFetch<{ token: string; expires_in: number }>(
+    "/v1/auth/login",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    },
+  );
+  return { token: response.token, expiresIn: response.expires_in };
+}
+
+export async function getAuthRoles(token?: string): Promise<string[]> {
+  const me = await apiFetch<{ roles: string[] }>(
+    "/v1/auth/me",
+    token ? { headers: { Authorization: `Bearer ${token}` } } : undefined,
+  );
+  return me.roles;
+}

@@ -1,6 +1,7 @@
 use pipeline_worker::asset_price_collector::assert_live_loans_use_market_providers;
 use pipeline_worker::asset_price_collector::run_asset_price_collector_job;
 use pipeline_worker::asset_price_collector::AssetPriceCollectorSettings;
+use pipeline_worker::fordefi_role_sync;
 use pipeline_worker::indexer::config::{env_bool, IndexerSettings};
 use pipeline_worker::indexer::run_indexer_job;
 use pipeline_worker::indexer::stellar::run_stellar_indexer_job;
@@ -148,6 +149,19 @@ async fn main() -> anyhow::Result<()> {
                 tracing::error!("asset price collector job exited with error: {e:?}");
             }
         });
+    }
+
+    match shared::fordefi::FordefiSettings::from_env(&[]) {
+        Ok(settings) => {
+            let interval = fordefi_role_sync::interval_from_env();
+            tracing::info!(?interval, "fordefi role sync job started");
+            tokio::spawn(fordefi_role_sync::run_fordefi_role_sync_job(
+                settings,
+                pool.clone(),
+                interval,
+            ));
+        }
+        Err(e) => tracing::warn!("fordefi role sync disabled: {e:#}"),
     }
 
     tokio::signal::ctrl_c().await?;

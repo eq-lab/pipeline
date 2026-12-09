@@ -194,6 +194,8 @@ export const ENV = Object.freeze({
    * static network label with no menu (see docs/frontend/wallet-flows.md).
    */
   NETWORK_LINKS: readString("VITE_NETWORK_LINKS", ""),
+
+  SIGNUP_URL: readString("VITE_SIGNUP_URL", ""),
 });
 
 /**

@@ -16,6 +16,7 @@ export interface StoredSession {
   chainId: number;
   /** Epoch milliseconds when the token expires. */
   expiresAt: number;
+  kind?: "email";
 }
 
 export type SessionStatus =
@@ -141,6 +142,10 @@ hydrate();
 export function getSessionToken(): string | undefined {
   if (session && !isExpired(session)) return session.token;
   return undefined;
+}
+
+export function isEmailSession(): boolean {
+  return session?.kind === "email";
 }
 
 // `useSyncExternalStore` requires `getSnapshot()` to return a referentially

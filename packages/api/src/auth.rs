@@ -26,6 +26,7 @@ use uuid::Uuid;
 
 use crate::account_status::gate_session;
 use crate::error::ApiError;
+use crate::fordefi_roles::resolve_email_roles;
 use crate::AppState;
 
 /// JWT lifetime: 24 hours.
@@ -54,7 +55,8 @@ pub struct Claims {
     /// Authorization keys off this — see `routes::lps::lp_owner_guard`.
     #[schema(value_type = String)]
     pub account_id: Uuid,
-    /// Roles granted to the account, copied from the `auth_users` allow-list.
+    /// Roles granted to the account: copied from `auth_users` for a wallet login;
+    /// for an email login, replaced on every request by the Fordefi-derived roles.
     pub roles: Vec<String>,
     /// Expiry (Unix seconds).
     pub exp: usize,
@@ -212,10 +214,18 @@ impl FromRequestParts<Arc<AppState>> for AuthClaims {
         let decoded = extract_claims(parts, state);
         let state = state.clone();
         async move {
-            let AuthClaims(claims) = decoded?;
+            let AuthClaims(mut claims) = decoded?;
             let session = state.account_repo.find_session(claims.account_id).await?;
             if let Some(refusal) = gate_session(session.as_ref(), claims.iat) {
                 return Err(refusal.into());
+            }
+            if claims.chain_id.is_none() {
+                claims.roles = resolve_email_roles(
+                    &state.pool,
+                    state.fordefi_roles.as_ref(),
+                    claims.account_id,
+                )
+                .await?;
             }
             Ok(AuthClaims(claims))
         }
