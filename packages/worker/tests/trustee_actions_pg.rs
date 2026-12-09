@@ -487,3 +487,95 @@ async fn queues_per_vault_serialize_the_cash_book_and_rebuild_only_terminal_acti
         "the rebuild is a new Fordefi request"
     );
 }
+
+// spec: docs/product-specs/trustee-actions-security.md#inspection-count
+#[tokio::test]
+async fn record_inspection_is_one_in_fordefi_per_chain_across_vaults() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let chain = rand::random::<u32>() as i64 + 1_000_000;
+    let person = Uuid::new_v4();
+    sqlx::query("INSERT INTO accounts (id, email, email_verified_at) VALUES ($1, $2, now())")
+        .bind(person)
+        .bind(format!("operator-{person}@example.com"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let repo = TrusteeActionRepo::new(pool.clone());
+    let (one, two, trustee) = (
+        Uuid::new_v4().to_string(),
+        Uuid::new_v4().to_string(),
+        Uuid::new_v4().to_string(),
+    );
+    let submit = |key: &'static str, kind: &'static str, role: &'static str, vault: &String| {
+        let (repo, vault) = (repo.clone(), vault.clone());
+        async move {
+            let params = json!({ "record_id": 7 });
+            repo.submit(&NewAction {
+                chain_id: chain,
+                action_type: kind,
+                params: &params,
+                role,
+                vault_id: &vault,
+                vault_address: "G",
+                created_by: person,
+                idempotency_key: key,
+            })
+            .await
+            .unwrap()
+        }
+    };
+    let first = submit("i1", "record_inspection", "inspection_operator", &one).await;
+    let second = submit("i2", "record_inspection", "inspection_operator", &two).await;
+    let other = submit("u1", "revalue", "trustee", &trustee).await;
+    let fordefi = Arc::new(FakeFordefi::default());
+    let tracker = || TrusteeActionTracker {
+        chain_id: chain,
+        network: "stellar_testnet".into(),
+        builder: Arc::new(FakeBuilder),
+        custody: fordefi.clone(),
+        repo: repo.clone(),
+    };
+    let statuses = || async {
+        let mut out = vec![];
+        for a in [&first, &second, &other] {
+            out.push(status(&repo, a.id).await.0);
+        }
+        out
+    };
+
+    tracker().run().await;
+    tracker().run().await;
+    assert_eq!(
+        statuses().await,
+        ["waiting_approval", "queued", "waiting_approval"],
+        "a second record_inspection waits even from another vault; other types do not"
+    );
+    let busy = sqlx::query("UPDATE trustee_actions SET status = 'waiting_approval' WHERE id = $1")
+        .bind(second.id)
+        .execute(&pool)
+        .await
+        .unwrap_err();
+    assert!(
+        busy.as_database_error().unwrap().is_unique_violation(),
+        "the database refuses a second pending record_inspection: {busy}"
+    );
+
+    let id = format!("fd-{}", fordefi_idempotence_id(&first));
+    fordefi.states.lock().unwrap().insert(
+        id,
+        RawTxStatus::Done {
+            tx_hash: "h1".into(),
+        },
+    );
+    tracker().run().await;
+    tracker().run().await;
+    assert_eq!(
+        statuses().await,
+        ["done", "waiting_approval", "waiting_approval"],
+        "the next record_inspection goes once the first lands"
+    );
+}
