@@ -112,3 +112,11 @@ export function useTrusteeActions(enabled = true) {
     refetchInterval: 15_000,
   });
 }
+
+export function useLatestAction(
+  sent: TrusteeAction | null | undefined,
+): TrusteeAction | null {
+  const { data } = useTrusteeActions(sent != null);
+  if (sent == null) return null;
+  return data?.find((a) => a.id === sent.id) ?? sent;
+}

@@ -1231,14 +1231,44 @@ every variant today.
 
 Procedure, roles and contract facts: [loan-repayment-recovery.md](../product-specs/loan-repayment-recovery.md).
 
-**Removed with the wallet (#2620).** The recovery card, its dialog and their hooks signed
-`reverse_repay` with a Risk Council wallet. `reverse_repay` is not a backend action, so the trustee
-app has no screen for it
-([trustee-actions-risk-council.md](../product-specs/trustee-actions-risk-council.md#not-on-this-path)).
-A pending `reverse_repay` row links to the loan detail ("Open loan") and is never executed from the
-app, and the Record Repayment senior-outstanding notice has no recovery link.
-`-repayment-recovery.ts` keeps the helpers the Risk Council pages still import (`formatChainAmount`,
-the recovery error copy). The rest of this section describes the removed screen, as history:
+**Backend path (#2659).** The wallet card and dialog were removed with the wallet (#2620); the card
+is back as an inline card that posts trustee actions signed by the email user's role vaults
+([trustee-actions-risk-council.md](../product-specs/trustee-actions-risk-council.md#action-types)).
+Stellar only; an EVM loan with the symptoms shows "Not supported via backend".
+
+- **Card** (`loan-detail-repayment-recovery`, `-RepaymentRecoveryCard.tsx`, logic in
+  `-repayment-recovery.ts`, chain reads in `api/useRepaymentRecovery.ts`), after the Other-actions
+  card in the Performing and Watchlist layouts. `recoveryCardState`: `eligible` when the loan is
+  `Performing`..`Default`, `/financials.offtaker_outstanding` is `0`, `senior_outstanding` is `> 0`
+  and a non-reversed repayment has `senior_principal_repaid = 0` and `equity_distributed != 0`
+  (`misSplitRows`, the only rows offered); `awaiting-corrected-repayment` while the latest
+  repayment is reversed; `blocked-evm`; else `hidden`. The repayments are read under
+  `["repayment-recovery", chainId, loanId]` (15 s `staleTime`). The card warns that the LP share
+  price dips between the steps and asks for them back to back.
+- **Step 1** (Risk Council vault, `useCouncilVault`): `can_call(vault, minter, "reverse_repay")` and,
+  when delayed, `get_schedule` as the vault (`useReverseRepayAccess`) give `reverseAction`
+  (`execute-now`, `schedule`, `execute-scheduled`, `no-role`); the button posts `reverse_repay`
+  (`useReverseRepay`) with `mode` `schedule` or `execute` and the derived `ref_hash`, and shows
+  "Reversal sent for approval" with links to Fordefi and My actions. `reverseBlockedReason`
+  disables it without the vault or the role ("Only the Risk Council can reverse a repayment."),
+  while the sent action is in flight, before the ready time, and for execute when the Minter's
+  `bank_cash` (`useMinterPoolState`) is below the repayment's original cash. The "Scheduled
+  operations" list (`repayment-recovery-pending`, owner `recovery`) lists the loan's pending
+  operations; a ready `reverse_repay` row scheduled by the vault has an Execute that decodes the
+  served `args_xdr` (`decodeReverseRepayArgs`) and posts it with `mode: execute`.
+- **Step 2** (Cash reporter vault, `useTrusteeVaultAddress("cash_reporter")`):
+  `correctedBlockedReason` keeps it disabled until the latest repayment is reversed on chain
+  ("Reverse the repayment first."), then needs the vault ("Only the Cash reporter can record the
+  corrected repayment."), the original `value_date` (`CashRepaid` audit row), the indexed reversal
+  (`offtaker_outstanding > 0`) and the waterfall split (`buildRepaymentInput` at the original
+  `offtaker_received`); it posts `repay` through `useRecordPayment`.
+- **Errors:** a submit error through `toUserError`; a sent action polled from `GET
+  /v1/trustee/actions` that ends `failed`, `rejected`, `expired` or `rebuild_needed` shows its reason
+  (rebuild from My actions), with the recovery copy for AccessManager `#6`..`#9` and Minter `#25`.
+  When a sent action is `done` the card re-reads the repayments, access, loan book, financials and
+  audit log.
+
+The wallet-era design, as history:
 
 - **Card** (`loan-detail-repayment-recovery`, `RepaymentRecoveryCard` in `loans.$id.tsx`): "Repayment recovery" with one muted line and an "Open recovery" button, rendered after the Other-actions card in the Performing and Watchlist layouts. States from `recoveryCardState` (`-repayment-recovery.ts`):
   - `eligible`: `/financials.offtaker_outstanding` is `0`, loan-book `senior_outstanding` is `> 0`, and `onchain_status` is `Performing`, `WatchList` or `Default` (string comparisons on the served values, no arithmetic);
@@ -1540,9 +1570,8 @@ screen. It is suppressed while this page's own repay is pending/settled so the
 close checklist below, not by this state alone. When the loan-book `senior_outstanding` is still
 above `0` in this state (a loan stranded by an earlier over-sized coupon), the notice is followed
 by a muted `record-repayment-senior-outstanding` line: "Senior principal of $X is still
-outstanding on-chain, so this loan can't be closed from the app." followed by an "Open repayment
-recovery" link (`record-repayment-recovery-link`) to the loan detail page, where the Repayment
-recovery card lives (#1711). It is informational only and changes no gating; the recovery procedure (Minter reverse then corrected repay, roles, limits) is in [loan-repayment-recovery.md](../product-specs/loan-repayment-recovery.md) (#1655).
+outstanding on-chain, so this loan can't be closed from the app." It has no link since #2620; the
+Repayment recovery card is on the loan detail page (#2659). It is informational only and changes no gating; the recovery procedure (Minter reverse then corrected repay, roles, limits) is in [loan-repayment-recovery.md](../product-specs/loan-repayment-recovery.md) (#1655).
 
 ### Close-loan gating — the close checklist (#1090, supersedes the #884 gate)
 
@@ -2674,7 +2703,7 @@ Per-loan pages validate the `chain` search param (`parseLoanRouteSearch`) and re
 - **Amend economics** (`/risk-council/reterm/$id`, flow 11). Current terms from chain (coupon from `current_rate`, maturity, accrued interest, interest adjustment, signed) plus an LTV row from `/security` (same line as Escalate; omitted when hidden, not configured or `terms: null`; "Loading…" while `/security` loads and "Couldn't load" when it fails with no data) instead of the former CCR from the loan book. Amend card: new rate % (live "= N bps" echo, same rules as the rollover dialog) and a date input (`dateInputToUnixUtc`, UTC midnight), buttons "Amend economics" / "Schedule amendment" / "Execute amendment". Adjust-interest card: signed USD delta (optional leading `-`) and reason, with the hash; buttons "Adjust interest" / "Schedule adjustment" / "Execute adjustment". Available for any chain status except `Closed` and `Approved`. The first card of the right column is "Scheduled operations" (`amend_economics` and `adjust_interest` rows get Execute, other rows a link). No-role copy: "Changing loan economics belongs to the Risk Council."
 - **Default resolution** (`/risk-council/writedown/$id`, flow 12). Left: chain state (Status, Outstanding principal, Disbursed, Repaid, Written down, Pocket opened, Closure reason). Right, in order: **Scheduled operations** (`write_down`, `close_defaulted` and `cure` rows get Execute, other rows a link); **Write down** (USD amount, initial value from chain `outstanding` via `formatChainAmount`, editable, converted with `usdInputToSacBaseUnits`); **Close defaulted loan** (radio `Default` / `OtherWriteDown`, each with "Risk Council only · 24 hours" from the closure table); **Cure** (effects: "The loan returns to WatchList. The pocket stays open; later repayments still go to the pocket holders."). All three need chain status `Default`; otherwise the page shows "This loan is not in Default." with a link back to Escalate. No-role copy: "Writing down, closing a defaulted loan and curing belong to the Risk Council."
 - **Close-defaulted split.** Scheduling is not closing, so **Schedule close** is allowed whenever the status is `Default` and can run in parallel with the write-down delay. **Execute close** (immediate or scheduled) is enabled only when chain `loan_money.outstanding` is the string `"0"`; otherwise "Executable once the outstanding principal is zero." A close scheduled too early can expire (7 days after its ready time).
-- **Hub** (`/risk-council`, `-risk-council-hub.ts`). Chain: `useSessionState().chainId ?? ENV.STELLAR_CHAIN_ID` (chain-scope rule). It shows the docs sentence ("The Risk Council acts through the access manager. Declaring a default executes at once; every other Risk Council action waits 24 hours, and the Guardian or the Admin can cancel it during the wait."), a "Scheduled operations" table and a per-loan action index. Scheduled rows are the `pending_operations` of every `GET /v1/loan-book?chain_id=` row (`useLoanBook(chainId)`, 30 s poll), plus operations this console scheduled in this session whose id the API does not serve yet (the session bridge, merged per loan with `mergePendingOps`; an operation executed here is hidden, and a bridge row whose id the API served and then stopped serving is dropped). Columns: Loan, Action (`pendingActionLabel`), Arguments (the shared `pendingArgRows` joined as "Label: value", for example "New rate: 14.50% (1450 bps) · New maturity: …", "Closure reason: Other write-down"; "Arguments: <raw JSON>" when the shape does not decode; "—" when there are none), Scheduled by (short address, "· this wallet" for the connected wallet), Executable from (UTC), State ("Waiting", "Ready" or "Expired"; expired rows are listed) and a link. There is no Execute on the hub: the link opens the page that owns the function (`set_default` → Escalate, `amend_economics` and `adjust_interest` → Amend economics, `write_down`, `close_defaulted` and `cure` → Default resolution, `set_terms`, `resolve_flag` and `release_with_consent` → Security, `reverse_repay` → the loan detail page, labelled "Open loan"; the app has no `reverse_repay` screen since #2620). Every wallet sees the rows, with or without the Risk Council role and without a connected wallet, because the API is not per caller. Empty state "No scheduled operations found."; footnote: "Inspector panel changes are not tied to a loan and are not listed here; open the Inspector panel to check one." (`set_inspectors` is not loan-scoped and is not served). A no-role wallet sees "Risk Council actions belong to the Risk Council." Loan index: `Performing`/`WatchList` → Declare default, Amend economics; `Default` → Resolve default, Amend economics; `Closed` → none. Links carry `chain`.
+- **Hub** (`/risk-council`, `-risk-council-hub.ts`). Chain: `useSessionState().chainId ?? ENV.STELLAR_CHAIN_ID` (chain-scope rule). It shows the docs sentence ("The Risk Council acts through the access manager. Declaring a default executes at once; every other Risk Council action waits 24 hours, and the Guardian or the Admin can cancel it during the wait."), a "Scheduled operations" table and a per-loan action index. Scheduled rows are the `pending_operations` of every `GET /v1/loan-book?chain_id=` row (`useLoanBook(chainId)`, 30 s poll), plus operations this console scheduled in this session whose id the API does not serve yet (the session bridge, merged per loan with `mergePendingOps`; an operation executed here is hidden, and a bridge row whose id the API served and then stopped serving is dropped). Columns: Loan, Action (`pendingActionLabel`), Arguments (the shared `pendingArgRows` joined as "Label: value", for example "New rate: 14.50% (1450 bps) · New maturity: …", "Closure reason: Other write-down"; "Arguments: <raw JSON>" when the shape does not decode; "—" when there are none), Scheduled by (short address, "· this wallet" for the connected wallet), Executable from (UTC), State ("Waiting", "Ready" or "Expired"; expired rows are listed) and a link. There is no Execute on the hub: the link opens the page that owns the function (`set_default` → Escalate, `amend_economics` and `adjust_interest` → Amend economics, `write_down`, `close_defaulted` and `cure` → Default resolution, `set_terms`, `resolve_flag` and `release_with_consent` → Security, `reverse_repay` → the loan detail page's Repayment recovery card, labelled "Open loan · Repayment recovery", where it executes, #2659). Every wallet sees the rows, with or without the Risk Council role and without a connected wallet, because the API is not per caller. Empty state "No scheduled operations found."; footnote: "Inspector panel changes are not tied to a loan and are not listed here; open the Inspector panel to check one." (`set_inspectors` is not loan-scoped and is not served). A no-role wallet sees "Risk Council actions belong to the Risk Council." Loan index: `Performing`/`WatchList` → Declare default, Amend economics; `Default` → Resolve default, Amend economics; `Closed` → none. Links carry `chain`.
 
 ### EVM
 
@@ -2859,9 +2888,9 @@ Each surface lists all of the loan's operations. A row whose function the surfac
 | `/risk-council/reterm/$id` | `amend_economics`, `adjust_interest` | LoanRegistry |
 | `/risk-council/writedown/$id` | `write_down`, `close_defaulted`, `cure` | LoanRegistry |
 | `/risk-council/security/$id` | `set_terms`, `resolve_flag`, `release_with_consent` | SecurityRegistry (`STELLAR_SECURITY_REGISTRY_ID` / `EVM_SECURITY_REGISTRY_ADDRESS`) |
-| none: link to `/loans/$id`, no Execute (#2620) | `reverse_repay` | Minter (`STELLAR_YIELD_MINTER_ID` / `EVM_MINTER_ADDRESS`) |
+| Repayment recovery card on `/loans/$id` (#2659; Stellar only) | `reverse_repay` | Minter (`STELLAR_YIELD_MINTER_ID` / `EVM_MINTER_ADDRESS`) |
 
-Link labels: "Open Escalate to Default", "Open Amend economics", "Open Default resolution", "Open Security", "Open loan". The AccessManager is `ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID` for every Stellar contract and `ENV.EVM_ACCESS_MANAGER_ADDRESS` on EVM. The hub lists the rows without Execute ([Risk Council actions](#risk-council-actions), Hub). A deployment without the field renders the empty card.
+Link labels: "Open Escalate to Default", "Open Amend economics", "Open Default resolution", "Open Security", "Open loan · Repayment recovery". The AccessManager is `ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID` for every Stellar contract and `ENV.EVM_ACCESS_MANAGER_ADDRESS` on EVM. The hub lists the rows without Execute ([Risk Council actions](#risk-council-actions), Hub). A deployment without the field renders the empty card.
 
 ### Rows
 
@@ -2914,7 +2943,7 @@ The page-local store bridges the indexer lag, deduplicated by `operation_id`:
 
 - After a successful `schedule` of a LoanRegistry or SecurityRegistry call, the relay reads the schedule once and stores `operationId`, `readyAt`, `caller`, `target` and `argsXdr` (on EVM, `calldata` in place of `argsXdr`, #1942) on the `ScheduledOp`. A failing read stores the op without an id and it is not listed. LoanRegistry ops carry no `loanId` in the store; the loan comes from the call.
 - A stored op for this chain and loan whose id is not yet served is shown as a row (state derived locally from `readyAt`, expiry `readyAt + 604800`) with "Scheduled from this console. The list catches up within a minute." It disappears when the API serves the same id, and it never comes back: once an id has been served in this session (any loan-book or `/security` fetch of the chain; `recordServedOperations`, `useServedOperationIds`), a stored op whose id is no longer served is dropped (cancelled by the Guardian or the Admin, or executed elsewhere), so it cannot become executable again. The hub merges the same rows per loan of the book; `set_inspectors` ops are not listed.
-- There is no bridge for `reverse_repay`: the app has no screen that schedules it (#2620).
+- There is no bridge for `reverse_repay`: the recovery card schedules it as a trustee action, and the row appears once Fordefi has landed it and the indexer serves it (#2659).
 - An operation executed here, from the row or from a form's Execute button, is recorded as executed (`operationId`, tx hash, `readyAt` of the executed schedule) and every stored op with that id is marked `executedHere`, so a form's "No longer scheduled" line does not fire. The row stays visible as "Executed" with its hash while the API serves the same schedule (it is hidden on the hub). The record is dropped once a loan-book (or `/security`) fetch made after the execution no longer serves the id, or serves it with another `ready_at`; a re-scheduled operation with the same arguments (same id, new `ready_at`) therefore shows as a normal row again. A form's Execute (`useRiskCouncilRelay`, `execute` mode) reads the operation's schedule (`get_schedule`) before it sends the transaction and records `{operationId, hash, readyAt}` afterwards, so it hides a served row even when the operation was scheduled from another session; an unreadable or empty (`readyAt = 0`) pre-read records nothing and never blocks the execute.
 ### Not covered
 

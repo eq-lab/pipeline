@@ -134,6 +134,10 @@ vi.mock("./-DisburseAction", () => ({
   ),
 }));
 
+vi.mock("./-RepaymentRecoveryCard", () => ({
+  RepaymentRecoveryCard: () => null,
+}));
+
 vi.mock("./-SecurityActionsCard", () => ({
   SecurityActionsCard: (props: {
     chainId: number;

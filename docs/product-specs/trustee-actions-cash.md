@@ -28,8 +28,8 @@ refusal ends the action `failed` with its `Error(Contract, #n)`.
 | `settle_wire_out` | `trustee` | AccessManager `execute` | `id`, `amount`, `value_date`, `ref_hash` |
 | `cancel_wire_out` | `trustee` | AccessManager `execute` | `id` |
 
-`reverse_repay` (Risk Council) is not here: it moves with the risk council and
-scheduled operations child.
+`reverse_repay` (Risk Council, `execute` or `schedule`) is in
+[trustee-actions-risk-council.md](./trustee-actions-risk-council.md#action-types).
 
 ## Counters
 

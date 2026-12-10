@@ -8,8 +8,10 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import {
+  decodeReverseRepayArgs,
   decodeRiskCouncilCall,
   readCanCall,
+  reverseRepayRefHash,
   readEvmLoanChainState,
   readEvmLoanMoney,
   readEvmSecurityInspectors,
@@ -25,6 +27,7 @@ import {
   type LoanMoney,
   type OperationSchedule,
   type RelayMode,
+  type ReverseRepayArgs,
   type RiskCouncilCall,
   type RiskCouncilClosureReason,
   type SecurityRegistryCall,
@@ -224,7 +227,8 @@ function useInFlightCouncilActions(
   // an executed operation keeps an enabled Execute until the next refetch.
   const wasInFlight = useRef(false);
   useEffect(() => {
-    if (wasInFlight.current && !sentInFlight) invalidateRiskCouncil(queryClient);
+    if (wasInFlight.current && !sentInFlight)
+      invalidateRiskCouncil(queryClient);
     wasInFlight.current = sentInFlight;
   }, [sentInFlight, sentId, queryClient]);
   return {
@@ -266,6 +270,58 @@ function submitCouncilAction(
     params,
     idempotency_key: crypto.randomUUID(),
   });
+}
+
+function submitReverseRepay(
+  chainId: number,
+  mode: RelayMode,
+  { loanId, repaymentId, refHash }: ReverseRepayArgs,
+): Promise<TrusteeAction> {
+  return submitTrusteeAction({
+    chain_id: chainId,
+    type: "reverse_repay",
+    params: {
+      mode,
+      loan_id: loanId,
+      repayment_id: repaymentId,
+      ref_hash: refHash,
+    },
+    idempotency_key: crypto.randomUUID(),
+  });
+}
+
+export interface ReverseRepayInput {
+  mode: RelayMode;
+  loanId: number;
+  repaymentId: number;
+}
+
+export function useReverseRepay(chainId: number) {
+  const queryClient = useQueryClient();
+  const mutation = useMutation<TrusteeAction, Error, ReverseRepayInput>({
+    mutationFn: async ({ mode, loanId, repaymentId }) => {
+      if (!backendChain(chainId)) throw new Error(NOT_SUPPORTED_VIA_BACKEND);
+      const minterId = ENV.STELLAR_YIELD_MINTER_ID;
+      if (!minterId) throw new Error(NOT_CONFIGURED);
+      const refHash = await reverseRepayRefHash({
+        minterId,
+        loanId,
+        repaymentId,
+      });
+      return submitReverseRepay(chainId, mode, {
+        loanId,
+        repaymentId,
+        refHash,
+      });
+    },
+    onSuccess: () => invalidateRiskCouncil(queryClient),
+  });
+  return {
+    mutate: mutation.mutate,
+    isPending: mutation.isPending,
+    error: mutation.error,
+    sentAction: mutation.data ?? null,
+  };
 }
 
 export function useRiskCouncilAccess(
@@ -436,6 +492,19 @@ export function usePendingOperationExecute() {
         throw new PendingTargetMismatchError(target);
       }
       if (paused) throw new RegistryPausedError();
+      if (
+        backendChain(chainId) &&
+        targetKind === "minter" &&
+        fn === "reverse_repay"
+      ) {
+        let args: ReverseRepayArgs;
+        try {
+          args = decodeReverseRepayArgs(argsXdr ?? "");
+        } catch {
+          throw new PendingArgsMismatchError();
+        }
+        return submitReverseRepay(chainId, "execute", args);
+      }
       if (!backendChain(chainId) || targetKind !== "loan_registry") {
         throw new Error(NOT_SUPPORTED_VIA_BACKEND);
       }

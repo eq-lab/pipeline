@@ -23,6 +23,7 @@ import {
 } from "./accessManager";
 import { simulateRead, type SimulateReadOptions } from "./simulateRead";
 import { sha256Hex } from "./hash";
+import { decodeOperationArgs, operationArgsXdr } from "./scheduledOperation";
 
 export type RecordWireInStage = RelayStage;
 
@@ -719,6 +720,23 @@ export function encodeReverseRepayArgs({
     nativeToScVal(repaymentId, { type: "u32" }),
     hexToBytes32ScVal(refHash),
   ];
+}
+
+export function decodeReverseRepayArgs(argsXdr: string): ReverseRepayArgs {
+  const [loanId, repaymentId, refHash] = decodeOperationArgs(argsXdr).map(
+    (v) => scValToNative(v) as unknown,
+  );
+  const args = {
+    loanId: Number(loanId),
+    repaymentId: Number(repaymentId),
+    refHash: Array.from(refHash as Uint8Array, (x) =>
+      x.toString(16).padStart(2, "0"),
+    ).join(""),
+  };
+  if (operationArgsXdr(encodeReverseRepayArgs(args)) !== argsXdr) {
+    throw new Error("decodeReverseRepayArgs: args do not match reverse_repay");
+  }
+  return args;
 }
 
 export function reverseRepayRefHash({

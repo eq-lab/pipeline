@@ -10,6 +10,8 @@ fn risk_council_calls_are_allowed_only_to_the_risk_council_and_update_mutable_on
         assert_eq!(allowed_roles(f), Some(&["risk_council"][..]), "{f}");
     }
     assert_eq!(allowed_roles(UPDATE_MUTABLE), Some(&["trustee"][..]));
+    assert_eq!(allowed_roles("reverse_repay"), Some(&["risk_council"][..]));
+    assert_eq!(allowed_roles("repay"), Some(&["cash_reporter"][..]));
     for f in [
         "reverse_disburse",
         "record_correction",

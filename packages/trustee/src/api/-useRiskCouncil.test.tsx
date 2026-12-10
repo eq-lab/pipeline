@@ -10,6 +10,7 @@ import {
   usePendingOperationExecute,
   useRiskCouncilAccess,
   useRiskCouncilLoanState,
+  useReverseRepay,
   useRiskCouncilRelay,
   useSecurityInspectors,
 } from "./useRiskCouncil";
@@ -23,6 +24,8 @@ const mocks = vi.hoisted(() => ({
   readLoanChainState: vi.fn(),
   readLoanMoney: vi.fn(),
   decodeRiskCouncilCall: vi.fn(),
+  decodeReverseRepayArgs: vi.fn(),
+  reverseRepayRefHash: vi.fn(),
   submitTrusteeAction: vi.fn(),
   vault: "GVAULT" as string | undefined,
 }));
@@ -36,6 +39,8 @@ vi.mock("@pipeline/wallet-connect", () => ({
   readLoanChainState: mocks.readLoanChainState,
   readLoanMoney: mocks.readLoanMoney,
   decodeRiskCouncilCall: mocks.decodeRiskCouncilCall,
+  decodeReverseRepayArgs: mocks.decodeReverseRepayArgs,
+  reverseRepayRefHash: mocks.reverseRepayRefHash,
   readEvmLoanChainState: vi.fn(),
   readEvmLoanMoney: vi.fn(),
   readEvmSecurityTermsShape: vi.fn(),
@@ -55,6 +60,7 @@ const envMock = vi.hoisted(() => ({
   STELLAR_LOAN_REGISTRY_ID: "CREGISTRY",
   STELLAR_LOAN_REGISTRY_EXECUTOR_ID: "CAM",
   STELLAR_SECURITY_REGISTRY_ID: "CSECURITY",
+  STELLAR_YIELD_MINTER_ID: "CMINTER",
   EVM_SECURITY_RECORD_NFT_ADDRESS: "0x00000000000000000000000000000000000000b2",
 }));
 vi.mock("@/lib/env", () => ({ ENV: envMock }));
@@ -62,6 +68,8 @@ vi.mock("@/lib/env", () => ({ ENV: envMock }));
 const STELLAR = 99_000_001;
 const EVM = 560_048;
 const SET_DEFAULT = { fn: "set_default", loanId: 4 } as const;
+const HASH = "ab".repeat(32);
+const REVERSAL = { loanId: 4, repaymentId: 2, refHash: HASH };
 const ACTION = { id: "a1", status: "queued" };
 
 function makeWrapper() {
@@ -244,11 +252,78 @@ describe("usePendingOperationExecute", () => {
     });
   });
 
+  it("executes a ready reverse_repay on the Minter from its decoded args", async () => {
+    mocks.decodeReverseRepayArgs.mockReturnValue(REVERSAL);
+    const { exec } = run({
+      fn: "reverse_repay",
+      targetKind: "minter",
+      target: "CMINTER",
+      expectedTarget: "CMINTER",
+    });
+    await act(() => exec());
+    expect(mocks.submitTrusteeAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "reverse_repay",
+        params: {
+          mode: "execute",
+          loan_id: 4,
+          repayment_id: 2,
+          ref_hash: HASH,
+        },
+      }),
+    );
+  });
+
   it("refuses a non loan-registry target as not supported via backend", async () => {
     const { exec } = run({ targetKind: "minter" } as never);
     await act(async () => {
       await expect(exec()).rejects.toThrow(/not supported via backend/i);
     });
+  });
+});
+
+describe("useReverseRepay", () => {
+  it("submits reverse_repay with the derived ref hash in the chosen mode", async () => {
+    mocks.reverseRepayRefHash.mockResolvedValue(HASH);
+    const { result } = renderHook(() => useReverseRepay(STELLAR), {
+      wrapper: makeWrapper(),
+    });
+    act(() =>
+      result.current.mutate({ mode: "schedule", loanId: 4, repaymentId: 2 }),
+    );
+    await waitFor(() => expect(result.current.sentAction).toEqual(ACTION));
+    expect(mocks.reverseRepayRefHash).toHaveBeenCalledWith({
+      minterId: "CMINTER",
+      loanId: 4,
+      repaymentId: 2,
+    });
+    expect(mocks.submitTrusteeAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chain_id: STELLAR,
+        type: "reverse_repay",
+        params: {
+          mode: "schedule",
+          loan_id: 4,
+          repayment_id: 2,
+          ref_hash: HASH,
+        },
+      }),
+    );
+  });
+
+  it("refuses EVM before any request", async () => {
+    const { result } = renderHook(() => useReverseRepay(EVM), {
+      wrapper: makeWrapper(),
+    });
+    act(() =>
+      result.current.mutate({ mode: "execute", loanId: 4, repaymentId: 2 }),
+    );
+    await waitFor(() =>
+      expect(result.current.error?.message).toMatch(
+        /not supported via backend/i,
+      ),
+    );
+    expect(mocks.submitTrusteeAction).not.toHaveBeenCalled();
   });
 });
 
