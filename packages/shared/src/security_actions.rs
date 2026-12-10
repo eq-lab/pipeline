@@ -74,15 +74,12 @@ const TERMS: &[(&str, F)] = &[
     ("advance_ratio_bps", F::U32),
     ("attestation_interval", F::U64),
     ("cure_period", F::U64),
-    ("default_breach_at", F::Zero),
     ("default_rate", F::U32),
-    ("default_ratio_bps", F::U32),
     ("grace_period", F::U64),
     ("grade_tolerance_bps", F::U32),
     ("inspection_interval", F::U64),
     ("margin_call_at", F::Zero),
     ("margin_call_ratio_bps", F::U32),
-    ("originator_fee_rate", F::U32),
     (
         "payment_term",
         F::Variant(&["Lc", "Dp", "Da", "OpenAccount"]),
@@ -422,16 +419,21 @@ mod tests {
     }
 
     #[test]
-    fn set_terms_fills_the_contracts_own_fields_with_zero() {
+    fn set_terms_is_the_stellar_terms_shape_without_the_evm_only_fields() {
         let p = json!({ "mode": "execute", "loan_id": 1, "terms": {
-            "advance_ratio_bps": 6000, "margin_call_ratio_bps": 7000, "default_ratio_bps": 8000,
+            "advance_ratio_bps": 6000, "margin_call_ratio_bps": 7000,
             "cure_period": 86400, "price_stale_after": 0, "payment_term": "Lc", "grace_period": 0,
-            "default_rate": 0, "originator_fee_rate": 0, "attestation_interval": 0,
+            "default_rate": 0, "attestation_interval": 0,
             "inspection_interval": 0, "tolerance_bps": 200, "grade_tolerance_bps": 200 } });
         let e = encode("set_terms", &p).unwrap();
         let ScVal::Map(Some(m)) = &e.args[1] else {
             panic!("map")
         };
-        assert_eq!(m.0.len(), 15);
+        assert_eq!(m.0.len(), 12);
+        for key in ["default_ratio_bps", "originator_fee_rate"] {
+            let mut evm = p.clone();
+            evm["terms"][key] = json!(8000);
+            assert!(encode("set_terms", &evm).is_err(), "{key}");
+        }
     }
 }

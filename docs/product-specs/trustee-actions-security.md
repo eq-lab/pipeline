@@ -17,7 +17,7 @@ places, addresses are `G…` or `C…`.
 | Type | Role (`FORDEFI_ROLES` key) | Route | `params` |
 |---|---|---|---|
 | `record_inspection` | `inspection_operator` | the registry directly, vault as `caller` (the contract checks `can_call` itself) | `record_id`, `inspection { inspector, kind, inspected_at, region, site_hash, quantity, grade, certificate_hash, certificate_no }` |
-| `set_terms` | `risk_council` | AccessManager `schedule` or `execute` by `mode` | `mode`, `loan_id`, `terms` (the 13 caller fields of `Terms`, including `default_ratio_bps` and `originator_fee_rate`; the contract's own `margin_call_at` and `default_breach_at` are sent as 0) |
+| `set_terms` | `risk_council` | AccessManager `schedule` or `execute` by `mode` | `mode`, `loan_id`, `terms` (the 11 caller fields of the Stellar `Terms`; the contract's own `margin_call_at` is sent as 0; the EVM-only `default_ratio_bps` and `originator_fee_rate` are refused, #2636) |
 | `resolve_flag` | `risk_council` | as `set_terms` | `mode`, `record_id`, `inspection_id` (the flagging inspection), `outcome` (`Accepted`, `TopUpRequired`, `Escalated`), `reason_hash` |
 | `release_with_consent` | `risk_council` | as `set_terms` | `mode`, `record_id`, `consent_hash` |
 | `set_inspectors` | `risk_council` | as `set_terms` | `mode`, `inspectors` (no duplicates) |
