@@ -639,6 +639,7 @@ export function useRiskCouncilSecurity(
     enabled: true,
     executeGate,
     loanId: base.loanId ?? undefined,
+    pending,
   });
 
   const options = openRecordOptions(served?.records);
@@ -660,6 +661,7 @@ export function useRiskCouncilSecurity(
     enabled: selected !== "",
     executeGate,
     loanId: base.loanId ?? undefined,
+    pending,
     recordIds: loanRecordNumbers(served?.records),
     onExecuted: () => {
       setPicked("");
@@ -739,12 +741,14 @@ export function useResolveFlagForm({
   recordNumber,
   inspectionId,
   executeGate,
+  pending,
 }: {
   chainId: number;
   loanId: number | null;
   recordNumber: number | null;
   inspectionId: number | null;
   executeGate: string | null;
+  pending: readonly PendingOpItem[];
 }): ResolveFlagFormView {
   const [outcome, setOutcome] = useState<FlagOutcome>(FLAG_OUTCOMES[0]!);
   const [reason, setReason] = useState("");
@@ -769,6 +773,7 @@ export function useResolveFlagForm({
     executeGate,
     loanId: loanId ?? undefined,
     recordIds: recordNumber === null ? [] : [recordNumber],
+    pending,
   });
   return { outcome, setOutcome, reason, setReason, reasonHash, action };
 }

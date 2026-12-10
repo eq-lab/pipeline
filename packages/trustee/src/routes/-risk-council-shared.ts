@@ -22,6 +22,7 @@ import {
 import type { TrusteeAction } from "@/api/useTrusteeActions";
 import { findLoanEntry } from "@/lib/loanRoute";
 import {
+  councilCallMatchKey,
   councilTarget,
   riskCouncilCallKey,
   useScheduledOp,
@@ -29,6 +30,7 @@ import {
 import { isStellarTarget, riskCouncilChainReason } from "@/lib/targetChains";
 import { toUserError, type UserFacingError } from "@/utils/userError";
 import { formatChainAmount } from "./-repayment-recovery";
+import type { PendingOpItem } from "./-risk-council-pending";
 
 export interface LabelValue {
   label: string;
@@ -199,6 +201,20 @@ function chipFor(
   }
 }
 
+// True when the page's indexer «Scheduled operations» card already lists `call`.
+export function inPendingCard(
+  pending: readonly PendingOpItem[],
+  call: CouncilCall,
+): boolean {
+  const key = councilCallMatchKey(call);
+  return pending.some(
+    (p) =>
+      p.call != null &&
+      p.call.fn !== "reverse_repay" &&
+      councilCallMatchKey(p.call) === key,
+  );
+}
+
 export function useRiskCouncilActionView({
   chainId,
   call,
@@ -209,6 +225,7 @@ export function useRiskCouncilActionView({
   executeGate,
   loanId,
   recordIds,
+  pending = [],
   onExecuted,
 }: {
   chainId: number;
@@ -220,6 +237,8 @@ export function useRiskCouncilActionView({
   executeGate?: string | null;
   loanId?: number;
   recordIds?: readonly number[];
+  // Ops the page's indexer «Scheduled operations» card already lists.
+  pending?: readonly PendingOpItem[];
   onExecuted?: () => void;
 }): ActionView {
   const blockedReason = riskCouncilChainReason(chainId);
@@ -235,6 +254,7 @@ export function useRiskCouncilActionView({
     recordIds,
   )
     .filter((s) => riskCouncilCallKey(s.call) !== currentKey)
+    .filter((s) => !inPendingCard(pending, s.call))
     .map((s) => ({
       ...s,
       key: riskCouncilCallKey(s.call),

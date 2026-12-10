@@ -131,6 +131,11 @@ export function useRiskCouncilReterm(
     chainId,
   );
 
+  const pending = useLoanPendingOps({
+    chainId,
+    loanId: base.loanId,
+    entry: base.entry,
+  });
   const amend = useRiskCouncilActionView({
     chainId,
     call: amendCall,
@@ -143,6 +148,7 @@ export function useRiskCouncilReterm(
     },
     enabled: eligible,
     loanId: base.loanId ?? undefined,
+    pending,
   });
   const adjust = useRiskCouncilActionView({
     chainId,
@@ -156,13 +162,9 @@ export function useRiskCouncilReterm(
     },
     enabled: eligible,
     loanId: base.loanId ?? undefined,
+    pending,
   });
 
-  const pending = useLoanPendingOps({
-    chainId,
-    loanId: base.loanId,
-    entry: base.entry,
-  });
   const entry = base.entry;
   const chain = base.chainState?.chain;
   const money = base.chainState?.money;
