@@ -453,6 +453,8 @@ async fn submit_on(c: &mut PgConnection, a: &NewAction<'_>) -> Result<TrusteeAct
 /// Another `draw_loan` of `metadata_uri` on the chain that is open or done: anything but
 /// `failed`/`rejected`/`expired`, and a `rebuild_needed` one only until it has a rebuild
 /// (the rebuild then counts). The caller's own action with `idempotency_key` is not "another".
+/// A `done` schedule does not block a new schedule: its operation may have expired or been
+/// cancelled on chain, and the AccessManager itself refuses a schedule while one is pending.
 async fn other_open_draw(
     c: &mut PgConnection,
     chain_id: i64,
@@ -466,6 +468,7 @@ async fn other_open_draw(
          WHERE t.chain_id = $1 AND t.type = 'draw_loan' AND t.params->>'metadata_uri' = $2
            AND t.params->>'mode' = $5
            AND t.status NOT IN ('failed', 'rejected', 'expired')
+           AND NOT (t.status = 'done' AND $5 = 'schedule')
            AND NOT (t.status = 'rebuild_needed'
                     AND EXISTS (SELECT 1 FROM trustee_actions r WHERE r.rebuild_of = t.id))
            AND NOT (t.created_by = $3 AND t.idempotency_key = $4)

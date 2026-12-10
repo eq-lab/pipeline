@@ -52,8 +52,8 @@ footprint no longer covers the new key; the chain fails it with a footprint or
      signing role allowed for the type ([Calls](#calls)) → else `403`; that vault is a UUID + `G…`
      address → else `503`;
    - `draw_loan`: no other draw of its `metadata_uri` and `mode` on the chain is open or done (not
-     `failed`/`rejected`/`expired`, nor a rebuilt `rebuild_needed`) → else `409`; a retry with the
-     same `idempotency_key` returns its action.
+     `failed`/`rejected`/`expired`, a rebuilt `rebuild_needed`, or a `done` schedule: it may have
+     expired on chain) → else `409`; a retry with the same `idempotency_key` returns its action.
 
    It records a `queued` row with the role, the vault and the caller, and answers `202` with it at
    once. The same `idempotency_key` from the same caller returns the existing action. A busy vault

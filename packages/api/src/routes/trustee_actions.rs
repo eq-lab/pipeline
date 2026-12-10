@@ -65,7 +65,7 @@ fn not_configured(what: &str) -> ApiError {
         (status = 400, description = "Unknown type, invalid params or chain"),
         (status = 401, description = "Missing, invalid, or expired token"),
         (status = 403, description = "The caller's current Fordefi roles do not allow this action"),
-        (status = 409, description = "draw_loan only: another draw_loan of the same metadata_uri on the chain is open or done"),
+        (status = 409, description = "draw_loan only: another draw_loan of the same metadata_uri and mode on the chain is open or done (a done schedule does not block a new schedule)"),
         (status = 503, description = "FORDEFI_ROLES or the role's vault for the chain is missing"),
     ),
     security(("bearer_auth" = [])),
