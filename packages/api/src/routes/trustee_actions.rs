@@ -1,18 +1,18 @@
-// Trustee actions signed by a Fordefi role vault: submit, list own, read own.
+// Trustee actions signed by a Fordefi role vault: submit, list own, list the role's in flight, read own.
 // spec: docs/product-specs/trustee-actions.md
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use shared::chains::{validate_stellar_account, ChainKind};
 use shared::trustee_actions::{
-    action_params, allowed_roles, validate_params, ActionParams, NewAction, TrusteeAction,
-    TrusteeActionRepo,
+    action_params, allowed_roles, validate_params, ActionParams, InFlightAction, NewAction,
+    TrusteeAction, TrusteeActionRepo,
 };
-use utoipa::{OpenApi, ToSchema};
+use utoipa::{IntoParams, OpenApi, ToSchema};
 use uuid::Uuid;
 
 use crate::auth::{AuthClaims, Claims, SecurityAddon};
@@ -35,7 +35,7 @@ pub struct SubmitAction {
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(submit, list, get_one, rebuild, vaults),
+    paths(submit, list, in_flight, get_one, rebuild, vaults),
     components(schemas(SubmitAction, HeldVault)),
     modifiers(&SecurityAddon),
     tags((name = "TrusteeActions", description = "On-chain trustee actions signed by a Fordefi role vault"))
@@ -45,6 +45,7 @@ pub struct TrusteeActionsDoc;
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
         .route("/trustee/actions", get(list).post(submit))
+        .route("/trustee/actions/in-flight", get(in_flight))
         .route("/trustee/actions/{id}", get(get_one))
         .route("/trustee/actions/{id}/rebuild", post(rebuild))
         .route("/trustee/vaults", get(vaults))
@@ -281,6 +282,44 @@ async fn list(
     Ok(Json(
         TrusteeActionRepo::new(state.pool.clone())
             .list_by_creator(claims.account_id, LIST_LIMIT)
+            .await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct InFlightQuery {
+    pub chain_id: i64,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/trustee/actions/in-flight",
+    params(InFlightQuery),
+    responses(
+        (status = 200, description = "Every member's queued or Fordefi-held actions on the chain, of the roles the caller holds there, oldest first; without created_by and idempotency_key", body = Object),
+        (status = 401, description = "Missing, invalid, or expired token"),
+        (status = 403, description = "Not an email sign-in"),
+        (status = 503, description = "FORDEFI_ROLES is not set"),
+    ),
+    security(("bearer_auth" = [])),
+    tag = "TrusteeActions"
+)]
+async fn in_flight(
+    AuthClaims(claims): AuthClaims,
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<InFlightQuery>,
+) -> Result<Json<Vec<InFlightAction>>, ApiError> {
+    let (config, access) = fresh_access(&state, &claims).await?;
+    let roles: Vec<&str> = config
+        .roles
+        .keys()
+        .map(String::as_str)
+        .filter(|r| config.holds(r, &access, Some(q.chain_id)))
+        .collect();
+    Ok(Json(
+        TrusteeActionRepo::new(state.pool.clone())
+            .in_flight(q.chain_id, &roles)
             .await?,
     ))
 }

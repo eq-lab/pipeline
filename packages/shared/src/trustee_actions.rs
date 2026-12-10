@@ -379,6 +379,20 @@ pub struct TrusteeAction {
     pub updated_at: DateTime<Utc>,
 }
 
+/// An in-flight action as shown to every holder of its role: no creator or idempotency key.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct InFlightAction {
+    pub id: Uuid,
+    pub chain_id: i64,
+    #[sqlx(rename = "type")]
+    #[serde(rename = "type")]
+    pub action_type: String,
+    pub params: serde_json::Value,
+    pub role: String,
+    pub status: String,
+    pub created_at: DateTime<Utc>,
+}
+
 pub struct NewAction<'a> {
     pub chain_id: i64,
     pub action_type: &'a str,
@@ -596,6 +610,24 @@ impl TrusteeActionRepo {
         .bind(chain_id)
         .bind(statuses)
         .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    /// Every creator's `queued` or Fordefi-held actions of `roles` on the chain, oldest first.
+    pub async fn in_flight(
+        &self,
+        chain_id: i64,
+        roles: &[&str],
+    ) -> Result<Vec<InFlightAction>, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT id, chain_id, type, params, role, status, created_at FROM trustee_actions \
+             WHERE chain_id = $1 AND role = ANY($2) \
+               AND status IN ('queued', 'creating', 'waiting_approval', 'signed', 'submitted') \
+             ORDER BY created_at",
+        )
+        .bind(chain_id)
+        .bind(roles)
         .fetch_all(&self.pool)
         .await
     }

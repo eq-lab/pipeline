@@ -748,6 +748,7 @@ async fn risk_council_actions_need_the_risk_council_role_and_valid_params() {
         json!({ "mode": "schedule", "loan_id": 3, "rate_bps": 1450, "maturity": 1_900_000_000u64 });
     let (st, a) = post(&rc_token, "r1", "amend_economics", schedule.clone()).await;
     assert_eq!(st, StatusCode::ACCEPTED, "{a}");
+    let amend_id = a["id"].clone();
     assert_eq!(
         (&a["role"], &a["vault_id"], &a["params"]),
         (
@@ -768,6 +769,7 @@ async fn risk_council_actions_need_the_risk_council_role_and_valid_params() {
         (StatusCode::ACCEPTED, &json!("queued")),
         "{a}"
     );
+    let default_id = a["id"].clone();
 
     assert_eq!(
         post(
@@ -823,4 +825,60 @@ async fn risk_council_actions_need_the_risk_council_role_and_valid_params() {
         vaults,
         json!([{ "role": "risk_council", "chain_id": 99_000_001, "vault_address": rc_address.as_str() }])
     );
+
+    let member_email = format!("rc-m-{tag}@example.com");
+    let rc2 = account(&pool, &member_email, true).await;
+    replace(
+        &pool,
+        &snap(
+            &[],
+            &[
+                vault(&rc_email, &rc_vault.to_string()),
+                vault(&member_email, &rc_vault.to_string()),
+                vault(&trustee_email, &trustee_vault.to_string()),
+            ],
+        ),
+    )
+    .await
+    .unwrap();
+    let member_token = k.issue_email_token(rc2, vec![]).unwrap();
+    let in_flight = |token: &str| {
+        let (app, token) = (app.clone(), token.to_owned());
+        async move {
+            call(
+                &app,
+                Method::GET,
+                "/trustee/actions/in-flight?chain_id=99000001",
+                &token,
+                None,
+            )
+            .await
+        }
+    };
+    let ours = |list: &serde_json::Value| -> Vec<serde_json::Value> {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .filter(|a| a["id"] == amend_id || a["id"] == default_id)
+            .cloned()
+            .collect()
+    };
+    let (st, seen) = in_flight(&member_token).await;
+    assert_eq!(st, StatusCode::OK, "{seen}");
+    let seen = ours(&seen);
+    assert_eq!(
+        seen.iter().map(|a| &a["id"]).collect::<Vec<_>>(),
+        [&amend_id, &default_id],
+        "another Risk Council member sees the first member's queued actions"
+    );
+    assert_eq!(
+        (&seen[1]["type"], &seen[1]["params"]["mode"]),
+        (&json!("set_default"), &json!("execute"))
+    );
+    assert!(seen[0].get("created_by").is_none() && seen[0].get("idempotency_key").is_none());
+    assert!(ours(&in_flight(&trustee_token).await.1).is_empty());
+    let wallet = k
+        .issue_wallet_token("0xabc", 1, rc2, vec!["trustee".into()])
+        .unwrap();
+    assert_eq!(in_flight(&wallet).await.0, StatusCode::FORBIDDEN);
 }
