@@ -207,14 +207,18 @@ const IN_FLIGHT = [
 function useInFlightCouncilActions(
   enabled: boolean,
   sent: TrusteeAction | null | undefined,
-): { activeActions: TrusteeAction[]; sentInFlight: boolean } {
+): {
+  activeActions: TrusteeAction[];
+  sentInFlight: boolean;
+  sentConfirmed: boolean;
+} {
   const queryClient = useQueryClient();
   const { data } = useTrusteeActions(enabled);
   const actions = data ?? [];
   const latest =
     sent == null ? undefined : actions.find((a) => a.id === sent.id);
-  const sentInFlight =
-    sent != null && IN_FLIGHT.includes((latest ?? sent).status);
+  const sentStatus = sent == null ? null : (latest ?? sent).status;
+  const sentInFlight = sentStatus != null && IN_FLIGHT.includes(sentStatus);
   const sentId = sent?.id;
   // Leaving flight (confirmed) must refresh the data rows are derived from, or
   // an executed operation keeps an enabled Execute until the next refetch.
@@ -226,6 +230,7 @@ function useInFlightCouncilActions(
   return {
     activeActions: actions.filter((a) => IN_FLIGHT.includes(a.status)),
     sentInFlight,
+    sentConfirmed: sentStatus === "confirmed",
   };
 }
 
@@ -460,6 +465,9 @@ export function usePendingOperationExecute() {
     error: mutation.error,
     sentAction: mutation.data ?? null,
     sentInFlight: inFlight.sentInFlight,
+    // The served pending list comes from the indexer, which can still list the
+    // operation after the worker confirms it; a confirmed execute is final.
+    sentConfirmed: inFlight.sentConfirmed,
     activeActions,
     reset,
   };

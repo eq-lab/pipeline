@@ -159,11 +159,40 @@ describe("usePendingOperationExecute email-path in-flight guard", () => {
       });
     });
     await waitFor(() => expect(result.current.sentInFlight).toBe(true));
+    expect(result.current.sentConfirmed).toBe(false);
 
     const invalidate = vi.spyOn(client, "invalidateQueries");
     list = [action({ status: "confirmed" })];
     await refetch();
     await waitFor(() => expect(result.current.sentInFlight).toBe(false));
+    expect(result.current.sentConfirmed).toBe(true);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["loan-book"] });
+  });
+
+  it("does not report a failed execute as confirmed", async () => {
+    list = [];
+    const { result } = renderHook(() => usePendingOperationExecute(), {
+      wrapper,
+    });
+    await act(async () => {
+      await result.current.mutateAsync({
+        chainId: STELLAR,
+        operationId: "op",
+        caller: "GRC",
+        target: "CREGISTRY",
+        expectedTarget: "CREGISTRY",
+        paused: false,
+        fn: "write_down",
+        argsXdr: "XDR",
+        calldata: null,
+        targetKind: "loan_registry",
+      });
+    });
+    await waitFor(() => expect(result.current.sentInFlight).toBe(true));
+
+    list = [action({ status: "failed" })];
+    await refetch();
+    await waitFor(() => expect(result.current.sentInFlight).toBe(false));
+    expect(result.current.sentConfirmed).toBe(false);
   });
 });

@@ -857,6 +857,15 @@ describe("usePendingOperationView", () => {
     expect(view({ item }).disabled).toBe(false);
   });
 
+  it("keeps Execute disabled once the row's execute is confirmed", () => {
+    mocks.execute.mockReturnValue({
+      ...mocks.execute(),
+      sentInFlight: false,
+      sentConfirmed: true,
+    });
+    expect(view().disabled).toBe(true);
+  });
+
   it("disables waiting and expired rows", () => {
     expect(view({}, { state: "waiting" }).disabled).toBe(true);
     expect(view({}, { state: "expired" }).disabled).toBe(true);
