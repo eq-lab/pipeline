@@ -98,6 +98,7 @@ vi.mock("@/api/useRiskCouncil", async () => {
     useCouncilVault: () => walletState.evmAddress ?? walletState.address,
     useRiskCouncilLoanState: vi.fn(),
     useRiskCouncilRelay: vi.fn(),
+    useScheduledCouncilOps: () => [],
     usePendingOperationExecute: vi.fn(),
   };
 });
@@ -278,6 +279,7 @@ describe("Amend economics — form", () => {
     expect(button).toBeEnabled();
     fireEvent.click(button);
     expect(relay.mutateAsync).toHaveBeenCalledWith({
+      loanId: 4471,
       mode: "schedule",
       call: {
         fn: "amend_economics",
@@ -336,6 +338,7 @@ describe("Adjust interest — form", () => {
     expect(button).toHaveTextContent("Schedule adjustment");
     fireEvent.click(button);
     expect(relay.mutateAsync).toHaveBeenCalledWith({
+      loanId: 4471,
       mode: "schedule",
       call: {
         fn: "adjust_interest",
@@ -593,6 +596,7 @@ describe("Amend economics — EVM loan", () => {
     );
     fireEvent.click(button);
     expect(relay.mutateAsync).toHaveBeenCalledWith({
+      loanId: 4471,
       mode: "schedule",
       call: {
         fn: "amend_economics",
@@ -620,6 +624,7 @@ describe("Amend economics — EVM loan", () => {
     );
     fireEvent.click(screen.getByTestId("risk-council-reterm-adjust-button"));
     expect(relay.mutateAsync).toHaveBeenCalledWith({
+      loanId: 4471,
       mode: "schedule",
       call: {
         fn: "adjust_interest",

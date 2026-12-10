@@ -142,6 +142,7 @@ export function useRiskCouncilReterm(
       execute: "Execute amendment",
     },
     enabled: eligible,
+    loanId: base.loanId ?? undefined,
   });
   const adjust = useRiskCouncilActionView({
     chainId,
@@ -154,6 +155,7 @@ export function useRiskCouncilReterm(
       execute: "Execute adjustment",
     },
     enabled: eligible,
+    loanId: base.loanId ?? undefined,
   });
 
   const pending = useLoanPendingOps({

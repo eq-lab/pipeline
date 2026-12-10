@@ -94,6 +94,7 @@ vi.mock("@/api/useRiskCouncil", async () => {
     useCouncilVault: () => walletState.evmAddress ?? walletState.address,
     useRiskCouncilLoanState: vi.fn(),
     useRiskCouncilRelay: vi.fn(),
+    useScheduledCouncilOps: () => [],
     usePendingOperationExecute: vi.fn(),
   };
 });
@@ -314,6 +315,7 @@ describe("Escalate to Default — role-driven action", () => {
     );
     fireEvent.click(within(dialog).getByTestId(/confirm$/));
     expect(relay.mutateAsync).toHaveBeenCalledWith({
+      loanId: 4471,
       mode: "schedule",
       call: { fn: "set_default", loanId: 4471 },
       chainId: STELLAR,
@@ -658,6 +660,7 @@ describe("Escalate to Default — EVM loan", () => {
     expect(relay.mutateAsync).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getByRole("dialog")).getByTestId(/confirm$/));
     expect(relay.mutateAsync).toHaveBeenCalledWith({
+      loanId: 4471,
       mode: "execute",
       call: { fn: "set_default", loanId: 4471 },
       chainId: EVM,

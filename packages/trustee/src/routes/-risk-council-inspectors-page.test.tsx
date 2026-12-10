@@ -33,6 +33,7 @@ vi.mock("@/api/useRiskCouncil", () => ({
   useRiskCouncilAccess: vi.fn(),
   useCouncilVault: () => undefined,
   useRiskCouncilRelay: vi.fn(),
+  useScheduledCouncilOps: () => [],
   useSecurityInspectors: vi.fn(),
 }));
 

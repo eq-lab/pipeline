@@ -504,6 +504,15 @@ export function openRecordOptions(
     }));
 }
 
+function loanRecordNumbers(
+  records: ReadonlyArray<LoanSecurityRecord> | undefined,
+): number[] {
+  return (records ?? []).flatMap((r) => {
+    const id = r.record_id == null ? null : recordNumber(String(r.record_id));
+    return id === null ? [] : [id];
+  });
+}
+
 export function buildResolveFlagCall(
   recordNumber: number | null,
   inspectionId: number | null,
@@ -661,6 +670,7 @@ export function useRiskCouncilSecurity(
     enabled: selected !== "",
     executeGate,
     loanId: base.loanId ?? undefined,
+    recordIds: loanRecordNumbers(served?.records),
     onExecuted: () => {
       setPicked("");
       setConsent("");
@@ -768,6 +778,7 @@ export function useResolveFlagForm({
     enabled: true,
     executeGate,
     loanId: loanId ?? undefined,
+    recordIds: recordNumber === null ? [] : [recordNumber],
   });
   return { outcome, setOutcome, reason, setReason, reasonHash, action };
 }

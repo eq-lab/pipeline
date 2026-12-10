@@ -1,6 +1,87 @@
 // spec: docs/product-specs/trustee-actions-security.md
-import type { RelayMode, SecurityRegistryCall } from "@pipeline/wallet-connect";
+import type {
+  FlagOutcome,
+  RelayMode,
+  RiskCouncilCall,
+  RiskCouncilClosureReason,
+  SecurityPaymentTerm,
+  SecurityRegistryCall,
+} from "@pipeline/wallet-connect";
 import type { SubmitTrusteeActionInput } from "@/api/useTrusteeActions";
+
+type Params = Record<string, unknown>;
+
+export function councilCallOf(
+  type: string,
+  p: Params,
+): RiskCouncilCall | SecurityRegistryCall | null {
+  const loanId = p.loan_id as number;
+  switch (type) {
+    case "set_default":
+    case "cure":
+      return { fn: type, loanId };
+    case "amend_economics":
+      return {
+        fn: type,
+        loanId,
+        rateBps: p.rate_bps as number,
+        maturity: p.maturity as number,
+      };
+    case "adjust_interest":
+      return {
+        fn: type,
+        loanId,
+        delta: p.delta as string,
+        reasonHash: p.reason_hash as string,
+      };
+    case "write_down":
+      return { fn: type, loanId, amount: p.amount as string };
+    case "close_defaulted":
+      return {
+        fn: type,
+        loanId,
+        reason: p.reason as RiskCouncilClosureReason,
+      };
+    case "set_terms": {
+      const t = p.terms as Params;
+      return {
+        fn: type,
+        loanId,
+        terms: {
+          advanceRatioBps: t.advance_ratio_bps as number,
+          marginCallRatioBps: t.margin_call_ratio_bps as number,
+          curePeriod: t.cure_period as number,
+          priceStaleAfter: t.price_stale_after as number,
+          paymentTerm: t.payment_term as SecurityPaymentTerm,
+          gracePeriod: t.grace_period as number,
+          defaultRate: t.default_rate as number,
+          attestationInterval: t.attestation_interval as number,
+          inspectionInterval: t.inspection_interval as number,
+          toleranceBps: t.tolerance_bps as number,
+          gradeToleranceBps: t.grade_tolerance_bps as number,
+        },
+      };
+    }
+    case "resolve_flag":
+      return {
+        fn: type,
+        recordId: p.record_id as number,
+        inspectionId: p.inspection_id as number | undefined,
+        outcome: p.outcome as FlagOutcome,
+        reasonHash: p.reason_hash as string,
+      };
+    case "release_with_consent":
+      return {
+        fn: type,
+        recordId: p.record_id as number,
+        consentHash: p.consent_hash as string,
+      };
+    case "set_inspectors":
+      return { fn: type, inspectors: p.inspectors as string[] };
+    default:
+      return null;
+  }
+}
 
 export function securityActionOf(
   call: SecurityRegistryCall,

@@ -128,6 +128,7 @@ export function useRiskCouncilWritedown(
       execute: "Execute write-down",
     },
     enabled: inDefault,
+    loanId: base.loanId ?? undefined,
   });
   const close = useRiskCouncilActionView({
     chainId,
@@ -144,6 +145,7 @@ export function useRiskCouncilWritedown(
     },
     enabled: inDefault,
     executeGate: closeExecuteGate(outstanding),
+    loanId: base.loanId ?? undefined,
   });
   const cure = useRiskCouncilActionView({
     chainId,
@@ -152,6 +154,7 @@ export function useRiskCouncilWritedown(
     noRoleCopy: RESOLUTION_NO_ROLE,
     labels: { now: "Cure", schedule: "Schedule cure", execute: "Execute cure" },
     enabled: inDefault,
+    loanId: base.loanId ?? undefined,
   });
 
   return {
