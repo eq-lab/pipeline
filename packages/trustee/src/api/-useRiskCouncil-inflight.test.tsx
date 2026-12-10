@@ -32,7 +32,10 @@ vi.mock("@/api/client", async (orig) => ({
   apiFetch: mocks.apiFetch,
 }));
 
-import { usePendingOperationExecute, useRiskCouncilRelay } from "./useRiskCouncil";
+import {
+  usePendingOperationExecute,
+  useRiskCouncilRelay,
+} from "./useRiskCouncil";
 import type { TrusteeAction } from "./useTrusteeActions";
 
 const STELLAR = 99_000_001;
@@ -56,6 +59,7 @@ function action(over: Partial<TrusteeAction>): TrusteeAction {
 }
 
 let list: TrusteeAction[];
+let inFlight: TrusteeAction[];
 let client: QueryClient;
 function wrapper({ children }: { children: React.ReactNode }) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
@@ -66,13 +70,16 @@ beforeEach(() => {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   list = [];
+  inFlight = [];
   mocks.apiFetch.mockReset();
   mocks.apiFetch.mockImplementation(
     (path: string, init?: { method?: string }) =>
       Promise.resolve(
-        path === "/v1/trustee/actions" && init?.method === "POST"
+        init?.method === "POST"
           ? action({})
-          : list,
+          : path === `/v1/trustee/actions/in-flight?chain_id=${STELLAR}`
+            ? inFlight
+            : list,
       ),
   );
   mocks.decodeRiskCouncilCall.mockReset();
@@ -108,6 +115,7 @@ describe("useRiskCouncilRelay email-path in-flight guard", () => {
     expect(result.current.sentInFlight).toBe(true);
 
     list = [action({ status: "waiting_approval" })];
+    inFlight = list;
     await refetch();
     await waitFor(() =>
       expect(result.current.activeActions.map((a) => a.id)).toEqual(["a1"]),
@@ -115,29 +123,36 @@ describe("useRiskCouncilRelay email-path in-flight guard", () => {
     expect(result.current.sentInFlight).toBe(true);
 
     list = [action({ status: "rejected" })];
+    inFlight = [];
     await refetch();
     await waitFor(() => expect(result.current.sentInFlight).toBe(false));
     expect(result.current.activeActions).toEqual([]);
     expect(result.current.sentAction?.id).toBe("a1");
   });
+
+  it("lists another member's in-flight action that the own list lacks", async () => {
+    inFlight = [action({ id: "other", status: "queued" })];
+    const { result } = renderHook(() => useRiskCouncilRelay(STELLAR), {
+      wrapper,
+    });
+    await waitFor(() =>
+      expect(result.current.activeActions.map((a) => a.id)).toEqual(["other"]),
+    );
+    expect(result.current.sentInFlight).toBe(false);
+  });
 });
 
 describe("usePendingOperationExecute email-path in-flight guard", () => {
   it("lists only in-flight execute actions and clears after confirmation", async () => {
-    list = [
+    inFlight = [
       action({ id: "s1", status: "queued" }),
       action({
         id: "e1",
         status: "submitted",
         params: { mode: "execute", loan_id: 7 },
       }),
-      action({
-        id: "e2",
-        status: "failed",
-        params: { mode: "execute", loan_id: 8 },
-      }),
     ];
-    const { result } = renderHook(() => usePendingOperationExecute(), {
+    const { result } = renderHook(() => usePendingOperationExecute(STELLAR), {
       wrapper,
     });
     await waitFor(() =>
@@ -171,7 +186,7 @@ describe("usePendingOperationExecute email-path in-flight guard", () => {
 
   it("does not report a failed execute as confirmed", async () => {
     list = [];
-    const { result } = renderHook(() => usePendingOperationExecute(), {
+    const { result } = renderHook(() => usePendingOperationExecute(STELLAR), {
       wrapper,
     });
     await act(async () => {

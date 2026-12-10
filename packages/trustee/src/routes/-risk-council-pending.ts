@@ -1035,7 +1035,7 @@ export function usePendingOperationView({
   executeGate: string | null;
   expectedTarget: string;
 }): ActionView {
-  const execute = usePendingOperationExecute();
+  const execute = usePendingOperationExecute(chainId);
   const address = useCouncilVault(chainId);
 
   const blocked = riskCouncilChainReason(chainId);

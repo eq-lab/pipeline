@@ -36,8 +36,10 @@ import type { PendingTargetKind } from "@/api/pendingOperations";
 import {
   NOT_SUPPORTED_VIA_BACKEND,
   submitTrusteeAction,
+  useInFlightActions,
   useTrusteeActions,
   useTrusteeVaultAddress,
+  type InFlightAction,
   type TrusteeAction,
 } from "@/api/useTrusteeActions";
 import { securityActionOf } from "@/lib/securityActions";
@@ -208,15 +210,16 @@ const IN_FLIGHT = [
 // The action this hook sent stays in flight until the polled list shows it in
 // a terminal status; before the list refetches it, its submit status is used.
 function useInFlightCouncilActions(
-  enabled: boolean,
+  chainId: number | null | undefined,
   sent: TrusteeAction | null | undefined,
 ): {
-  activeActions: TrusteeAction[];
+  activeActions: InFlightAction[];
   sentInFlight: boolean;
   sentConfirmed: boolean;
 } {
   const queryClient = useQueryClient();
-  const { data } = useTrusteeActions(enabled);
+  const { data } = useTrusteeActions(sent != null);
+  const { data: active } = useInFlightActions(chainId);
   const actions = data ?? [];
   const latest =
     sent == null ? undefined : actions.find((a) => a.id === sent.id);
@@ -232,7 +235,7 @@ function useInFlightCouncilActions(
     wasInFlight.current = sentInFlight;
   }, [sentInFlight, sentId, queryClient]);
   return {
-    activeActions: actions.filter((a) => IN_FLIGHT.includes(a.status)),
+    activeActions: active ?? [],
     sentInFlight,
     sentConfirmed: sentStatus === "confirmed",
   };
@@ -453,7 +456,7 @@ export function useRiskCouncilRelay(chainId?: number) {
 
   const reset = useCallback(() => mutation.reset(), [mutation]);
   const { activeActions, sentInFlight } = useInFlightCouncilActions(
-    backendChain(chainId),
+    chainId,
     mutation.data,
   );
 
@@ -469,7 +472,7 @@ export function useRiskCouncilRelay(chainId?: number) {
   };
 }
 
-export function usePendingOperationExecute() {
+export function usePendingOperationExecute(chainId?: number) {
   const queryClient = useQueryClient();
 
   const mutation = useMutation<
@@ -523,7 +526,7 @@ export function usePendingOperationExecute() {
   });
 
   const reset = useCallback(() => mutation.reset(), [mutation]);
-  const inFlight = useInFlightCouncilActions(true, mutation.data);
+  const inFlight = useInFlightCouncilActions(chainId, mutation.data);
   const activeActions = inFlight.activeActions.filter(
     (a) => a.params.mode === "execute",
   );

@@ -138,6 +138,7 @@ from → to, reason; the submitting account for the `queued` row).
 |---|---|---|
 | `POST /v1/trustee/actions` | email session with an allowed role | `202` and the action |
 | `GET /v1/trustee/actions` | any session | the caller's own actions, newest first, at most 100 |
+| `GET /v1/trustee/actions/in-flight?chain_id=` | email session | every member's `queued`, `creating`, `waiting_approval`, `signed` and `submitted` actions on the chain, of the roles the caller holds there now, oldest first, as `{ id, chain_id, type, params, role, status, created_at }` (no creator or idempotency key); the app's in-flight guard reads it so a second member cannot queue a duplicate |
 | `GET /v1/trustee/actions/{id}` | any session | the caller's own action, else `404` |
 | `POST /v1/trustee/actions/{id}/rebuild` | email session still holding the action's role | `202` and the rebuild; `404` not the caller's; `403` role gone; `409` not `rebuild_needed` |
 | `GET /v1/trustee/vaults` | email session | `[{ role, chain_id, vault_address }]` for the role vaults Fordefi permits the caller on now; the app reads AccessManager state as that vault |
