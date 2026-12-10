@@ -1,5 +1,5 @@
 // spec: docs/frontend/trustee-flows.md#risk-council-actions
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import {
   queryOptions,
   useMutation,
@@ -207,14 +207,30 @@ const IN_FLIGHT = [
 function useInFlightCouncilActions(
   enabled: boolean,
   sent: TrusteeAction | null | undefined,
-): { activeActions: TrusteeAction[]; sentInFlight: boolean } {
+): {
+  activeActions: TrusteeAction[];
+  sentInFlight: boolean;
+  sentConfirmed: boolean;
+} {
+  const queryClient = useQueryClient();
   const { data } = useTrusteeActions(enabled);
   const actions = data ?? [];
   const latest =
     sent == null ? undefined : actions.find((a) => a.id === sent.id);
+  const sentStatus = sent == null ? null : (latest ?? sent).status;
+  const sentInFlight = sentStatus != null && IN_FLIGHT.includes(sentStatus);
+  const sentId = sent?.id;
+  // Leaving flight (confirmed) must refresh the data rows are derived from, or
+  // an executed operation keeps an enabled Execute until the next refetch.
+  const wasInFlight = useRef(false);
+  useEffect(() => {
+    if (wasInFlight.current && !sentInFlight) invalidateRiskCouncil(queryClient);
+    wasInFlight.current = sentInFlight;
+  }, [sentInFlight, sentId, queryClient]);
   return {
     activeActions: actions.filter((a) => IN_FLIGHT.includes(a.status)),
-    sentInFlight: sent != null && IN_FLIGHT.includes((latest ?? sent).status),
+    sentInFlight,
+    sentConfirmed: sentStatus === "confirmed",
   };
 }
 
@@ -449,6 +465,9 @@ export function usePendingOperationExecute() {
     error: mutation.error,
     sentAction: mutation.data ?? null,
     sentInFlight: inFlight.sentInFlight,
+    // The served pending list comes from the indexer, which can still list the
+    // operation after the worker confirms it; a confirmed execute is final.
+    sentConfirmed: inFlight.sentConfirmed,
     activeActions,
     reset,
   };

@@ -1058,6 +1058,7 @@ export function usePendingOperationView({
 
   const sent =
     execute.sentInFlight === true ||
+    execute.sentConfirmed === true ||
     (execute.activeActions ?? []).some(
       (a) => a.type === item.fn && a.params.loan_id === item.loanId,
     );
