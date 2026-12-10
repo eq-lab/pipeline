@@ -117,28 +117,27 @@ async fn submit(
         )));
     }
     let repo = TrusteeActionRepo::new(state.pool.clone());
-    if let Some(p) = &draw {
-        if let Some(id) = repo
-            .other_open_draw(body.chain_id, &p.metadata_uri, claims.account_id, key)
+    let new = NewAction {
+        chain_id: body.chain_id,
+        action_type: &body.action_type,
+        params: &body.params,
+        role,
+        vault_id: &vault.vault_id,
+        vault_address: &vault.vault_address,
+        created_by: claims.account_id,
+        idempotency_key: key,
+    };
+    let action = match &draw {
+        Some(p) => repo
+            .submit_draw(&new, &p.metadata_uri)
             .await?
-        {
-            return Err(ApiError::Conflict(format!(
-                "a draw_loan of this metadata_uri is already open or done: action {id}"
-            )));
-        }
-    }
-    let action = repo
-        .submit(&NewAction {
-            chain_id: body.chain_id,
-            action_type: &body.action_type,
-            params: &body.params,
-            role,
-            vault_id: &vault.vault_id,
-            vault_address: &vault.vault_address,
-            created_by: claims.account_id,
-            idempotency_key: key,
-        })
-        .await?;
+            .map_err(|id| {
+                ApiError::Conflict(format!(
+                    "a draw_loan of this metadata_uri is already open or done: action {id}"
+                ))
+            })?,
+        None => repo.submit(&new).await?,
+    };
     Ok((StatusCode::ACCEPTED, Json(action)))
 }
 
