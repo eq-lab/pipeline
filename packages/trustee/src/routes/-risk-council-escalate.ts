@@ -169,6 +169,7 @@ export function useRiskCouncilEscalate(
       execute: "Execute default",
     },
     enabled: eligibility.kind === "eligible",
+    loanId: base.loanId ?? undefined,
   });
 
   const originator = entry?.originator ?? "";

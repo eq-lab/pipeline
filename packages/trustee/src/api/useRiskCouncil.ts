@@ -392,14 +392,14 @@ function isScheduleOf(
 }
 
 // resolve_flag and release_with_consent carry no loan id: their record ids
-// tie them to the page's loan.
+// tie them to the page's loan. A loan-scoped call shows only on its own loan.
 export function inScope(
   call: CouncilCall,
   loanId: number | null,
   recordIds: readonly number[],
 ): boolean {
   if ("recordId" in call) return recordIds.includes(call.recordId);
-  if (loanId != null && "loanId" in call) return call.loanId === loanId;
+  if ("loanId" in call) return call.loanId === loanId;
   return true;
 }
 

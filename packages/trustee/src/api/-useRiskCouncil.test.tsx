@@ -459,6 +459,7 @@ describe("inScope", () => {
     const cure = { fn: "cure", loanId: 3 } as const;
     expect(inScope(cure, 3, [])).toBe(true);
     expect(inScope(cure, 2, [])).toBe(false);
+    expect(inScope(cure, null, [])).toBe(false);
     expect(inScope({ fn: "set_inspectors", inspectors: [] }, null, [])).toBe(
       true,
     );
