@@ -5,6 +5,8 @@ import { STELLAR } from "./-riskCouncilFixtures";
 
 const mocks = vi.hoisted(() => ({
   relay: {} as Record<string, unknown>,
+  scheduled: [] as unknown[],
+  scheduledArgs: [] as unknown[],
 }));
 
 vi.mock("@/api/useRiskCouncil", async () => {
@@ -22,7 +24,10 @@ vi.mock("@/api/useRiskCouncil", async () => {
       dataUpdatedAt: 0,
     }),
     useRiskCouncilRelay: () => mocks.relay,
-    useScheduledCouncilOps: () => [],
+    useScheduledCouncilOps: (...args: unknown[]) => {
+      mocks.scheduledArgs = args;
+      return mocks.scheduled;
+    },
   };
 });
 vi.mock("@/lib/riskCouncilOps", async () => {
@@ -51,8 +56,10 @@ function view() {
 }
 
 beforeEach(() => {
+  mocks.scheduled = [];
+  mocks.scheduledArgs = [];
   mocks.relay = {
-    mutateAsync: vi.fn(),
+    mutateAsync: vi.fn().mockResolvedValue({ id: "x" }),
     isPending: false,
     error: null,
     hash: null,
@@ -95,5 +102,61 @@ describe("useRiskCouncilActionView after an email-path submit", () => {
       { type: "close_defaulted", params: { mode: "schedule", loan_id: 7 } },
     ];
     expect(view().disabled).toBe(false);
+  });
+});
+
+describe("useRiskCouncilActionView scheduled rows", () => {
+  const STORED = {
+    fn: "adjust_interest",
+    loanId: 7,
+    delta: "-5",
+    reasonHash: "ab",
+  } as RiskCouncilCall;
+
+  function reloaded(call: RiskCouncilCall | null) {
+    return renderHook(() =>
+      useRiskCouncilActionView({
+        chainId: STELLAR,
+        call,
+        fn: "adjust_interest",
+        noRoleCopy: "",
+        labels: { now: "Now", schedule: "Schedule", execute: "Execute" },
+        enabled: true,
+        loanId: 7,
+      }),
+    ).result.current;
+  }
+
+  it("lists a stored schedule with no edit and executes its stored call", async () => {
+    const past = Math.floor(Date.now() / 1000) - 60;
+    mocks.scheduled = [{ call: STORED, readyAt: past }];
+    const v = reloaded(null);
+    expect(mocks.scheduledArgs.slice(0, 3)).toEqual([
+      STELLAR,
+      "adjust_interest",
+      7,
+    ]);
+    expect(v.scheduled).toHaveLength(1);
+    const row = v.scheduled![0]!;
+    expect(row.call).toEqual(STORED);
+    expect(row.disabled).toBe(false);
+    row.run();
+    expect(mocks.relay.mutateAsync).toHaveBeenCalledWith({
+      mode: "execute",
+      call: STORED,
+      chainId: STELLAR,
+      loanId: 7,
+    });
+  });
+
+  it("keeps Execute disabled before readyAt", () => {
+    const future = Math.floor(Date.now() / 1000) + 3600;
+    mocks.scheduled = [{ call: STORED, readyAt: future }];
+    expect(reloaded(null).scheduled![0]!.disabled).toBe(true);
+  });
+
+  it("leaves the op matching the current edit to the main control", () => {
+    mocks.scheduled = [{ call: STORED, readyAt: 1 }];
+    expect(reloaded({ ...STORED } as RiskCouncilCall).scheduled).toEqual([]);
   });
 });
