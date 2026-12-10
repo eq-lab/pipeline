@@ -1,17 +1,20 @@
-# API Authorization — Roles from Fordefi user groups
+# API Authorization — Roles from Fordefi vault-group permissions
 
-Part of epic #2611, child #2612. Related: [api-authorization.md](./api-authorization.md),
+Part of epic #2611, children #2612 and #2648. Related: [api-authorization.md](./api-authorization.md),
 [api-authorization-email.md](./api-authorization-email.md).
 
 ## Overview
 
 A trustee-app user signs in with a Pipeline account (email + password, verified
-by the signup OTP). The app roles of that session come from the person's
-**Fordefi user-group membership**, not from `auth_users`. Each signing role is a
-Fordefi vault with one Fordefi user group that has access to it; a person may
-act as a role while Fordefi keeps them in that group. Removing them from the
-group revokes the role here within one sync interval, on the same session,
-without signing in again.
+by the signup OTP). The app roles of that session come from **what Fordefi
+permits the person**, not from `auth_users`. Each signing role is a Fordefi
+vault; Fordefi grants vault access through the vault's **vault group**, which
+is limited to specific user groups and users. A person holds a vault role while
+Fordefi permits them on a vault group of the role's vault, directly or through a
+permitted user group (#2648). The name of their user group does not count for a
+vault role. A role without a vault (`originator`) still comes from membership of
+its user group. Losing the permission revokes the role here within one sync
+interval, on the same session, without signing in again.
 
 The trustee app no longer uses the API's wallet login (#2620): trustee sign-in is by email only.
 A wallet login never carries `trustee` (#2650): `POST /v1/auth/verify` leaves it out of the
@@ -23,20 +26,33 @@ unchanged.
 ## Behavior
 
 1. **Sync (worker).** Every `FORDEFI_ROLE_SYNC_INTERVAL_SECS` (default 300) the
-   worker reads `GET /api/v1/users` (all pages; each user lists its `user_groups`)
-   with the Fordefi API credentials deposit routing already uses. It keeps
-   Fordefi users that are `person`, `active` and have an email, lowercases and
-   trims that email, and matches it to `accounts.email` **only for accounts with
-   `email_verified_at` set**. In one transaction it replaces every row of
-   `fordefi_group_memberships` with the matches, stamped `synced_at = now()`.
-   A failed or partial read (any page missing, a shape that does not decode)
-   writes nothing, so the previous rows age out.
+   worker reads, all pages each, with the Fordefi API credentials deposit
+   routing already uses: `GET /api/v1/users` (each user lists its
+   `user_groups`), `GET /api/v1/vault-groups` (each group's
+   `permissions.access_permissions`) and `GET /api/v1/vaults` (each vault's
+   `vault_groups[]`; a vault can be in several). It keeps Fordefi users that are
+   `person`, `active` and have an email, lowercases and trims that email, and
+   matches it to `accounts.email` **only for accounts with `email_verified_at`
+   set**. A user is permitted on a vault when a vault group of that vault has
+   `access_type: "permitted"` and lists the user in `users` or one of the user's
+   groups in `user_groups`. A vault in any group whose `access_type` is not
+   `permitted` (`all`: everyone) is recorded as **unrestricted** and grants no
+   one. In one transaction the worker replaces every row of
+   `fordefi_group_memberships`, `fordefi_vault_access` and
+   `fordefi_unrestricted_vaults`, stamped `synced_at = now()`. A failed or
+   partial read (any page missing, a shape that does not decode) writes
+   nothing, so the previous rows age out.
 2. **Resolve (API).** For an **email-login token** (`chain_id` is `null`) the
    `AuthClaims` extractor replaces the token's `roles` on every request with the
-   app roles of the account's membership rows that are younger than
+   app roles the account holds through rows younger than
    `FORDEFI_ROLE_SYNC_MAX_AGE_SECS` (default 900, i.e. 3 × the default interval),
-   mapped through `FORDEFI_ROLES`. Wallet tokens keep their `auth_users` roles
-   except `trustee`, which the extractor drops.
+   mapped through `FORDEFI_ROLES`: a role with `vaults` is held when the account
+   has access to one of them; a role without `vaults` when the account is in its
+   `group`. A role vault listed as unrestricted grants nothing, and the API logs
+   a warning naming the role, the vault and the vault group. A trustee action on
+   a chain needs access to the role's vault **on that chain**, and
+   `GET /v1/trustee/vaults` lists only those vaults. Wallet tokens keep their
+   `auth_users` roles except `trustee`, which the extractor drops.
 3. **Fail closed.** No row younger than the bound (worker down, Fordefi
    unreachable, credentials missing) → no Fordefi-derived roles. The API keeps
    running; the endpoints answer `403` for the role they require.
@@ -60,7 +76,7 @@ never fails. Unknown keys and env vars are ignored.
 |---|---|---|
 | worker | `FORDEFI_API_USER_TOKEN`, `FORDEFI_API_SIGNING_KEY`, `FORDEFI_BASE_URL` | The deposit-routing credentials. Absent → the sync does not run. |
 | worker | `FORDEFI_ROLE_SYNC_INTERVAL_SECS` | Sync period, default `300`. |
-| api | `FORDEFI_ROLES` | JSON: signing role → `{ group, app_roles, vaults }`. `group` is the Fordefi group id or name. `vaults` maps a chain id to `{ vault_id, vault_address }`; trustee actions sign from it (#2613, `trustee-actions.md`). Absent → email sessions have no roles. |
+| api | `FORDEFI_ROLES` | JSON: signing role → `{ group?, app_roles, vaults? }`. `vaults` maps a chain id to `{ vault_id, vault_address }`; membership comes from the vault's vault groups, and trustee actions sign from it (#2613, `trustee-actions.md`). `group` (Fordefi user-group id or name) is read only for a role without `vaults`. Absent → email sessions have no roles. |
 | api | `FORDEFI_ROLE_SYNC_MAX_AGE_SECS` | Staleness bound, default `900`. Keep it at least 2–3 × the worker interval. |
 | trustee | `VITE_SIGNUP_URL` | Optional link to the LP app's signup page. |
 
@@ -68,21 +84,28 @@ Example (`99000001` is the Stellar chain id):
 
 ```json
 {
-  "trustee":              { "group": "pipeline-trustee",              "app_roles": ["trustee"],    "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
-  "cash_reporter":        { "group": "pipeline-cash-reporter",        "app_roles": ["trustee"],    "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
-  "risk_council":         { "group": "pipeline-risk-council",         "app_roles": ["trustee"],    "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
-  "security_agent":       { "group": "pipeline-security-agent",       "app_roles": ["trustee"],    "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
-  "inspection_operator":  { "group": "pipeline-inspection-operator",  "app_roles": ["trustee"],    "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
-  "originator":           { "group": "pipeline-originator",           "app_roles": ["originator"] }
+  "trustee":              { "app_roles": ["trustee"],    "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
+  "cash_reporter":        { "app_roles": ["trustee"],    "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
+  "risk_council":         { "app_roles": ["trustee"],    "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
+  "security_agent":       { "app_roles": ["trustee"],    "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
+  "inspection_operator":  { "app_roles": ["trustee"],    "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
+  "originator":           { "group": "pipeline-originator", "app_roles": ["originator"] }
 }
 ```
 
 ## Data model
 
-`fordefi_group_memberships` (`20261209000001_fordefi_group_memberships.sql`):
-`account_id` (FK `accounts`, cascade), `fordefi_user_id`, `group_id`,
-`group_name`, `synced_at`; primary key `(account_id, group_id)`. The whole table
-is the result of the last successful sync.
+Each table is the result of the last successful sync.
+
+- `fordefi_group_memberships` (`20261209000001_fordefi_group_memberships.sql`):
+  `account_id` (FK `accounts`, cascade), `fordefi_user_id`, `group_id`,
+  `group_name`, `synced_at`; primary key `(account_id, group_id)`.
+- `fordefi_vault_access` (`20261214000001_fordefi_vault_access.sql`):
+  `account_id` (FK `accounts`, cascade), `fordefi_user_id`, `vault_id`,
+  `synced_at`; primary key `(account_id, vault_id)`. Never lists an
+  unrestricted vault.
+- `fordefi_unrestricted_vaults` (same migration): `vault_id`, `vault_group_id`,
+  `vault_group_name`, `synced_at`; primary key `(vault_id, vault_group_id)`.
 
 ## App role → pages and actions
 
@@ -106,21 +129,25 @@ Changes to the epic's proposed table:
 
 ## Deployment note
 
-Create in Fordefi, per the table in #2611 (one vault and one user group with
-access to it, per signing role):
+Create in Fordefi, per the table in #2611, per signing role: one vault, one
+user group, and **one vault group holding that vault, with access restricted
+to that user group** (`permitted`, not everyone). Take the role vaults out of
+the `Default` vault group: a role vault in any vault group open to everyone
+grants that role to no one, and the API logs a warning.
 
-| Fordefi group | Vault | App roles |
+| Fordefi user group | Vault (in its own vault group, permitted to the user group) | App roles |
 |---|---|---|
 | `pipeline-trustee` | trustee vault | `trustee` |
 | `pipeline-cash-reporter` | cash-reporter vault | `trustee` |
 | `pipeline-risk-council` | risk-council vault | `trustee` |
 | `pipeline-security-agent` | security-agent vault | `trustee` |
 | `pipeline-inspection-operator` | inspection-operator vault | `trustee` |
-| `pipeline-originator` | none (off-chain submissions) | `originator` |
+| `pipeline-originator` | none (off-chain submissions; `group` in `FORDEFI_ROLES`) | `originator` |
 
 Then set `FORDEFI_ROLES` on the API, make sure the worker has the Fordefi API
-credentials, and have each person sign up with the same email as their Fordefi
-user (email delivery must work on the environment for the OTP).
+credentials (the API user must be able to list users, vault groups and vaults),
+and have each person sign up with the same email as their Fordefi user (email
+delivery must work on the environment for the OTP).
 
 ## Open points
 
@@ -128,5 +155,12 @@ user (email delivery must work on the environment for the OTP).
   deposit-routing API user (#2622): `GET /api/v1/users` returns `{ total, page,
   size, users }` (1-based `page`, `size` ≤ 100) with `user_type`, `state`,
   `email` and `user_groups: [{ id, name }]`. Group items carry no member list,
-  so membership is read from the users alone. The decoder is strict, so a
-  future mismatch fails the sync loudly and grants nothing.
+  so membership is read from the users alone. The vault-group shapes were
+  checked on 2026-12-10 (#2648): `GET /api/v1/vault-groups` returns `{ total,
+  page, size, vault_groups }` with the permissions in the list
+  (`permissions.access_permissions`: `access_type` `all` without lists, or
+  `permitted` with `user_groups[]` and `users[]`); there is no by-id endpoint
+  (`405`). `GET /api/v1/vaults` returns `{ total, page, size, vaults }`, each
+  vault with `vault_groups[]`. The decoder requires only the fields used and
+  ignores unknown keys; a missing required field fails the sync loudly and
+  grants nothing.

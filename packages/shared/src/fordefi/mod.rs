@@ -31,6 +31,8 @@ use crate::custody::{
 
 const TRANSACTIONS: &str = "/api/v1/transactions";
 const USERS: &str = "/api/v1/users";
+const VAULT_GROUPS: &str = "/api/v1/vault-groups";
+const VAULTS: &str = "/api/v1/vaults";
 const PAGE_SIZE: usize = 100;
 /// Stellar inclusion fee bid: 0.001 XLM (mainnet rejected the 100-stroop base fee, #2464).
 pub const STELLAR_FEE_STROOPS: u32 = 10_000;
@@ -610,18 +612,59 @@ pub struct FordefiUserGroup {
     pub name: String,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct FordefiRef {
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FordefiVaultGroup {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    pub permissions: VaultGroupPermissions,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct VaultGroupPermissions {
+    pub access_permissions: AccessPermissions,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AccessPermissions {
+    pub access_type: String,
+    #[serde(default)]
+    pub user_groups: Vec<FordefiRef>,
+    #[serde(default)]
+    pub users: Vec<FordefiRef>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FordefiVault {
+    pub id: String,
+    #[serde(default)]
+    pub vault_groups: Vec<FordefiRef>,
+}
+
 #[derive(Deserialize)]
-struct Page<T> {
+struct Page {
     total: usize,
-    users: Vec<T>,
 }
 
 impl FordefiClient {
     pub async fn list_users(&self) -> Result<Vec<FordefiUser>> {
-        self.list(USERS).await
+        self.list(USERS, "users").await
     }
 
-    async fn list<T: DeserializeOwned>(&self, path: &str) -> Result<Vec<T>> {
+    pub async fn list_vault_groups(&self) -> Result<Vec<FordefiVaultGroup>> {
+        self.list(VAULT_GROUPS, "vault_groups").await
+    }
+
+    pub async fn list_vaults(&self) -> Result<Vec<FordefiVault>> {
+        self.list(VAULTS, "vaults").await
+    }
+
+    async fn list<T: DeserializeOwned>(&self, path: &str, key: &str) -> Result<Vec<T>> {
         let mut all = Vec::new();
         let mut page = 1;
         loop {
@@ -637,10 +680,13 @@ impl FordefiClient {
                         .bearer_auth(&self.settings.api_user_token))
                 })
                 .await?;
-            let got: Page<T> = serde_json::from_value(body)
-                .with_context(|| format!("unexpected Fordefi {path} page {page} shape"))?;
-            let empty = got.users.is_empty();
-            all.extend(got.users);
+            let shape = || format!("unexpected Fordefi {path} page {page} shape");
+            let got: Page = serde_json::from_value(body.clone()).with_context(shape)?;
+            let items: Vec<T> =
+                serde_json::from_value(body.get(key).cloned().unwrap_or(Value::Null))
+                    .with_context(shape)?;
+            let empty = items.is_empty();
+            all.extend(items);
             if all.len() >= got.total {
                 return Ok(all);
             }

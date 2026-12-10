@@ -47,11 +47,10 @@ the footprint no longer covers the new key; the chain fails it with a footprint 
    The API checks, in order:
    - `type` is known, `params` valid ([Calls](#calls); Risk Council types: see
      [Risk Council](#risk-council)), `chain_id` a configured Stellar chain → else `400`;
-   - the session is an email sign-in, and the caller's **current** Fordefi groups (the same fresh
-     membership rows as the role resolve) hold a signing role allowed for the type
-     ([Calls](#calls) types → `trustee`, Risk Council types → `risk_council`) → else `403`;
-   - `FORDEFI_ROLES` is set and the role has a vault (UUID + `G…` address) on the chain → else
-     `503` naming what is missing;
+   - an email sign-in (else `403`), `FORDEFI_ROLES` set (else `503`), and the caller's **current**
+     Fordefi permissions (the fresh rows of the role resolve, #2648) reach this chain's vault of a
+     signing role allowed for the type ([Calls](#calls) types → `trustee`, Risk Council types →
+     `risk_council`) → else `403`; that vault is a UUID + `G…` address → else `503`;
    - `draw_loan`: no other draw of its `metadata_uri` on the chain is open or done (not
      `failed`/`rejected`/`expired`, nor a rebuilt `rebuild_needed`) → else `409`; a retry with the
      same `idempotency_key` returns its action.
@@ -141,7 +140,7 @@ from → to, reason; the submitting account for the `queued` row).
 | `GET /v1/trustee/actions` | any session | the caller's own actions, newest first, at most 100 |
 | `GET /v1/trustee/actions/{id}` | any session | the caller's own action, else `404` |
 | `POST /v1/trustee/actions/{id}/rebuild` | email session still holding the action's role | `202` and the rebuild; `404` not the caller's; `403` role gone; `409` not `rebuild_needed` |
-| `GET /v1/trustee/vaults` | email session | `[{ role, chain_id, vault_address }]` for the roles the caller holds now; the app reads AccessManager state as that vault |
+| `GET /v1/trustee/vaults` | email session | `[{ role, chain_id, vault_address }]` for the role vaults Fordefi permits the caller on now; the app reads AccessManager state as that vault |
 
 An action is `{ id, chain_id, type, params, role, vault_id, vault_address, created_by,
 idempotency_key, fordefi_tx_id, status, tx_hash, error, valid_until, rebuild_of, created_at, updated_at }`.
@@ -172,7 +171,7 @@ and the append-only `trustee_action_status_history`. `20261211000001_trustee_act
 
 | Where | Var | Meaning |
 |---|---|---|
-| api | `FORDEFI_ROLES` | Role → `{ group, app_roles, vaults }`; the `vaults` entry of the action's chain is the source vault. |
+| api | `FORDEFI_ROLES` | Role → `{ app_roles, vaults }`; the `vaults` entry of the action's chain is the source vault. |
 | worker | Fordefi credentials, `CHAIN_<id>_FORDEFI_CHAIN` | As for deposit routing. |
 | worker | `CHAIN_<id>_RELAYER_STELLAR_ACCESS_MANAGER_ID`, `CHAIN_<id>_STELLAR_INDEXER_LOAN_REGISTRY_ADDRESS`, the Stellar RPC | The `execute` target and the registry. Missing → the tracker does not start on that chain (a log line), the worker still starts. |
 | worker | `CHAIN_<id>_STELLAR_INDEXER_DEAL_TOKEN_FACTORY_ADDRESS` | The `register_deal` target. Missing → `register_deal` actions end `failed`; the others run. |

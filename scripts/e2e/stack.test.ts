@@ -646,6 +646,12 @@ describe("fakes", () => {
       assert.deepEqual([u.user_type, u.state, u.user_groups.map((x: { id: string; name: string }) => [x.id, x.name])], ["person", "active", [[g.id, g.name]]]);
       assert.equal(g.users_count, 1);
       assert.equal("users" in g, false);
+      const vg = (await dir("vault-groups")).vault_groups.find((x: { name: string }) => x.name === g.name);
+      assert.deepEqual(vg.permissions.access_permissions.user_groups.map((x: { id: string }) => x.id), [g.id]);
+      const vault = (await dir("vaults")).vaults.find((x: { id: string }) => x.id === FORDEFI.roles.trustee.vaultId);
+      assert.deepEqual(vault.vault_groups.map((x: { id: string }) => x.id), [vg.id]);
+      const open = (await dir("vault-groups")).vault_groups.find((x: { name: string }) => x.name === "Default");
+      assert.equal(open.permissions.access_permissions.access_type, "all");
       await members([]);
       assert.deepEqual((await user()).user_groups, []);
       assert.equal((await trusteeGroup()).users_count, 0);
