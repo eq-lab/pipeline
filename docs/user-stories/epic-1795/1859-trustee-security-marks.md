@@ -89,20 +89,20 @@ Trustee app (`packages/trustee`), loan detail `/loans/{id}?chain=<stellar chain>
 
 ---
 
-## Story 6: Check coverage from any wallet
+## Story 6: Check coverage without a wallet
 
-**Persona:** A connected Stellar wallet with no role at all.
+**Persona:** Trustee signed in by email (no wallet), whose Fordefi role maps to `trustee`.
 
 **Steps:**
 
 1. Open the loan detail; when the served hints read "LTV is back at or below the advance ratio…" or "LTV is above the margin-call ratio…" note them.
-2. Click "Check coverage" and approve.
+2. Click "Check coverage".
 
 **Expected outcomes:**
 
-- The button is enabled for any connected wallet and disabled with "Connect a Stellar wallet to check coverage." without one.
-- One direct `check_coverage(loan_id)` invocation on the SecurityRegistry is signed (no AccessManager) and the card shows "Coverage checked. Transaction …".
-- After the refetch the Security card shows the served margin-call state; a loan without terms fails with "This loan has no security terms yet. Set them first." and the raw text behind "View details".
+- The button is enabled without a connected wallet (#2637).
+- One `check_coverage` trustee action (`{ loan_id }`, role `trustee`) is queued; once approved in Fordefi the worker invokes `check_coverage(loan_id)` directly on the SecurityRegistry with no caller and no AccessManager, and the card shows "Coverage check sent for approval. The card updates once it is on chain and indexed.".
+- After the refetch the Security card shows the served margin-call state; a refused submit shows the error under the button with the raw text behind "View details".
 
 ---
 

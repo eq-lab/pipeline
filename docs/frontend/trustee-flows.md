@@ -961,7 +961,7 @@ cycles. Config: `VITE_STELLAR_SECURITY_REGISTRY_ID` and `VITE_STELLAR_LOAN_REGIS
 (already wired by #1858). Test ids: `loan-detail-revalue-button`, `-revalue-note`,
 `-revalue-result`, `revalue-dialog`, `revalue-value`, `revalue-benchmark`, `revalue-evidence`,
 `revalue-hash`, `revalue-validation`, `revalue-error`, `revalue-confirm`,
-`loan-detail-security-actions`, `check-coverage-button`, `-result`, `-error`, `-connect`,
+`loan-detail-security-actions`, `check-coverage-button`, `-result`, `-error`,
 `loan-detail-extension-consent(s)`, `extension-consent-date`, `-reference`, `-hash`, `-submit`,
 `-result`, `-error`, `-no-role`, `-validation`.
 

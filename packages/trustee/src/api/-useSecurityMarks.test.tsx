@@ -80,7 +80,7 @@ describe("useRevalue", () => {
   });
 });
 
-describe("useRecordExtensionConsent", () => {
+describe("useCheckCoverage", () => {
   it("submits check_coverage with only the loan id", async () => {
     const { result } = renderHook(() => useCheckCoverage(), { wrapper });
     await act(async () => {
@@ -93,7 +93,9 @@ describe("useRecordExtensionConsent", () => {
       }),
     );
   });
+});
 
+describe("useRecordExtensionConsent", () => {
   it("submits record_extension_consent with the u64 maturity", async () => {
     const { result } = renderHook(() => useRecordExtensionConsent(), {
       wrapper,

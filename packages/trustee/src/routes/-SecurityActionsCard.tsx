@@ -105,7 +105,9 @@ function CheckCoverage({
         size="m"
         data-testid="check-coverage-button"
         disabled={check.isPending}
-        onClick={() => void check.mutateAsync({ chainId, loanId }).catch(() => {})}
+        onClick={() =>
+          void check.mutateAsync({ chainId, loanId }).catch(() => {})
+        }
       >
         Check coverage
       </Button>

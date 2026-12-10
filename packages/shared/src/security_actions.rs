@@ -408,6 +408,20 @@ mod tests {
     }
 
     #[test]
+    fn check_coverage_is_a_bare_trustee_call_with_only_the_loan_id() {
+        assert_eq!(spec("check_coverage").unwrap().roles, &["trustee"]);
+        let e = encode("check_coverage", &json!({ "loan_id": 4 })).unwrap();
+        assert_eq!((e.route, e.args), (Route::Bare, vec![ScVal::U32(4)]));
+        for bad in [
+            json!({ "loan_id": 4, "mode": "execute" }),
+            json!({ "loan_id": 4, "caller": G }),
+            json!({}),
+        ] {
+            assert!(encode("check_coverage", &bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn bad_params_are_refused() {
         let mut bad = inspection();
         bad["inspection"]["kind"] = json!("Nope");
