@@ -1,12 +1,19 @@
-// Fordefi group → app roles for email-login sessions, resolved on every request.
+// Fordefi vault-group access (vault roles) or user group (roles without a vault) → app roles for email-login sessions, resolved on every request.
 // spec: docs/product-specs/api-authorization-fordefi-roles.md
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
+use shared::fordefi::memberships;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 pub const DEFAULT_MAX_AGE_SECS: u32 = 900;
+
+#[derive(Debug, Clone, Default)]
+pub struct Access {
+    pub groups: Vec<(String, String)>,
+    pub vaults: HashSet<String>,
+}
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct RoleVault {
@@ -16,7 +23,8 @@ pub struct RoleVault {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct FordefiRole {
-    pub group: String,
+    #[serde(default)]
+    pub group: Option<String>,
     pub app_roles: Vec<String>,
     #[serde(default)]
     pub vaults: HashMap<i64, RoleVault>,
@@ -55,19 +63,27 @@ impl FordefiRoles {
         })
     }
 
-    pub fn holds(&self, role: &str, groups: &[(String, String)]) -> bool {
-        self.roles.get(role).is_some_and(|r| {
-            groups
-                .iter()
-                .any(|(id, name)| *id == r.group || *name == r.group)
-        })
+    pub fn holds(&self, role: &str, access: &Access, chain_id: Option<i64>) -> bool {
+        let Some(r) = self.roles.get(role) else {
+            return false;
+        };
+        if r.vaults.is_empty() {
+            return r
+                .group
+                .as_ref()
+                .is_some_and(|g| access.groups.iter().any(|(id, name)| id == g || name == g));
+        }
+        r.vaults
+            .iter()
+            .filter(|(c, _)| chain_id.is_none_or(|x| x == **c))
+            .any(|(_, v)| access.vaults.contains(&v.vault_id))
     }
 
-    pub fn app_roles(&self, groups: &[(String, String)]) -> Vec<String> {
+    pub fn app_roles(&self, access: &Access) -> Vec<String> {
         let mut out: Vec<String> = self
             .roles
             .iter()
-            .filter(|(key, _)| self.holds(key, groups))
+            .filter(|(key, _)| self.holds(key, access, None))
             .flat_map(|(_, r)| r.app_roles.iter().cloned())
             .collect();
         out.sort();
@@ -84,7 +100,41 @@ pub async fn resolve_email_roles(
     let Some(config) = config else {
         return Ok(Vec::new());
     };
-    let groups =
-        shared::fordefi::memberships::fresh_groups(pool, account_id, config.max_age_secs).await?;
-    Ok(config.app_roles(&groups))
+    Ok(config.app_roles(&fresh_access(pool, config, account_id).await?))
+}
+
+pub async fn fresh_access(
+    pool: &PgPool,
+    config: &FordefiRoles,
+    account_id: Uuid,
+) -> Result<Access, sqlx::Error> {
+    let age = config.max_age_secs;
+    let role_vaults: Vec<(&String, &String)> = config
+        .roles
+        .iter()
+        .flat_map(|(role, r)| r.vaults.values().map(move |v| (role, &v.vault_id)))
+        .collect();
+    let ids: Vec<String> = role_vaults.iter().map(|(_, v)| (*v).clone()).collect();
+    let open = memberships::fresh_unrestricted(pool, &ids, age).await?;
+    for (vault, group) in &open {
+        let roles: Vec<&String> = role_vaults
+            .iter()
+            .filter(|(_, v)| *v == vault)
+            .map(|(r, _)| *r)
+            .collect();
+        tracing::warn!(
+            ?roles,
+            vault,
+            vault_group = group,
+            "a role vault is in a Fordefi vault group open to everyone; it grants no role"
+        );
+    }
+    Ok(Access {
+        groups: memberships::fresh_groups(pool, account_id, age).await?,
+        vaults: memberships::fresh_vaults(pool, account_id, age)
+            .await?
+            .into_iter()
+            .filter(|v| !open.iter().any(|(o, _)| o == v))
+            .collect(),
+    })
 }

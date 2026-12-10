@@ -5,10 +5,10 @@ use std::sync::Arc;
 use axum::body::{to_bytes, Body};
 use axum::http::{Method, Request, StatusCode};
 use pipeline_api::auth::JwtKeys;
-use pipeline_api::fordefi_roles::{resolve_email_roles, FordefiRoles};
+use pipeline_api::fordefi_roles::{resolve_email_roles, Access, FordefiRoles};
 use pipeline_api::AppState;
 use serde_json::json;
-use shared::fordefi::memberships::{replace, Membership};
+use shared::fordefi::memberships::{replace, Membership, Snapshot, UnrestrictedVault, VaultAccess};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -42,26 +42,49 @@ fn absent_or_broken_config_disables_roles_and_extra_keys_are_ignored() {
     .unwrap();
     assert_eq!(c.max_age_secs, 900);
     assert_eq!(c.roles["trustee"].vaults[&99_000_001].vault_id, "v");
-    let groups = |g: &[(&str, &str)]| {
-        g.iter()
+    let access = |g: &[(&str, &str)], vaults: &[&str]| Access {
+        groups: g
+            .iter()
             .map(|(a, b)| (a.to_string(), b.to_string()))
-            .collect::<Vec<_>>()
+            .collect(),
+        vaults: vaults.iter().map(ToString::to_string).collect(),
     };
     assert_eq!(
-        c.app_roles(&groups(&[
-            ("id1", "pipeline-trustee"),
-            ("g-cash", "renamed")
-        ])),
+        c.app_roles(&access(&[("g-cash", "renamed")], &[])),
         ["trustee"]
     );
+    assert!(
+        c.app_roles(&access(&[("id1", "pipeline-trustee")], &[]))
+            .is_empty(),
+        "a vault role is not granted by the user-group name"
+    );
+    assert_eq!(c.app_roles(&access(&[], &["v"])), ["trustee"]);
+    assert!(c.holds("trustee", &access(&[], &["v"]), Some(99_000_001)));
+    assert!(!c.holds("trustee", &access(&[], &["v"]), Some(1)));
     assert_eq!(
-        c.app_roles(&groups(&[
-            ("id2", "pipeline-originator"),
-            ("id3", "unmapped")
-        ])),
+        c.app_roles(&access(
+            &[("id2", "pipeline-originator"), ("id3", "unmapped")],
+            &["other"]
+        )),
         ["originator"]
     );
-    assert!(c.app_roles(&groups(&[("id3", "unmapped")])).is_empty());
+    assert!(c.app_roles(&access(&[("id3", "unmapped")], &[])).is_empty());
+}
+
+fn vault(email: &str, vault_id: &str) -> VaultAccess {
+    VaultAccess {
+        email: email.into(),
+        fordefi_user_id: format!("fd-{email}"),
+        vault_id: vault_id.into(),
+    }
+}
+
+fn snap(memberships: &[Membership], vault_access: &[VaultAccess]) -> Snapshot {
+    Snapshot {
+        memberships: memberships.to_vec(),
+        vault_access: vault_access.to_vec(),
+        unrestricted: vec![],
+    }
 }
 
 async fn account(pool: &PgPool, email: &str, verified: bool) -> Uuid {
@@ -104,13 +127,29 @@ async fn sync_matches_verified_accounts_and_stale_rows_grant_nothing() {
     let cfg = config(&[("FORDEFI_ROLES", CONFIG)]).unwrap();
     let roles = |id| resolve_email_roles(&pool, Some(&cfg), id);
 
-    let rows = [
-        member(&email("TRUSTEE").to_uppercase(), "pipeline-trustee"),
-        member(&email("unverified"), "pipeline-trustee"),
-        member(&email("stranger"), "pipeline-trustee"),
-    ];
-    assert_eq!(replace(&pool, &rows).await.unwrap(), 1);
+    let rows = snap(
+        &[],
+        &[
+            vault(&email("TRUSTEE").to_uppercase(), "v"),
+            vault(&email("unverified"), "v"),
+            vault(&email("stranger"), "v"),
+        ],
+    );
+    assert_eq!(replace(&pool, &rows).await.unwrap(), (0, 1));
     assert_eq!(roles(trustee).await.unwrap(), ["trustee"]);
+    let open = Snapshot {
+        unrestricted: vec![UnrestrictedVault {
+            vault_id: "v".into(),
+            vault_group_id: "vg".into(),
+            vault_group_name: "Default".into(),
+        }],
+        ..rows.clone()
+    };
+    replace(&pool, &open).await.unwrap();
+    assert!(
+        roles(trustee).await.unwrap().is_empty(),
+        "a role vault in an unrestricted vault group grants nothing"
+    );
     assert!(roles(unverified).await.unwrap().is_empty());
     assert!(roles(no_fordefi_user).await.unwrap().is_empty());
     assert!(resolve_email_roles(&pool, None, trustee)
@@ -119,7 +158,7 @@ async fn sync_matches_verified_accounts_and_stale_rows_grant_nothing() {
         .is_empty());
 
     sqlx::query(
-        "UPDATE fordefi_group_memberships SET synced_at = now() - interval '901 seconds' \
+        "UPDATE fordefi_vault_access SET synced_at = now() - interval '901 seconds' \
          WHERE account_id = $1",
     )
     .bind(trustee)
@@ -128,9 +167,19 @@ async fn sync_matches_verified_accounts_and_stale_rows_grant_nothing() {
     .unwrap();
     assert!(roles(trustee).await.unwrap().is_empty());
 
-    assert_eq!(replace(&pool, &rows).await.unwrap(), 1);
+    assert_eq!(replace(&pool, &rows).await.unwrap(), (0, 1));
     assert_eq!(roles(trustee).await.unwrap(), ["trustee"]);
-    assert_eq!(replace(&pool, &[]).await.unwrap(), 0);
+    assert_eq!(
+        replace(
+            &pool,
+            &snap(&[member(&email("trustee"), "pipeline-trustee")], &[])
+        )
+        .await
+        .unwrap(),
+        (1, 0)
+    );
+    assert!(roles(trustee).await.unwrap().is_empty());
+    assert_eq!(replace(&pool, &Snapshot::default()).await.unwrap(), (0, 0));
     assert!(roles(trustee).await.unwrap().is_empty());
 }
 
@@ -280,24 +329,21 @@ async fn the_extractor_replaces_email_token_roles_and_drops_trustee_from_wallet_
     )
     .unwrap();
 
-    replace(&pool, &[]).await.unwrap();
+    let trustee = snap(&[], &[vault(&email, "v")]);
+    replace(&pool, &Snapshot::default()).await.unwrap();
     assert!(me(&app, &email_token).await.is_empty());
     assert_eq!(me(&app, &wallet_token).await, ["originator"]);
     assert_eq!(me(&app, &legacy_token).await, ["originator"]);
 
-    replace(&pool, &[member(&email, "pipeline-trustee")])
-        .await
-        .unwrap();
+    replace(&pool, &trustee).await.unwrap();
     assert_eq!(me(&app, &email_token).await, ["trustee"]);
     assert_eq!(me(&app, &wallet_token).await, ["originator"]);
     assert_eq!(me(&app, &legacy_token).await, ["originator"]);
 
-    replace(&pool, &[]).await.unwrap();
+    replace(&pool, &Snapshot::default()).await.unwrap();
     assert!(me(&app, &email_token).await.is_empty());
 
-    replace(&pool, &[member(&email, "pipeline-trustee")])
-        .await
-        .unwrap();
+    replace(&pool, &trustee).await.unwrap();
     let unconfigured = pipeline_api::routes::auth::router().with_state(Arc::new(state(pool, None)));
     assert!(me(&unconfigured, &email_token).await.is_empty());
     assert_eq!(me(&unconfigured, &legacy_token).await, ["originator"]);
@@ -338,11 +384,11 @@ async fn trustee_actions_check_the_current_role_queue_per_vault_and_rebuild() {
     );
     let trustee = account(&pool, &trustee_email, true).await;
     let originator = account(&pool, &originator_email, true).await;
-    let vault = Uuid::new_v4();
+    let vault_id = Uuid::new_v4();
     let address = stellar_strkey::ed25519::PublicKey([7; 32]).to_string();
     let roles = format!(
         r#"{{ "trustee": {{ "group": "pipeline-trustee", "app_roles": ["trustee"],
-              "vaults": {{ "99000001": {{ "vault_id": "{vault}", "vault_address": "{address}" }} }} }},
+              "vaults": {{ "99000001": {{ "vault_id": "{vault_id}", "vault_address": "{address}" }} }} }},
              "originator": {{ "group": "pipeline-originator", "app_roles": ["originator"] }} }}"#
     );
     let app = |cfg: Option<FordefiRoles>| {
@@ -356,10 +402,13 @@ async fn trustee_actions_check_the_current_role_queue_per_vault_and_rebuild() {
     let configured = app(config(&[("FORDEFI_ROLES", roles.as_str())]));
     replace(
         &pool,
-        &[
-            member(&trustee_email, "pipeline-trustee"),
-            member(&originator_email, "pipeline-originator"),
-        ],
+        &snap(
+            &[
+                member(&trustee_email, "pipeline-trustee"),
+                member(&originator_email, "pipeline-originator"),
+            ],
+            &[vault(&trustee_email, &vault_id.to_string())],
+        ),
     )
     .await
     .unwrap();
@@ -384,7 +433,7 @@ async fn trustee_actions_check_the_current_role_queue_per_vault_and_rebuild() {
         (
             &json!("queued"),
             &json!("trustee"),
-            &json!(vault.to_string())
+            &json!(vault_id.to_string())
         )
     );
     let (s, again) = post(&configured, &trustee_token, submit("k1", 1)).await;
@@ -622,9 +671,18 @@ async fn trustee_actions_check_the_current_role_queue_per_vault_and_rebuild() {
         retry.1
     );
 
-    replace(&pool, &[member(&originator_email, "pipeline-originator")])
-        .await
-        .unwrap();
+    replace(
+        &pool,
+        &snap(
+            &[
+                member(&trustee_email, "pipeline-trustee"),
+                member(&originator_email, "pipeline-originator"),
+            ],
+            &[],
+        ),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         post(&configured, &trustee_token, submit("k7", 7)).await.0,
         StatusCode::FORBIDDEN
@@ -664,10 +722,13 @@ async fn risk_council_actions_need_the_risk_council_role_and_valid_params() {
     let app = pipeline_api::routes::trustee_actions::router().with_state(Arc::new(s));
     replace(
         &pool,
-        &[
-            member(&rc_email, "pipeline-risk-council"),
-            member(&trustee_email, "pipeline-trustee"),
-        ],
+        &snap(
+            &[],
+            &[
+                vault(&rc_email, &rc_vault.to_string()),
+                vault(&trustee_email, &trustee_vault.to_string()),
+            ],
+        ),
     )
     .await
     .unwrap();

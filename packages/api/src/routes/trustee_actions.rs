@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use crate::auth::{AuthClaims, Claims, SecurityAddon};
 use crate::error::ApiError;
-use crate::fordefi_roles::FordefiRoles;
+use crate::fordefi_roles::{Access, FordefiRoles};
 use crate::AppState;
 
 const LIST_LIMIT: i64 = 100;
@@ -98,7 +98,8 @@ async fn submit(
             body.chain_id
         )));
     }
-    let (config, role) = current_role(&state, &claims, allowed, &body.action_type).await?;
+    let (config, role) =
+        current_role(&state, &claims, allowed, &body.action_type, body.chain_id).await?;
     let vault = config.roles[role]
         .vaults
         .get(&body.chain_id)
@@ -141,10 +142,10 @@ async fn submit(
     Ok((StatusCode::ACCEPTED, Json(action)))
 }
 
-async fn fresh_groups<'a>(
+async fn fresh_access<'a>(
     state: &'a AppState,
     claims: &Claims,
-) -> Result<(&'a FordefiRoles, Vec<(String, String)>), ApiError> {
+) -> Result<(&'a FordefiRoles, Access), ApiError> {
     if claims.chain_id.is_some() {
         return Err(ApiError::Forbidden(
             "trustee actions need an email sign-in".into(),
@@ -154,13 +155,8 @@ async fn fresh_groups<'a>(
         .fordefi_roles
         .as_ref()
         .ok_or_else(|| not_configured("FORDEFI_ROLES is not set"))?;
-    let groups = shared::fordefi::memberships::fresh_groups(
-        &state.pool,
-        claims.account_id,
-        config.max_age_secs,
-    )
-    .await?;
-    Ok((config, groups))
+    let access = crate::fordefi_roles::fresh_access(&state.pool, config, claims.account_id).await?;
+    Ok((config, access))
 }
 
 async fn current_role<'a, 'r>(
@@ -168,11 +164,12 @@ async fn current_role<'a, 'r>(
     claims: &Claims,
     allowed: &[&'r str],
     action_type: &str,
+    chain_id: i64,
 ) -> Result<(&'a FordefiRoles, &'r str), ApiError> {
-    let (config, groups) = fresh_groups(state, claims).await?;
+    let (config, access) = fresh_access(state, claims).await?;
     let role = allowed
         .iter()
-        .find(|r| config.holds(r, &groups))
+        .find(|r| config.holds(r, &access, Some(chain_id)))
         .ok_or_else(|| {
             ApiError::Forbidden(format!("your Fordefi roles do not allow {action_type}"))
         })?;
@@ -209,6 +206,7 @@ async fn rebuild(
         &claims,
         &[original.role.as_str()],
         &original.action_type,
+        original.chain_id,
     )
     .await?;
     let not_rebuildable = || {
@@ -247,18 +245,20 @@ async fn vaults(
     AuthClaims(claims): AuthClaims,
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<HeldVault>>, ApiError> {
-    let (config, groups) = fresh_groups(&state, &claims).await?;
+    let (config, access) = fresh_access(&state, &claims).await?;
     Ok(Json(
         config
             .roles
             .iter()
-            .filter(|(role, _)| config.holds(role, &groups))
             .flat_map(|(role, r)| {
-                r.vaults.iter().map(|(chain_id, v)| HeldVault {
-                    role: role.clone(),
-                    chain_id: *chain_id,
-                    vault_address: v.vault_address.clone(),
-                })
+                r.vaults
+                    .iter()
+                    .filter(|(chain_id, _)| config.holds(role, &access, Some(**chain_id)))
+                    .map(|(chain_id, v)| HeldVault {
+                        role: role.clone(),
+                        chain_id: *chain_id,
+                        vault_address: v.vault_address.clone(),
+                    })
             })
             .collect(),
     ))

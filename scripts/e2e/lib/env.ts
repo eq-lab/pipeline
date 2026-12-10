@@ -93,7 +93,7 @@ export function generateEnv({ ports: p, jwt, stellar, evm, network, intercepta, 
   const db = `postgres://pipeline:pipeline@localhost:${p.postgres}/${E2E_DATABASE}`;
   const net = network ?? localStellar(p);
   const chains = [...(stellar ? [net.id] : []), ...(evm ? [EVM_CHAIN_ID] : [])];
-  // The stand-in's user groups grant `trustee` on either chain (the only way to it, #2650); the role vaults exist on the local Stellar chain only.
+  // The stand-in grants `trustee` on either chain (the only way to it, #2650): through its role vaults' vault groups on the local Stellar chain (#2648), else through the `group` of a role without a vault.
   const roleVaults = (r: (typeof FORDEFI.roles)[keyof typeof FORDEFI.roles]) => (stellar?.accounts.usdcIssuer ? { [net.id]: { vault_id: r.vaultId, vault_address: r.vault.publicKey() } } : {});
   const fordefi: Record<string, string> =
     realFordefi ??

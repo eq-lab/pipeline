@@ -265,13 +265,29 @@ function fordefiDirectory(path: string): Reply {
   return json({ user_groups: groups, total: groups.length, page: 1, size: groups.length });
 }
 
-/** Fordefi create (`POST`) and get (`GET /{id}`) transaction: bearer and request signature checked, idempotent by `x-idempotence-id`, scripted failures by amount; role-vault transactions wait `quorumMs` for approval. Users and user groups; the e2e control routes. */
+/** `GET /api/v1/vault-groups` and `/api/v1/vaults`, all on one page, in the live shapes (#2648): one vault group per role vault, permitted to its user group only; the deposit vaults sit in `Default`, open to all. */
+function fordefiVaults(path: string): Reply {
+  const roles = Object.values(FORDEFI.roles);
+  const ref = (id: string, name: string) => ({ id, name });
+  const access = (permitted?: string) => (permitted ? { access_type: "permitted", user_groups: [{ id: `e2e-${permitted}`, name: permitted, users_count: fordefiGroups.get(permitted)?.size ?? 0, admins_count: 0, state: "active" }], users: [] } : { access_type: "all" });
+  const vaultGroup = (id: string, name: string, count: number, permitted?: string) => ({ id, name, vaults_count: { count, has_more: false }, permissions: { access_permissions: access(permitted) }, owner: null, state: "active" });
+  if (path.endsWith("/vault-groups")) {
+    const vault_groups = [vaultGroup("e2e-vg-default", "Default", 2), ...roles.map((r) => vaultGroup(`e2e-vg-${r.group}`, r.group, 1, r.group))];
+    return json({ vault_groups, total: vault_groups.length, page: 1, size: vault_groups.length });
+  }
+  const vault = (id: string, group: { id: string; name: string }) => ({ id, vault_group: group, vault_groups: [group] });
+  const vaults = [vault(FORDEFI.evm.vaultId, ref("e2e-vg-default", "Default")), vault(FORDEFI.stellar.vaultId, ref("e2e-vg-default", "Default")), ...roles.map((r) => vault(r.vaultId, ref(`e2e-vg-${r.group}`, r.group)))];
+  return json({ vaults, total: vaults.length, page: 1, size: vaults.length });
+}
+
+/** Fordefi create (`POST`) and get (`GET /{id}`) transaction: bearer and request signature checked, idempotent by `x-idempotence-id`, scripted failures by amount; role-vault transactions wait `quorumMs` for approval. Users, user groups, vault groups and vaults; the e2e control routes. */
 export async function fordefi(method: string, path: string, headers: IncomingHttpHeaders, body: string, move: (s: FordefiSend) => Promise<string> = moveOnChain, quorumMs = QUORUM_MS): Promise<Reply | undefined> {
   if (path.startsWith("/fordefi/e2e/")) return fordefiControl(method, path, body);
   if (!path.startsWith("/fordefi/api/v1/")) return undefined;
   const fail = (status: number, detail: string) => ({ ...json({ title: "Request failed", detail }), status });
   if (headers.authorization !== `Bearer ${FORDEFI.token}`) return fail(401, "invalid API user token");
   if (method === "GET" && (path === "/fordefi/api/v1/users" || path === "/fordefi/api/v1/user-groups")) return fordefiDirectory(path);
+  if (method === "GET" && (path === "/fordefi/api/v1/vault-groups" || path === "/fordefi/api/v1/vaults")) return fordefiVaults(path);
   const get = /^\/fordefi\/api\/v1\/transactions\/([0-9a-f-]{36})$/.exec(path);
   if (method === "GET" && get) {
     const tx = fordefiTxs.get(get[1]);

@@ -2,7 +2,7 @@
 // spec: docs/product-specs/api-authorization-fordefi-roles.md
 use std::time::Duration;
 
-use shared::fordefi::memberships::{memberships, replace};
+use shared::fordefi::memberships::{memberships, replace, vault_access, Snapshot};
 use shared::fordefi::{FordefiClient, FordefiSettings};
 use sqlx::PgPool;
 
@@ -18,9 +18,17 @@ pub fn interval_from_env() -> Duration {
     )
 }
 
-pub async fn sync_once(client: &FordefiClient, pool: &PgPool) -> anyhow::Result<u64> {
+pub async fn sync_once(client: &FordefiClient, pool: &PgPool) -> anyhow::Result<(u64, u64)> {
     let users = client.list_users().await?;
-    Ok(replace(pool, &memberships(&users)).await?)
+    let groups = client.list_vault_groups().await?;
+    let vaults = client.list_vaults().await?;
+    let (vault_access, unrestricted) = vault_access(&users, &groups, &vaults);
+    let snapshot = Snapshot {
+        memberships: memberships(&users),
+        vault_access,
+        unrestricted,
+    };
+    Ok(replace(pool, &snapshot).await?)
 }
 
 pub async fn run_fordefi_role_sync_job(
@@ -33,7 +41,13 @@ pub async fn run_fordefi_role_sync_job(
     loop {
         ticker.tick().await;
         match sync_once(&client, &pool).await {
-            Ok(n) => tracing::info!(memberships = n, "fordefi role sync done"),
+            Ok((groups, vaults)) => {
+                tracing::info!(
+                    memberships = groups,
+                    vault_access = vaults,
+                    "fordefi role sync done"
+                );
+            }
             Err(e) => tracing::error!(error = %format!("{e:#}"), "fordefi role sync failed"),
         }
     }

@@ -13,7 +13,7 @@ Shortcuts, structural gaps, and deferred cleanup. Log here, don't fix inline.
 - **Suggested fix:** approach when we address it
 ```
 
-**Next free number: TD-210.**
+**Next free number: TD-211.**
 
 The whole file is one `TD-<N>` sequence: a new entry takes the next free number and bumps this
 line, whichever section it lands in.
@@ -21,6 +21,14 @@ line, whichever section it lands in.
 ---
 
 ## Known Gaps
+
+### TD-210: The unrestricted role-vault warning is logged on every email request
+
+- **Date:** 2026-12-10
+- **Location:** `packages/api/src/fordefi_roles.rs` (`fresh_access`) — Issue #2648.
+- **Gap:** While a role vault sits in a Fordefi vault group open to everyone, the API logs the warning each time it resolves an email session's roles, not once per sync.
+- **Impact:** Log noise while the misconfiguration lasts (the trustee app polls `/v1/auth/me` every minute per user); no effect on grants, which fail closed.
+- **Suggested fix:** Rate-limit the warning per vault, or have the worker read the role vault ids and warn once per sync.
 
 ### TD-209: A sent draw_loan action is guarded against a second draw only in page state
 
