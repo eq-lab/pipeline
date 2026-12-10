@@ -166,6 +166,17 @@ describe("decodeSecurityCall", () => {
       outcome: "Accepted",
       reasonHash: HASH_A,
     });
+    expect(
+      decodeSecurityCall("resolve_flag", [3, 7, ["Accepted"], HASH_A]),
+    ).toEqual({
+      fn: "resolve_flag",
+      recordId: 3,
+      outcome: "Accepted",
+      reasonHash: HASH_A,
+    });
+    expect(
+      decodeSecurityCall("resolve_flag", [3, "x", ["Accepted"], HASH_A]),
+    ).toBeNull();
     expect(decodeSecurityCall("release_with_consent", RELEASE_ARGS)).toEqual({
       fn: "release_with_consent",
       recordId: 3,
