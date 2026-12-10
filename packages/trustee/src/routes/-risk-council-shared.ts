@@ -265,24 +265,24 @@ export function useRiskCouncilActionView({
     return () => clearInterval(id);
   }, [waiting]);
   const scheduled = listed.map((s) => ({
-      ...s,
-      key: riskCouncilCallKey(s.call),
-      chainId,
-      remainingSec: Math.max(0, Math.ceil(s.readyAt - now)),
-      disabled:
-        blockedReason != null ||
-        executeGate != null ||
-        now < s.readyAt ||
-        relay.isPending ||
-        relay.sentInFlight === true,
-      run: () => {
-        setLastMode("execute");
-        relay
-          .mutateAsync({ mode: "execute", call: s.call, chainId, loanId })
-          .then(() => onExecuted?.())
-          .catch(() => {});
-      },
-    }));
+    ...s,
+    key: riskCouncilCallKey(s.call),
+    chainId,
+    remainingSec: Math.max(0, Math.ceil(s.readyAt - now)),
+    disabled:
+      blockedReason != null ||
+      executeGate != null ||
+      now < s.readyAt ||
+      relay.isPending ||
+      relay.sentInFlight === true,
+    run: () => {
+      setLastMode("execute");
+      relay
+        .mutateAsync({ mode: "execute", call: s.call, chainId, loanId })
+        .then(() => onExecuted?.())
+        .catch(() => {});
+    },
+  }));
 
   const canCall = access.data?.canCall;
   const delayedWithoutCall =
