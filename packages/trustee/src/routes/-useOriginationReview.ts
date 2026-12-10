@@ -115,7 +115,7 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
     !submission || alreadyDrawn
       ? null
       : sentAction
-        ? "The draw is waiting for approval in Fordefi. Approve again once the loan is on-chain to record the review."
+        ? "The draw is waiting for approval in Fordefi. After the Risk Council delay, reload and Approve again to execute it, then once more when the loan is on-chain to record the review."
         : (drawChainReason(submission.target_chain_id) ??
           drawLoanBlockedReason(submission.draw_loan));
 

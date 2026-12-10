@@ -1398,7 +1398,15 @@ function LoanDetail() {
                 .then((r) => {
                   setRolloverOpen(false);
                   setSentAction(
-                    r.action ? { action: r.action, what: "Rollover" } : null,
+                    r.action
+                      ? {
+                          action: r.action,
+                          what:
+                            r.action.params.mode === "execute"
+                              ? "Rollover execution"
+                              : "Rollover scheduling (run Roll over again after the delay to execute)",
+                        }
+                      : null,
                   );
                 })
                 .catch(() => {});

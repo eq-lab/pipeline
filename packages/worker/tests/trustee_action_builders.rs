@@ -184,7 +184,7 @@ async fn each_call_executes_through_the_access_manager_with_its_args_and_the_sim
         ),
         (
             "draw_loan",
-            json!({ "metadata_uri": "ipfs://d", "economics": {
+            json!({ "mode": "execute", "metadata_uri": "ipfs://d", "economics": {
                 "borrower_ref": borrower_ref, "original_facility_size": "1000",
                 "original_senior_tranche": "800", "original_equity_tranche": "200",
                 "original_offtaker_price": "340282366920938463463374607431768211455",
@@ -220,7 +220,7 @@ async fn each_call_executes_through_the_access_manager_with_its_args_and_the_sim
         ),
         (
             "rollover",
-            json!({ "loan_id": 5, "new_rate_bps": 1250, "new_maturity": 1_900_000_000_u64 }),
+            json!({ "mode": "execute", "loan_id": 5, "new_rate_bps": 1250, "new_maturity": 1_900_000_000_u64 }),
             REGISTRY,
             vec![
                 ScVal::U32(5),
@@ -286,6 +286,18 @@ async fn each_call_executes_through_the_access_manager_with_its_args_and_the_sim
     }
 }
 
+#[test]
+fn scheduled_rollover_goes_through_access_manager_schedule() {
+    let params = json!({ "mode": "schedule", "loan_id": 5, "new_rate_bps": 1250, "new_maturity": 1_900_000_000_u64 });
+    let (contract, function, args) = builder("http://unused", None)
+        .invocation(&action("rollover", params), &Ed25519Pub(VAULT))
+        .unwrap();
+    assert_eq!(contract, Contract(AM));
+    assert_eq!(function, "schedule");
+    assert_eq!(args[1], symbol("rollover"));
+    assert_eq!(args[3], ScVal::U64(0));
+}
+
 #[tokio::test]
 async fn bad_params_and_a_missing_factory_are_refused_before_any_rpc_call() {
     let server = mockito::Server::new_async().await;
@@ -295,14 +307,18 @@ async fn bad_params_and_a_missing_factory_are_refused_before_any_rpc_call() {
             "original_offtaker_price": "1", "senior_interest_rate": 1,
             "origination_date": 1, "original_maturity_date": 2 });
         e[k] = v;
-        json!({ "metadata_uri": "ipfs://d", "economics": e })
+        json!({ "mode": "execute", "metadata_uri": "ipfs://d", "economics": e })
     };
     let mut no_uri = economics("senior_interest_rate", json!(1));
     no_uri["metadata_uri"] = json!(" ");
     let cases = [
         (
             "draw_loan",
-            json!({ "metadata_uri": "ipfs://d", "economics": {} }),
+            json!({ "mode": "execute", "metadata_uri": "ipfs://d", "economics": {} }),
+        ),
+        (
+            "rollover",
+            json!({ "loan_id": 1, "new_rate_bps": 1, "new_maturity": 1 }),
         ),
         (
             "draw_loan",
@@ -320,7 +336,7 @@ async fn bad_params_and_a_missing_factory_are_refused_before_any_rpc_call() {
         ("draw_loan", no_uri),
         (
             "rollover",
-            json!({ "loan_id": 1, "new_rate_bps": u32::MAX, "new_maturity": 1 }),
+            json!({ "mode": "execute", "loan_id": 1, "new_rate_bps": u32::MAX, "new_maturity": 1 }),
         ),
         ("close_loan", json!({ "loan_id": 1, "reason": "Default" })),
         ("register_deal", json!({ "loan_id": 1 })),

@@ -69,6 +69,33 @@ export async function sendForApproval(
   return { hash: "", action };
 }
 
+const DEAD_STATUSES = ["failed", "rejected", "expired"];
+
+export async function sendCouncilCall(
+  type: string,
+  params: Record<string, unknown>,
+  chainId: number | null | undefined,
+  same: (p: Record<string, unknown>) => boolean,
+): Promise<{ hash: string; action: TrusteeAction }> {
+  let sent = { ...params, mode: "schedule" };
+  if (chainId != null && isStellarTarget(chainId)) {
+    const actions = await apiFetch<TrusteeAction[]>("/v1/trustee/actions");
+    const latest = actions
+      .filter(
+        (a) =>
+          a.type === type &&
+          a.chain_id === chainId &&
+          !DEAD_STATUSES.includes(a.status) &&
+          same(a.params),
+      )
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+    if (latest?.params.mode === "schedule" && latest.status === "done") {
+      sent = { ...latest.params, mode: "execute" };
+    }
+  }
+  return sendForApproval(type, sent, chainId);
+}
+
 export function useRebuildTrusteeAction() {
   const queryClient = useQueryClient();
   return useMutation<TrusteeAction, Error, string>({

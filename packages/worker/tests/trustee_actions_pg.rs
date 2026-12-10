@@ -604,7 +604,7 @@ async fn concurrent_draws_of_one_metadata_uri_queue_only_one() {
         .await
         .unwrap();
     let repo = TrusteeActionRepo::new(pool);
-    let params = json!({ "metadata_uri": "ipfs://draw" });
+    let params = json!({ "mode": "schedule", "metadata_uri": "ipfs://draw" });
     let draw = |key: String| {
         let (repo, params) = (repo.clone(), params.clone());
         async move {
@@ -612,7 +612,7 @@ async fn concurrent_draws_of_one_metadata_uri_queue_only_one() {
                 chain_id: chain,
                 action_type: "draw_loan",
                 params: &params,
-                role: "trustee",
+                role: "risk_council",
                 vault_id: "v",
                 vault_address: "G",
                 created_by: person,

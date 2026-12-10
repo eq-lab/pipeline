@@ -28,7 +28,8 @@ const RATE_SCALE: u32 = 100;
 /// The Fordefi signing roles (`FORDEFI_ROLES` keys) that may submit an action type.
 pub fn allowed_roles(action_type: &str) -> Option<&'static [&'static str]> {
     match action_type {
-        UPDATE_MUTABLE | DRAW_LOAN | ROLLOVER | CLOSE_LOAN | REGISTER_DEAL => Some(&["trustee"]),
+        UPDATE_MUTABLE | CLOSE_LOAN | REGISTER_DEAL => Some(&["trustee"]),
+        DRAW_LOAN | ROLLOVER => Some(&["risk_council"]),
         t if is_risk_council_call(t) => Some(&["risk_council"]),
         t => crate::cash_actions::spec(t)
             .or_else(|| crate::security_actions::spec(t))
@@ -228,6 +229,7 @@ pub struct UpdateMutableParams {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DrawLoanParams {
+    pub mode: Mode,
     pub metadata_uri: String,
     pub economics: DrawLoanEconomics,
 }
@@ -248,6 +250,7 @@ pub struct DrawLoanEconomics {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RolloverParams {
+    pub mode: Mode,
     pub loan_id: u32,
     pub new_rate_bps: u32,
     pub new_maturity: u64,
@@ -456,10 +459,12 @@ async fn other_open_draw(
     metadata_uri: &str,
     created_by: Uuid,
     idempotency_key: &str,
+    mode: &str,
 ) -> Result<Option<Uuid>, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT t.id FROM trustee_actions t
          WHERE t.chain_id = $1 AND t.type = 'draw_loan' AND t.params->>'metadata_uri' = $2
+           AND t.params->>'mode' = $5
            AND t.status NOT IN ('failed', 'rejected', 'expired')
            AND NOT (t.status = 'rebuild_needed'
                     AND EXISTS (SELECT 1 FROM trustee_actions r WHERE r.rebuild_of = t.id))
@@ -470,6 +475,7 @@ async fn other_open_draw(
     .bind(metadata_uri)
     .bind(created_by)
     .bind(idempotency_key)
+    .bind(mode)
     .fetch_optional(c)
     .await
 }
@@ -509,6 +515,7 @@ impl TrusteeActionRepo {
             metadata_uri,
             a.created_by,
             a.idempotency_key,
+            a.params["mode"].as_str().unwrap_or_default(),
         )
         .await?;
         if let Some(id) = other {

@@ -1,7 +1,7 @@
 // spec: docs/frontend/trustee-flows.md#chain-first-approve-ordering-831
 import { useMutation } from "@tanstack/react-query";
 import type { DrawLoanArgs } from "@pipeline/wallet-connect";
-import { sendForApproval, type SentOrHash } from "./useTrusteeActions";
+import { sendCouncilCall, type SentOrHash } from "./useTrusteeActions";
 
 export interface UseDrawLoanInput {
   args: DrawLoanArgs;
@@ -25,7 +25,12 @@ export interface UseDrawLoanResult {
 export function useDrawLoan(): UseDrawLoanResult {
   const mutation = useMutation<DrawLoanOutcome, Error, UseDrawLoanInput>({
     mutationFn: async ({ args, chainId }) => ({
-      ...(await sendForApproval("draw_loan", { ...args }, chainId)),
+      ...(await sendCouncilCall(
+        "draw_loan",
+        { ...args },
+        chainId,
+        (p) => p.metadata_uri === args.metadata_uri,
+      )),
       loanId: null,
     }),
   });

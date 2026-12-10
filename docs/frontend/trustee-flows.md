@@ -2455,6 +2455,12 @@ blocked until the indexer links the drawn loan, then records the review only
 ([trustee-actions.md](../product-specs/trustee-actions.md#trustee-app)). The ordering below
 records the removed wallet path.
 
+**Since #2669** `draw_loan` and `rollover` are Risk Council calls: the first Approve (or Roll over)
+sends `mode: schedule`; once that action is `done`, the next one re-sends the scheduled params with
+`mode: execute` (`sendCouncilCall`, from the caller's own action list). Shortcut: the app does not
+read the operation's ready time, so an execute before the delay fails at simulation; and the buttons
+are not hidden for a trustee-only user, whom the API refuses with `403`.
+
 Approve ran the trustee-wallet-signed on-chain `draw_loan` mint (`useDrawLoan`,
 `@pipeline/wallet-connect`) **before** the DB review call (`useReviewSubmission`, `POST
 .../review {decision:"Approved"}`):

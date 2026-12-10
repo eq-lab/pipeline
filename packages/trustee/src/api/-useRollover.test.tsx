@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useRollover } from "./useRollover";
 
 const sendForApproval = vi.hoisted(() => vi.fn());
-vi.mock("./useTrusteeActions", () => ({ sendForApproval }));
+vi.mock("./useTrusteeActions", () => ({ sendCouncilCall: sendForApproval }));
 
 const STELLAR_CHAIN = 1000;
 const INPUT = {
@@ -44,6 +44,7 @@ describe("useRollover", () => {
       "rollover",
       { loan_id: 4488, new_rate_bps: 1450, new_maturity: 1_790_000_000 },
       STELLAR_CHAIN,
+      expect.any(Function),
     );
   });
 

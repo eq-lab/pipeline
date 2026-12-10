@@ -7,7 +7,7 @@ import type { DrawLoanArgs } from "@pipeline/wallet-connect";
 import { useDrawLoan } from "./useDrawLoan";
 
 const sendForApproval = vi.hoisted(() => vi.fn());
-vi.mock("./useTrusteeActions", () => ({ sendForApproval }));
+vi.mock("./useTrusteeActions", () => ({ sendCouncilCall: sendForApproval }));
 
 const STELLAR_CHAIN = 1000;
 const ARGS = {
@@ -48,6 +48,7 @@ describe("useDrawLoan", () => {
       "draw_loan",
       { ...ARGS },
       STELLAR_CHAIN,
+      expect.any(Function),
     );
     expect(outcome).toEqual({ hash: "", action, loanId: null });
   });
