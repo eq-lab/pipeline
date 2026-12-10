@@ -150,7 +150,8 @@ const journey: Journey = {
         const sub = recorded["loan.submission"] as Entry;
         const args = sub.drawLoan as DrawLoanArgs & { missing_inputs: string[] };
         if (!args || args.missing_inputs.length) throw new Error(`draw_loan args from the API: ${JSON.stringify(args)}`);
-        loanId = Number(await execute(trustee, ids().registry, "draw_loan", encodeDrawLoanArgs(args)));
+        // draw_loan is a RISK_COUNCIL call; the council key holds the role without delay, so it executes at once.
+        loanId = Number(await execute(council, ids().registry, "draw_loan", encodeDrawLoanArgs(args)));
         const immutable = await chain<Entry>(ids().registry, "immutable_loan_data", [u32(loanId)]);
         const linked = await until("the API to link the submission to the drawn loan", async () => {
           const s = (ok(await http("GET", `/v1/loan-book/submissions?${CHAIN}`), "submissions") as Entry[]).find((x) => x.id === sub.id);

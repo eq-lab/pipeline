@@ -8,7 +8,10 @@ import {
   useLoanMutableState,
   useUpdateLifecycle,
 } from "@/api/useUpdateLifecycle";
-import { type TrusteeAction } from "@/api/useTrusteeActions";
+import {
+  useHoldsTrusteeRole,
+  type TrusteeAction,
+} from "@/api/useTrusteeActions";
 import { SentForApproval } from "@/components/SentForApproval";
 import { DocumentIcon } from "@/components/DocumentIcon";
 import { DetailHero } from "@/components/detail/DetailHero";
@@ -35,6 +38,7 @@ import {
   type DocumentDisplay,
 } from "./-useLoanDetail";
 import {
+  type OtherActions,
   type RolloverCard as RolloverCardData,
   type SummaryTile,
   type TileTone,
@@ -1220,11 +1224,19 @@ function LoanDetail() {
     what: string;
   } | null>(null);
   const mutableState = useLoanMutableState(chain, Number(id), updateOpen);
+  // rollover is a Risk Council call (#2669): only its members see Roll over.
+  const canRollover =
+    useHoldsTrusteeRole("risk_council", chain) !== false;
+  const visibleActions = (o: OtherActions): OtherActions =>
+    canRollover
+      ? o
+      : { ...o, actions: o.actions.filter((a) => a !== "Roll over") };
 
   const onOtherAction = (label: string) => {
     if (detail.onChainBlockedReason !== null && ON_CHAIN_ACTIONS.has(label)) {
       return;
     }
+    if (label === "Roll over" && !canRollover) return;
     if (label === "Update lifecycle") {
       updateLifecycle.reset();
       setUpdateOpen(true);
@@ -1335,7 +1347,7 @@ function LoanDetail() {
           <SummaryTiles tiles={detail.tiles} />
           <div className="flex w-full flex-col gap-[16px] lg:flex-row">
             <SecurityCard card={detail.security} loanId={id} chain={chain} />
-            {detail.rollover && (
+            {detail.rollover && canRollover && (
               <MaturedRolloverCard
                 rollover={detail.rollover}
                 maturityDate={detail.maturityDate}
@@ -1369,7 +1381,7 @@ function LoanDetail() {
           />
           <DocumentsCard documents={detail.documents} />
           <OtherActionsCard
-            otherActions={detail.otherActions}
+            otherActions={visibleActions(detail.otherActions)}
             blockedReason={detail.onChainBlockedReason}
             onAction={onOtherAction}
           />
@@ -1398,7 +1410,15 @@ function LoanDetail() {
                 .then((r) => {
                   setRolloverOpen(false);
                   setSentAction(
-                    r.action ? { action: r.action, what: "Rollover" } : null,
+                    r.action
+                      ? {
+                          action: r.action,
+                          what:
+                            r.action.params.mode === "execute"
+                              ? "Rollover execution"
+                              : "Rollover scheduling (run Roll over again after the delay to execute)",
+                        }
+                      : null,
                   );
                 })
                 .catch(() => {});

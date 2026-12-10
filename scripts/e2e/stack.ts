@@ -428,6 +428,9 @@ async function deployContracts(tag: string, contracts: string, startLedger: numb
   fs.writeFileSync(join(net, "config.json"), JSON.stringify(config, null, 2));
   logged(log, "just", ["deploy-all"], { cwd: join(work, "deployments"), env });
   const addresses = readJson<Addresses>(join(net, "addresses.json"))!;
+  // shortcut: the pinned justfile predates pipeline-stellar-contracts #47 ("Credit policy v2"), which maps draw_loan and
+  // rollover to RISK_COUNCIL; remap them as the deployed AccessManager does. Drop this once the pin includes #47 (acd296d).
+  logged(log, "stellar", ["contract", "invoke", "--id", addresses.access_manager, "--source-account", "deployer", "--network", "e2e", "--", "set_target_function_role", "--target", addresses.loan_registry, "--functions", '["draw_loan","rollover"]', "--role", "RISK_COUNCIL", "--caller", addr.deployer], { env });
   const expiration = startLedger + Number(config.allowance_ttl);
   logged(log, "stellar", ["contract", "invoke", "--id", addresses.usdc, "--source-account", "deployer", "--network", "e2e", "--", "approve", "--from", addr.deployer, "--spender", addresses.withdrawal_queue, "--amount", "100000000000000", "--live_until_ledger", String(expiration)], { env });
   // The LP app's e2e test wallet (lp-browser) starts with 1000 USDC; the app opens the PLUSD trustline itself.

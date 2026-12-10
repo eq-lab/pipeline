@@ -1,5 +1,6 @@
 // spec: docs/product-specs/trustee-actions.md
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { readOperationSchedule } from "@pipeline/wallet-connect";
 import { ENV } from "@/lib/env";
 import { isStellarTarget } from "@/lib/targetChains";
 import { apiFetch } from "./client";
@@ -69,6 +70,92 @@ export async function sendForApproval(
   return { hash: "", action };
 }
 
+const DEAD_STATUSES = ["failed", "rejected", "expired"];
+
+type OperationArgs = Parameters<typeof readOperationSchedule>[0]["args"];
+
+export class NotReadyError extends Error {
+  readonly readyAt: number;
+  constructor(readyAt: number) {
+    super(
+      `The Risk Council delay has not passed: the scheduled operation can be executed from ${new Date(readyAt * 1000).toISOString()}.`,
+    );
+    this.name = "NotReadyError";
+    this.readyAt = readyAt;
+  }
+}
+
+const COUNCIL_NOT_CONFIGURED =
+  "On-chain Risk Council actions are not configured for this environment.";
+
+// The AccessManager's ready time of the operation the RC vault scheduled with
+// these params; 0 once it is executed, cancelled or expired.
+async function scheduledReadyAt(
+  type: string,
+  params: Record<string, unknown>,
+  chainId: number,
+  encodeArgs: (p: Record<string, unknown>) => OperationArgs,
+): Promise<number> {
+  const accessManagerId = ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID;
+  const registryId = ENV.STELLAR_LOAN_REGISTRY_ID;
+  if (!accessManagerId || !registryId) throw new Error(COUNCIL_NOT_CONFIGURED);
+  const vaults = await apiFetch<TrusteeVault[]>("/v1/trustee/vaults");
+  const caller = vaults.find(
+    (v) => v.role === "risk_council" && v.chain_id === chainId,
+  )?.vault_address;
+  if (!caller) throw new Error("No Risk Council vault for this chain.");
+  const { readyAt } = await readOperationSchedule({
+    accessManagerId,
+    caller,
+    target: registryId,
+    fn: type,
+    args: encodeArgs(params),
+    rpcUrl: ENV.STELLAR_RPC_URL,
+    networkPassphrase: ENV.STELLAR_NETWORK_PASSPHRASE,
+  });
+  return readyAt;
+}
+
+/**
+ * Sends a Risk Council call (`draw_loan`, `rollover`) as schedule, then
+ * execute: once the caller's latest live action for it is a `done` schedule
+ * whose operation is still pending on chain, it re-sends the scheduled params
+ * with `mode: execute` (refusing before the ready time); otherwise it schedules.
+ */
+export async function sendCouncilCall(
+  type: string,
+  params: Record<string, unknown>,
+  chainId: number | null | undefined,
+  same: (p: Record<string, unknown>) => boolean,
+  encodeArgs: (p: Record<string, unknown>) => OperationArgs,
+): Promise<{ hash: string; action: TrusteeAction }> {
+  let sent = { ...params, mode: "schedule" };
+  if (chainId != null && isStellarTarget(chainId)) {
+    const actions = await apiFetch<TrusteeAction[]>("/v1/trustee/actions");
+    const latest = actions
+      .filter(
+        (a) =>
+          a.type === type &&
+          a.chain_id === chainId &&
+          !DEAD_STATUSES.includes(a.status) &&
+          same(a.params),
+      )
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+    if (latest?.params.mode === "schedule" && latest.status === "done") {
+      const { mode: _mode, ...scheduled } = latest.params;
+      const readyAt = await scheduledReadyAt(
+        type,
+        scheduled,
+        chainId,
+        encodeArgs,
+      );
+      if (readyAt > Date.now() / 1000) throw new NotReadyError(readyAt);
+      if (readyAt > 0) sent = { ...scheduled, mode: "execute" };
+    }
+  }
+  return sendForApproval(type, sent, chainId);
+}
+
 export function useRebuildTrusteeAction() {
   const queryClient = useQueryClient();
   return useMutation<TrusteeAction, Error, string>({
@@ -102,6 +189,25 @@ export function useTrusteeVaultAddress(
     ? data?.find((v) => v.role === role && v.chain_id === chainId)
         ?.vault_address
     : undefined;
+}
+
+/**
+ * Whether the caller holds a vault of `role` on this backend (Stellar) chain;
+ * `null` while the vault list loads, on its error, or off a backend chain.
+ */
+export function useHoldsTrusteeRole(
+  role: string,
+  chainId: number | null | undefined,
+): boolean | null {
+  const enabled = chainId != null && isStellarTarget(chainId);
+  const { data } = useQuery<TrusteeVault[], Error>({
+    queryKey: ["trustee-vaults"],
+    queryFn: () => apiFetch<TrusteeVault[]>("/v1/trustee/vaults"),
+    enabled,
+    staleTime: 60_000,
+  });
+  if (!enabled || !data) return null;
+  return data.some((v) => v.role === role && v.chain_id === chainId);
 }
 
 export function useTrusteeActions(enabled = true) {

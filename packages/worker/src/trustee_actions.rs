@@ -225,7 +225,14 @@ impl SorobanBuilder {
                 self.loan_registry,
                 self.deal_token_factory,
             )?;
-            (target, function, Route::Execute, inner)
+            let scheduled = matches!(a.action_type.as_str(), DRAW_LOAN | ROLLOVER)
+                && a.params["mode"] == "schedule";
+            let route = if scheduled {
+                Route::Schedule
+            } else {
+                Route::Execute
+            };
+            (target, function, route, inner)
         };
         let caller = address_account(vault);
         let (contract, function, args) = match route {

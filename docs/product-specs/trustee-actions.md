@@ -23,22 +23,22 @@ backend: the trustee app sends Stellar actions only." There is no wallet fallbac
 
 ## Calls
 
-Every call is `AccessManager.execute(target, fn, args, vault)`: each needs the `TRUSTEE` role, which
-is immediate, so none is scheduled. Only the `trustee` signing role may submit them. The API checks
-the params (no other keys); the worker encodes them as the wallet path does.
+`AccessManager.execute(target, fn, args, vault)`; `update_mutable`, `close_loan`, `register_deal` need
+the immediate `TRUSTEE` role (`trustee` vault). `draw_loan` and `rollover` are `RISK_COUNCIL` calls
+with `mode: schedule | execute` ([Risk Council](./trustee-actions-risk-council.md); `risk_council` vault, trustee-only `403`).
 
 | `type` | Target | `params` | Encoded args |
 |---|---|---|---|
 | `update_mutable` | LoanRegistry | `{ loan_id: u32, status: Approved \| Performing \| WatchList \| Default, metadata_uri: 1–2048 bytes }` | `[u32, [Symbol(status)], String]` |
-| `draw_loan` | LoanRegistry | `{ metadata_uri: 1–2048 bytes, economics: { borrower_ref: 64 hex, original_facility_size, original_senior_tranche, original_equity_tranche, original_offtaker_price: u128 integer strings, senior_interest_rate: u32, origination_date: u64, original_maturity_date: u64 } }` (the submission's served `draw_loan` block) | `[String, ImmutableLoanData map]` |
-| `rollover` | LoanRegistry | `{ loan_id: u32, new_rate_bps: u32 (× 100 fits u32), new_maturity: u64 }` | `[u32, u32 new_rate_bps × 100, u64]` |
+| `draw_loan` | LoanRegistry | `{ mode, metadata_uri: 1–2048 bytes, economics: { borrower_ref: 64 hex, original_facility_size, original_senior_tranche, original_equity_tranche, original_offtaker_price: u128 integer strings, senior_interest_rate: u32, origination_date: u64, original_maturity_date: u64 } }` (the submission's served `draw_loan` block) | `[String, ImmutableLoanData map]` |
+| `rollover` | LoanRegistry | `{ mode, loan_id: u32, new_rate_bps: u32 (× 100 fits u32), new_maturity: u64 }` | `[u32, u32 new_rate_bps × 100, u64]` |
 | `close_loan` | LoanRegistry | `{ loan_id: u32, reason: ScheduledMaturity \| EarlyRepayment }` | `[u32, [Symbol(reason)]]` |
 | `register_deal` | DealTokenFactory | `{ loan_id: u32 }` | `[u32]` |
 
 **Counters.** `draw_loan` allocates `NextLoanId` and `rollover` the loan's next economics epoch.
-They are built only when claimed, from the trustee vault's queue, so actions of that vault never
-race each other. If another transaction (a wallet call) moves the counter between build and apply,
-the footprint no longer covers the new key; the chain fails it with a footprint or
+They are built only when claimed, from the vault's queue, so actions of one vault never race each
+other. If another transaction (a wallet call) moves the counter between build and apply, the
+footprint no longer covers the new key; the chain fails it with a footprint or
 `Error(Storage, ExceededLimit)` error and the action ends `rebuild_needed`.
 
 ## Flow
@@ -49,9 +49,9 @@ the footprint no longer covers the new key; the chain fails it with a footprint 
      [Risk Council](#risk-council)), `chain_id` a configured Stellar chain → else `400`;
    - an email sign-in (else `403`), `FORDEFI_ROLES` set (else `503`), and the caller's **current**
      Fordefi permissions (the fresh rows of the role resolve, #2648) reach this chain's vault of a
-     signing role allowed for the type ([Calls](#calls) types → `trustee`, Risk Council types →
-     `risk_council`) → else `403`; that vault is a UUID + `G…` address → else `503`;
-   - `draw_loan`: no other draw of its `metadata_uri` on the chain is open or done (not
+     signing role allowed for the type ([Calls](#calls)) → else `403`; that vault is a UUID + `G…`
+     address → else `503`;
+   - `draw_loan`: no other draw of its `metadata_uri` and `mode` on the chain is open or done (not
      `failed`/`rejected`/`expired`, nor a rebuilt `rebuild_needed`) → else `409`; a retry with the
      same `idempotency_key` returns its action.
 

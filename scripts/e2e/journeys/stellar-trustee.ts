@@ -92,12 +92,15 @@ const journey: Journey = {
       name: "loans: draw_loan",
       run: async ({ recorded }) => {
         const { metadata_uri, economics } = drawSubmission.drawLoan ?? {};
-        const action = await run("draw_loan", { metadata_uri, economics });
+        // draw_loan is a Risk Council call: the RC vault schedules it, then executes it after its 5 s delay (up.sh).
+        const scheduled = await run("draw_loan", { mode: "schedule", metadata_uri, economics });
+        await sleep(8_000);
+        const action = await run("draw_loan", { mode: "execute", metadata_uri, economics });
         const linked = await until("the API to link the submission to the drawn loan", async () => {
           const s = (ok(await http("GET", `/v1/loan-book/submissions?${CHAIN}`), "submissions") as Entry[]).find((x) => x.id === drawSubmission.id);
           return s?.loan_id ? s : undefined;
         }).catch(() => undefined);
-        recorded["trustee.loans"] = { action, linkedLoanId: linked?.loan_id ?? null };
+        recorded["trustee.loans"] = { scheduled, action, linkedLoanId: linked?.loan_id ?? null };
       },
     },
     {
@@ -207,9 +210,9 @@ journey.checks = [
     const s = need(r, "trustee.signIn");
     return verdict(s.rolesBefore?.length === 0 && s.rolesAfter?.includes("trustee") && s.vaults.join() === Object.keys(FORDEFI.roles).sort().join(), s);
   }),
-  check("stellar.trustee.loans", "draw_loan from the trustee vault waits for the quorum, lands, and the API links the submission to the drawn loan", (r) => {
+  check("stellar.trustee.loans", "The Risk Council vault schedules draw_loan, executes it after the delay, and the API links the submission to the drawn loan", (r) => {
     const l = need(r, "trustee.loans");
-    return verdict(landed(l.action) && l.action.role === "trustee" && l.linkedLoanId !== null, l);
+    return verdict(landed(l.scheduled) && landed(l.action) && l.scheduled.role === "risk_council" && l.action.role === "risk_council" && l.linkedLoanId !== null, l);
   }),
   check("stellar.trustee.cash", "record_wire_in from the cash reporter vault lands and books the wire into the Minter's bank cash", (r) => {
     const c = need(r, "trustee.cash");

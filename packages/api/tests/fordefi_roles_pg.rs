@@ -577,14 +577,6 @@ async fn trustee_actions_check_the_current_role_queue_per_vault_and_rebuild() {
         "origination_date": 1, "original_maturity_date": 2 });
     let loan_calls = [
         (
-            "draw_loan",
-            json!({ "metadata_uri": "ipfs://d", "economics": economics }),
-        ),
-        (
-            "rollover",
-            json!({ "loan_id": 1, "new_rate_bps": 1250, "new_maturity": 9 }),
-        ),
-        (
             "close_loan",
             json!({ "loan_id": 1, "reason": "ScheduledMaturity" }),
         ),
@@ -595,15 +587,15 @@ async fn trustee_actions_check_the_current_role_queue_per_vault_and_rebuild() {
     let bad_calls = [
         (
             "draw_loan",
-            json!({ "metadata_uri": "ipfs://d", "economics": bad_economics }),
+            json!({ "mode": "execute", "metadata_uri": "ipfs://d", "economics": bad_economics }),
         ),
         (
             "draw_loan",
-            json!({ "metadata_uri": "", "economics": economics }),
+            json!({ "mode": "execute", "metadata_uri": "", "economics": economics }),
         ),
         (
             "rollover",
-            json!({ "loan_id": 1, "new_rate_bps": u32::MAX, "new_maturity": 9 }),
+            json!({ "mode": "execute", "loan_id": 1, "new_rate_bps": u32::MAX, "new_maturity": 9 }),
         ),
         (
             "close_loan",
@@ -627,48 +619,17 @@ async fn trustee_actions_check_the_current_role_queue_per_vault_and_rebuild() {
         assert_eq!(s, StatusCode::BAD_REQUEST, "{t} {params}");
     }
 
-    // A second draw of the same metadata_uri is refused while the first is open; the
-    // caller's idempotent retry still returns the first, and another uri is accepted.
-    let draw = |uri: &str| json!({ "metadata_uri": uri, "economics": economics });
-    let first = post(
+    let draw = json!({ "mode": "schedule", "metadata_uri": "ipfs://d", "economics": economics });
+    let (s, _) = post(
         &configured,
         &trustee_token,
-        typed("draw_loan", &draw("ipfs://d"), "draw_loan"),
-    )
-    .await;
-    assert_eq!(first.0, StatusCode::ACCEPTED);
-    let (s, again) = post(
-        &configured,
-        &trustee_token,
-        typed("draw_loan", &draw("ipfs://d"), "draw-2"),
-    )
-    .await;
-    assert_eq!(s, StatusCode::CONFLICT, "second open draw: {again}");
-    let other = post(
-        &configured,
-        &trustee_token,
-        typed("draw_loan", &draw("ipfs://e"), "draw-3"),
-    )
-    .await;
-    assert_eq!(other.0, StatusCode::ACCEPTED);
-    assert_ne!(other.1["id"], first.1["id"]);
-    let draw_id: Uuid = first.1["id"].as_str().unwrap().parse().unwrap();
-    sqlx::query("UPDATE trustee_actions SET status = 'failed' WHERE id = $1")
-        .bind(draw_id)
-        .execute(&pool)
-        .await
-        .unwrap();
-    let retry = post(
-        &configured,
-        &trustee_token,
-        typed("draw_loan", &draw("ipfs://d"), "draw-4"),
+        typed("draw_loan", &draw, "draw"),
     )
     .await;
     assert_eq!(
-        retry.0,
-        StatusCode::ACCEPTED,
-        "a failed draw does not block: {}",
-        retry.1
+        s,
+        StatusCode::FORBIDDEN,
+        "draw_loan belongs to the Risk Council"
     );
 
     replace(
@@ -818,6 +779,55 @@ async fn risk_council_actions_need_the_risk_council_role_and_valid_params() {
         let (st, body) = post(&rc_token, "bad", t, params.clone()).await;
         assert_eq!(st, StatusCode::BAD_REQUEST, "{t} {params}: {body}");
     }
+
+    let economics = json!({ "borrower_ref": "ab".repeat(32), "original_facility_size": "1000",
+        "original_senior_tranche": "800", "original_equity_tranche": "200",
+        "original_offtaker_price": "5", "senior_interest_rate": 120_000,
+        "origination_date": 1, "original_maturity_date": 2 });
+    let draw =
+        |mode: &str| json!({ "mode": mode, "metadata_uri": "ipfs://d", "economics": economics });
+    let (st, first) = post(&rc_token, "d1", "draw_loan", draw("schedule")).await;
+    assert_eq!(
+        (st, &first["role"]),
+        (StatusCode::ACCEPTED, &json!("risk_council")),
+        "{first}"
+    );
+    let (st, again) = post(&rc_token, "d2", "draw_loan", draw("schedule")).await;
+    assert_eq!(st, StatusCode::CONFLICT, "second open schedule: {again}");
+    let (st, exec) = post(&rc_token, "d3", "draw_loan", draw("execute")).await;
+    assert_eq!(
+        st,
+        StatusCode::ACCEPTED,
+        "execute follows its schedule: {exec}"
+    );
+    // A second open execute of the same metadata_uri would mint twice: refused, while the
+    // caller's idempotent retry returns the first; a failed execute no longer blocks.
+    let (st, again) = post(&rc_token, "d4", "draw_loan", draw("execute")).await;
+    assert_eq!(st, StatusCode::CONFLICT, "second open execute: {again}");
+    let (st, retry) = post(&rc_token, "d3", "draw_loan", draw("execute")).await;
+    assert_eq!(
+        (st, &retry["id"]),
+        (StatusCode::ACCEPTED, &exec["id"]),
+        "{retry}"
+    );
+    let exec_id: Uuid = exec["id"].as_str().unwrap().parse().unwrap();
+    sqlx::query("UPDATE trustee_actions SET status = 'failed' WHERE id = $1")
+        .bind(exec_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (st, after) = post(&rc_token, "d5", "draw_loan", draw("execute")).await;
+    assert_eq!(
+        st,
+        StatusCode::ACCEPTED,
+        "a failed execute does not block: {after}"
+    );
+    assert_ne!(after["id"], exec["id"]);
+    let roll = json!({ "mode": "schedule", "loan_id": 1, "new_rate_bps": 1250, "new_maturity": 9 });
+    let (st, _) = post(&rc_token, "ro1", "rollover", roll.clone()).await;
+    assert_eq!(st, StatusCode::ACCEPTED);
+    let (st, _) = post(&trustee_token, "ro2", "rollover", roll).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
 
     let (st, vaults) = call(&app, Method::GET, "/trustee/vaults", &rc_token, None).await;
     assert_eq!(st, StatusCode::OK);

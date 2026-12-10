@@ -127,7 +127,7 @@ Open entries of [`known-bugs.md`](./exec-plans/known-bugs.md) that the Stellar j
 
 ## Stellar loan journey
 
-`scripts/e2e/journeys/stellar-loan.ts` (`--journeys loan`; in a full run after LP, on the same world). Contract calls are encoded with the apps' encoders from `packages/wallet-connect/src/stellar/contracts/` (`loanRegistry.ts`, `minter.ts`, `securityRegistry.ts`); privileged ones go through the AccessManager's `execute`, signed by the stack's `trustee` key (trustee, security agent and Cash reporter); `set_terms` is the risk council's, signed by the `risk-council` key.
+`scripts/e2e/journeys/stellar-loan.ts` (`--journeys loan`; in a full run after LP, on the same world). Contract calls are encoded with the apps' encoders from `packages/wallet-connect/src/stellar/contracts/` (`loanRegistry.ts`, `minter.ts`, `securityRegistry.ts`); privileged ones go through the AccessManager's `execute`, signed by the stack's `trustee` key (trustee, security agent and Cash reporter); `draw_loan` and `set_terms` are the risk council's, signed by the `risk-council` key (it holds `RISK_COUNCIL` without delay). The pinned contracts' justfile predates pipeline-stellar-contracts #47, so after `deploy-all` the stack remaps `draw_loan` and `rollover` to `RISK_COUNCIL`, as the deployed AccessManager has them.
 
 1. **Submit and approve.** Two documents and the loan metadata JSON are stored in MinIO under `ipfs/<cid>` and served by the IPFS stub. The originator submits a 1000 USDC facility (800 senior, 200 equity, 12 %, offtaker price 1100) with a `StandardGoods` XAU anchor of quantity 1 and no haircut (`POST /v1/loan-book/loan`); the trustee approves it (`/review`).
 2. **Draw.** `draw_loan` with the `draw_loan` args the API serves on the approved submission; the API links the submission to the loan id.
@@ -199,7 +199,7 @@ The stack grants the `trustee` `SECURITY_AGENT` (`register`, `perfect`) and the 
 
 1. **Sign in.** A fresh account signs up by email (the passcode from `logs/api.log`, as the LP's), signs in with `POST /v1/auth/login` and reads `/v1/auth/me`; the stand-in then puts its email in the four role groups, and the journey waits for the worker's sync to give the session the `trustee` role and `GET /v1/trustee/vaults` the four vaults. No OTP bypass.
 2. **Loans to act on.** The loan journey's steps up to the margin call run on a scratch record (a Performing loan with a security record), and one more submission is approved.
-3. **Loans:** `draw_loan` of that submission from the trustee vault; the journey waits for the API to link the submission to the drawn loan.
+3. **Loans:** `draw_loan` of that submission from the Risk Council vault, `mode: schedule`, then, after the vault's 5 s delay, `mode: execute`; the journey waits for the API to link the submission to the drawn loan.
 4. **Cash and wires:** `record_wire_in` of 10 USD into the Minter's escrow from the cash reporter vault; the Minter's `bank_cash` before and after.
 5. **Cash-book collision:** `record_income` (cash reporter) and `record_expense` (trustee), submitted together; both allocate a cash-book entry, so the second waits `queued` while the first is in Fordefi.
 6. **Securities:** `revalue` of the pledge at 2500 from the trustee vault; the registry's `collateral_value`. Then `add_doc` from the security agent vault (#2666); the record's document count.
@@ -211,7 +211,7 @@ The stack grants the `trustee` `SECURITY_AGENT` (`register`, `perfect`) and the 
 | Check | What it compares |
 |-------|------------------|
 | `stellar.trustee.sign-in` | no role before the groups; `trustee` after; `/v1/trustee/vaults` lists `trustee`, `cash_reporter`, `risk_council` and `security_agent` |
-| `stellar.trustee.loans` | `draw_loan`: role `trustee`, `waiting_approval` seen, then `done` with a hash; the submission linked to a loan |
+| `stellar.trustee.loans` | `draw_loan` schedule and execute: role `risk_council`, each `waiting_approval` seen, then `done` with a hash; the submission linked to a loan |
 | `stellar.trustee.cash` | `record_wire_in`: role `cash_reporter`, `done` after `waiting_approval`; `bank_cash` up by the amount |
 | `stellar.trustee.cash-book` | both `done`, from two roles; at some poll the second was `queued` while the first was in Fordefi |
 | `stellar.trustee.securities` | `revalue`: `done` after `waiting_approval`; `collateral_value` 2500 × 1 |
