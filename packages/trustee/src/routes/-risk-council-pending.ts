@@ -332,7 +332,13 @@ export function decodeSecurityCall(
         isU32(args[0]) &&
         outcome !== null &&
         isHash(reasonHash)
-        ? { fn: "resolve_flag", recordId: args[0], outcome, reasonHash }
+        ? {
+            fn: "resolve_flag",
+            recordId: args[0],
+            ...(four ? { inspectionId: args[1] as number } : {}),
+            outcome,
+            reasonHash,
+          }
         : null;
     }
     case "release_with_consent":

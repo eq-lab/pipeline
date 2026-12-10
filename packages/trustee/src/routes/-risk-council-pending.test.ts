@@ -82,6 +82,8 @@ import {
   SET_TERMS_PENDING_NOTICE,
   usePendingOperationView,
 } from "./-risk-council-pending";
+import { inPendingCard } from "./-risk-council-shared";
+import { councilCallOf } from "@/lib/securityActions";
 
 const RESOLVE_ARGS = [3, ["Accepted"], HASH_A];
 const RELEASE_ARGS = [3, HASH_B];
@@ -171,6 +173,7 @@ describe("decodeSecurityCall", () => {
     ).toEqual({
       fn: "resolve_flag",
       recordId: 3,
+      inspectionId: 7,
       outcome: "Accepted",
       reasonHash: HASH_A,
     });
@@ -1611,5 +1614,99 @@ describe("decodeEvmReverseRepayCall", () => {
 
   it("returns null for another function", () => {
     expect(decodeEvmReverseRepayCall("cure", ["7", "2", HASH_B])).toBeNull();
+  });
+});
+
+describe("inPendingCard", () => {
+  const TRUSTEE_TERMS = {
+    advance_ratio_bps: 7000,
+    margin_call_ratio_bps: 8250,
+    cure_period: 604800,
+    price_stale_after: 86400,
+    payment_term: "Lc",
+    grace_period: 259200,
+    default_rate: 20000,
+    attestation_interval: 2592000,
+    inspection_interval: 0,
+    tolerance_bps: 50,
+    grade_tolerance_bps: 25,
+  };
+  const scheduledCall = (type: string, params: Record<string, unknown>) =>
+    councilCallOf(type, params)!;
+
+  it("matches a trustee-action set_terms with numeric u64 fields to the served row", () => {
+    const card = [fromServed(pendingOp())];
+    expect(
+      inPendingCard(
+        card,
+        scheduledCall("set_terms", { loan_id: 7, terms: TRUSTEE_TERMS }),
+      ),
+    ).toBe(true);
+    expect(
+      inPendingCard(
+        card,
+        scheduledCall("set_terms", {
+          loan_id: 7,
+          terms: { ...TRUSTEE_TERMS, cure_period: 1 },
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it("matches resolve_flag with and without an inspection id", () => {
+    const params = { record_id: 3, outcome: "Accepted", reason_hash: HASH_A };
+    const three = [
+      fromServed(pendingOp({ function: "resolve_flag", args: RESOLVE_ARGS })),
+    ];
+    expect(inPendingCard(three, scheduledCall("resolve_flag", params))).toBe(
+      true,
+    );
+    const four = [
+      fromServed(
+        pendingOp({
+          function: "resolve_flag",
+          args: [3, 7, ["Accepted"], HASH_A],
+        }),
+      ),
+    ];
+    expect(
+      inPendingCard(
+        four,
+        scheduledCall("resolve_flag", { ...params, inspection_id: 7 }),
+      ),
+    ).toBe(true);
+    expect(
+      inPendingCard(
+        four,
+        scheduledCall("resolve_flag", { ...params, inspection_id: 8 }),
+      ),
+    ).toBe(false);
+  });
+
+  it("matches loan-registry rows and ignores reverse_repay", () => {
+    const card = [
+      fromServed(loanRegistryOp("write_down")),
+      fromServed(loanRegistryOp("amend_economics")),
+      fromServed(minterOp()),
+    ];
+    expect(
+      inPendingCard(
+        card,
+        scheduledCall("write_down", { loan_id: 7, amount: "5000000" }),
+      ),
+    ).toBe(true);
+    expect(
+      inPendingCard(
+        card,
+        scheduledCall("amend_economics", {
+          loan_id: 7,
+          rate_bps: 1450,
+          maturity: 1816128000,
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      inPendingCard(card, scheduledCall("cure", { loan_id: 7 })),
+    ).toBe(false);
   });
 });

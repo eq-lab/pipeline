@@ -22,6 +22,7 @@ import {
 import type { TrusteeAction } from "@/api/useTrusteeActions";
 import { findLoanEntry } from "@/lib/loanRoute";
 import {
+  councilCallMatchKey,
   councilTarget,
   riskCouncilCallKey,
   useScheduledOp,
@@ -200,6 +201,20 @@ function chipFor(
   }
 }
 
+// True when the page's indexer «Scheduled operations» card already lists `call`.
+export function inPendingCard(
+  pending: readonly PendingOpItem[],
+  call: CouncilCall,
+): boolean {
+  const key = councilCallMatchKey(call);
+  return pending.some(
+    (p) =>
+      p.call != null &&
+      p.call.fn !== "reverse_repay" &&
+      councilCallMatchKey(p.call) === key,
+  );
+}
+
 export function useRiskCouncilActionView({
   chainId,
   call,
@@ -239,15 +254,7 @@ export function useRiskCouncilActionView({
     recordIds,
   )
     .filter((s) => riskCouncilCallKey(s.call) !== currentKey)
-    .filter(
-      (s) =>
-        !pending.some(
-          (p) =>
-            p.call != null &&
-            p.call.fn !== "reverse_repay" &&
-            riskCouncilCallKey(p.call) === riskCouncilCallKey(s.call),
-        ),
-    )
+    .filter((s) => !inPendingCard(pending, s.call))
     .map((s) => ({
       ...s,
       key: riskCouncilCallKey(s.call),
