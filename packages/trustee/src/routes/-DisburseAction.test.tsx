@@ -14,24 +14,18 @@ const mocks = vi.hoisted(() => {
     deal: { data: undefined as unknown, isPending: false, isError: false },
     trustline: { data: undefined as unknown, isPending: false, isError: false },
     paused: { data: false as unknown, isPending: false, isError: false },
-    access: { data: undefined as unknown, isPending: false, isError: false },
     pool: { data: undefined as unknown },
     evmDeal: { data: undefined as unknown, isPending: false, isError: false },
     evmCash: { data: undefined as unknown },
     evmPaused: { data: false as unknown, isPending: false, isError: false },
-    evmWallet: { address: "0xTRUSTEE" as string | null, isConnected: true },
-    accessChain: undefined as unknown,
-    accessEnabled: undefined as unknown,
     disburse: {
       mutateAsync: vi.fn(),
       reset: vi.fn(),
       isPending: false,
       isSuccess: false,
       error: null as Error | null,
-      stage: null as string | null,
     },
     configured: true,
-    wallet: { address: "GTRUSTEE" as string | null, isConnected: true },
   };
 });
 
@@ -39,19 +33,15 @@ vi.mock("@/lib/env", () => ({
   ENV: { STELLAR_CHAIN_ID: 99_000_001, EVM_CHAIN_ID: 560_048 },
 }));
 vi.mock("@pipeline/wallet-connect", () => ({
-  useStellarWallet: () => mocks.wallet,
-  useEvmWallet: () => mocks.evmWallet,
   bankReferenceRefHash: async (reference: string) => `hash:${reference.trim()}`,
+}));
+vi.mock("@/components/SentForApproval", () => ({
+  SentForApproval: ({ what }: { what: string }) => <p>{what} sent</p>,
 }));
 vi.mock("@/api/useDisburse", () => ({
   disburseConfigured: () => mocks.configured,
   useLoanDisbursementState: () => mocks.loan,
   useDebtTrustline: () => mocks.trustline,
-  useDisburseAccess: (chainId: unknown, enabled: unknown) => {
-    mocks.accessChain = chainId;
-    mocks.accessEnabled = enabled;
-    return mocks.access;
-  },
   useDisburse: () => mocks.disburse,
   useEvmMinterBankCash: () => mocks.evmCash,
   useEvmMinterPaused: () => mocks.evmPaused,
@@ -80,7 +70,6 @@ function ready() {
   mocks.deal.data = { debt: "CDEBT" };
   mocks.trustline.data = { holder: "CHOLDER", trustline: "present" };
   mocks.paused.data = false;
-  mocks.access.data = { immediate: true, delay: 0 };
   mocks.pool.data = { bankCash: "1000000000000" };
 }
 
@@ -90,21 +79,18 @@ beforeEach(() => {
   mocks.deal.data = undefined;
   mocks.trustline.data = undefined;
   mocks.paused.data = false;
-  mocks.access.data = undefined;
   mocks.pool.data = undefined;
   mocks.evmDeal.data = undefined;
   mocks.evmCash.data = undefined;
   mocks.evmPaused.data = false;
-  mocks.evmWallet.address = "0xTRUSTEE";
-  mocks.evmWallet.isConnected = true;
   mocks.disburse.mutateAsync.mockReset();
-  mocks.disburse.mutateAsync.mockResolvedValue({ hash: "TXHASH" });
+  mocks.disburse.mutateAsync.mockResolvedValue({
+    hash: "",
+    action: { id: "a1" },
+  });
   mocks.disburse.isPending = false;
   mocks.disburse.error = null;
-  mocks.disburse.stage = null;
   mocks.configured = true;
-  mocks.wallet.address = "GTRUSTEE";
-  mocks.wallet.isConnected = true;
 });
 
 function renderAction(chainId: number = STELLAR) {
@@ -122,7 +108,6 @@ function readyEvm() {
   };
   mocks.evmDeal.data = { debt: "0xdebt" };
   mocks.evmPaused.data = false;
-  mocks.access.data = { immediate: true, delay: 0 };
   mocks.evmCash.data = "100000000000";
 }
 
@@ -199,7 +184,7 @@ describe("DisburseAction", () => {
     );
     expect(
       await screen.findByTestId("loan-detail-disburse-result"),
-    ).toHaveTextContent("Transaction TXHASH");
+    ).toHaveTextContent("Disbursement of $50,000");
     expect(screen.queryByTestId("disburse-dialog")).toBeNull();
   });
 
@@ -251,8 +236,6 @@ describe("DisburseAction on EVM", () => {
     expect(card).toHaveTextContent("$50,000");
     expect(card).toHaveTextContent("$100,000");
     expect(screen.getByTestId("loan-detail-disburse-button")).toBeEnabled();
-    expect(mocks.accessChain).toBe(EVM);
-    expect(mocks.accessEnabled).toBe(true);
   });
 
   it("parses the amount at 6 decimals and submits the EVM chain id", async () => {
@@ -284,7 +267,7 @@ describe("DisburseAction on EVM", () => {
     );
     expect(
       await screen.findByTestId("loan-detail-disburse-result"),
-    ).toHaveTextContent("Disbursed $50,000.5");
+    ).toHaveTextContent("Disbursement of $50,000.5");
   });
 
   it("refuses an amount above the 6-dp bank cash before any signature", () => {
@@ -310,13 +293,12 @@ describe("DisburseAction on EVM", () => {
     );
   });
 
-  it("keeps the Stellar-only reason on an unknown chain and never enables the access read", () => {
+  it("keeps the Stellar-only reason on an unknown chain", () => {
     readyEvm();
     renderAction(1234);
     expect(
       screen.getByTestId("loan-detail-disburse-blocked"),
     ).toHaveTextContent(/Stellar only/);
     expect(screen.getByTestId("loan-detail-disburse-button")).toBeDisabled();
-    expect(mocks.accessEnabled).toBe(false);
   });
 });

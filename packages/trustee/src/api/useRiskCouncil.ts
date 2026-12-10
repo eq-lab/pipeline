@@ -1,5 +1,5 @@
 // spec: docs/frontend/trustee-flows.md#risk-council-actions
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import {
   queryOptions,
   useMutation,
@@ -8,64 +8,36 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import {
-  encodeEvmRiskCouncilCalldata,
-  encodeEvmSecurityRegistryCalldata,
-  evmRecoveryErrorAbi,
-  evmRiskCouncilErrorAbi,
-  evmRiskCouncilSelector,
-  evmSecurityErrorAbi,
-  evmSecuritySelector,
-  type EvmSecurityFn,
-  evmSecurityTarget,
   decodeRiskCouncilCall,
-  executeEvmScheduledOperation,
-  executeScheduledOperation,
   readCanCall,
-  readEvmCanCall,
   readEvmLoanChainState,
   readEvmLoanMoney,
-  readEvmRiskCouncilSchedule,
-  readEvmScheduledOperation,
   readEvmSecurityInspectors,
-  readEvmSecurityRegistrySchedule,
   readEvmSecurityTermsShape,
   readLoanChainState,
   readLoanMoney,
   readRiskCouncilSchedule,
   readSecurityInspectors,
-  readScheduledOperation,
   readSecurityRegistrySchedule,
-  relayRiskCouncil,
-  relayEvmRiskCouncil,
-  relayEvmSecurityRegistry,
-  relaySecurityRegistry,
-  riskCouncilArgsXdr,
-  securityRegistryArgsXdr,
-  useEvmWallet,
-  useStellarWallet,
   type CanCall,
   type EvmSecurityTermsShape,
   type LoanChainState,
   type LoanMoney,
   type OperationSchedule,
   type RelayMode,
-  type RelayStage,
   type RiskCouncilCall,
   type RiskCouncilClosureReason,
   type SecurityRegistryCall,
 } from "@pipeline/wallet-connect";
 import type { PendingTargetKind } from "@/api/pendingOperations";
 import {
+  NOT_SUPPORTED_VIA_BACKEND,
   submitTrusteeAction,
   useTrusteeVaultAddress,
   type TrusteeAction,
 } from "@/api/useTrusteeActions";
-import { isEmailSession } from "@/auth/sessionStore";
-import { otherWalletCopy } from "@/lib/accessManagerAction";
 import { securityActionOf } from "@/lib/securityActions";
-import { pickChainWallet, useChainWallet } from "@/lib/chainWallet";
 import { ENV } from "@/lib/env";
-import { evmPreflight } from "@/lib/evmPreflight";
 import {
   isStellarTarget,
   riskCouncilChainReason,
@@ -73,9 +45,6 @@ import {
 } from "@/lib/targetChains";
 import {
   councilTarget,
-  markExecuted,
-  markOperationExecuted,
-  recordScheduledOp,
   riskCouncilCallKey,
   type CouncilCall,
   type CouncilTarget,
@@ -83,7 +52,6 @@ import {
 
 export type {
   CouncilCall,
-  RelayStage,
   RiskCouncilCall,
   RiskCouncilClosureReason,
   SecurityRegistryCall,
@@ -144,16 +112,6 @@ export interface PendingOperationExecuteInput {
   targetKind: PendingTargetKind;
 }
 
-interface RelayOutcome {
-  hash: string;
-  action?: TrusteeAction;
-  schedule?: OperationSchedule;
-  caller?: string;
-  target?: string;
-  argsXdr?: string;
-  calldata?: string;
-}
-
 export interface RiskCouncilLoanState {
   chain: LoanChainState;
   money: LoanMoney;
@@ -181,42 +139,6 @@ function riskCouncilConfig(target: CouncilTarget = "loan_registry") {
   return { accessManagerId, registryId, ...chainConfig() };
 }
 
-interface EvmCouncilConfig {
-  accessManager: string;
-  registry: string;
-  recordNft: string;
-  target: string;
-  chainId: number;
-}
-
-function evmCouncilConfig(fn: CouncilCall["fn"]): EvmCouncilConfig | null {
-  const accessManager = ENV.EVM_ACCESS_MANAGER_ADDRESS;
-  if (councilTarget(fn) === "loan_registry") {
-    const registry = ENV.EVM_LOAN_REGISTRY_ADDRESS;
-    if (!accessManager || !registry) return null;
-    return {
-      accessManager,
-      registry,
-      recordNft: "",
-      target: registry,
-      chainId: ENV.EVM_CHAIN_ID,
-    };
-  }
-  const registry = ENV.EVM_SECURITY_REGISTRY_ADDRESS;
-  const recordNft = ENV.EVM_SECURITY_RECORD_NFT_ADDRESS;
-  if (!accessManager || !registry || !recordNft) return null;
-  return {
-    accessManager,
-    registry,
-    recordNft,
-    target: evmSecurityTarget(fn as SecurityRegistryCall["fn"], {
-      registry,
-      recordNft,
-    }),
-    chainId: ENV.EVM_CHAIN_ID,
-  };
-}
-
 export function evmSecurityTermsShapeQuery() {
   return queryOptions<EvmSecurityTermsShape, Error>({
     queryKey: ["evm-security-terms-shape", ENV.EVM_SECURITY_REGISTRY_ADDRESS],
@@ -239,100 +161,10 @@ export function useEvmSecurityTermsShape(chainId: number | null | undefined) {
   });
 }
 
-async function evmTermsShapeFor(
-  queryClient: QueryClient,
-  fn: CouncilCall["fn"],
-): Promise<EvmSecurityTermsShape | undefined> {
-  return fn === "set_terms"
-    ? queryClient.fetchQuery(evmSecurityTermsShapeQuery())
-    : undefined;
-}
-
-function evmSelectorFor(
-  fn: CouncilCall["fn"],
-  termsShape?: EvmSecurityTermsShape,
-): ReturnType<typeof evmSecuritySelector> {
-  return councilTarget(fn) === "security_registry"
-    ? evmSecuritySelector(fn as EvmSecurityFn, termsShape)
-    : evmRiskCouncilSelector(fn as RiskCouncilCall["fn"]);
-}
-
-function evmCalldataFor(
-  call: CouncilCall,
-  termsShape?: EvmSecurityTermsShape,
-): string {
-  return councilTarget(call) === "security_registry"
-    ? encodeEvmSecurityRegistryCalldata(
-        call as SecurityRegistryCall,
-        termsShape,
-      )
-    : encodeEvmRiskCouncilCalldata(call as RiskCouncilCall);
-}
-
-function readEvmScheduleFor(
-  evm: EvmCouncilConfig,
-  call: CouncilCall,
-  caller: string,
-  termsShape?: EvmSecurityTermsShape,
-): Promise<OperationSchedule> {
-  const base = {
-    accessManager: evm.accessManager,
-    registry: evm.registry,
-    caller,
-  };
-  return councilTarget(call) === "security_registry"
-    ? readEvmSecurityRegistrySchedule({
-        ...base,
-        call: call as SecurityRegistryCall,
-        recordNft: evm.recordNft,
-        termsShape,
-      })
-    : readEvmRiskCouncilSchedule({ ...base, call: call as RiskCouncilCall });
-}
-
-function relayEvmFor(
-  evm: EvmCouncilConfig,
-  call: CouncilCall,
-  caller: string,
-  mode: RelayMode,
-  onStageChange: (stage: RelayStage) => void,
-  termsShape?: EvmSecurityTermsShape,
-) {
-  const base = {
-    mode,
-    accessManager: evm.accessManager,
-    registry: evm.registry,
-    caller,
-    chainId: evm.chainId,
-    onStageChange,
-  };
-  return councilTarget(call) === "security_registry"
-    ? relayEvmSecurityRegistry({
-        ...base,
-        call: call as SecurityRegistryCall,
-        recordNft: evm.recordNft,
-        termsShape,
-      })
-    : relayEvmRiskCouncil({ ...base, call: call as RiskCouncilCall });
-}
-
 function notConfiguredFor(target: CouncilTarget): string {
   return target === "security_registry"
     ? SECURITY_NOT_CONFIGURED
     : NOT_CONFIGURED;
-}
-
-function evmErrorAbiFor(kind: PendingTargetKind) {
-  switch (kind) {
-    case "security_registry":
-      return evmSecurityErrorAbi;
-    case "loan_registry":
-      return evmRiskCouncilErrorAbi;
-    case "minter":
-      return evmRecoveryErrorAbi;
-    default:
-      return [];
-  }
 }
 
 function readScheduleFor(
@@ -353,24 +185,12 @@ function readScheduleFor(
     : readRiskCouncilSchedule({ call: call as RiskCouncilCall, ...params });
 }
 
-function viaTrusteeActions(
-  chainId: number | null | undefined,
-  target: string,
-): chainId is number {
-  return (
-    isEmailSession() &&
-    chainId != null &&
-    isStellarTarget(chainId) &&
-    target === "loan_registry"
-  );
+function backendChain(chainId: number | null | undefined): chainId is number {
+  return chainId != null && isStellarTarget(chainId);
 }
 
-function useCouncilVault(chainId: number | null | undefined) {
-  return useTrusteeVaultAddress(
-    "risk_council",
-    chainId,
-    viaTrusteeActions(chainId, "loan_registry"),
-  );
+export function useCouncilVault(chainId: number | null | undefined) {
+  return useTrusteeVaultAddress("risk_council", chainId, backendChain(chainId));
 }
 
 function submitCouncilAction(
@@ -413,45 +233,27 @@ export function useRiskCouncilAccess(
   fn: CouncilCall["fn"],
 ) {
   const target = councilTarget(fn);
-  const { address: wallet } = useChainWallet(chainId);
-  const vault = useCouncilVault(chainId);
-  const address = viaTrusteeActions(chainId, target) ? vault : wallet;
+  const address = useCouncilVault(chainId);
   const callKey = call == null ? null : riskCouncilCallKey(call);
-  const queryClient = useQueryClient();
 
   return useQuery<RiskCouncilAccess, Error>({
     queryKey: ["risk-council-access", chainId, address, target, fn, callKey],
-    enabled: riskCouncilChainReason(chainId) === null && !!address,
+    enabled:
+      backendChain(chainId) &&
+      riskCouncilChainReason(chainId) === null &&
+      !!address,
     staleTime: 5_000,
     retry: false,
     queryFn: async () => {
-      if (!isStellarTarget(chainId)) {
-        const evm = evmCouncilConfig(fn);
-        if (!evm) throw new Error(notConfiguredFor(target));
-        if (!address) throw new Error("EVM wallet not connected.");
-        const termsShape = await evmTermsShapeFor(queryClient, fn);
-        const canCall = await readEvmCanCall({
-          accessManager: evm.accessManager,
-          caller: address,
-          target: evm.target,
-          selector: evmSelectorFor(fn, termsShape),
-        });
-        let schedule: OperationSchedule | null = null;
-        if (!canCall.immediate && canCall.delay > 0 && call !== null) {
-          schedule = await readEvmScheduleFor(evm, call, address, termsShape);
-        }
-        return { canCall, schedule };
-      }
       const cfg = riskCouncilConfig(target);
       if (!cfg) throw new Error(notConfiguredFor(target));
-      if (!address) throw new Error("Stellar wallet not connected.");
       const base = {
         rpcUrl: cfg.rpcUrl,
         networkPassphrase: cfg.networkPassphrase,
       };
       const canCall = await readCanCall({
         accessManagerId: cfg.accessManagerId,
-        caller: address,
+        caller: address!,
         target: cfg.registryId,
         fn,
         ...base,
@@ -461,7 +263,7 @@ export function useRiskCouncilAccess(
         schedule = await readScheduleFor(call, {
           accessManagerId: cfg.accessManagerId,
           registryId: cfg.registryId,
-          caller: address,
+          caller: address!,
           ...base,
         });
       }
@@ -518,193 +320,33 @@ const RISK_COUNCIL_KEYS = [
   "loan-financials",
   "loan-security",
   "audit-log",
+  "trustee-actions",
 ];
 
-const MINTER_KEYS = [
-  "repayment-recovery",
-  "repayment-recovery-access",
-  "loan-waterfall",
-];
-
-function invalidateKeys(queryClient: QueryClient, keys: ReadonlyArray<string>) {
-  for (const key of keys) {
+function invalidateRiskCouncil(queryClient: QueryClient) {
+  for (const key of RISK_COUNCIL_KEYS) {
     void queryClient.invalidateQueries({ queryKey: [key] });
   }
 }
 
-function invalidateRiskCouncil(queryClient: QueryClient) {
-  invalidateKeys(queryClient, RISK_COUNCIL_KEYS);
-}
-
-function invalidatePendingExecute(queryClient: QueryClient) {
-  invalidateKeys(queryClient, [...RISK_COUNCIL_KEYS, ...MINTER_KEYS]);
-}
-
 export function useRiskCouncilRelay() {
-  const stellarWallet = useStellarWallet();
-  const evmWallet = useEvmWallet();
-  const { signTransaction } = stellarWallet;
-  const [stage, setStage] = useState<RelayStage | null>(null);
   const queryClient = useQueryClient();
 
-  const mutation = useMutation<RelayOutcome, Error, RiskCouncilRelayInput>({
+  const mutation = useMutation<TrusteeAction, Error, RiskCouncilRelayInput>({
     mutationFn: async ({ mode, call, chainId }) => {
-      setStage(null);
       const blocked = riskCouncilChainReason(chainId);
       if (blocked) throw new Error(blocked);
-      const target = councilTarget(call);
-      if (
-        isEmailSession() &&
-        isStellarTarget(chainId) &&
-        chainId != null &&
-        target === "security_registry"
-      ) {
-        await submitTrusteeAction({
+      if (!backendChain(chainId)) throw new Error(NOT_SUPPORTED_VIA_BACKEND);
+      if (councilTarget(call) === "security_registry") {
+        return submitTrusteeAction({
           chain_id: chainId,
           ...securityActionOf(call as SecurityRegistryCall, mode),
           idempotency_key: crypto.randomUUID(),
         });
-        return { hash: "" };
       }
-      if (viaTrusteeActions(chainId, target)) {
-        const action = await submitCouncilAction(
-          chainId,
-          mode,
-          call as RiskCouncilCall,
-        );
-        return { hash: "", action };
-      }
-      const wallet = pickChainWallet(chainId, stellarWallet, evmWallet);
-      const { address, isConnected } = wallet;
-      if (wallet.kind === "evm") {
-        const { config: evm, caller: evmCaller } = evmPreflight({
-          chainId,
-          wallet,
-          config: evmCouncilConfig(call.fn),
-          notConfigured: notConfiguredFor(target),
-          chainReason: riskCouncilChainReason,
-        });
-        const termsShape = await evmTermsShapeFor(queryClient, call.fn);
-        let executing: OperationSchedule | undefined;
-        if (mode === "execute") {
-          try {
-            executing = await readEvmScheduleFor(
-              evm,
-              call,
-              evmCaller,
-              termsShape,
-            );
-          } catch {
-            executing = undefined;
-          }
-        }
-        const { hash } = await relayEvmFor(
-          evm,
-          call,
-          evmCaller,
-          mode,
-          setStage,
-          termsShape,
-        );
-        if (mode !== "schedule") return { hash, schedule: executing };
-        let schedule: OperationSchedule | undefined;
-        try {
-          schedule = await readEvmScheduleFor(evm, call, evmCaller, termsShape);
-        } catch {
-          schedule = undefined;
-        }
-        return {
-          hash,
-          schedule,
-          caller: evmCaller,
-          target: evm.target,
-          calldata: evmCalldataFor(call, termsShape),
-        };
-      }
-      const cfg = riskCouncilConfig(target);
-      if (!cfg) throw new Error(notConfiguredFor(target));
-      if (!isConnected || !address) {
-        throw new Error("Stellar wallet not connected.");
-      }
-      const params = {
-        mode,
-        accessManagerId: cfg.accessManagerId,
-        registryId: cfg.registryId,
-        caller: address,
-        rpcUrl: cfg.rpcUrl,
-        networkPassphrase: cfg.networkPassphrase,
-        signTransaction,
-        onStageChange: setStage,
-      };
-      const scheduleParams = {
-        accessManagerId: cfg.accessManagerId,
-        registryId: cfg.registryId,
-        caller: address,
-        rpcUrl: cfg.rpcUrl,
-        networkPassphrase: cfg.networkPassphrase,
-      };
-      let executing: OperationSchedule | undefined;
-      if (mode === "execute") {
-        try {
-          executing = await readScheduleFor(call, scheduleParams);
-        } catch {
-          executing = undefined;
-        }
-      }
-      const { hash } =
-        target === "security_registry"
-          ? await relaySecurityRegistry({
-              ...params,
-              call: call as SecurityRegistryCall,
-            })
-          : await relayRiskCouncil({
-              ...params,
-              call: call as RiskCouncilCall,
-            });
-      if (mode !== "schedule") return { hash, schedule: executing };
-      let schedule: OperationSchedule | undefined;
-      try {
-        schedule = await readScheduleFor(call, scheduleParams);
-      } catch {
-        schedule = undefined;
-      }
-      return {
-        hash,
-        schedule,
-        caller: address,
-        target: cfg.registryId,
-        argsXdr:
-          target === "security_registry"
-            ? securityRegistryArgsXdr(call as SecurityRegistryCall)
-            : riskCouncilArgsXdr(call as RiskCouncilCall),
-      };
+      return submitCouncilAction(chainId, mode, call as RiskCouncilCall);
     },
-    onSuccess: (data, { mode, call, chainId, loanId }) => {
-      if (data.action) {
-        void queryClient.invalidateQueries({ queryKey: ["trustee-actions"] });
-      } else if (mode === "schedule") {
-        recordScheduledOp({
-          chainId,
-          call,
-          loanId,
-          operationId: data.schedule?.operationId,
-          readyAt: data.schedule?.readyAt,
-          caller: data.caller,
-          target: data.target,
-          argsXdr: data.argsXdr,
-          calldata: data.calldata,
-        });
-      } else {
-        markExecuted(chainId, call, data.hash);
-        if (data.schedule?.operationId && data.schedule.readyAt > 0) {
-          markOperationExecuted(
-            chainId,
-            data.schedule.operationId,
-            data.hash,
-            data.schedule.readyAt,
-          );
-        }
-      }
+    onSuccess: () => {
       invalidateRiskCouncil(queryClient);
       for (const delayMs of [5_000, 15_000]) {
         setTimeout(() => invalidateRiskCouncil(queryClient), delayMs);
@@ -712,155 +354,65 @@ export function useRiskCouncilRelay() {
     },
   });
 
-  const reset = useCallback(() => {
-    setStage(null);
-    mutation.reset();
-  }, [mutation]);
+  const reset = useCallback(() => mutation.reset(), [mutation]);
 
   return {
     mutateAsync: mutation.mutateAsync,
     isPending: mutation.isPending,
     isSuccess: mutation.isSuccess,
     error: mutation.error,
-    hash: mutation.data?.hash || null,
-    sentAction: mutation.data?.action ?? null,
-    stage,
+    sentAction: mutation.data ?? null,
     reset,
   };
 }
 
-export function usePendingOperationExecute(chainId?: number) {
-  const vaultAddress = useCouncilVault(chainId);
-  const stellarWallet = useStellarWallet();
-  const evmWallet = useEvmWallet();
-  const { signTransaction } = stellarWallet;
-  const [stage, setStage] = useState<RelayStage | null>(null);
+export function usePendingOperationExecute() {
   const queryClient = useQueryClient();
 
   const mutation = useMutation<
-    { hash: string; readyAt: number; action?: TrusteeAction },
+    TrusteeAction,
     Error,
     PendingOperationExecuteInput
   >({
     mutationFn: async ({
       chainId,
-      operationId,
-      caller,
       target,
       expectedTarget,
       paused,
       fn,
       argsXdr,
-      calldata,
       targetKind,
     }) => {
-      setStage(null);
       const blocked = riskCouncilChainReason(chainId);
       if (blocked) throw new Error(blocked);
       if (!sameChainAddress(chainId, target, expectedTarget)) {
         throw new PendingTargetMismatchError(target);
       }
       if (paused) throw new RegistryPausedError();
-      if (viaTrusteeActions(chainId, targetKind)) {
-        let call: RiskCouncilCall;
-        try {
-          call = decodeRiskCouncilCall(fn, argsXdr ?? "");
-        } catch {
-          throw new PendingArgsMismatchError();
-        }
-        const action = await submitCouncilAction(chainId, "execute", call);
-        return { hash: "", readyAt: 0, action };
+      if (!backendChain(chainId) || targetKind !== "loan_registry") {
+        throw new Error(NOT_SUPPORTED_VIA_BACKEND);
       }
-      const wallet = pickChainWallet(chainId, stellarWallet, evmWallet);
-      const { address, isConnected } = wallet;
-      if (wallet.kind === "evm") {
-        const {
-          config: accessManager,
-          caller: evmCaller,
-          chainId: evmChainId,
-        } = evmPreflight({
-          chainId,
-          wallet,
-          config: ENV.EVM_ACCESS_MANAGER_ADDRESS,
-          notConfigured: NOT_CONFIGURED,
-          chainReason: riskCouncilChainReason,
-        });
-        if (!sameChainAddress(chainId, evmCaller, caller)) {
-          throw new Error(otherWalletCopy(caller));
-        }
-        if (calldata == null) throw new PendingArgsMismatchError();
-        const evmBase = { accessManager, caller, target, calldata };
-        const schedule = await readEvmScheduledOperation(evmBase);
-        if (schedule.operationId !== operationId.toLowerCase()) {
-          throw new PendingArgsMismatchError();
-        }
-        if (schedule.readyAt === 0) throw new NoLongerScheduledError();
-        const { hash } = await executeEvmScheduledOperation({
-          ...evmBase,
-          chainId: evmChainId,
-          errorAbi: evmErrorAbiFor(targetKind),
-          onStageChange: setStage,
-        });
-        return { hash, readyAt: schedule.readyAt };
-      }
-      const accessManagerId = ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID;
-      if (!accessManagerId) throw new Error(NOT_CONFIGURED);
-      if (!isConnected || !address) {
-        throw new Error("Stellar wallet not connected.");
-      }
-      if (address !== caller) throw new Error(otherWalletCopy(caller));
-      if (argsXdr == null) throw new PendingArgsMismatchError();
-      const chain = chainConfig();
-      const schedule = await readScheduledOperation({
-        accessManagerId,
-        caller,
-        target,
-        fn,
-        argsXdr,
-        ...chain,
-      });
-      if (schedule.operationId !== operationId) {
+      let call: RiskCouncilCall;
+      try {
+        call = decodeRiskCouncilCall(fn, argsXdr ?? "");
+      } catch {
         throw new PendingArgsMismatchError();
       }
-      if (schedule.readyAt === 0) throw new NoLongerScheduledError();
-      const { hash } = await executeScheduledOperation({
-        accessManagerId,
-        caller,
-        target,
-        fn,
-        argsXdr,
-        ...chain,
-        signTransaction,
-        onStageChange: setStage,
-      });
-      return { hash, readyAt: schedule.readyAt };
+      return submitCouncilAction(chainId, "execute", call);
     },
-    onSuccess: ({ hash, readyAt, action }, { chainId, operationId }) => {
-      if (action) {
-        void queryClient.invalidateQueries({ queryKey: ["trustee-actions"] });
-        return;
-      }
-      markOperationExecuted(chainId, operationId, hash, readyAt);
-      invalidatePendingExecute(queryClient);
-      for (const delayMs of [5_000, 15_000]) {
-        setTimeout(() => invalidatePendingExecute(queryClient), delayMs);
-      }
+    onSuccess: () => {
+      invalidateRiskCouncil(queryClient);
+      void queryClient.invalidateQueries({ queryKey: ["loan-waterfall"] });
     },
   });
 
-  const reset = useCallback(() => {
-    setStage(null);
-    mutation.reset();
-  }, [mutation]);
+  const reset = useCallback(() => mutation.reset(), [mutation]);
 
   return {
     mutateAsync: mutation.mutateAsync,
     isPending: mutation.isPending,
     error: mutation.error,
-    hash: mutation.data?.hash || null,
-    sentAction: mutation.data?.action ?? null,
-    vaultAddress,
-    stage,
+    sentAction: mutation.data ?? null,
     reset,
   };
 }

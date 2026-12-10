@@ -91,11 +91,6 @@ vi.mock("@/lib/env", async (importOriginal) => {
 
 const HASH = "cd".repeat(32);
 vi.mock("@pipeline/wallet-connect", () => ({
-  useStellarWallet: () => ({ address: walletState.address }),
-  useEvmWallet: () => ({
-    address: walletState.evmAddress,
-    isConnected: walletState.evmAddress !== undefined,
-  }),
   FLAG_OUTCOMES: ["Accepted", "TopUpRequired", "Escalated"],
   SECURITY_PAYMENT_TERMS: ["Lc", "Dp", "Da", "OpenAccount"],
   securityReasonHash: vi.fn(async () => "cd".repeat(32)),
@@ -114,6 +109,7 @@ vi.mock("@/api/useRiskCouncil", async () => {
     RegistryPausedError: actual.RegistryPausedError,
     useEvmSecurityTermsShape: vi.fn(),
     useRiskCouncilAccess: vi.fn(),
+    useCouncilVault: () => walletState.evmAddress ?? walletState.address,
     useRiskCouncilLoanState: vi.fn(),
     useRiskCouncilRelay: vi.fn(),
     usePendingOperationExecute: vi.fn(),
@@ -770,21 +766,6 @@ describe("Security page — scheduled operations", () => {
     });
   });
 
-  it("shows the other-wallet copy and disables Execute for another wallet", () => {
-    walletState.address = "GOTHERWALLETADDRESS1234567890XYZ";
-    setup(DELAYED, served(READY_SET_TERMS));
-    renderRoute();
-    expect(screen.getByTestId(`${PENDING}-${ID_READY}-button`)).toBeDisabled();
-    expect(
-      screen.getByTestId(`${PENDING}-${ID_READY}-notice`),
-    ).toHaveTextContent(
-      "Only the scheduling wallet (GSCHED…ABCD) can execute this.",
-    );
-    expect(
-      screen.getByTestId(`${PENDING}-${ID_READY}-caller`),
-    ).not.toHaveTextContent("this wallet");
-  });
-
   it("blocks Execute while the registry is paused", () => {
     setup(DELAYED, { ...served(READY_SET_TERMS), paused: true });
     renderRoute();
@@ -1232,18 +1213,6 @@ describe("Security page — EVM loan", () => {
       calldata: EVM_CALLDATA,
       targetKind: "security_registry",
     });
-  });
-
-  it("shows the other-wallet copy for another wallet", () => {
-    walletState.evmAddress = "0x0000000000000000000000000000000000000001";
-    setup(DELAYED, evmServed(evmPendingOp()), EVM);
-    renderRoute();
-    expect(
-      screen.getByTestId(`${PENDING}-${EVM_OPERATION_ID}-button`),
-    ).toBeDisabled();
-    expect(
-      screen.getByTestId(`${PENDING}-${EVM_OPERATION_ID}-notice`),
-    ).toHaveTextContent("Only the scheduling wallet");
   });
 
   it("still asks for confirmation before executing a release", () => {

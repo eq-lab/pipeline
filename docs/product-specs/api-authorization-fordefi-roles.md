@@ -13,8 +13,9 @@ act as a role while Fordefi keeps them in that group. Removing them from the
 group revokes the role here within one sync interval, on the same session,
 without signing in again.
 
-Wallet login and `auth_users` are unchanged (they go away in a later child of
-#2611). LP signup and login, and deposit routing, are unchanged.
+The API's wallet login and `auth_users` rows are unchanged, but the trustee app no longer uses
+them (#2620): trustee sign-in is by email only. LP signup and login, and deposit routing, are
+unchanged.
 
 ## Behavior
 
@@ -39,8 +40,8 @@ Wallet login and `auth_users` are unchanged (they go away in a later child of
    verified account, or an account without a Fordefi user, has no roles. No
    endpoint says whether an email exists in Fordefi: `GET /v1/auth/me` returns
    only the caller's own roles. There is no OTP bypass.
-5. **Trustee app.** The sign-in card has an email + password form next to the
-   wallet button. After `POST /v1/auth/login` it reads `GET /v1/auth/me`; with no
+5. **Trustee app.** The sign-in card has an email + password form and no wallet
+   button. After `POST /v1/auth/login` it reads `GET /v1/auth/me`; with no
    role it shows "Your account has no Pipeline role…" and keeps the user out.
    While signed in by email it re-reads `/v1/auth/me` every minute and signs
    out to that message when the roles become empty. Signup and OTP verification

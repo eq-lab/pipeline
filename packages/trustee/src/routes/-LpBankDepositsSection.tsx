@@ -16,7 +16,6 @@ import {
 import { useLpReviewDialog } from "./-useLpReviewDialog";
 import {
   useLpBankDepositsSection,
-  mintStageLabel,
   noReceiverMessage,
   plusdBlockMessage,
   type DepositRow,
@@ -265,7 +264,7 @@ function PlusdCell({ row, section }: { row: DepositRow; section: Section }) {
         title={reason ?? undefined}
         aria-describedby={reason ? hintId : undefined}
       >
-        {inFlight ? mintStageLabel(section.mintStage) : "Mint PLUSD"}
+        {inFlight ? "Submitting…" : "Mint PLUSD"}
       </Button>
       {reason && (
         <span id={hintId} className={HINT_CLASS} style={{ color: INK_MUTED }}>
@@ -636,7 +635,7 @@ function MintConfirmDialog({
             disabled={!canConfirm}
             onClick={() => void section.confirmMint()}
           >
-            {mintStageLabel(section.mintStage)}
+            {section.mintingDepositId === null ? "Mint PLUSD" : "Submitting…"}
           </Button>
         </div>
       </div>

@@ -1,8 +1,7 @@
 // spec: docs/frontend/trustee-flows.md#cash-reporter-bookings
 import { useState } from "react";
-import { useStellarWallet } from "@pipeline/wallet-connect";
-import { useCashReporterAccess } from "@/api/useCashReporterAccess";
-import { useRecordIncome, type RecordIncomeStage } from "@/api/useRecordIncome";
+import { useRecordIncome } from "@/api/useRecordIncome";
+import type { TrusteeAction } from "@/api/useTrusteeActions";
 import { ENV } from "@/lib/env";
 import { useSessionState } from "@/auth/sessionStore";
 import { targetChainLabel } from "@/lib/targetChains";
@@ -28,19 +27,6 @@ export function incomeError(error: Error | null): UserFacingError | null {
   return mapped;
 }
 
-export function incomeStageLabel(stage: RecordIncomeStage | null): string {
-  switch (stage) {
-    case "awaiting-signature":
-      return "Awaiting signature…";
-    case "submitting":
-      return "Submitting…";
-    case "confirming":
-      return "Confirming…";
-    default:
-      return "Book income";
-  }
-}
-
 export function incomeValidationError(input: {
   amount: string;
   valueDateInput: string;
@@ -61,7 +47,7 @@ export function incomeValidationError(input: {
 }
 
 export interface BookedIncome {
-  hash: string;
+  action: TrusteeAction | undefined;
   amount: string;
   valueDate: string;
 }
@@ -70,8 +56,6 @@ export function useBankIncome() {
   const chainId = useSessionState().chainId ?? ENV.STELLAR_CHAIN_ID;
   const kind = chainKindOf(chainId);
   const chainLabel = targetChainLabel(chainId);
-  const wallet = useStellarWallet();
-  const role = useCashReporterAccess("record_income", kind === "stellar");
   const record = useRecordIncome();
 
   const [open, setOpen] = useState(false);
@@ -88,11 +72,9 @@ export function useBankIncome() {
 
   const submitReason =
     openReason ??
-    (!wallet.isConnected || !wallet.address
-      ? "Connect your trustee wallet to book bank income."
-      : !ENV.STELLAR_YIELD_MINTER_ID
-        ? "On-chain bank income booking is not configured for this environment."
-        : role.reason);
+    (!ENV.STELLAR_YIELD_MINTER_ID
+      ? "On-chain bank income booking is not configured for this environment."
+      : null);
 
   const today = todayDateInput();
   const validationError = incomeValidationError({
@@ -124,12 +106,12 @@ export function useBankIncome() {
       return;
     }
     try {
-      const { hash } = await record.mutateAsync({
+      const { action } = await record.mutateAsync({
         amount: normalized,
         valueDate: dateInputToValueDate(valueDateInput),
         reference,
       });
-      setLastBooked({ hash, amount: normalized, valueDate: valueDateInput });
+      setLastBooked({ action, amount: normalized, valueDate: valueDateInput });
       setOpen(false);
     } catch {
       return;
@@ -153,7 +135,6 @@ export function useBankIncome() {
     openReason,
     submitReason,
     busy: record.isPending,
-    stage: record.stage,
     error: incomeError(record.error),
     lastBooked,
     submit,

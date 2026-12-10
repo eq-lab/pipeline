@@ -10,6 +10,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { ApiError, ApiUnauthorizedError } from "@/api/client";
+import { NOT_SUPPORTED_VIA_BACKEND } from "@/api/useTrusteeActions";
 import {
   isChainIdError,
   mapResubmitError,
@@ -64,41 +65,6 @@ describe("parseSorobanContractErrorCode", () => {
   });
 });
 
-describe("toUserError — wallet/user rejection", () => {
-  it.each([
-    "User rejected the request.",
-    "user declined",
-    "declined by user",
-    "User cancelled",
-    "User canceled",
-    "request rejected",
-    "ACTION_REJECTED",
-  ])("maps %s to the cancelled-in-wallet copy", (raw) => {
-    const result = toUserError(new Error(raw));
-    expect(result.message).toBe(
-      "You cancelled the transaction in your wallet.",
-    );
-    expect(result.isSpecific).toBe(true);
-    expect(result.details).toBe(raw);
-  });
-
-  it("maps the EIP-1193 4001 shape (via toError's JSON stringify)", () => {
-    const result = toUserError({ code: 4001 });
-    expect(result.message).toBe(
-      "You cancelled the transaction in your wallet.",
-    );
-  });
-
-  it("wins even when wrapped inside a simulation string", () => {
-    const raw = "drawLoan simulation error: user rejected the transaction";
-    const result = toUserError(new Error(raw));
-    expect(result.message).toBe(
-      "You cancelled the transaction in your wallet.",
-    );
-    expect(result.details).toBe(raw);
-  });
-});
-
 describe("toUserError — trustee preflight guards", () => {
   it.each([
     "On-chain minting is not configured for this environment.",
@@ -113,13 +79,11 @@ describe("toUserError — trustee preflight guards", () => {
     expect(result.details).toBe(raw);
   });
 
-  it("translates 'Stellar wallet not connected.' to the connect-wallet copy", () => {
-    const result = toUserError(new Error("Stellar wallet not connected."));
-    expect(result.message).toBe(
-      "Connect your trustee wallet to approve on-chain.",
-    );
+  it("renders the not-supported-via-backend error verbatim", () => {
+    const raw = NOT_SUPPORTED_VIA_BACKEND;
+    const result = toUserError(new Error(raw));
+    expect(result.message).toBe(raw);
     expect(result.isSpecific).toBe(true);
-    expect(result.details).toBe("Stellar wallet not connected.");
   });
 });
 

@@ -23,34 +23,9 @@ import {
   setSessionStatus,
 } from "./sessionStore";
 
-const mockEvmDisconnect = vi.fn();
-const mockStellarDisconnect = vi.fn();
-
-vi.mock("@pipeline/wallet-connect", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pipeline/wallet-connect")>()),
-  useEvmWallet: () => ({
-    isConnected: false,
-    address: undefined,
-    signMessage: vi.fn(),
-    disconnect: mockEvmDisconnect,
-  }),
-  useStellarWallet: () => ({
-    isConnected: false,
-    address: undefined,
-    signMessage: vi.fn(),
-    disconnect: mockStellarDisconnect,
-  }),
-  useConnectModal: () => ({
-    open: vi.fn(),
-    close: vi.fn(),
-    onCancel: () => () => {},
-    onWalletSelect: () => () => {},
-  }),
-}));
-
 vi.mock("@/api/auth", () => ({
-  getAuthChallenge: vi.fn(),
-  postAuthVerify: vi.fn(),
+  postEmailLogin: vi.fn(),
+  getAuthRoles: vi.fn(),
 }));
 
 vi.mock("@/api/useAttentionCounts", () => ({
@@ -115,13 +90,17 @@ async function signOutFromMenu() {
 }
 
 function authenticate(expiresAt = Date.now() + 60_000) {
-  setSession({ token: "t", address: "0xabc", chainId: 1, expiresAt });
+  setSession({
+    token: "t",
+    address: "a@b.io",
+    chainId: 1,
+    expiresAt,
+    kind: "email",
+  });
 }
 
 beforeEach(() => {
   _resetSessionStoreForTests();
-  mockEvmDisconnect.mockReset();
-  mockStellarDisconnect.mockReset();
 });
 
 afterEach(() => {
@@ -204,11 +183,10 @@ describe("auth transitions on a real router", () => {
     expect(container).not.toBeEmptyDOMElement();
   });
 
-  it("unauthorized reset does not navigate", async () => {
+  it("an unauthorized status does not navigate", async () => {
     const { router, navigate } = await renderApp("/loans/123");
 
     act(() => setSessionStatus("unauthorized", "Not allowed"));
-    act(() => screen.getByText("Try a different wallet").click());
 
     expect(navigate).not.toHaveBeenCalled();
     expect(router.state.location.pathname).toBe("/loans/123");

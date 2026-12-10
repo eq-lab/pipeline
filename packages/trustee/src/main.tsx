@@ -3,20 +3,14 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  setWalletConnectConfig,
-  EvmWalletProvider,
-  StellarWalletProvider,
-  ConnectModalProvider,
-} from "@pipeline/wallet-connect";
+import { setWalletConnectConfig } from "@pipeline/wallet-connect";
 import { routeTree } from "./routeTree.gen";
 import { ENV } from "@/lib/env";
 import { AppErrorBoundary, AppErrorView } from "@/components/AppErrorBoundary";
 import { installGlobalErrorReporting } from "@/lib/diagnostics";
-import { loadE2EWallet } from "@/lib/e2eWallet";
 
-// Must precede render (the wallet providers init their kits lazily on first
-// render). spec: docs/frontend/trustee-flows.md#app-bootstrap--providers.
+// Chain reads need the chain config; no wallet provider is mounted.
+// spec: docs/frontend/trustee-flows.md#app-bootstrap--providers.
 setWalletConnectConfig({
   evmChainId: ENV.EVM_CHAIN_ID,
   evmRpcUrl: ENV.EVM_RPC_URL,
@@ -24,9 +18,7 @@ setWalletConnectConfig({
   stellarNetworkPassphrase: ENV.STELLAR_NETWORK_PASSPHRASE,
   appName: "Pipeline Trustee",
   appDescription: "Pipeline Trustee Admin Panel",
-  extraWallets: ["fordefi"],
 });
-void loadE2EWallet();
 
 // Module-level singleton so StrictMode's double-mount doesn't create two
 // clients. spec: docs/frontend/trustee-flows.md#app-bootstrap--providers.
@@ -53,15 +45,9 @@ if (!rootElement) throw new Error("Root element not found");
 createRoot(rootElement).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <EvmWalletProvider>
-        <StellarWalletProvider>
-          <ConnectModalProvider signMessageOnly>
-            <AppErrorBoundary router={router}>
-              <RouterProvider router={router} />
-            </AppErrorBoundary>
-          </ConnectModalProvider>
-        </StellarWalletProvider>
-      </EvmWalletProvider>
+      <AppErrorBoundary router={router}>
+        <RouterProvider router={router} />
+      </AppErrorBoundary>
     </QueryClientProvider>
   </StrictMode>,
 );

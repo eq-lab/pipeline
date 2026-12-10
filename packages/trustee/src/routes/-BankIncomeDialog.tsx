@@ -1,10 +1,7 @@
 // spec: docs/frontend/trustee-flows.md#cash-reporter-bookings
 import { useEffect } from "react";
 import { Button, InlineError } from "@pipeline/ui";
-import {
-  incomeStageLabel,
-  type BankIncomeView,
-} from "./-cash-management-income";
+import type { BankIncomeView } from "./-cash-management-income";
 
 const INPUT_CLASS =
   "rounded-pipeline-card border-pipeline-line bg-pipeline-surface text-pipeline-ink focus:border-pipeline-brand w-full border p-3 focus:outline-none disabled:opacity-50";
@@ -147,7 +144,7 @@ export function BankIncomeDialog({ income }: { income: BankIncomeView }) {
             data-testid="cash-management-income-submit"
             disabled={busy || blocked}
           >
-            {incomeStageLabel(income.stage)}
+            {busy ? "Submitting…" : "Book income"}
           </Button>
         </div>
       </form>

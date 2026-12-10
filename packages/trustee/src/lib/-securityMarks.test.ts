@@ -1,7 +1,6 @@
 // spec: docs/frontend/trustee-flows.md#security-marks-1859
 import { describe, it, expect } from "vitest";
 import {
-  accessState,
   consentFormError,
   formatMoveBps,
   markDueReasonsText,
@@ -41,13 +40,6 @@ describe("mark view helpers", () => {
     expect(formatMoveBps(-120)).toBe("-120 bps");
     expect(formatMoveBps(0)).toBe("0 bps");
     expect(formatMoveBps(null)).toBe("—");
-  });
-
-  it("derives the access state from the served can_call", () => {
-    expect(accessState(undefined)).toBe("checking");
-    expect(accessState({ immediate: true, delay: 0 })).toBe("ok");
-    expect(accessState({ immediate: false, delay: 0 })).toBe("no-role");
-    expect(accessState({ immediate: false, delay: 3600 })).toBe("no-role");
   });
 });
 
@@ -143,14 +135,10 @@ describe("securityMarksErrorCopy", () => {
     expect(copy.details).toContain("#14");
   });
 
-  it("falls back for an unknown code and keeps wallet rejections", () => {
+  it("falls back for an unknown code", () => {
     expect(
       securityMarksErrorCopy(new Error("Error(Contract, #999)"), "fallback")
         .message,
     ).toBe("fallback");
-    expect(
-      securityMarksErrorCopy(new Error("User rejected the request"), "x")
-        .message,
-    ).toMatch(/cancelled/);
   });
 });

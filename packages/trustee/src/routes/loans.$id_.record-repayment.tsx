@@ -21,34 +21,6 @@ const INK_MUTED = "rgba(56,55,53,0.6)";
 const POSITIVE_GREEN = "var(--color-pipeline-positive-primary)";
 const BRAND = "var(--color-pipeline-brand)";
 
-/** Progress copy for each `record_payment` stage, shown on the record button. */
-function recordStageLabel(stage: string | null): string {
-  switch (stage) {
-    case "awaiting-signature":
-      return "Waiting for wallet signature…";
-    case "submitting":
-      return "Submitting on-chain…";
-    case "confirming":
-      return "Confirming…";
-    default:
-      return "Recording…";
-  }
-}
-
-/** Progress copy for each `close_loan` stage, shown on the close-loan button. */
-function closeStageLabel(stage: string | null): string {
-  switch (stage) {
-    case "awaiting-signature":
-      return "Waiting for wallet signature…";
-    case "submitting":
-      return "Submitting on-chain…";
-    case "confirming":
-      return "Confirming…";
-    default:
-      return "Closing…";
-  }
-}
-
 const FIELD_FILL = "rgba(191,189,187,0.12)";
 
 // The input is a single filled/bordered box holding its label (small, top) and
@@ -475,16 +447,7 @@ function RecordRepayment() {
                 >
                   Senior principal of {view.seniorStillOutstanding} is still
                   outstanding on-chain, so this loan can't be closed from the
-                  app.{" "}
-                  <Link
-                    to="/loans/$id"
-                    params={{ id }}
-                    search={{ chain }}
-                    data-testid="record-repayment-recovery-link"
-                    className="underline"
-                  >
-                    Open repayment recovery
-                  </Link>
+                  app.
                 </p>
               )}
             </>
@@ -573,15 +536,6 @@ function RecordRepayment() {
                 />
               </div>
             )}
-            {view.roleBlockedReason && (
-              <p
-                data-testid="record-repayment-role-blocked"
-                className="font-[family-name:var(--font-body)] text-[13px] leading-[18.2px]"
-                style={{ color: INK_MUTED }}
-              >
-                {view.roleBlockedReason}
-              </p>
-            )}
             {view.onChainBlockedReason && (
               <p
                 data-testid="record-repayment-onchain-blocked"
@@ -606,9 +560,9 @@ function RecordRepayment() {
                 style={{ backgroundColor: BRAND }}
               >
                 {record.isPending
-                  ? recordStageLabel(record.stage)
+                  ? "Recording…"
                   : record.isSuccess
-                    ? "Payment recorded"
+                    ? "Sent for approval"
                     : "Record repayment"}
               </button>
             )}
@@ -672,9 +626,7 @@ function RecordRepayment() {
                 color: "#262524",
               }}
             >
-              {closeLoan.isPending
-                ? closeStageLabel(closeLoan.stage)
-                : "Next step — close loan"}
+              {closeLoan.isPending ? "Closing…" : "Next step — close loan"}
             </button>
             <SentForApproval
               action={closeLoan.data?.action}

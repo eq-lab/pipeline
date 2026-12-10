@@ -2,34 +2,22 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
-const mocks = vi.hoisted(() => {
-  const mutation = () => ({
+const mocks = vi.hoisted(() => ({
+  consent: {
     mutateAsync: vi.fn(),
     reset: vi.fn(),
     isPending: false,
     error: null as Error | null,
-    stage: null as string | null,
-  });
-  return {
-    wallet: { address: "GANY" as string | null, isConnected: true },
-    access: { data: undefined as unknown },
-    coverage: mutation(),
-    consent: mutation(),
-    coverageConfigured: true,
-    marksConfigured: true,
-  };
-});
+  },
+  marksConfigured: true,
+}));
 
 vi.mock("@pipeline/wallet-connect", () => ({
-  useStellarWallet: () => mocks.wallet,
   securityReasonHash: async (text: string) => `hash:${text.trim()}`,
 }));
 vi.mock("@/api/useSecurityMarks", () => ({
-  checkCoverageConfigured: () => mocks.coverageConfigured,
   securityMarksConfigured: () => mocks.marksConfigured,
-  useCheckCoverage: () => mocks.coverage,
   useRecordExtensionConsent: () => mocks.consent,
-  useSecurityRegistryAccess: () => mocks.access,
 }));
 vi.mock("@/lib/env", () => ({
   ENV: { STELLAR_CHAIN_ID: 99_000_001, EVM_CHAIN_ID: 560_048 },
@@ -64,17 +52,10 @@ function renderCard(
 }
 
 beforeEach(() => {
-  mocks.wallet.address = "GANY";
-  mocks.wallet.isConnected = true;
-  mocks.access.data = { immediate: true, delay: 0 };
-  for (const m of [mocks.coverage, mocks.consent]) {
-    m.mutateAsync.mockReset();
-    m.mutateAsync.mockResolvedValue({ hash: "TXHASH" });
-    m.isPending = false;
-    m.error = null;
-    m.stage = null;
-  }
-  mocks.coverageConfigured = true;
+  mocks.consent.mutateAsync.mockReset();
+  mocks.consent.mutateAsync.mockResolvedValue({ hash: "" });
+  mocks.consent.isPending = false;
+  mocks.consent.error = null;
   mocks.marksConfigured = true;
 });
 
@@ -110,37 +91,6 @@ describe("SecurityActionsCard", () => {
     ).toHaveTextContent("No extension consents are recorded.");
   });
 
-  it("runs check coverage for any connected wallet and shows the hash", async () => {
-    mocks.access.data = { immediate: false, delay: 0 };
-    renderCard();
-    fireEvent.click(screen.getByTestId("check-coverage-button"));
-    await waitFor(() =>
-      expect(mocks.coverage.mutateAsync).toHaveBeenCalledWith({
-        chainId: STELLAR,
-        loanId: 4488,
-      }),
-    );
-    expect(
-      await screen.findByTestId("check-coverage-result"),
-    ).toHaveTextContent("TXHASH");
-  });
-
-  it("disables check coverage without a wallet", () => {
-    mocks.wallet.address = null;
-    mocks.wallet.isConnected = false;
-    renderCard();
-    expect(screen.getByTestId("check-coverage-button")).toBeDisabled();
-    expect(screen.getByTestId("check-coverage-connect")).toBeInTheDocument();
-  });
-
-  it("surfaces a check coverage failure with mapped copy", () => {
-    mocks.coverage.error = new Error("simulation error: Error(Contract, #14)");
-    renderCard();
-    expect(screen.getByTestId("check-coverage-error")).toHaveTextContent(
-      "This loan has no security terms yet.",
-    );
-  });
-
   it("validates and submits the consent with the hashed reference and UTC midnight", async () => {
     renderCard();
     expect(screen.getByTestId("extension-consent-submit")).toBeDisabled();
@@ -166,7 +116,7 @@ describe("SecurityActionsCard", () => {
     );
     expect(
       await screen.findByTestId("extension-consent-result"),
-    ).toHaveTextContent("TXHASH");
+    ).toHaveTextContent("sent for approval");
   });
 
   it("rejects a past maturity date", () => {
@@ -183,20 +133,8 @@ describe("SecurityActionsCard", () => {
     expect(screen.getByTestId("extension-consent-submit")).toBeDisabled();
   });
 
-  it("blocks the consent form for a wallet without the role", () => {
-    mocks.access.data = { immediate: false, delay: 0 };
-    renderCard();
-    expect(screen.getByTestId("extension-consent-no-role")).toHaveTextContent(
-      "not allowed to record an extension consent",
-    );
-    expect(screen.getByTestId("extension-consent-submit")).toBeDisabled();
-    expect(screen.getByTestId("extension-consent-date")).toBeDisabled();
-  });
-
-  it("hides the consent form when the executor is not configured but keeps check coverage", () => {
+  it("hides the card when the executor is not configured", () => {
     mocks.marksConfigured = false;
-    renderCard();
-    expect(screen.queryByTestId("extension-consent-submit")).toBeNull();
-    expect(screen.getByTestId("check-coverage-button")).toBeEnabled();
+    expect(renderCard().container).toBeEmptyDOMElement();
   });
 });

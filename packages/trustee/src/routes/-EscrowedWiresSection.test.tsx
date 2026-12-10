@@ -19,14 +19,12 @@ vi.mock("@/auth/sessionStore", () => ({ useSessionState: vi.fn() }));
 vi.mock("@/api/useEscrowedWires", () => ({
   useMinterWireIns: vi.fn(),
   useMinterPlusdId: vi.fn(),
-  useWireEscrowAccess: vi.fn(),
   useAssignWireIn: vi.fn(),
   useReturnWireIn: vi.fn(),
   fetchMinterWireIn: vi.fn(),
   ensureMinterPlusdId: vi.fn(),
 }));
 vi.mock("@pipeline/wallet-connect", () => ({
-  useStellarWallet: vi.fn(),
   readPlusdAuthorization: vi.fn(),
   readWireInRefHashSeen: vi.fn(),
   wireInReturnRefHash: vi.fn(),
@@ -57,12 +55,10 @@ import {
   useMinterPlusdId,
   useMinterWireIns,
   useReturnWireIn,
-  useWireEscrowAccess,
 } from "@/api/useEscrowedWires";
 import {
   readPlusdAuthorization,
   readWireInRefHashSeen,
-  useStellarWallet,
   wireInReturnRefHash,
 } from "@pipeline/wallet-connect";
 import { EscrowedWiresSection } from "./-EscrowedWiresSection";
@@ -72,12 +68,10 @@ const mockLps = vi.mocked(useLps);
 const mockFetchLp = vi.mocked(fetchLp);
 const mockSession = vi.mocked(useSessionState);
 const mockReads = vi.mocked(useMinterWireIns);
-const mockAccess = vi.mocked(useWireEscrowAccess);
 const mockAssignHook = vi.mocked(useAssignWireIn);
 const mockReturnHook = vi.mocked(useReturnWireIn);
 const mockFetchWire = vi.mocked(fetchMinterWireIn);
 const mockEnsurePlusd = vi.mocked(ensureMinterPlusdId);
-const mockWallet = vi.mocked(useStellarWallet);
 const mockAuth = vi.mocked(readPlusdAuthorization);
 const mockSeen = vi.mocked(readWireInRefHashSeen);
 const mockHash = vi.mocked(wireInReturnRefHash);
@@ -151,18 +145,6 @@ function setReads(
   );
 }
 
-function setAccess(value: {
-  data?: { immediate: boolean; delay: number };
-  isPending?: boolean;
-  isError?: boolean;
-}) {
-  mockAccess.mockReturnValue({
-    data: value.data,
-    isPending: value.isPending ?? false,
-    isError: value.isError ?? false,
-  } as unknown as ReturnType<typeof useWireEscrowAccess>);
-}
-
 const LPS: LpSummary[] = [
   {
     id: 2,
@@ -196,7 +178,6 @@ function renderSection() {
 function happyState() {
   setBook({ data: book([wire(), wire({ id: 4, status: "Assigned" })]) });
   setReads([{ data: chainWire("Escrowed") }]);
-  setAccess({ data: { immediate: true, delay: 0 } });
 }
 
 beforeEach(() => {
@@ -208,10 +189,6 @@ beforeEach(() => {
     address: "GTRUSTEE",
     chainId: 99_000_001,
   } as unknown as ReturnType<typeof useSessionState>);
-  mockWallet.mockReturnValue({
-    isConnected: true,
-    address: "GTRUSTEE",
-  } as unknown as ReturnType<typeof useStellarWallet>);
   mockLps.mockReturnValue({
     data: { lps: LPS },
     isLoading: false,
@@ -224,14 +201,12 @@ beforeEach(() => {
     mutateAsync: assignAsync,
     isPending: false,
     error: null,
-    stage: null,
     reset: vi.fn(),
   });
   mockReturnHook.mockReturnValue({
     mutateAsync: returnAsync,
     isPending: false,
     error: null,
-    stage: null,
     reset: vi.fn(),
   });
   mockHash.mockResolvedValue(REF_HASH);
@@ -315,36 +290,6 @@ describe("row gating", () => {
     );
   });
 
-  it("explains a disconnected wallet", () => {
-    mockWallet.mockReturnValue({
-      isConnected: false,
-      address: undefined,
-    } as unknown as ReturnType<typeof useStellarWallet>);
-    renderSection();
-    expect(screen.getByTestId("escrow-row-5-reason")).toHaveTextContent(
-      "Connect your trustee wallet to act on escrowed wires.",
-    );
-  });
-
-  it.each([
-    [{ isPending: true }, "Checking this wallet's Trustee role…"],
-    [{ isError: true }, "Could not verify this wallet's Trustee role."],
-    [
-      { data: { immediate: false, delay: 0 } },
-      "Only the Trustee role can assign escrowed wires.",
-    ],
-    [
-      { data: { immediate: false, delay: 7200 } },
-      "This wallet holds the Trustee role with a 2 h delay; the app does not schedule wire assignments.",
-    ],
-  ])("access %j", (access, reason) => {
-    setAccess(access);
-    renderSection();
-    expect(screen.getByTestId("escrow-row-5-assign")).toBeDisabled();
-    expect(screen.getByTestId("escrow-row-5-return")).toBeDisabled();
-    expect(screen.getByTestId("escrow-row-5-reason")).toHaveTextContent(reason);
-  });
-
   it("disables actions when the chain says Direct", () => {
     setReads([{ data: chainWire("Direct") }]);
     renderSection();
@@ -409,7 +354,7 @@ describe("assign", () => {
     mockFetchWire
       .mockResolvedValueOnce(chainWire("Escrowed") as never)
       .mockResolvedValueOnce(chainWire("Assigned") as never);
-    assignAsync.mockResolvedValue({ hash: "TXHASH" });
+    assignAsync.mockResolvedValue({ hash: "" });
     await openAssign();
     await selectLp("2");
     await waitFor(() =>
@@ -427,7 +372,7 @@ describe("assign", () => {
     expect(assignAsync).toHaveBeenCalledWith({ id: 5, receiver: LP_ADDR });
     expect(mockFetchLp).toHaveBeenCalledWith(2);
     expect(screen.getByTestId("escrow-result")).toHaveTextContent(
-      `Wire #5 assigned on-chain to Zeta Fund (${LP_ADDR}). Status Assigned. Transaction TXHASH. It leaves this list once indexed.`,
+      `Assigning wire #5 to Zeta Fund (${LP_ADDR}) sent for approval. It leaves this list once approved and indexed.`,
     );
     expect(screen.queryByTestId("escrow-assign-dialog")).toBeNull();
   });
@@ -480,23 +425,6 @@ describe("assign", () => {
       ),
     );
     expect(assignAsync).not.toHaveBeenCalled();
-  });
-
-  it("shows the wallet rejection copy", async () => {
-    mockFetchLp.mockResolvedValue(FRESH);
-    mockFetchWire.mockResolvedValue(chainWire("Escrowed") as never);
-    assignAsync.mockRejectedValue(new Error("User rejected the request"));
-    await openAssign();
-    await selectLp("2");
-    await waitFor(() =>
-      expect(screen.getByTestId("escrow-assign-confirm")).toBeEnabled(),
-    );
-    fireEvent.click(screen.getByTestId("escrow-assign-confirm"));
-    await waitFor(() =>
-      expect(screen.getByTestId("escrow-assign-error")).toHaveTextContent(
-        "You cancelled the transaction in your wallet.",
-      ),
-    );
   });
 
   it("Escape and backdrop cancel without confirming", async () => {
@@ -560,7 +488,7 @@ describe("return", () => {
     mockFetchWire
       .mockResolvedValueOnce(chainWire("Escrowed") as never)
       .mockResolvedValueOnce(chainWire("Returned") as never);
-    returnAsync.mockResolvedValue({ hash: "RTX" });
+    returnAsync.mockResolvedValue({ hash: "" });
     await openReturn();
     fireEvent.change(screen.getByTestId("escrow-return-reference"), {
       target: { value: "WIRE-OUT-9" },
@@ -574,7 +502,7 @@ describe("return", () => {
     );
     expect(returnAsync).toHaveBeenCalledWith({ id: 5, refHash: REF_HASH });
     expect(screen.getByTestId("escrow-result")).toHaveTextContent(
-      `Wire #5 returned on-chain. Status Returned, return reference ${REF_HASH}. Transaction RTX. It leaves this list once indexed.`,
+      `Returning wire #5 (return reference WIRE-OUT-9) sent for approval. It leaves this list once approved and indexed.`,
     );
   });
 

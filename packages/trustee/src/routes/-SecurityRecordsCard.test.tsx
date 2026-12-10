@@ -3,15 +3,9 @@ import type React from "react";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 
-const mocks = vi.hoisted(() => ({
-  wallet: { address: "GTRUSTEE" as string | null, isConnected: true },
-  access: { data: undefined as unknown },
-  enterAccess: { data: undefined as unknown },
-  configured: true,
-}));
+const mocks = vi.hoisted(() => ({ configured: true }));
 
 vi.mock("@pipeline/wallet-connect", () => ({
-  useStellarWallet: () => mocks.wallet,
   securityReasonHash: async (text: string) => `hash:${text}`,
   isSecurityBenchmark: (v: string) => /^[A-Za-z0-9_]{1,32}$/.test(v),
   INSPECTION_KINDS: ["DraftSurvey", "SamplingAssay"],
@@ -41,20 +35,15 @@ vi.mock("@/api/useSecurityInspections", () => ({
     mutateAsync: vi.fn(),
     isPending: false,
     error: null,
-    stage: null,
   }),
 }));
 vi.mock("@/api/useSecurityMarks", () => ({
   securityMarksConfigured: () => mocks.configured,
-  checkCoverageConfigured: () => mocks.configured,
-  useSecurityRegistryAccess: (fn: string) =>
-    fn === "record_inspection" ? mocks.enterAccess : mocks.access,
   useRevalue: () => ({
     mutateAsync: vi.fn(),
     reset: vi.fn(),
     isPending: false,
     error: null,
-    stage: null,
   }),
 }));
 vi.mock("@/lib/env", () => ({
@@ -93,10 +82,6 @@ const view = buildSecurityRecords(
 );
 
 beforeEach(() => {
-  mocks.wallet.address = "GTRUSTEE";
-  mocks.wallet.isConnected = true;
-  mocks.access.data = { immediate: true, delay: 0 };
-  mocks.enterAccess.data = { immediate: true, delay: 0 };
   mocks.configured = true;
 });
 
@@ -120,25 +105,6 @@ describe("SecurityRecordsCard revalue", () => {
     renderCard();
     fireEvent.click(screen.getByTestId("loan-detail-revalue-button"));
     expect(screen.getByTestId("revalue-dialog")).toBeInTheDocument();
-  });
-
-  it("disables with the no-role copy for a wallet that cannot call revalue", () => {
-    mocks.access.data = { immediate: false, delay: 0 };
-    renderCard();
-    expect(screen.getByTestId("loan-detail-revalue-button")).toBeDisabled();
-    expect(screen.getByTestId("loan-detail-revalue-note")).toHaveTextContent(
-      "This wallet is not allowed to set a price mark.",
-    );
-  });
-
-  it("disables and asks to connect a wallet when none is connected", () => {
-    mocks.wallet.address = null;
-    mocks.wallet.isConnected = false;
-    renderCard();
-    expect(screen.getByTestId("loan-detail-revalue-button")).toBeDisabled();
-    expect(screen.getByTestId("loan-detail-revalue-note")).toHaveTextContent(
-      "Connect a Stellar wallet",
-    );
   });
 
   it("hides the button for an EVM loan or when not configured", () => {
@@ -222,27 +188,7 @@ describe("SecurityRecordsCard inspections (#1857)", () => {
     expect(screen.queryByTestId("loan-detail-enter-inspection")).toBeNull();
   });
 
-  it("disables Enter without a wallet, without a role, when paused and with no panel", () => {
-    mocks.wallet.address = null;
-    mocks.wallet.isConnected = false;
-    const { unmount } = renderCard(STELLAR, inspectionView());
-    expect(screen.getByTestId("loan-detail-enter-inspection")).toBeDisabled();
-    expect(
-      screen.getAllByTestId("loan-detail-inspection-note")[0],
-    ).toHaveTextContent("Connect a Stellar wallet to enter an inspection.");
-    unmount();
-
-    mocks.wallet.address = "GTRUSTEE";
-    mocks.wallet.isConnected = true;
-    mocks.enterAccess.data = { immediate: false, delay: 0 };
-    const second = renderCard(STELLAR, inspectionView());
-    expect(screen.getByTestId("loan-detail-enter-inspection")).toBeDisabled();
-    expect(
-      screen.getAllByTestId("loan-detail-inspection-note")[0],
-    ).toHaveTextContent("This wallet is not allowed to enter inspections.");
-    second.unmount();
-
-    mocks.enterAccess.data = { immediate: true, delay: 0 };
+  it("disables Enter when paused and with no panel", () => {
     const third = renderCard(STELLAR, inspectionView({ paused: true }));
     expect(screen.getByTestId("loan-detail-enter-inspection")).toBeDisabled();
     expect(

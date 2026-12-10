@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { InlineError } from "@pipeline/ui";
-import { useChainWallet } from "@/lib/chainWallet";
+import { useCouncilVault } from "@/api/useRiskCouncil";
 import { fordefiLink } from "@/api/useTrusteeActions";
 import {
   callerText,
@@ -353,9 +353,6 @@ export function ActionControls({
         {view.buttonLabel}
       </button>
       {view.notice && <Muted testId={`${prefix}-notice`}>{view.notice}</Muted>}
-      {view.stageText && (
-        <Muted testId={`${prefix}-stage`}>{view.stageText}</Muted>
-      )}
       {view.error && (
         <div data-testid={`${prefix}-error`}>
           <InlineError
@@ -531,7 +528,7 @@ export function PendingOperationItem({
   locked?: boolean;
   onBusyChange?: (key: string, busy: boolean) => void;
 }) {
-  const { address } = useChainWallet(chainId);
+  const address = useCouncilVault(chainId);
   const rows = pendingArgRows(item, chainId);
   const owned =
     pendingOwner(item.fn) === owner &&

@@ -15,6 +15,17 @@ Trustee product intent lives in `docs/product-specs/` (see the Trustee panel not
 > definition-site config/field docs by design (rule-6 compliant: short constraints at the
 > definition, not flow narration).
 
+> **No browser wallet (#2620).** The trustee app signs in by email only and mounts no wallet
+> provider. Every on-chain write posts a trustee action through `sendForApproval`
+> (`api/useTrusteeActions.ts`, [trustee-actions.md](../product-specs/trustee-actions.md#trustee-app)):
+> the backend builds the Soroban transaction with the role vault as caller, Fordefi collects the
+> quorum, the API checks roles, and the page shows "<action> sent for approval". An EVM target fails
+> before any request with "Not supported via backend: the trustee app sends Stellar actions only."
+> On-chain reads (Stellar and EVM) stay. There is no connect prompt, no wallet `can_call` read and
+> no signing stage. The read-only pre-checks named below (reference already used, minter paused,
+> chain state) still run before the action is posted. The EVM write sections below are marked as
+> removed and kept only for the read side and as history.
+
 ## Dates
 
 Every trustee calendar date renders in UTC through `@/utils/formatDate` (`formatMaturityDate`,
@@ -159,7 +170,7 @@ LP-counterparties lookup links to `?tab=escrow`.
 
 - Dialog fields: Amount (USD, at most 2 decimals), Value date (`type="date"`, default and max today UTC, sent as UTC-midnight Unix seconds), Bank reference.
 - Validation copy, in order: "Enter an amount greater than 0 with at most 2 decimal places.", "Enter the bank's reference for this income.", "Enter the value date.", "The value date cannot be in the future."
-- Submit reasons, in order: wallet not connected "Connect your trustee wallet to book bank income.", minter not configured, then the Cash reporter reason for `record_income`.
+- Submit reason: minter not configured. There is no wallet or Cash reporter role read; the API checks the role.
 - `ref_hash = sha256(reference.trim())` (same as the wire `reference_hash`). `ref_hash_seen` is read first; a seen hash fails with "This bank reference is already booked on-chain. Each bank record's reference can be used once." and no signature request. Other failures go through `toUserError` with details.
 - Success closes the dialog and shows "Booked {amount} income, value date {date}. Transaction {hash}. It appears in the Audit Log once indexed." with a link to `/audit-log`. `["capital-allocation"]` and `["audit-log"]` are invalidated now and after 5 s and 15 s. No client-side "booked" flag is kept; the served `CashRecorded` is the record.
 
@@ -264,10 +275,9 @@ recorded at (`formatIsoDateTimeUtc`), on-chain status, actions. States: loading 
 On-chain label: "Escrowed (confirmed on-chain)", "Assigned on-chain — waiting for the indexer",
 "Returned on-chain — waiting for the indexer", "On-chain status {s} differs from the cash book",
 "Could not confirm on-chain". Actions (`Assign to lender`, `Return`) are disabled with a visible reason
-(`escrow-row-{id}-reason`), first match wins: wallet not connected; minter or AccessManager not
-configured; minter mismatch; role (`can_call(wallet, minter, fn)` must be `immediate`, via
-`useWireEscrowAccess`; a delayed grant gets a reason and no schedule path); on-chain state not
-`confirmed`; another action in flight.
+(`escrow-row-{id}-reason`), first match wins: minter or AccessManager not configured; minter
+mismatch; on-chain state not `confirmed`; another action in flight. There is no wallet or role
+read; the API checks the role.
 
 ### Assign dialog
 
@@ -353,10 +363,9 @@ minter_not_configured`, `403`, `401`, as Escrowed wires), empty "No bank wire-ou
 On-chain label (Pending rows only): "Pending (confirmed on-chain)", "Settled on-chain — waiting for the
 indexer", "Cancelled on-chain — waiting for the indexer", "On-chain status {s} differs from the cash
 book", "Could not confirm on-chain". `Settle` and `Cancel` appear only on `Pending` rows and are disabled
-with a visible reason (`wireout-row-{id}-reason`), first match wins: wallet not connected; minter or
-AccessManager not configured; minter mismatch; role (`can_call(wallet, minter, fn)` must be `immediate`,
-via `useWireOutAccess`; a delayed grant gets a reason and no schedule path); on-chain state not
-`confirmed`; another action in flight.
+with a visible reason (`wireout-row-{id}-reason`), first match wins: minter or AccessManager not
+configured; minter mismatch; on-chain state not `confirmed`; another action in flight. There is no
+wallet or role read; the API checks the role.
 
 ### Settle dialog
 
@@ -459,11 +468,9 @@ Escrowed wires), empty "No conversions on {chain}.". Test ids are `ramp-row-{id}
 On-chain label (Open rows only): "Open (confirmed on-chain)", "Closed on-chain — waiting for the
 indexer", "On-chain status differs from the cash book", "Could not confirm on-chain". Every action is
 disabled with a visible reason (`conversion-open-reason`, `expense-open-reason`,
-`ramp-row-{id}-reason`), first match wins: wallet not connected; minter or AccessManager not configured;
+`ramp-row-{id}-reason`), first match wins: minter or AccessManager not configured;
 minter mismatch (the cash book's `minter` must equal `ENV.STELLAR_YIELD_MINTER_ID`, so the cash book must
-be loaded for every action); role (`can_call(wallet, minter, fn)` must be `immediate` for `open_ramp`,
-`close_ramp` and `record_expense`, via `useConversionAccess`; a delayed grant gets a reason and no
-schedule path); then, per action, **Open** needs `paused() === false` ("The minter is paused;
+be loaded for every action); then, per action, **Open** needs `paused() === false` ("The minter is paused;
 conversions cannot be opened.") and **Close** needs the row's on-chain state `confirmed`; last, another
 action in flight. Only `open_ramp` is pause-gated on the contract; close and record stay available while
 paused.
@@ -888,9 +895,8 @@ Council writes stay on `/risk-council/security/$id`.
 
 Price marks, extension consent and the coverage check: three SecurityRegistry writes on the loan detail page, Stellar loans only. No Figma frames exist
 (no-design exception granted on the Issue): everything is built from the loan-detail primitives and
-the `DisburseAction` card and dialog pattern. No copy names a role; each action renders on the
-served `can_call` of the connected wallet (`useSecurityRegistryAccess`, `readCanCall` against
-`VITE_STELLAR_SECURITY_REGISTRY_ID` through the AccessManager `VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID`).
+the `DisburseAction` card and dialog pattern. No copy names a role and there is no wallet
+`can_call` read (#2620): each action posts a trustee action and the API checks the role.
 The app computes nothing: every mark, move, due flag and consent is the served value, `—` when
 missing.
 
@@ -986,20 +992,18 @@ app), `api/useSecurityInspections.ts`, `lib/securityInspections.ts`, `lib/securi
 AccessManager `can_call(caller, registry, fn).immediate`. The transaction therefore invokes the
 SecurityRegistry itself with the signer as source and `caller` (the `checkCoverage` envelope
 pattern, `buildDirectEnvelope` / `submitDirect`), never `AM.execute`, which would make the
-AccessManager the invoker and fail the check. The stages are `awaiting-signature`, `submitting`,
-`confirming`; `recordInspection` also returns the new `inspection_id` read from the transaction's
-`u32` return value (`null` when absent).
+AccessManager the invoker and fail the check. The backend builds this call (below).
 
-**Email sign-in goes through the API.** For an email session, `useRecordInspection` posts a
+**Through the API.** `useRecordInspection` posts a
 `record_inspection` trustee action (`{ record_id, inspection: { inspector, kind, inspected_at,
 region, site_hash, quantity, grade, certificate_hash, certificate_no } }`, role
-`inspection_operator`) instead of signing in a wallet: the backend builds the same direct call with
+`inspection_operator`); there is no wallet path (#2620). The backend builds the same direct call with
 the role vault as source and `caller`, and sends it to Fordefi. The id is allocated on chain when
 the action lands, so the result is the action, not an `inspection_id`; follow it in **My Actions**.
 `record_inspection` allocates the registry's `InspectionCount`, so one such action is in Fordefi per
 chain at a time and the rest wait `queued` ([trustee-actions-security.md](../product-specs/trustee-actions-security.md#inspection-count)).
 The Risk Council's security calls ([Security page](#risk-council-security-actions)) and the
-Trustee's `revalue` and `record_extension_consent` take the same route for an email session.
+Trustee's `revalue` and `record_extension_consent` take the same route.
 
 **Availability.** The buttons are hidden for an EVM loan or when `VITE_STELLAR_SECURITY_REGISTRY_ID`
 or `VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID` is unset (the executor id is only needed for the
@@ -1210,22 +1214,31 @@ every variant today.
   escalate the loan to the Risk Council. Default is never automatic." and offers Record payment /
   Escalate to Risk Council (#1767), wired to the existing actions. Amber (attention) tokens — not red, which is reserved for Default.
 - **Chain gate (#1537, #1574)** — Roll over, Update lifecycle, Record coupon and Close loan are
-  trustee-wallet signatures (`LoanRegistry.*` through the executor on Stellar and through
-  `AccessManager.execute` on EVM; `Minter.repay` for the two Record pages, via
-  `@pipeline/wallet-connect`). `loanActionChainReason(chainId)` (`lib/targetChains.ts`) is `null` for
+  trustee actions posted to the backend (`LoanRegistry.*` through the executor; `Minter.repay`
+  for the two Record pages); on an EVM loan the write fails with "Not supported via backend"
+  (#2620). `loanActionChainReason(chainId)` (`lib/targetChains.ts`) is `null` for
   Stellar (and a missing id) and for `ENV.EVM_CHAIN_ID`; any other chain id gets
   `stellarOnlyActionReason`. `useLoanDetail` returns it as `onChainBlockedReason`: when set, the
   actions card disables those four buttons (`ON_CHAIN_ACTIONS`) and prints the reason
   (`loan-detail-onchain-blocked`), the Matured rollover button is disabled, `onOtherAction` is a
   no-op for them, and the Record Coupon / Record Repayment pages null their
   `recordPaymentInput` / `closureReason` and print the same line. Each mutation input carries the
-  loan's `chainId` and the hook picks the arm (`pickChainWallet`). Register debt token uses the same
+  loan's `chainId`, and `sendForApproval` refuses a non-Stellar one. Register debt token uses the same
   gate ([Register debt token](#register-debt-token-1766), #1892). Escalate to Risk Council
   and Disbursement complete (DB-only) stay available. The Disbursement card (#1898) uses the same gate.
 
 ### Repayment recovery (#1711)
 
-Procedure, roles and contract facts: [loan-repayment-recovery.md](../product-specs/loan-repayment-recovery.md). No Figma: the card and dialog reuse the loan-detail card and the shared dialog shell (`DisbursementConfirmDialog`).
+Procedure, roles and contract facts: [loan-repayment-recovery.md](../product-specs/loan-repayment-recovery.md).
+
+**Removed with the wallet (#2620).** The recovery card, its dialog and their hooks signed
+`reverse_repay` with a Risk Council wallet. `reverse_repay` is not a backend action, so the trustee
+app has no screen for it
+([trustee-actions-risk-council.md](../product-specs/trustee-actions-risk-council.md#not-on-this-path)).
+A pending `reverse_repay` row links to the loan detail ("Open loan") and is never executed from the
+app, and the Record Repayment senior-outstanding notice has no recovery link.
+`-repayment-recovery.ts` keeps the helpers the Risk Council pages still import (`formatChainAmount`,
+the recovery error copy). The rest of this section describes the removed screen, as history:
 
 - **Card** (`loan-detail-repayment-recovery`, `RepaymentRecoveryCard` in `loans.$id.tsx`): "Repayment recovery" with one muted line and an "Open recovery" button, rendered after the Other-actions card in the Performing and Watchlist layouts. States from `recoveryCardState` (`-repayment-recovery.ts`):
   - `eligible`: `/financials.offtaker_outstanding` is `0`, loan-book `senior_outstanding` is `> 0`, and `onchain_status` is `Performing`, `WatchList` or `Default` (string comparisons on the served values, no arithmetic);
@@ -1267,7 +1280,7 @@ Resolves TD-157. Contract: Minter `disburse(loan_id: u32, amount: i128, value_da
   4. `deal(loan_id)`: none gives "Register this loan's debt token first." ([Register debt token](#register-debt-token-1766)).
   5. DEBT trustline of the loan NFT holder (`owner_of`, the capital wallet from `draw_loan`; SAC `authorized(holder)`): `Error(Contract, #13)` means missing, so the reason names the holder and says operations must add the DEBT trustline (`just new-deal <id>` in the contracts repo); `true` and `false` both count as present; any other failure is "Could not verify".
   6. Minter `paused()`.
-  7. A connected wallet, then `can_call(caller, minter, "disburse")`: `immediate` is ready, `delay > 0` says the app does not schedule disbursements, otherwise "Only the Trustee role can disburse a loan."
+  There is no wallet or `can_call` step: the dialog posts a `disburse` trustee action and the API checks the role.
 - **Dialog** (`disburse-dialog`): Amount (USD, up to 7 decimals), Value date (UTC, `type="date"`, defaults to today, not in the future) and Bank reference (trimmed, 1 to 140 characters), a read-only `ref_hash` line, and the same three read-only rows. The only client checks are plain comparisons: amount above 0 and not above the on-chain `bank_cash`. The tranche cap is the contract's (`#13`). Escape and backdrop cancel are ignored while pending.
 - **`ref_hash` and idempotency.** `ref_hash = sha256(reference.trim())` (`bankReferenceRefHash`), the convention shared with the other cash bookings (the minter's consumed set is shared). The zero hash is rejected by the encoder because the contract skips the replay check for it. Before any signature the mutation reads `ref_hash_seen` and refuses a consumed reference, then re-reads `paused()`; the confirm button is disabled while pending; a retry after an unknown outcome reuses the reference, so `#7` refuses a double booking.
 - **Errors** (`disburseErrorCopy`, local because Soroban codes collide across contracts): `1000` paused, `7` reused reference, `8` bank cash below the amount, `6` / `25` amount, `13` senior tranche exceeded (shown with the on-chain disbursed and tranche values verbatim; the trustline was already verified, so the SAC collision is not shown), `3` / `2` status, `21` carved out. `#4` is left generic (minter `Unauthorized` and factory `NotRegistered` collide).
@@ -1277,6 +1290,10 @@ Resolves TD-157. Contract: Minter `disburse(loan_id: u32, amount: i128, value_da
 - **Config:** `VITE_STELLAR_YIELD_MINTER_ID`, `VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID`, `VITE_STELLAR_LOAN_REGISTRY_ID`, `VITE_STELLAR_DEAL_TOKEN_FACTORY_ID`.
 
 #### EVM (#1574, Disburse)
+
+**Write removed (#2620).** The card's reads below still run on `ENV.EVM_CHAIN_ID`, so an EVM loan
+shows its rows and reasons, but Disburse fails with "Not supported via backend". The call, role and
+error bullets describe the removed wallet path.
 
 Same card, dialog, test ids, copy, form rules and success line; the differences are rows 23 to 33 of the [differences table](#evm-1574).
 
@@ -1368,12 +1385,12 @@ submit/confirm action, only the live preview. The write now exists and signs `Mi
 
 Record Coupon and Record Repayment sign the Minter's `repay`, not the executor's `record_payment`: the registry accepts `record_payment` only from the Minter, so the executor path always failed at simulation with the AccessManager's `Error(Contract, #1)`. The full contract, roles and side effects are in [loan-repay-minter.md](../product-specs/loan-repay-minter.md).
 
-- `useRecordPayment` calls `repay` from `@pipeline/wallet-connect` with `caller` = the connected wallet (also the transaction source), `loan_id`, the `RepaymentData` payload verbatim (`recordPaymentInput`), `value_date`, `ref_hash` and `sale_id = 0`.
+- `useRecordPayment` posts a `repay` trustee action (the cash reporter vault is the caller) with `loan_id`, the `RepaymentData` payload verbatim (`recordPaymentInput`), `value_date`, `ref_hash` and `sale_id = 0`.
 - `value_date` is the UTC-midnight Unix seconds of the page date (`dateInputToValueDate`; the date is fixed to today, #916).
 - `ref_hash` is `sha256("pipeline:repay:{registryId}:{loanId}:{next_repayment_id}")` as lowercase hex; `next_repayment_id` is read from `LoanRegistry.mutable_loan_data(loan_id)` just before the transaction is built. There is no input field for it. A second submit for the same slot fails at simulation (`RefHashSeen`).
 - The hook is gated on `VITE_STELLAR_YIELD_MINTER_ID` and `VITE_STELLAR_LOAN_REGISTRY_ID` (the executor id is no longer used for this action) and keeps the "not configured for this environment" copy.
 - The signature also books Minter bank cash and mints PLUSD (interest to sPLUSD, fees staked for the capital wallet). The "Your key · no cash moves" chip and the "Record on the ledger" wording are unchanged: no USDC leaves the trustee wallet.
-- The trustee wallet must hold `CASH_REPORTER` with delay 0. The page reads `can_call` first (#1762, [Cash reporter bookings](#cash-reporter-bookings)) and disables the submit with the role reason, so a Trustee-only wallet never reaches simulation or a signature request. A loan not yet disbursed on chain fails with registry `#3`; disburse it from the loan detail ([Disburse](#disburse-1898)).
+- The cash reporter vault must hold `CASH_REPORTER` with delay 0; the API checks the caller's role and the page reads no `can_call`. A loan not yet disbursed on chain fails with registry `#3`; disburse it from the loan detail ([Disburse](#disburse-1898)).
 - Error copy stays the generic `toUserError` mapping; Minter and registry codes collide (a nested registry `#1` surfaces as `Error(Contract, #1)`), so no code-specific copy is added.
 - **EVM arm (#1574).** `useRecordPayment` takes the loan's `chainId`. On `ENV.EVM_CHAIN_ID` it reads `readEvmNextRepaymentId({ registry, loanId })`, derives `evmRepaymentRefHash` (`0x` + `sha256("pipeline:repay:{EIP-55 registry}:{loanId}:{next_repayment_id}")`, the Stellar preimage with the checksummed address) and calls `repayEvmLoan`: a direct `PipelineMinter.repay(loanId, repaymentData, valueDate, refHash, 0)` from the wallet, the mirror of Stellar's direct `Minter.repay` (user decision 2026-11-19). The Minter's `restricted` checks `canCall(msg.sender, minter, repay)` (`MINT_CALLER_ROLE`, delay 0), so a wallet without it fails with `AccessManagedUnauthorized`. The repayment id comes from the Minter's `CashRepaid` receipt log (a receipt has no return value). Config: `VITE_EVM_MINTER_ADDRESS` and `VITE_EVM_LOAN_REGISTRY_ADDRESS`, same "not configured" copy. `repay` is `whenNotPaused` and needs the registered deal (`DealTokenFactoryNotRegistered` otherwise); both show in the details under the generic simulate copy. Amounts are the served 6-dp fields, never scaled in the browser. Other chain ids keep the Stellar-only gate.
 
@@ -1381,14 +1398,17 @@ Record Coupon and Record Repayment sign the Minter's `repay`, not the executor's
 
 Spec: [cash-reporter-bookings.md](../product-specs/cash-reporter-bookings.md) (#1762). The minter's `record_wire_in`, `repay` and `record_income` are Cash reporter functions, separate from the Trustee role.
 
-- `useCashReporterAccess(fn, enabled, chainId?)` reads `AccessManager.can_call(wallet, minter, fn)` on Stellar (`ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID`, `ENV.STELLAR_YIELD_MINTER_ID`), and `canCall(wallet, minter, selector)` on `ENV.EVM_CHAIN_ID` (`readEvmCanCall`, `ENV.EVM_ACCESS_MANAGER_ADDRESS`, `ENV.EVM_MINTER_ADDRESS`; the selector comes from `EVM_CASH_REPORTER_SELECTORS`, today only `repay` = `0x87d2050a`, `MINT_CALLER_ROLE`). A function with no EVM selector stays unconfigured and callers pass `enabled = false` on EVM. Key `["cash-reporter-access", wallet, fn]`, `staleTime` 30 s, no retry. It returns `reason` from `cashReporterReason` (`lib/cashReporter.ts`); `null` only when `immediate` is true.
-- Reasons: pending "Checking this wallet's Cash reporter role…"; read error "Could not verify this wallet's Cash reporter role." (details stay in the console); `immediate: false` with `delay > 0` "This wallet holds the Cash reporter role with a {h} h delay; the minter accepts only immediate calls."; otherwise the per-function copy: `record_wire_in` "Only the Cash reporter can book incoming wires.", `repay` "Only the Cash reporter can book repayments.", `record_income` "Only the Cash reporter can book bank income."
-- Mint PLUSD: the role reason sits after the wallet and minter-configured reasons and before the receiver reasons. The capital-wallet fallback receiver is unchanged.
-- Record Coupon / Record Repayment: `roleBlockedReason` is rendered as `record-coupon-role-blocked` / `record-repayment-role-blocked` beside the on-chain reason, and `recordPaymentInput` is `null` while it is set. The role read runs for the loan's chain (Stellar and `ENV.EVM_CHAIN_ID`); an unknown chain shows only the Stellar-only reason (no read). Close-loan (Trustee role) is not gated by it.
-- Bank income: see [Bank income tab](#bank-income-tab-1762).
-- Two-signer (2-of-2) Cash reporter signing is deferred to a follow-up issue; on both testnets the role is held by single accounts.
+- Since #2620 there is no Cash reporter role read in the app (`useCashReporterAccess` and `lib/cashReporter.ts` are gone): each booking posts a trustee action as the `cash_reporter` vault and the API checks the role ([trustee-actions-cash.md](../product-specs/trustee-actions-cash.md#trustee-app)).
+- Mint PLUSD, Record Coupon / Record Repayment and Bank income ([Bank income tab](#bank-income-tab-1762)) keep only their wallet-free reasons (configuration, chain, receiver, pre-checks).
+- The vault's quorum is set by its Fordefi policy, not by the app.
 
 ### EVM (#1574)
+
+**Write path removed (#2620).** Rollover, Update lifecycle, Close loan, Record coupon / repayment
+and Disburse on an EVM loan now fail with "Not supported via backend" before any request. The read
+side stays (`loanActionChainReason` still opens the pages for `ENV.EVM_CHAIN_ID`;
+`useLoanMutableState` reads `readEvmLoanChainState`; the units and the next-repayment-id read). The
+rest of this section, including the differences table, records the removed wallet path.
 
 Rollover, Update lifecycle, Close loan, Record coupon / repayment (and recovery step 2) and Disburse run on `ENV.EVM_CHAIN_ID` with the same hooks, pages, dialogs, test ids and copy as on Stellar; the human directive is "everything must be the same as on Stellar, the same approach". The arm is picked by the loan's `chain_id` (`pickChainWallet`), each mutation input carries `chainId`, and `loanActionChainReason` is the one gate ([Chain gate](#wired-actions)). EVM-arm guards run before any RPC call, in this order: chain reason, config ("not configured for this environment", unchanged copy), then "EVM wallet not connected." (mapped by `toUserError` to "Connect your trustee wallet to approve on-chain."). The signing chain is `ENV.EVM_CHAIN_ID`; stages, return shape, invalidations and the 5 s / 15 s re-invalidation are unchanged.
 
@@ -2028,8 +2048,8 @@ column is `whitespace-nowrap`, so 9-digit amounts do not wrap at the 16% share.
   raises the deposits poll to 5 s; it is never persisted and never substitutes for the served
   flag. Each id's window is anchored to its own mint time (the set stores a deadline per id), so
   a later mint never restarts an earlier id's window, and unmounting clears every armed window. Disabled reasons, rendered as the button's `title` and an `aria-describedby` hint, in
-  order: EVM session (#1826), matched on another chain (#1887), wallet not connected, minter id unset, Cash reporter role (#1762: checking, could not verify, delay, "Only the Cash reporter can book incoming wires."), no receiver resolvable, already minted,
-  waiting for the indexer, another mint in flight. Before the signature request `useRecordWireIn` reads the minter's `ref_hash_seen` and, when true, throws `RefHashSeen…` so the copy below shows without a wallet prompt.
+  order: EVM session (#1826), matched on another chain (#1887), minter id unset, no receiver resolvable, already minted,
+  waiting for the indexer, another mint in flight. Before posting the action `useRecordWireIn` reads the minter's `ref_hash_seen` and, when true, throws `RefHashSeen…` so the copy below shows and nothing is sent.
 - **Errors** — surfaced through `toUserError` in an `InlineError` inside the mint confirm dialog (a mint can only start there) with the raw contract text in
   the details dialog. A `RefHashSeen` trap gets its own copy: "This deposit's reference has
   already been minted on-chain. Refresh the list." A PLUSD `Error(Contract, #13)` trap reads
@@ -2391,7 +2411,12 @@ this session" marker and risk a second on-chain mint.
 
 ### Chain-first Approve ordering (#831)
 
-Approve runs the trustee-wallet-signed on-chain `draw_loan` mint (`useDrawLoan`,
+**Since #2620** Approve posts a `draw_loan` trustee action and records no review: Approve stays
+blocked until the indexer links the drawn loan, then records the review only
+([trustee-actions.md](../product-specs/trustee-actions.md#trustee-app)). The ordering below
+records the removed wallet path.
+
+Approve ran the trustee-wallet-signed on-chain `draw_loan` mint (`useDrawLoan`,
 `@pipeline/wallet-connect`) **before** the DB review call (`useReviewSubmission`, `POST
 .../review {decision:"Approved"}`):
 
@@ -2416,7 +2441,9 @@ above the footer buttons (`origination-detail-approve-blocked`); Approve is disa
 drawLoanBlockedReason(draw_loan)`, bypassed by the review-only state. Reject and Request changes
 are unaffected. The Deal Details card shows the target as its first row ("Target chain").
 
-**EVM draw (#1573).** The EVM path mirrors the Stellar one; the dialog, footer, banners, copy,
+**EVM draw (#1573), removed by #2620.** An Approve on an EVM target now fails with "Not supported
+via backend" before any request, and no review is recorded. The list below records the removed
+wallet path. It mirrored the Stellar one; the dialog, footer, banners, copy,
 the draw → review ordering, the idempotency guard (and its accepted reload residual), the
 review-only path, the draw-inputs gate and the `mapMintError` table are identical. The
 differences:
@@ -2517,11 +2544,15 @@ A drawn loan has no debt token until `DealTokenFactory.register_deal(loan_id: u3
 - **Placement.** One shared control, `-RegisterDebtTokenAction.tsx`: a "Debt token" card on every loan-detail layout (performing, watchlist, matured), and an inline block under the "Approved & drawn" banner on the origination detail once the drawn loan id is known. Registered loans render nothing on the loan page; the origination block swaps in "Debt token registered · <address>".
 - **Source of truth.** Registered or not is decided by `deal(loan_id)` only (`readDeal`): `Error(Contract, #4)` means not registered, any other failure is a read error and renders no action and "—". `debt_address(loan_id)` is never used for this: it returns a deterministic address even for unregistered loans. `Deal` is `{ debt }` (a legacy `cargo` field is ignored); `loan_id` is u32.
 - **Debt token row.** "Registry state & derived" gains `Debt token`, tag `chain`, showing `Deal.debt` verbatim, or "—" when not registered or the read fails.
-- **Gating.** `can_call(caller, factory, "register_deal")` mapped by `accessAction`: immediate role signs `execute` in one step; a delayed role schedules, then executes after the ready time (the Risk Council flow, `riskCouncilRoleLine`); no role disables the button with "Only the Trustee role can register a loan's debt token." An unset factory id shows "Debt token registration isn't configured for this environment."
+- **Gating.** No wallet `can_call` read: the button posts a `register_deal` trustee action and the API checks the role. An unset factory id shows "Debt token registration isn't configured for this environment."
 - **Errors** (`lib/dealToken.ts`, codes from `DealTokenFactoryError`): `#2` loan id too large, `#3` already registered, `#5` the issuer has not made the factory the DEBT admin (`set_admin`); `#1` (registry `NonExistentLoanId`, propagated by the factory) reads as "The registry has no loan with this id." AccessManager codes win for schedule/execute (`#6`-`#9`). Factory codes are mapped in execute mode only; anything else gets the generic simulation copy with the raw text behind "View details".
 - **After success** the `deal-token`, `evm-deal-token`, `register-deal-access` and `audit-log` queries are invalidated (and again after 5 s); the worker already indexes `DealRegistered` on both chains (EVM since #1892, BUG-39).
 
 #### EVM (#1892)
+
+**Write removed (#2620).** The Debt token row still reads the EVM deal (`useLoanDeal`,
+`useEvmDeal`), but Register debt token on an EVM loan fails with "Not supported via backend". The
+rest of this section records the removed wallet path.
 
 An EVM loan on `ENV.EVM_CHAIN_ID` uses the same component, mount points, test ids, copy, `accessAction` states and invalidation as Stellar ("everything the same as on Stellar, the same approach"); the arm is picked by the loan's `chain_id`. The gate is `loanActionChainReason`: another non-Stellar chain id keeps the Stellar-only reason and no button.
 
@@ -2620,7 +2651,7 @@ The rate scale is pinned by the encoder test: `rateBps 1450` encodes `u32(145000
 
 ### Availability (`can_call`)
 
-`useRiskCouncilAccess(chainId, call | null, fn)` reads `can_call(wallet, registry, fn)`; when `delay > 0` and `call` is set it also reads the schedule. `accessAction` maps it:
+`useRiskCouncilAccess(chainId, call | null, fn)` reads `can_call(vault, registry, fn)` as the `risk_council` role vault (`useTrusteeVaultAddress`, `GET /v1/trustee/vaults`), not a wallet; when `delay > 0` and `call` is set it also reads the schedule. `accessAction` maps it, and the button posts the call as a trustee action with that mode ([trustee-actions-risk-council.md](../product-specs/trustee-actions-risk-council.md#trustee-app)):
 
 - `execute-now` (`immediate`): one click, a single `AM.execute`; the chip reads "Risk Council · executes at once".
 - `schedule` (`delay > 0`, nothing scheduled): `AM.schedule` (`when = 0`); chip "Risk Council · {N h} delay".
@@ -2631,21 +2662,25 @@ Chain state is read through `useRiskCouncilLoanState` (`["risk-council-loan", ch
 
 ### Finding a schedule after a reload
 
-No `localStorage`. Every per-loan page and the hub list the loan's pending operations from `pending_operations` on `GET /v1/loan-book` ([Risk Council pending operations](#risk-council-pending-operations)), so an operation scheduled from another browser or wallet shows after a reload, and its scheduler executes it from the card with the served arguments, with nothing retyped. Re-entering the same values in a form still shows "Scheduled. Executable from …" as a fallback: `set_default` and `cure` are looked up from `[loan_id]` alone, and the forms with arguments run the schedule read on the form's current valid arguments. `adjust_interest` uses `reason_hash = sha256(utf8(reason.trim()))`, shown as hex under the field. Those form lookups use the connected wallet as `caller`, so a Trustee-only wallet never finds a schedule through a form; the served list is not per caller.
+No `localStorage`. Every per-loan page and the hub list the loan's pending operations from `pending_operations` on `GET /v1/loan-book` ([Risk Council pending operations](#risk-council-pending-operations)), so an operation scheduled from another browser or wallet shows after a reload, and its scheduler executes it from the card with the served arguments, with nothing retyped. Re-entering the same values in a form still shows "Scheduled. Executable from …" as a fallback: `set_default` and `cure` are looked up from `[loan_id]` alone, and the forms with arguments run the schedule read on the form's current valid arguments. `adjust_interest` uses `reason_hash = sha256(utf8(reason.trim()))`, shown as hex under the field. Those form lookups use the Risk Council vault as `caller`; the served list is not per caller.
 
 The page-local store (`lib/riskCouncilOps.ts`, in memory, `useSyncExternalStore`) records operations this console scheduled in this browser session (`{ chainId, call, scheduledAt, executedHere }`). For every LoanRegistry and SecurityRegistry operation it also keeps `operationId`, `readyAt`, `caller`, `target` and `argsXdr` (`riskCouncilArgsXdr` for LoanRegistry calls) as a bridge until the indexer serves the operation. `get_schedule` reads `0` after execute, cancel and expiry, so the state cannot tell them apart. For a recorded operation that was not executed here and now reads `0` (at least 14 s after it was scheduled), the card shows "No longer scheduled — cancelled by the Guardian or the Admin, or executed from another session." The chain-state card beside it shows what happened.
 
 ### Pages
 
-Per-loan pages validate the `chain` search param (`parseLoanRouteSearch`) and reuse the shells, cards and tokens of #782 for styling. Each action card has: role line, button, stage text ("Waiting for wallet signature…", "Submitting on-chain…", "Confirming…"), inline error, and the submitted hash.
+Per-loan pages validate the `chain` search param (`parseLoanRouteSearch`) and reuse the shells, cards and tokens of #782 for styling. Each action card has: role line, button, inline error, and the "sent for approval" result.
 
 - **Escalate to Default** (`/risk-council/escalate/$id`, flow 10). Left: the ledger card (facility / senior, Principal repaid from chain `loan_money.repaid`, then the security rows from `/security` — Security value, LTV line ("{ltv} — margin call open" / "above the {n}% margin-call ratio" / "margin call at {n}%", coloured by the Security card's tone rule), Advance / margin-call ratio and, only when true, Price stale — then days on watchlist, at-risk %, concentration). The security rows are omitted entirely (no "—" placeholder) for a not-configured registry or `terms: null`; while `/security` loads they show "Loading…" and when it fails with no data they show "Couldn't load" (never a bare "—", which would look like EVM). With no valuation the LTV line reads "No valuation yet — margin call at {n}%". There are no CCR or Collateral rows and no CCR trend (#1906). Right, in order: the "Scheduled operations" card (all of the loan's pending operations; `set_default` rows get Execute, other rows a link to the page that owns them), then "Declare default" with the effects text from default-management §"Declaration" and the chain-state rows (Status, Outstanding principal, Written down, Pocket opened). Enabled when chain status is `Performing` or `WatchList`; a `Default` loan shows "This loan is in Default." with a link to the resolution page; `Closed`/`Approved` show "Not available for a {status} loan." Buttons: "Declare default" / "Schedule default" / "Execute default"; the primary button opens a confirm dialog ("Declare default on Loan #{id}? The pocket opens on the first default.", `role="dialog"`, Escape and backdrop cancel). No-role copy: "Declaring a default belongs to the Risk Council."
 - **Amend economics** (`/risk-council/reterm/$id`, flow 11). Current terms from chain (coupon from `current_rate`, maturity, accrued interest, interest adjustment, signed) plus an LTV row from `/security` (same line as Escalate; omitted when hidden, not configured or `terms: null`; "Loading…" while `/security` loads and "Couldn't load" when it fails with no data) instead of the former CCR from the loan book. Amend card: new rate % (live "= N bps" echo, same rules as the rollover dialog) and a date input (`dateInputToUnixUtc`, UTC midnight), buttons "Amend economics" / "Schedule amendment" / "Execute amendment". Adjust-interest card: signed USD delta (optional leading `-`) and reason, with the hash; buttons "Adjust interest" / "Schedule adjustment" / "Execute adjustment". Available for any chain status except `Closed` and `Approved`. The first card of the right column is "Scheduled operations" (`amend_economics` and `adjust_interest` rows get Execute, other rows a link). No-role copy: "Changing loan economics belongs to the Risk Council."
 - **Default resolution** (`/risk-council/writedown/$id`, flow 12). Left: chain state (Status, Outstanding principal, Disbursed, Repaid, Written down, Pocket opened, Closure reason). Right, in order: **Scheduled operations** (`write_down`, `close_defaulted` and `cure` rows get Execute, other rows a link); **Write down** (USD amount, initial value from chain `outstanding` via `formatChainAmount`, editable, converted with `usdInputToSacBaseUnits`); **Close defaulted loan** (radio `Default` / `OtherWriteDown`, each with "Risk Council only · 24 hours" from the closure table); **Cure** (effects: "The loan returns to WatchList. The pocket stays open; later repayments still go to the pocket holders."). All three need chain status `Default`; otherwise the page shows "This loan is not in Default." with a link back to Escalate. No-role copy: "Writing down, closing a defaulted loan and curing belong to the Risk Council."
 - **Close-defaulted split.** Scheduling is not closing, so **Schedule close** is allowed whenever the status is `Default` and can run in parallel with the write-down delay. **Execute close** (immediate or scheduled) is enabled only when chain `loan_money.outstanding` is the string `"0"`; otherwise "Executable once the outstanding principal is zero." A close scheduled too early can expire (7 days after its ready time).
-- **Hub** (`/risk-council`, `-risk-council-hub.ts`). Chain: `useSessionState().chainId ?? ENV.STELLAR_CHAIN_ID` (chain-scope rule). It shows the docs sentence ("The Risk Council acts through the access manager. Declaring a default executes at once; every other Risk Council action waits 24 hours, and the Guardian or the Admin can cancel it during the wait."), a "Scheduled operations" table and a per-loan action index. Scheduled rows are the `pending_operations` of every `GET /v1/loan-book?chain_id=` row (`useLoanBook(chainId)`, 30 s poll), plus operations this console scheduled in this session whose id the API does not serve yet (the session bridge, merged per loan with `mergePendingOps`; an operation executed here is hidden, and a bridge row whose id the API served and then stopped serving is dropped). Columns: Loan, Action (`pendingActionLabel`), Arguments (the shared `pendingArgRows` joined as "Label: value", for example "New rate: 14.50% (1450 bps) · New maturity: …", "Closure reason: Other write-down"; "Arguments: <raw JSON>" when the shape does not decode; "—" when there are none), Scheduled by (short address, "· this wallet" for the connected wallet), Executable from (UTC), State ("Waiting", "Ready" or "Expired"; expired rows are listed) and a link. There is no Execute on the hub: the link opens the page that owns the function (`set_default` → Escalate, `amend_economics` and `adjust_interest` → Amend economics, `write_down`, `close_defaulted` and `cure` → Default resolution, `set_terms`, `resolve_flag` and `release_with_consent` → Security, `reverse_repay` → the loan detail page, where the Repayment recovery dialog lives). Every wallet sees the rows, with or without the Risk Council role and without a connected wallet, because the API is not per caller. Empty state "No scheduled operations found."; footnote: "Inspector panel changes are not tied to a loan and are not listed here; open the Inspector panel to check one." (`set_inspectors` is not loan-scoped and is not served). A no-role wallet sees "Risk Council actions belong to the Risk Council." Loan index: `Performing`/`WatchList` → Declare default, Amend economics; `Default` → Resolve default, Amend economics; `Closed` → none. Links carry `chain`.
+- **Hub** (`/risk-council`, `-risk-council-hub.ts`). Chain: `useSessionState().chainId ?? ENV.STELLAR_CHAIN_ID` (chain-scope rule). It shows the docs sentence ("The Risk Council acts through the access manager. Declaring a default executes at once; every other Risk Council action waits 24 hours, and the Guardian or the Admin can cancel it during the wait."), a "Scheduled operations" table and a per-loan action index. Scheduled rows are the `pending_operations` of every `GET /v1/loan-book?chain_id=` row (`useLoanBook(chainId)`, 30 s poll), plus operations this console scheduled in this session whose id the API does not serve yet (the session bridge, merged per loan with `mergePendingOps`; an operation executed here is hidden, and a bridge row whose id the API served and then stopped serving is dropped). Columns: Loan, Action (`pendingActionLabel`), Arguments (the shared `pendingArgRows` joined as "Label: value", for example "New rate: 14.50% (1450 bps) · New maturity: …", "Closure reason: Other write-down"; "Arguments: <raw JSON>" when the shape does not decode; "—" when there are none), Scheduled by (short address, "· this wallet" for the connected wallet), Executable from (UTC), State ("Waiting", "Ready" or "Expired"; expired rows are listed) and a link. There is no Execute on the hub: the link opens the page that owns the function (`set_default` → Escalate, `amend_economics` and `adjust_interest` → Amend economics, `write_down`, `close_defaulted` and `cure` → Default resolution, `set_terms`, `resolve_flag` and `release_with_consent` → Security, `reverse_repay` → the loan detail page, labelled "Open loan"; the app has no `reverse_repay` screen since #2620). Every wallet sees the rows, with or without the Risk Council role and without a connected wallet, because the API is not per caller. Empty state "No scheduled operations found."; footnote: "Inspector panel changes are not tied to a loan and are not listed here; open the Inspector panel to check one." (`set_inspectors` is not loan-scoped and is not served). A no-role wallet sees "Risk Council actions belong to the Risk Council." Loan index: `Performing`/`WatchList` → Declare default, Amend economics; `Default` → Resolve default, Amend economics; `Closed` → none. Links carry `chain`.
 
 ### EVM
+
+**Write path removed (#2620).** The Risk Council pages post actions on Stellar only; an EVM chain
+fails with "Not supported via backend". The EVM reads and served pending rows still render. The
+rest of this section records the removed wallet path.
 
 The hub and the three per-loan pages run the same model on `ENV.EVM_CHAIN_ID` (#1943), one-to-one with Stellar: `canCall`, then one `AccessManager.execute`, or `schedule`, wait, `execute`. Everything not listed in the table below is identical: routes, page layout and test ids, cards, copy (including "Risk Council only · 24 hours" in the closure table), the `accessAction` model, the session bridge and its dedup by `operation_id`, ownership and link rules of the pending rows, the executed-row behaviour, the status gates, the close-defaulted split, invalidation keys and timings, the confirm dialogs, and the recovery dialog structure ([Repayment recovery](#repayment-recovery-1711)). The write client, stages, wrong-network switch, `canCall` selector, operation id, schedule and execute calls, verbatim `calldata`, camelCase `function`, ABI `args`, address comparison and wallet are the [security page's](#evm-1942) (rows 1 to 9, 15 and 17 of its table).
 
@@ -2698,11 +2733,11 @@ Live data: QA runs in #1945 on the stage env. Not in this issue: `default_breach
 
 ## Risk Council security actions
 
-**Sources:** contract `pipeline-stellar-contracts@e9881ac`, `contracts/security-registry/src/lib.rs` (`set_terms` 594, `resolve_flag` 518, `release_with_consent` 505, `set_inspectors` 555, `inspectors` 720), `types.rs` (`Terms`, `FlagOutcome`), `error.rs`. Code: `packages/wallet-connect/src/stellar/contracts/securityRegistry.ts` and `scval.ts`; trustee `api/useRiskCouncil.ts` (`CouncilCall`, `useSecurityInspectors`), `lib/riskCouncilOps.ts` (`councilTarget`), `lib/accessManagerAction.ts` (`SECURITY_REGISTRY_ERROR_COPY`), `utils/securityTermsUnits.ts`, `routes/-risk-council-security.ts` with `risk-council.security.$id.tsx`, `routes/-risk-council-terms.ts` (`formatTermsRows`, `PAYMENT_TERM_LABELS`), `routes/-risk-council-inspectors.ts` with `risk-council.inspectors.tsx`. EVM (#1942, epic #1937): contract `pipeline-contracts@150631a` (`SecurityRegistryUpgradeable.setTerms` / `resolveFlag` / `releaseWithConsent`, `PipelineSecurityRecordNft.setInspectors` / `inspectors`, OpenZeppelin `AccessManager`); Hoodi runs `pipeline-contracts@f92d719` (12-field `Terms`, `setTerms` `0x36b14cd2`), handled per build (#2082); `packages/wallet-connect/src/evm/contracts/{write,accessManager,securityRegistry}.ts` (client: [Trustee EVM contract client](wallet-flows.md#trustee-evm-contract-client)); trustee `lib/chainWallet.ts` (`useChainWallet`) and `lib/targetChains.ts` (`riskCouncilChainReason`, `sameChainAddress`). Issue #1858 (epic #1795); pending operations: #1923 (epic #1920). Served state: [loan-security-state.md](../product-specs/loan-security-state.md). User stories: [1858](../user-stories/epic-1795/1858-risk-council-security-actions.md).
+**Sources:** contract `pipeline-stellar-contracts@e9881ac`, `contracts/security-registry/src/lib.rs` (`set_terms` 594, `resolve_flag` 518, `release_with_consent` 505, `set_inspectors` 555, `inspectors` 720), `types.rs` (`Terms`, `FlagOutcome`), `error.rs`. Code: `packages/wallet-connect/src/stellar/contracts/securityRegistry.ts` and `scval.ts`; trustee `api/useRiskCouncil.ts` (`CouncilCall`, `useSecurityInspectors`), `lib/riskCouncilOps.ts` (`councilTarget`), `lib/accessManagerAction.ts` (`SECURITY_REGISTRY_ERROR_COPY`), `utils/securityTermsUnits.ts`, `routes/-risk-council-security.ts` with `risk-council.security.$id.tsx`, `routes/-risk-council-terms.ts` (`formatTermsRows`, `PAYMENT_TERM_LABELS`), `routes/-risk-council-inspectors.ts` with `risk-council.inspectors.tsx`. EVM (#1942, epic #1937): contract `pipeline-contracts@150631a` (`SecurityRegistryUpgradeable.setTerms` / `resolveFlag` / `releaseWithConsent`, `PipelineSecurityRecordNft.setInspectors` / `inspectors`, OpenZeppelin `AccessManager`); Hoodi runs `pipeline-contracts@f92d719` (12-field `Terms`, `setTerms` `0x36b14cd2`), handled per build (#2082); `packages/wallet-connect/src/evm/contracts/{write,accessManager,securityRegistry}.ts` (client: [Trustee EVM contract client](wallet-flows.md#trustee-evm-contract-client)); trustee `lib/targetChains.ts` (`riskCouncilChainReason`, `sameChainAddress`). Issue #1858 (epic #1795); pending operations: #1923 (epic #1920). Served state: [loan-security-state.md](../product-specs/loan-security-state.md). User stories: [1858](../user-stories/epic-1795/1858-risk-council-security-actions.md).
 
 The same model as [Risk Council actions](#risk-council-actions): `can_call` then one `execute`, or `schedule`, wait, `execute`. The AccessManager is the same contract (`ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID`); the target is the SecurityRegistry (`ENV.STELLAR_SECURITY_REGISTRY_ID`, stored as `collateral_registry` in `addresses.json`). All four functions are `#[only_owner]` and `#[when_not_paused]`; the AM maps them to `RISK_COUNCIL`. The hooks take a `CouncilCall` (`RiskCouncilCall | SecurityRegistryCall`); `councilTarget(call)` picks the target from the function name (the names are disjoint) and the query keys include it.
 
-The `resolve_flag` row is the current contract (4 arguments): `inspection_id` is the flagging inspection (the served `records[].flagged_by`), and the call fails with `FlagChanged` if a later breach took the flag over before it executes. The Security page passes it (`FlaggedRecordRow.inspectionId`, `buildResolveFlagCall`), and the wallet encoder in `securityRegistry.ts` still sends 3 arguments until the wallet-removal child. For an email session, every call in the table is posted as a trustee action (`role` `risk_council`, `mode` `schedule` or `execute`) and built by the backend with the current signatures; see [trustee-actions-security.md](../product-specs/trustee-actions-security.md).
+The `resolve_flag` row is the current contract (4 arguments): `inspection_id` is the flagging inspection (the served `records[].flagged_by`), and the call fails with `FlagChanged` if a later breach took the flag over before it executes. The Security page passes it (`FlaggedRecordRow.inspectionId`, `buildResolveFlagCall`), and the unused wallet encoder in `securityRegistry.ts` still has 3 arguments. Every call in the table is posted as a trustee action (`role` `risk_council`, `mode` `schedule` or `execute`) and built by the backend with the current signatures; see [trustee-actions-security.md](../product-specs/trustee-actions-security.md).
 
 | Page | Function | Arguments |
 |---|---|---|
@@ -2746,9 +2781,13 @@ The hub lists the four functions' loan-scoped rows from the API like every other
 - `SECURITY_REGISTRY_ERROR_COPY`, applied only when the target is the SecurityRegistry (Soroban codes collide across contracts): `#12` the record's status does not allow this, `#14` no security terms yet, `#15` margin call ratio below advance ratio, `#32` no flag to resolve. Everything else goes through `toUserError`. Served state lags the chain by up to a fold (30 s, `refresh_pending`), so a gate from served state can be stale at execute time and the contract stays the authority.
 - Config: `VITE_STELLAR_SECURITY_REGISTRY_ID` (trustee `env.ts`, `docker/trustee/entrypoint.sh`, `.env.example`) plus the existing AM id. A missing one gives "On-chain SecurityRegistry actions are not configured for this environment." The argocd value lives in the separate `argocd` repo (`argocd/pipeline/test.yaml`, then `prod.yaml` once deployed).
 - Delay: 24 h on test and prod; until #1756 the whole role may be delayed, so all four take the schedule path there. A scheduled operation expires 7 days after its ready time.
-- EVM: enabled for these four functions, see the next section.
+- EVM: not sent since #2620, see the next section.
 
 ### EVM (#1942)
+
+**Write path removed (#2620).** The SecurityRegistry and RecordNft calls are not sent on EVM: they
+fail with "Not supported via backend". Served EVM pending rows still decode and render. The rest of
+this section records the removed wallet path.
 
 The security page and the inspector panel run the same model on EVM, one-to-one with Stellar: `canCall`, then one `AccessManager.execute`, or `schedule`, wait, `execute`. The routes, page layout, test ids, cards, copy, `accessAction` model, session bridge and its dedup by `operation_id`, ownership and link rules, invalidation keys and timings, and the release confirm dialog are the same. The hooks pick the arm by chain: `isStellarTarget(chainId)` is Stellar, otherwise the EVM arm. The chain gate is `riskCouncilChainReason(chainId)`: `null` for Stellar and for `ENV.EVM_CHAIN_ID`, otherwise `stellarOnlyActionReason` (#1943 replaced the #1942 per-function `riskCouncilBlockedReason` and per-`target_kind` `pendingRowBlockedReason`, so the LoanRegistry functions and rows are open on EVM too). `stellarOnlyActionReason` stays for every non-Risk-Council caller.
 
@@ -2820,9 +2859,9 @@ Each surface lists all of the loan's operations. A row whose function the surfac
 | `/risk-council/reterm/$id` | `amend_economics`, `adjust_interest` | LoanRegistry |
 | `/risk-council/writedown/$id` | `write_down`, `close_defaulted`, `cure` | LoanRegistry |
 | `/risk-council/security/$id` | `set_terms`, `resolve_flag`, `release_with_consent` | SecurityRegistry (`STELLAR_SECURITY_REGISTRY_ID` / `EVM_SECURITY_REGISTRY_ADDRESS`) |
-| Repayment recovery dialog on `/loans/$id` | `reverse_repay` | Minter (`STELLAR_YIELD_MINTER_ID` / `EVM_MINTER_ADDRESS`) |
+| none: link to `/loans/$id`, no Execute (#2620) | `reverse_repay` | Minter (`STELLAR_YIELD_MINTER_ID` / `EVM_MINTER_ADDRESS`) |
 
-Link labels: "Open Escalate to Default", "Open Amend economics", "Open Default resolution", "Open Security", "Open loan · Repayment recovery". The AccessManager is `ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID` for every Stellar contract and `ENV.EVM_ACCESS_MANAGER_ADDRESS` on EVM. The hub lists the rows without Execute ([Risk Council actions](#risk-council-actions), Hub). A deployment without the field renders the empty card.
+Link labels: "Open Escalate to Default", "Open Amend economics", "Open Default resolution", "Open Security", "Open loan". The AccessManager is `ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID` for every Stellar contract and `ENV.EVM_ACCESS_MANAGER_ADDRESS` on EVM. The hub lists the rows without Execute ([Risk Council actions](#risk-council-actions), Hub). A deployment without the field renders the empty card.
 
 ### Rows
 
@@ -2840,13 +2879,13 @@ The card "Scheduled operations" always renders; with no rows it reads "No schedu
   A shape that does not decode shows the raw `args` JSON under "Arguments" and Execute stays allowed: the on-chain pre-check guarantees the executed bytes are the scheduled ones.
 - **EVM rows (#1942).** A served row with `calldata` has `args_xdr: null`. `function` is the Solidity camelCase name, mapped to the canonical name by `canonicalPendingFunction` with the table in [access-manager-events.md](../references/access-manager-events.md#function-names-per-chain) (`EVM_PENDING_FUNCTIONS`; an unknown name or `0x<selector>` passes through raw), so owners, labels and links are the Stellar ones. `args` decodes with `decodeEvmSecurityCall`, strictly, for `set_terms`, `resolve_flag` and `release_with_consent`: ids are decimal strings within `u32`, the `Terms` tuple has exactly the 15 camelCase keys (`150631a`) or the 12 of `f92d719` (#2082) with `u32` numbers and `u64` decimal strings, `paymentTerm` is an ordinal 0 to 3, the outcome an ordinal 0 to 2, hashes are 64 lowercase hex without `0x`, and `marginCallAt` (and `defaultBreachAt` when present) is `"0"`. Anything else is `null` and shows the raw JSON with Execute still allowed. The pending rows of a 15-key `set_terms` add "Default ratio" and "Originator fee rate".
 - **EVM LoanRegistry and Minter rows (#1943).** They decode with `decodeEvmLoanRegistryCall` and `decodeEvmReverseRepayCall`, strictly, and the owners, labels and links are the Stellar ones: ids and `repaymentId` are decimal strings within `u32`; `amendEconomics` is `[id, rate, "maturity"]` with `rate` an integer number that is a multiple of 100 from 100 to 1 000 000 and `maturity` a positive decimal string within safe integers; `adjustInterest` is `[id, "delta", hash]` with a signed decimal string; `writeDown` is `[id, "amount"]`; `closeDefaulted` is `[id, 4 | 5]`, shown as `Default` or `Other write-down`; `reverseRepay` is `[id, "repaymentId", hash]`; hashes are 64 lowercase hex without `0x`. Anything else is `null` and shows the raw JSON with Execute still allowed (the label of a raw `reverseRepay` row still reads the repayment number from a decimal-string id when the row has `calldata`). Amounts show at 6 dp.
-- "Scheduled by": short address, plus "· this wallet" when it is the connected wallet of the loan's chain (Stellar exact match, EVM case-insensitive).
+- "Scheduled by": short address, plus "· this wallet" when it is the Risk Council vault.
 - Executed rows: after an execute from this console the row stays, with the state line "Executed", a disabled button and "Submitted · {hash}", for as long as the API still serves that schedule. It disappears once a fetch made after the execution no longer serves it.
 - State line: "Waiting · executable from {YYYY-MM-DD HH:MM UTC}", "Ready · expires {YYYY-MM-DD HH:MM UTC}" or "Expired — schedule it again". The state is the served one (API clock, refreshed by the 30 s `useLoanBook` poll), so the button can lag a `waiting` to `ready` flip by up to 30 s; the contract stays the authority (`execute:7` / `execute:8` copy).
 
 ### Execute
 
-Enabled only for an owned row when all hold: state `ready`, the connected wallet equals `caller`, the row is executable on the chain (`riskCouncilChainReason(chainId)` is `null`: Stellar or `ENV.EVM_CHAIN_ID`), `target` equals the owner's configured id, the page's status gate (below) is clear, the SecurityRegistry is not paused (security rows), and no execute is in flight. `usePendingOperationExecute` repeats the target and paused checks as hard guards before any RPC call or signature (input `expectedTarget`, `paused`; the paused guard applies to SecurityRegistry rows only): a mismatch throws `PendingTargetMismatchError` and a paused registry throws `RegistryPausedError`; the disabled button is the UI half of the same rule. Notices, first match wins: the Stellar-only reason, "Only the scheduling wallet ({short}) can execute this.", "This operation targets another {LoanRegistry|Minter|SecurityRegistry} ({short}) than this console is configured for.", then the gate (ready rows only).
+Enabled only for an owned row when all hold: state `ready`, the Risk Council vault equals `caller`, the row is executable on the chain (`riskCouncilChainReason(chainId)` is `null`: Stellar or `ENV.EVM_CHAIN_ID`), `target` equals the owner's configured id, the page's status gate (below) is clear, the SecurityRegistry is not paused (security rows), and no execute is in flight. `usePendingOperationExecute` repeats the target and paused checks as hard guards before any RPC call or signature (input `expectedTarget`, `paused`; the paused guard applies to SecurityRegistry rows only): a mismatch throws `PendingTargetMismatchError` and a paused registry throws `RegistryPausedError`; the disabled button is the UI half of the same rule. Notices, first match wins: the Stellar-only reason, "Only the scheduling wallet ({short}) can execute this.", "This operation targets another {LoanRegistry|Minter|SecurityRegistry} ({short}) than this console is configured for.", then the gate (ready rows only).
 
 Status gates for `ready` owned rows, as in the forms (an unknown on-chain status, read pending or failed, does not block):
 
@@ -2854,7 +2893,6 @@ Status gates for `ready` owned rows, as in the forms (an unknown on-chain status
 - Amend economics: "Not available for a {status} loan." for `Closed` and `Approved`.
 - Default resolution: "This loan is not in Default."; a `close_defaulted` row also needs the on-chain outstanding principal to be `"0"` ("Executable once the outstanding principal is zero.").
 - Security: the paused note ("The SecurityRegistry is paused. Executing is blocked until it resumes.").
-- Repayment recovery dialog: none.
 
 Confirmation, keyed on the function and not on whether the arguments decoded: every `release_with_consent` row ("Release record #{id}? This burns the record NFT and cannot be undone.", or "Release this record? …" when the record is unknown) and every owned `set_default` row on Escalate ("Declare default on Loan #{id}? The pocket opens on the first default."). Nothing is sent before Confirm.
 
@@ -2864,7 +2902,9 @@ The arguments are never rebuilt from the form. `usePendingOperationExecute` take
 - `readyAt = 0` aborts and shows "No longer scheduled — cancelled by the Guardian or the Admin, or executed from another session.", with nothing sent
 - otherwise `executeScheduledOperation` calls `AM.execute(target, function, args, caller)`
 
-**EVM (#1942, #1943).** The same card runs `usePendingOperationExecute`'s EVM arm and sends the served `calldata` verbatim, with no decode and no re-encode. Pre-checks, in order, before any wallet prompt: the chain gate (`riskCouncilChainReason`); the row target equals the owner's configured EVM address (`riskCouncilTargetId(chainId, kind)`: SecurityRegistry, LoanRegistry or Minter; `PendingTargetMismatchError`, case-insensitive); the served registry is not paused (`RegistryPausedError`); `ENV.EVM_ACCESS_MANAGER_ADDRESS` is set; the EVM wallet is connected and equals `caller` (case-insensitive); the row has `calldata` (else `PendingArgsMismatchError`); `hashOperation(caller, target, calldata)` equals `0x` + the served `operation_id` (`PendingArgsMismatchError`); `getSchedule(id)` is not 0 (`NoLongerScheduledError`, also what an expired row reads). Then `AccessManager.execute(target, calldata)` through `sendEvmContractCall`, with the error ABI chosen by `target_kind` (`evmSecurityErrorAbi`, `evmRiskCouncilErrorAbi` or `evmRecoveryErrorAbi`; `other` gets none) so a revert shows its name. Copy: Minter rows try `evmRecoveryErrorCopy` first, then `evmCouncilErrorCopy(details, kind)`. The immediate path of a form's Execute is also `AccessManager.execute`, never a direct target call, so a matching pending schedule is consumed and the indexer closes it.
+**Since #2620** Execute posts the call to the backend: on Stellar only `loan_registry` rows execute (the backend decodes the served `args_xdr` and posts it with `mode: execute`); SecurityRegistry and Minter rows, and every EVM row, fail with "Not supported via backend". The rest of this section records the removed wallet path.
+
+**EVM (#1942, #1943).** The same card ran `usePendingOperationExecute`'s EVM arm and sends the served `calldata` verbatim, with no decode and no re-encode. Pre-checks, in order, before any wallet prompt: the chain gate (`riskCouncilChainReason`); the row target equals the owner's configured EVM address (`riskCouncilTargetId(chainId, kind)`: SecurityRegistry, LoanRegistry or Minter; `PendingTargetMismatchError`, case-insensitive); the served registry is not paused (`RegistryPausedError`); `ENV.EVM_ACCESS_MANAGER_ADDRESS` is set; the EVM wallet is connected and equals `caller` (case-insensitive); the row has `calldata` (else `PendingArgsMismatchError`); `hashOperation(caller, target, calldata)` equals `0x` + the served `operation_id` (`PendingArgsMismatchError`); `getSchedule(id)` is not 0 (`NoLongerScheduledError`, also what an expired row reads). Then `AccessManager.execute(target, calldata)` through `sendEvmContractCall`, with the error ABI chosen by `target_kind` (`evmSecurityErrorAbi`, `evmRiskCouncilErrorAbi` or `evmRecoveryErrorAbi`; `other` gets none) so a revert shows its name. Copy: Minter rows try `evmRecoveryErrorCopy` first, then `evmCouncilErrorCopy(details, kind)`. The immediate path of a form's Execute is also `AccessManager.execute`, never a direct target call, so a matching pending schedule is consumed and the indexer closes it.
 
 The AccessManager id is `ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID`; a console and an indexer pointed at different AccessManagers fail the pre-check and never execute anything else. Error copy is chosen by the row's `target_kind` (Soroban codes collide across contracts): Minter rows use the repayment-recovery copy first (`#8` the Minter's bank cash below the repayment's cash, `#25` already reversed) and then `RISK_COUNCIL_AM_ERROR_COPY` (`execute:6/7/8`); SecurityRegistry rows use `RISK_COUNCIL_AM_ERROR_COPY` then `SECURITY_REGISTRY_ERROR_COPY`; LoanRegistry rows use `RISK_COUNCIL_AM_ERROR_COPY` then `toUserError`. Success invalidates `loan-book`, `loan-security` and the other Risk Council keys, plus `repayment-recovery`, `repayment-recovery-access` and `loan-waterfall`, now, at 5 s and at 15 s.
 
@@ -2874,9 +2914,8 @@ The page-local store bridges the indexer lag, deduplicated by `operation_id`:
 
 - After a successful `schedule` of a LoanRegistry or SecurityRegistry call, the relay reads the schedule once and stores `operationId`, `readyAt`, `caller`, `target` and `argsXdr` (on EVM, `calldata` in place of `argsXdr`, #1942) on the `ScheduledOp`. A failing read stores the op without an id and it is not listed. LoanRegistry ops carry no `loanId` in the store; the loan comes from the call.
 - A stored op for this chain and loan whose id is not yet served is shown as a row (state derived locally from `readyAt`, expiry `readyAt + 604800`) with "Scheduled from this console. The list catches up within a minute." It disappears when the API serves the same id, and it never comes back: once an id has been served in this session (any loan-book or `/security` fetch of the chain; `recordServedOperations`, `useServedOperationIds`), a stored op whose id is no longer served is dropped (cancelled by the Guardian or the Admin, or executed elsewhere), so it cannot become executable again. The hub merges the same rows per loan of the book; `set_inspectors` ops are not listed.
-- There is no bridge for `reverse_repay`: its schedule path is outside the store, and the dialog's own role line ("Scheduled. Executable from …") covers the scheduler until the indexer serves the row.
-- An operation executed here, from the row or from a form's Execute button, is recorded as executed (`operationId`, tx hash, `readyAt` of the executed schedule) and every stored op with that id is marked `executedHere`, so a form's "No longer scheduled" line does not fire. The row stays visible as "Executed" with its hash while the API serves the same schedule (it is hidden on the hub). The record is dropped once a loan-book (or `/security`) fetch made after the execution no longer serves the id, or serves it with another `ready_at`; a re-scheduled operation with the same arguments (same id, new `ready_at`) therefore shows as a normal row again. A form's Execute (`useRiskCouncilRelay`, `execute` mode) reads the operation's schedule (`get_schedule`) before it sends the transaction and records `{operationId, hash, readyAt}` afterwards, so it hides a served row even when the operation was scheduled from another session; an unreadable or empty (`readyAt = 0`) pre-read records nothing and never blocks the execute. The recovery dialog's "Execute reversal" does the same for the matching `reverse_repay` operation (`readReverseRepaySchedule` before `executeReverseRepay`; the dialog passes the chain id).
-
+- There is no bridge for `reverse_repay`: the app has no screen that schedules it (#2620).
+- An operation executed here, from the row or from a form's Execute button, is recorded as executed (`operationId`, tx hash, `readyAt` of the executed schedule) and every stored op with that id is marked `executedHere`, so a form's "No longer scheduled" line does not fire. The row stays visible as "Executed" with its hash while the API serves the same schedule (it is hidden on the hub). The record is dropped once a loan-book (or `/security`) fetch made after the execution no longer serves the id, or serves it with another `ready_at`; a re-scheduled operation with the same arguments (same id, new `ready_at`) therefore shows as a normal row again. A form's Execute (`useRiskCouncilRelay`, `execute` mode) reads the operation's schedule (`get_schedule`) before it sends the transaction and records `{operationId, hash, readyAt}` afterwards, so it hides a served row even when the operation was scheduled from another session; an unreadable or empty (`readyAt = 0`) pre-read records nothing and never blocks the execute.
 ### Not covered
 
 Cancelling (TD-159), reconciling served rows with `get_schedule` (TD-187), `set_inspectors` (not loan-scoped, not served), Execute on the hub, a session bridge for `reverse_repay`.
@@ -3070,9 +3109,8 @@ No session status change (sign-in, token expiry, unauthorized reset) issues a na
 address bar stays where the user is, no history entries are added, and the content follows the
 session status. The one exception is the explicit **Sign out** click in the sidebar Account menu:
 its handler issues a single `navigate({ to: "/", replace: true })` (so Back never returns to a
-protected URL) and then calls `signOut()`. `signOut()` itself clears the session and disconnects
-wallets and never navigates, so the unauthorized "Try a different wallet" reset stays URL-neutral.
-There is no `/sign-in` route.
+protected URL) and then calls `signOut()`. `signOut()` itself clears the session and never
+navigates. There is no `/sign-in` route.
 
 The root route has a `notFoundComponent` that renders `<Navigate to="/" replace />`, so any
 unknown path (a stale `/sign-in` bookmark included) lands on `/`. Signed out, the shell renders
@@ -3111,59 +3149,26 @@ navigation on auth changes there is nothing to overlap. The router upgrade (>= 1
 `TrusteeSessionProvider` orchestrates; `SignInCard` is the UI (idle / "Connecting…" /
 unauthorized-error states).
 
-1. `signIn()` sets `status = "connecting"` and **always opens the wallet-connect modal** — sign-in
-   must be driven by the user's deliberate chain pick, never ambient wallet state (#795: wagmi
-   auto-reconnects a persisted EVM session on page load, which used to hijack sign-in and skip the
-   modal, so Freighter/Soroban was never offered). The picked chain (`onWalletSelect`) becomes the
-   sole driver, with per-chain semantics:
-   - **EVM:** already connected → sign-in runs immediately (wagmi treats a same-connector
-     reconnect as a no-op, so a watch effect alone would miss this case, #794); not yet connected
-     → the watch effect runs it once EVM connects.
-   - **Stellar:** there is **no** immediate run from ambient state (#1106): the kit persists the
-     last wallet, so the hydrated address may belong to a *different* wallet than the row the
-     user just clicked — signing it produced Hana's "Incorrect wallet" rejection for a
-     Freighter-addressed challenge. Every Soroban row click re-fetches via
-     `useStellarConnectors().connectWallet`, which **clears the shared store address before
-     `setWallet`/`fetchAddress`** — so no consumer can sign for the previous wallet mid-switch,
-     and even a same-address re-pick produces a store transition (undefined → address) that
-     fires the watch effect. Sign-in therefore always uses the freshly fetched address of the
-     wallet actually picked.
-   A wallet on the *other* chain never triggers sign-in. Dismissing the modal with no pick resets
-   to `unauthenticated` (#793 — no stuck "Connecting…"). An `orchestrating` ref makes the
-   challenge/verify orchestration single-flight.
-   The trustee mounts `ConnectModalProvider` with **`signMessageOnly`** (#1112): the Soroban tab
-   offers only wallets whose kit module implements `signMessage` — Freighter, xBull, LOBSTR
-   (Albedo/Rabet cannot sign messages and would dead-end after the challenge; they stay available
-   in the LP app, which only needs `signTransaction`). Belt-and-braces, `runSignIn` also
-   distinguishes the kit's unsupported-wallet rejection (`code: -3`) from a genuine user decline:
-   unsupported surfaces an explanatory `unauthorized` error ("This wallet cannot sign
-   authentication messages…"), while a true decline stays silent per spec.
-   **Fordefi (#2604).** The trustee sets `extraWallets: ["fordefi"]` in `setWalletConnectConfig`
-   (the LP app does not), which adds a Fordefi row on both tabs: Stellar via kit module id
-   `fordefi` (first in the list), EVM via the wagmi connector for the extension's EIP-6963
-   provider (id = its rdns, `FORDEFI_EVM_RDNS`), separate from `injected` so MetaMask and Fordefi
-   coexist. A missing extension opens fordefi.com. Sign-in and signing are unchanged; a Fordefi
-   refusal of a message signature surfaces as is. Manual follow-up: needs the Fordefi extension,
-   a testnet vault, and the AccessManager role on that vault's address.
-2. `GET /v1/auth/challenge?address=&chain_id=` — `401` = address not on the server allow-list →
-   `unauthorized` + explanatory error (authorization is entirely server-side); a `400` whose
-   message starts with `unknown chain_id` (the Trustee's configured chain is not in the API's
-   `CHAINS`, #1568 — e.g. Trustee EVM chain `1` against an API configured for `99000002`) →
-   `unauthorized` + "This network isn't supported by the sign-in server. Contact your
-   administrator." (`isUnsupportedNetwork`, never the raw API error); other failures →
-   "could not reach the sign-in service".
-3. The wallet signs the challenge `message` (EVM `personal_sign` hex / Stellar SEP-0053 base64 via
-   `@pipeline/wallet-connect`). A rejection returns to `unauthenticated` **silently** — a user
-   choice, not an error.
-4. `POST /v1/auth/verify` — on success the token is stored (`setSession`) and `status` flips to
-   `authenticated`; **no navigation happens anywhere in the flow** (the render-level gate swaps the UI
-   on the current URL). A `401` here (nonce race / signature mismatch) surfaces as
-   "verification failed"; the `400 unknown chain_id` case maps to the same network-not-supported
-   message as step 2.
+Trustee sign-in is by **email and password only** (#2620): the trustee app has no browser wallet,
+no connect modal and no wallet login, and the backend signs every on-chain action with a Fordefi
+role vault ([trustee-actions](../product-specs/trustee-actions.md)).
 
-`signOut()` clears the stored token and disconnects both wallets and does not navigate; the
-sidebar Sign out click first replaces the URL with `/`. There is no server logout endpoint (bearer-token transport, per the #791 Decision Log) — sign-out is
-purely client-side.
+1. `signInWithEmail(email, password)` sets `status = "connecting"` and posts `POST /v1/auth/login`.
+   Failures map to explanatory `unauthorized` errors: `401` wrong credentials, `email_not_verified`,
+   `account_suspended`, `429` too many attempts, anything else "could not reach the sign-in service".
+2. `GET /v1/auth/me` returns the account's roles. No role → `unauthorized` with "Your account has
+   no Pipeline role. Ask your administrator to add your email to a Fordefi role group."
+3. Otherwise the token is stored (`setSession`, `kind: "email"`, address = the lower-cased email)
+   and `status` flips to `authenticated`; **no navigation happens anywhere in the flow** (the
+   render-level gate swaps the UI on the current URL).
+
+While authenticated the provider re-reads the roles every 60 s: no role left ends the session with
+the no-role error, a `401` ends it silently.
+
+`signOut()` clears the stored token and does not navigate; the sidebar Sign out click first
+replaces the URL with `/`. There is no server logout endpoint (bearer-token transport, per the
+#791 Decision Log) — sign-out is purely client-side. A session stored by an older build that was
+not an email session is dropped on load.
 
 ### Session store (`sessionStore.ts`)
 
@@ -3219,10 +3224,9 @@ trace: `docs/exec-plans/completed/issue-786-trustee-app-shell.md` "Decisions" + 
 
 ### Sign-in card (Figma node `4174:33891`, frame `4174-31660` "Unauthenticated Overlay")
 
-`SignInCard` renders the "Connect Wallet" prompt inside `SignInOverlay`. "Connect Wallet" wires to
-the sign-in flow above; the `unauthorized` status (backend `401` — address not on the allow-list)
-renders inline as an error state on the card. There is no client-side on-chain role check —
-authorization is entirely server-side.
+`SignInCard` renders the email and password form inside `SignInOverlay`, wired to the sign-in flow
+above; the `unauthorized` status renders its error inline on the card. There is no wallet button.
+There is no client-side on-chain role check — authorization is entirely server-side.
 
 Figma → token mapping: card white surface, border matches `--color-pipeline-line`, `rounded-[24px]`
 (no existing radius token is 24px — `--radius-pipeline-card-lg` is 16px — a documented one-off),
@@ -3231,7 +3235,7 @@ no shared token, scoped to this card only). Icon badge: navy circle `size-[56px]
 (a perfect circle at this size), `--color-pipeline-brand` fill (exact token match), centered white
 `LockIcon`. Heading Besley display serif `36px/46px` ink; subtext body `16px/22px` ink-muted.
 Actions: full-width black pill button (`--color-pipeline-cta` fill, `--radius-pipeline-pill`
-radius, 48px tall) labelled "Connect Wallet"; the `!` override on its className overrides the
+radius, 48px tall) labelled "Sign in with email"; the `!` override on its className overrides the
 `Button` component's built-in radius/`min-w-12` (Tailwind v4 equal-specificity hazard, #357 — the
 same pattern `Button` itself uses for its `compact` size override); caption footer ink-muted,
 centered.
@@ -3247,25 +3251,16 @@ The app's favicon is the Pipeline wordmark SVG (`public/pipeline.svg`, sourced f
 sidebar account chip's avatar glyph paints white (`text-white` on the wrapper —
 `AvatarIcon` fills with `currentColor`), matching its white ring on the dark sidebar (#1102).
 
-`main.tsx` configures the shared `@pipeline/wallet-connect` slice (`setWalletConnectConfig`)
-before rendering `EvmWalletProvider`/`StellarWalletProvider` — those providers initialise AppKit /
-the Stellar kit lazily on first render (not at module load), so the call only needs to precede
-`createRoot(...).render(...)`, not any particular import (#791). The `QueryClient` is a module-
-level singleton so React StrictMode's double-mount doesn't create two clients (`EvmWalletProvider`
-mounts its own internal `QueryClientProvider` for wagmi; this one is for Trustee-owned fetching).
-On a local e2e stack only, `main.tsx` also calls `loadE2EWallet()` (`lib/e2eWallet.ts`), which
-registers the Stellar [E2E test wallet](../../packages/frontend/src/wallet/README.md#e2e-test-wallet)
-under its guards (#1970); a production build drops it.
-
-Provider order mirrors the LP frontend's `main.tsx`, minus `WalletGateProvider` — the Trustee
-omits the LP first-connection terms gate (internal operators; see the #791 exec plan's Decision
-Log). Without a `WalletGateContext.Provider` mounted, `@pipeline/wallet-connect`'s gate hooks
-default to a no-op (immediate proceed). `TrusteeSessionProvider` is NOT mounted in `main.tsx` —
+`main.tsx` calls `setWalletConnectConfig` (the chain read helpers of `@pipeline/wallet-connect`
+need the chain config) before rendering. **No wallet provider, connect modal or e2e wallet is
+mounted** (#2620): the providers are `QueryClientProvider` > `AppErrorBoundary` > `RouterProvider`.
+The `QueryClient` is a module-level singleton so React StrictMode's double-mount doesn't create
+two clients. `TrusteeSessionProvider` is NOT mounted in `main.tsx` —
 it mounts inside the root route (`routes/__root.tsx`), below `<RouterProvider>`, next to the shell
 it feeds. It no longer needs router context (`signOut()` stopped navigating, #1731).
 
 **Error boundary (#1731).** `RouterProvider` is wrapped in `AppErrorBoundary`
-(`components/AppErrorBoundary.tsx`), inside `ConnectModalProvider`. It is a class component that
+(`components/AppErrorBoundary.tsx`). It is a class component that
 stores `{ caught: true, error }` and branches on `caught`, never on `error`, so a thrown
 `undefined` is caught. This is required because TanStack's `CatchBoundary` renders its error
 component only `if (error)` (1.168.x): a router `defaultErrorComponent` alone does not prevent
@@ -3311,14 +3306,7 @@ Management, Risk Council, Audit Log. This replaced the #777 scaffold's `TRUSTEE_
 
 ### Auth endpoint wrappers (`api/auth.ts`)
 
-Typed wrappers over `GET /v1/auth/challenge` / `POST /v1/auth/verify` (#791). Contract source of
-truth: `packages/api/src/routes/auth/wallet.rs` and `docs/product-specs/api-authorization.md`.
-Both calls **require a configured `chain_id`** (#1559): `getAuthChallenge(address, chainId)` and
-`VerifyRequest.chainId: number` (no optional form, so no caller can omit it, #1568); the value is
-the deployment's `ENV.EVM_CHAIN_ID` / `ENV.STELLAR_CHAIN_ID` for the picked chain. A missing id is
-a `400 chain_id is required`; an id not in the API's `CHAINS` is a `400 unknown chain_id: <id>
-(configured: …)`. A `401` from `challenge` means the address is not on the server allow-list —
-the sign-in flow renders it as "not authorized" (see
-[Sign-in card](#sign-in-card-figma-node-417433891-frame-4174-31660-unauthenticated-overlay));
-a `401` from `verify` means an unknown address, no outstanding challenge, or a bad signature
-(usually an expired or already-consumed nonce).
+Typed wrappers over `POST /v1/auth/login` (`postEmailLogin`) and `GET /v1/auth/me`
+(`getAuthRoles`). The wallet challenge and verify wrappers were removed with wallet login (#2620);
+the API endpoints stay for other clients. Contract source of truth:
+`docs/product-specs/api-authorization.md`.

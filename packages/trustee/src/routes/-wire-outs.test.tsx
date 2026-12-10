@@ -13,13 +13,11 @@ vi.mock("@/api/useEscrowedWires", () => ({
 }));
 vi.mock("@/api/useWireOuts", () => ({
   useWireOutRecords: vi.fn(),
-  useWireOutAccess: vi.fn(),
   useSettleWireOut: vi.fn(),
   useCancelWireOut: vi.fn(),
   fetchWireOutRecord: vi.fn(),
 }));
 vi.mock("@pipeline/wallet-connect", () => ({
-  useStellarWallet: vi.fn(),
   readPlusdAuthorization: vi.fn(),
   readWireInRefHashSeen: vi.fn(),
   wireInReturnRefHash: vi.fn(),
@@ -40,10 +38,8 @@ import { useMinterPlusdId } from "@/api/useEscrowedWires";
 import {
   useCancelWireOut,
   useSettleWireOut,
-  useWireOutAccess,
   useWireOutRecords,
 } from "@/api/useWireOuts";
-import { useStellarWallet } from "@pipeline/wallet-connect";
 import {
   WIRE_OUT_PENDING_REFETCH_MS,
   WIRE_OUT_PENDING_WINDOW_MS,
@@ -103,23 +99,13 @@ beforeEach(() => {
     error: null,
     refetch: vi.fn(),
   } as unknown as ReturnType<typeof useCashBook>);
-  vi.mocked(useStellarWallet).mockReturnValue({
-    isConnected: true,
-    address: "GTRUSTEE",
-  } as unknown as ReturnType<typeof useStellarWallet>);
   vi.mocked(useMinterPlusdId).mockReturnValue(
     {} as ReturnType<typeof useMinterPlusdId>,
   );
-  vi.mocked(useWireOutAccess).mockReturnValue({
-    data: { immediate: true, delay: 0 },
-    isPending: false,
-    isError: false,
-  } as unknown as ReturnType<typeof useWireOutAccess>);
   const mutation = {
     mutateAsync: vi.fn(),
     isPending: false,
     error: null,
-    stage: null,
     reset: vi.fn(),
   };
   vi.mocked(useSettleWireOut).mockReturnValue(mutation);
@@ -220,16 +206,9 @@ describe("presenters", () => {
     expect(plusdAmount("1234567.123456")).toBe("1,234,567.123456 PLUSD");
   });
 
-  it("builds the unverified message", () => {
-    expect(
-      wireOutResultMessage({
-        kind: "unverified",
-        id: 2,
-        hash: "H",
-        action: "cancelled",
-      }),
-    ).toBe(
-      "Wire-out #2 cancelled on-chain, but the result could not be re-read. Refresh the list. Transaction H.",
+  it("builds the sent-for-approval message", () => {
+    expect(wireOutResultMessage({ kind: "cancelled", id: 2, lp: "GLP" })).toBe(
+      "Cancelling wire-out #2 sent for approval; the PLUSD returns to GLP once it lands. It updates in this list once approved and indexed.",
     );
   });
 });

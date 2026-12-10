@@ -13,13 +13,11 @@ vi.mock("@/api/useConversions", () => ({
   useMinterRamps: vi.fn(),
   useMinterPoolState: vi.fn(),
   useMinterPaused: vi.fn(),
-  useConversionAccess: vi.fn(),
   useOpenRamp: vi.fn(),
   useCloseRamp: vi.fn(),
   useRecordExpense: vi.fn(),
 }));
 vi.mock("@pipeline/wallet-connect", () => ({
-  useStellarWallet: vi.fn(),
   readWireInRefHashSeen: vi.fn(),
   wireInReturnRefHash: async (reference: string) =>
     createHash("sha256").update(reference.trim()).digest("hex"),
@@ -53,17 +51,13 @@ import {
   fetchMinterPaused,
   fetchMinterRamp,
   useCloseRamp,
-  useConversionAccess,
   useMinterPaused,
   useMinterPoolState,
   useMinterRamps,
   useOpenRamp,
   useRecordExpense,
 } from "@/api/useConversions";
-import {
-  readWireInRefHashSeen,
-  useStellarWallet,
-} from "@pipeline/wallet-connect";
+import { readWireInRefHashSeen } from "@pipeline/wallet-connect";
 import {
   CONVERSION_PENDING_REFETCH_MS,
   CONVERSION_PENDING_WINDOW_MS,
@@ -77,7 +71,6 @@ const mockSession = vi.mocked(useSessionState);
 const mockReads = vi.mocked(useMinterRamps);
 const mockPool = vi.mocked(useMinterPoolState);
 const mockPaused = vi.mocked(useMinterPaused);
-const mockAccess = vi.mocked(useConversionAccess);
 const mockSeen = vi.mocked(readWireInRefHashSeen);
 const mockFetchPaused = vi.mocked(fetchMinterPaused);
 const mockFetchRamp = vi.mocked(fetchMinterRamp);
@@ -171,17 +164,6 @@ function setPaused(data: boolean | undefined, over: object = {}) {
   } as unknown as ReturnType<typeof useMinterPaused>);
 }
 
-function setAccess(allowed: Partial<Record<string, boolean>> = {}) {
-  mockAccess.mockImplementation(
-    (fn) =>
-      ({
-        data: { immediate: allowed[fn] ?? true, delay: 0 },
-        isPending: false,
-        isError: false,
-      }) as unknown as ReturnType<typeof useConversionAccess>,
-  );
-}
-
 beforeEach(() => {
   vi.clearAllMocks();
   envMock.STELLAR_YIELD_MINTER_ID = MINTER;
@@ -199,11 +181,6 @@ beforeEach(() => {
     },
   });
   setPaused(false);
-  setAccess();
-  vi.mocked(useStellarWallet).mockReturnValue({
-    isConnected: true,
-    address: "GTRUSTEE",
-  } as unknown as ReturnType<typeof useStellarWallet>);
   mockSeen.mockResolvedValue(false);
   mockFetchPaused.mockResolvedValue(false);
   mockFetchRamp.mockResolvedValue(chainRamp() as never);
@@ -211,12 +188,11 @@ beforeEach(() => {
     mutateAsync: fn,
     isPending: false,
     error: null,
-    stage: null,
     reset: vi.fn(),
   });
-  openAsync.mockResolvedValue({ hash: "HOPEN" });
-  closeAsync.mockResolvedValue({ hash: "HCLOSE" });
-  expenseAsync.mockResolvedValue({ hash: "HEXP" });
+  openAsync.mockResolvedValue({ hash: "" });
+  closeAsync.mockResolvedValue({ hash: "" });
+  expenseAsync.mockResolvedValue({ hash: "" });
   vi.mocked(useOpenRamp).mockReturnValue(mutation(openAsync));
   vi.mocked(useCloseRamp).mockReturnValue(mutation(closeAsync));
   vi.mocked(useRecordExpense).mockReturnValue(mutation(expenseAsync));
@@ -388,18 +364,7 @@ describe("gating", () => {
     ).toBeNull();
   });
 
-  it("explains a missing wallet, a missing config and a minter mismatch in order", () => {
-    vi.mocked(useStellarWallet).mockReturnValue({
-      isConnected: false,
-      address: undefined,
-    } as unknown as ReturnType<typeof useStellarWallet>);
-    expect(render().result.current.actionReason("open_ramp")).toMatch(
-      /Connect your trustee wallet/,
-    );
-    vi.mocked(useStellarWallet).mockReturnValue({
-      isConnected: true,
-      address: "GTRUSTEE",
-    } as unknown as ReturnType<typeof useStellarWallet>);
+  it("explains a missing config and a minter mismatch in order", () => {
     envMock.STELLAR_LOAN_REGISTRY_EXECUTOR_ID = "";
     expect(render().result.current.actionReason("open_ramp")).toMatch(
       /not configured for this environment/,
@@ -427,15 +392,6 @@ describe("gating", () => {
     expect(render().result.current.actionReason("record_expense")).toBe(
       "Could not verify the server's cash-book minter.",
     );
-  });
-
-  it("reports the role per function", () => {
-    setAccess({ close_ramp: false });
-    const { result } = render();
-    expect(result.current.actionReason("open_ramp")).toBeNull();
-    expect(
-      result.current.actionReason("close_ramp", result.current.rows[0]),
-    ).toBe("Only the Trustee role can close conversions.");
   });
 
   it("paused disables Open only", () => {
@@ -549,12 +505,11 @@ describe("open flow", () => {
     expect(result.current.openDialog).toBeNull();
     expect(result.current.lastResult).toEqual({
       kind: "opened",
-      hash: "HOPEN",
       direction: "UsdcToBank",
       amount: "10.5",
     });
     expect(conversionResultMessage(result.current.lastResult!)).toBe(
-      "Conversion opened on-chain (USDC → USD, 10.5). Transaction HOPEN. It appears in the list once indexed.",
+      "Conversion (USDC → USD, 10.5) sent for approval. It appears in the list once approved and indexed.",
     );
   });
 
@@ -645,16 +600,13 @@ describe("close flow", () => {
     );
   });
 
-  it("signs received 0 for a typed 0 and reports the on-chain received", async () => {
+  it("sends received 0 for a typed 0 and reports it as sent for approval", async () => {
     const { result } = render();
     await openDialog(result);
     act(() => {
       result.current.setReceivedInput("0");
       result.current.setCloseReference(" CLOSE-1 ");
     });
-    mockFetchRamp.mockResolvedValue(
-      chainRamp({ closed: false, received: "0" }) as never,
-    );
     await act(async () => {
       await result.current.confirmClose();
     });
@@ -665,31 +617,8 @@ describe("close flow", () => {
     });
     expect(result.current.closeDialog).toBeNull();
     expect(conversionResultMessage(result.current.lastResult!)).toBe(
-      "Conversion #0 closed on-chain. Received 0; any shortfall is booked as an expense and shows in this list once indexed. Transaction HCLOSE.",
+      "Closing conversion #0 (received 0) sent for approval. Any shortfall is booked as an expense once it lands.",
     );
-  });
-
-  it("uses the unverified variant when the re-read fails", async () => {
-    const { result } = render();
-    await openDialog(result);
-    act(() => {
-      result.current.setReceivedInput("40");
-      result.current.setCloseReference("CLOSE-1");
-    });
-    mockFetchRamp
-      .mockResolvedValueOnce(chainRamp() as never)
-      .mockRejectedValueOnce(new Error("rpc down"));
-    await act(async () => {
-      await result.current.confirmClose();
-    });
-    expect(closeAsync).toHaveBeenCalledWith(
-      expect.objectContaining({ receivedRaw: "400000000" }),
-    );
-    expect(result.current.lastResult).toEqual({
-      kind: "close-unverified",
-      id: 0,
-      hash: "HCLOSE",
-    });
   });
 });
 
@@ -727,7 +656,7 @@ describe("expense flow", () => {
       refHash: sha("FEE-1"),
     });
     expect(conversionResultMessage(result.current.lastResult!)).toBe(
-      "Bank charge of 5.25 booked on-chain, value date 2026-11-09; it was burned from the vault. Transaction HEXP. It appears in the Audit Log once indexed.",
+      "Bank charge of 5.25, value date 2026-11-09, sent for approval. It appears in the Audit Log once approved and indexed.",
     );
   });
 

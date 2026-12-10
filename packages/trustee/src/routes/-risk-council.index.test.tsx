@@ -63,11 +63,6 @@ const walletState = vi.hoisted(() => ({
 vi.mock("@pipeline/wallet-connect", () => ({
   FLAG_OUTCOMES: ["Accepted", "TopUpRequired", "Escalated"],
   SECURITY_PAYMENT_TERMS: ["Lc", "Dp", "Da", "OpenAccount"],
-  useStellarWallet: () => ({ address: walletState.address }),
-  useEvmWallet: () => ({
-    address: walletState.evmAddress,
-    isConnected: walletState.evmAddress !== undefined,
-  }),
 }));
 vi.mock("@/api/useLoanBook", () => ({ useLoanBook: vi.fn() }));
 vi.mock("@/auth/sessionStore", () => ({ useSessionState: vi.fn() }));
@@ -75,7 +70,11 @@ vi.mock("@/api/useRiskCouncil", async () => {
   const actual = await vi.importActual<typeof import("@/api/useRiskCouncil")>(
     "@/api/useRiskCouncil",
   );
-  return { ...actual, useRiskCouncilAccess: vi.fn() };
+  return {
+    ...actual,
+    useRiskCouncilAccess: vi.fn(),
+    useCouncilVault: () => walletState.evmAddress ?? walletState.address,
+  };
 });
 
 import { useLoanBook, type LoanBookEntry } from "@/api/useLoanBook";

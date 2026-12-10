@@ -5,23 +5,15 @@ import { renderHook, act, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const walletMock = vi.hoisted(() => ({
-  state: {
-    address: "GCALLER" as string | undefined,
-    isConnected: true,
-    signTransaction: vi.fn(),
-  },
-  settleWireOut: vi.fn(),
-  cancelWireOut: vi.fn(),
-  readCanCall: vi.fn(),
+  send: vi.fn(),
   readWireOutRecord: vi.fn(),
 }));
 
 vi.mock("@pipeline/wallet-connect", () => ({
-  useStellarWallet: () => walletMock.state,
-  settleWireOut: (...a: unknown[]) => walletMock.settleWireOut(...a),
-  cancelWireOut: (...a: unknown[]) => walletMock.cancelWireOut(...a),
-  readCanCall: (...a: unknown[]) => walletMock.readCanCall(...a),
   readWireOutRecord: (...a: unknown[]) => walletMock.readWireOutRecord(...a),
+}));
+vi.mock("./useTrusteeActions", () => ({
+  sendForApproval: (...a: unknown[]) => walletMock.send(...a),
 }));
 
 const envMock = vi.hoisted(() => ({
@@ -39,7 +31,6 @@ vi.mock("@/lib/env", () => ({
 import {
   useCancelWireOut,
   useSettleWireOut,
-  useWireOutAccess,
   useWireOutRecords,
 } from "./useWireOuts";
 
@@ -52,47 +43,11 @@ beforeEach(() => {
   client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  walletMock.state.address = "GCALLER";
-  walletMock.state.isConnected = true;
   envMock.STELLAR_YIELD_MINTER_ID = "CMINTER";
   envMock.STELLAR_LOAN_REGISTRY_EXECUTOR_ID = "CAM";
-  for (const fn of [
-    walletMock.settleWireOut,
-    walletMock.cancelWireOut,
-    walletMock.readCanCall,
-    walletMock.readWireOutRecord,
-  ]) {
-    fn.mockReset();
-  }
-});
-
-describe("useWireOutAccess", () => {
-  it("reads can_call on the minter under a per-wallet, per-fn key", async () => {
-    walletMock.readCanCall.mockResolvedValue({ immediate: true, delay: 0 });
-    const { result } = renderHook(
-      () => useWireOutAccess("settle_wire_out", true),
-      { wrapper },
-    );
-    await waitFor(() => expect(result.current.data?.immediate).toBe(true));
-    expect(walletMock.readCanCall).toHaveBeenCalledWith(
-      expect.objectContaining({
-        accessManagerId: "CAM",
-        caller: "GCALLER",
-        target: "CMINTER",
-        fn: "settle_wire_out",
-      }),
-    );
-    expect(
-      client.getQueryData(["wire-out-access", "GCALLER", "settle_wire_out"]),
-    ).toEqual({ immediate: true, delay: 0 });
-  });
-
-  it("stays disabled when unconfigured or disabled", () => {
-    envMock.STELLAR_LOAN_REGISTRY_EXECUTOR_ID = "";
-    renderHook(() => useWireOutAccess("cancel_wire_out", true), { wrapper });
-    renderHook(() => useWireOutAccess("settle_wire_out", false), { wrapper });
-    expect(walletMock.readCanCall).not.toHaveBeenCalled();
-  });
+  walletMock.send.mockReset();
+  walletMock.send.mockResolvedValue({ hash: "", action: { id: "a1" } });
+  walletMock.readWireOutRecord.mockReset();
 });
 
 describe("useWireOutRecords", () => {
@@ -122,39 +77,23 @@ describe("useWireOutRecords", () => {
 });
 
 describe("mutations", () => {
-  it("settle: preflight guards run before any call", async () => {
+  it("the config guard runs before any request", async () => {
     envMock.STELLAR_YIELD_MINTER_ID = "";
-    const input = {
-      id: 1,
-      amountRaw: "10",
-      valueDate: 1,
-      refHash: "ab".repeat(32),
-    };
     const { result } = renderHook(() => useSettleWireOut(), { wrapper });
     await act(async () => {
-      await expect(result.current.mutateAsync(input)).rejects.toThrow(
-        /not configured for this environment/,
-      );
-    });
-    envMock.STELLAR_YIELD_MINTER_ID = "CMINTER";
-    walletMock.state.isConnected = false;
-    const second = renderHook(() => useCancelWireOut(), { wrapper });
-    await act(async () => {
       await expect(
-        second.result.current.mutateAsync({ id: 1 }),
-      ).rejects.toThrow(/Stellar wallet not connected/);
+        result.current.mutateAsync({
+          id: 1,
+          amountRaw: "10",
+          valueDate: 1,
+          refHash: "ab".repeat(32),
+        }),
+      ).rejects.toThrow(/not configured for this environment/);
     });
-    expect(walletMock.settleWireOut).not.toHaveBeenCalled();
-    expect(walletMock.cancelWireOut).not.toHaveBeenCalled();
+    expect(walletMock.send).not.toHaveBeenCalled();
   });
 
-  it("settle: relays with the raw amount, reports stages and invalidates", async () => {
-    walletMock.settleWireOut.mockImplementation(
-      async (p: { onStageChange: (s: string) => void }) => {
-        p.onStageChange("submitting");
-        return { hash: "H" };
-      },
-    );
+  it("settle: sends the raw amount and invalidates", async () => {
     const spy = vi.spyOn(client, "invalidateQueries");
     const { result } = renderHook(() => useSettleWireOut(), { wrapper });
     await act(async () => {
@@ -165,36 +104,23 @@ describe("mutations", () => {
         refHash: "ab".repeat(32),
       });
     });
-    expect(walletMock.settleWireOut).toHaveBeenCalledWith(
-      expect.objectContaining({
-        minterId: "CMINTER",
-        accessManagerId: "CAM",
-        caller: "GCALLER",
-        id: 3,
-        amountRaw: "12345670",
-        valueDate: 1_700_000_000,
-        refHash: "ab".repeat(32),
-      }),
-    );
-    expect(result.current.stage).toBe("submitting");
+    expect(walletMock.send).toHaveBeenCalledWith("settle_wire_out", {
+      id: 3,
+      amount: "12345670",
+      value_date: 1_700_000_000,
+      ref_hash: "ab".repeat(32),
+    });
     expect(spy).toHaveBeenCalledWith({ queryKey: ["cash-book"] });
     expect(spy).toHaveBeenCalledWith({
       queryKey: ["minter-wire-out", "CMINTER", 3],
     });
   });
 
-  it("cancel: relays the id", async () => {
-    walletMock.cancelWireOut.mockResolvedValue({ hash: "C" });
+  it("cancel: sends the id", async () => {
     const { result } = renderHook(() => useCancelWireOut(), { wrapper });
     await act(async () => {
       await result.current.mutateAsync({ id: 5 });
     });
-    expect(walletMock.cancelWireOut).toHaveBeenCalledWith(
-      expect.objectContaining({
-        minterId: "CMINTER",
-        id: 5,
-        caller: "GCALLER",
-      }),
-    );
+    expect(walletMock.send).toHaveBeenCalledWith("cancel_wire_out", { id: 5 });
   });
 });

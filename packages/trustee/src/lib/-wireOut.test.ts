@@ -5,57 +5,11 @@ import {
   settleFormError,
   todayUtcDateInput,
   valueDateSeconds,
-  wireOutAccessReason,
   wireOutErrorCopy,
   wireOutRowState,
   wireOutStateLabel,
   wireOutStateReason,
 } from "./wireOut";
-
-describe("wireOutAccessReason", () => {
-  const base = { access: undefined, isPending: false, isError: false };
-
-  it("is null for an immediate grant", () => {
-    expect(
-      wireOutAccessReason("settle_wire_out", {
-        ...base,
-        access: { immediate: true, delay: 0 },
-      }),
-    ).toBeNull();
-  });
-
-  it("covers pending, error, delay and no role", () => {
-    expect(
-      wireOutAccessReason("settle_wire_out", { ...base, isPending: true }),
-    ).toBe("Checking this wallet's Trustee role…");
-    expect(
-      wireOutAccessReason("settle_wire_out", { ...base, isError: true }),
-    ).toBe("Could not verify this wallet's Trustee role.");
-    expect(wireOutAccessReason("cancel_wire_out", base)).toBe(
-      "Could not verify this wallet's Trustee role.",
-    );
-    expect(
-      wireOutAccessReason("settle_wire_out", {
-        ...base,
-        access: { immediate: false, delay: 3600 },
-      }),
-    ).toBe(
-      "This wallet holds the Trustee role with a 1 h delay; the app does not schedule wire-out settlements.",
-    );
-    expect(
-      wireOutAccessReason("settle_wire_out", {
-        ...base,
-        access: { immediate: false, delay: 0 },
-      }),
-    ).toBe("Only the Trustee role can settle bank wire-outs.");
-    expect(
-      wireOutAccessReason("cancel_wire_out", {
-        ...base,
-        access: { immediate: false, delay: 0 },
-      }),
-    ).toBe("Only the Trustee role can cancel bank wire-outs.");
-  });
-});
 
 describe("wireOutRowState and labels", () => {
   const record = (status: "Pending" | "Settled" | "Cancelled") => ({
@@ -197,15 +151,6 @@ describe("date helpers", () => {
 });
 
 describe("wireOutErrorCopy", () => {
-  it("keeps the wallet rejection copy", () => {
-    expect(
-      wireOutErrorCopy(
-        "settle_wire_out",
-        new Error("User rejected the request"),
-      ).message,
-    ).toBe("You cancelled the transaction in your wallet.");
-  });
-
   it.each([
     [
       "settle_wire_out",

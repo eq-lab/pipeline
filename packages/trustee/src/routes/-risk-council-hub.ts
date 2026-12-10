@@ -1,14 +1,13 @@
 // spec: docs/frontend/trustee-flows.md#risk-council-actions
 import { useMemo } from "react";
 import { useLoanBook, type LoanBookEntry } from "@/api/useLoanBook";
-import { useRiskCouncilAccess } from "@/api/useRiskCouncil";
+import { useCouncilVault, useRiskCouncilAccess } from "@/api/useRiskCouncil";
 import { useSessionState } from "@/auth/sessionStore";
 import {
   accessAction,
   formatReadyAt,
   riskCouncilRoleLine,
 } from "@/lib/accessManagerAction";
-import { useChainWallet } from "@/lib/chainWallet";
 import { ENV } from "@/lib/env";
 import {
   useExecutedOperations,
@@ -127,7 +126,7 @@ export function useRiskCouncilHub(): RiskCouncilHubView {
   const sessionOps = useScheduledOps(chainId);
   const executed = useExecutedOperations(chainId);
   const everServed = useServedOperationIds(chainId);
-  const { address } = useChainWallet(chainId);
+  const address = useCouncilVault(chainId);
 
   const servedOps = useMemo(
     () => loans.flatMap((loan) => loan.pending_operations ?? []),

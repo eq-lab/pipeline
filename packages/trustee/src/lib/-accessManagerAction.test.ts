@@ -83,9 +83,9 @@ describe("AM error copy", () => {
     );
   });
 
-  it("names the scheduling wallet when another wallet tries to execute", () => {
+  it("names the scheduling vault when another caller tries to execute", () => {
     expect(otherWalletCopy("GSCHEDULERADDRESS1234567890ABCD")).toBe(
-      "Only the scheduling wallet (GSCHED…ABCD) can execute this.",
+      "Only the scheduling vault (GSCHED…ABCD) can execute this.",
     );
   });
 });

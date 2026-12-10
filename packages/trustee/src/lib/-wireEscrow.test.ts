@@ -3,53 +3,10 @@ import { ApiError } from "@/api/client";
 import { formatUsdExact } from "@/utils/formatUsd";
 import {
   cashBookError,
-  escrowAccessReason,
   onChainRowState,
   onChainStateLabel,
   wireEscrowErrorCopy,
 } from "./wireEscrow";
-
-describe("escrowAccessReason", () => {
-  const base = { access: undefined, isPending: false, isError: false };
-
-  it("is null for an immediate grant", () => {
-    expect(
-      escrowAccessReason("assign_wire_in", {
-        ...base,
-        access: { immediate: true, delay: 0 },
-      }),
-    ).toBeNull();
-  });
-
-  it("covers pending, error, delay and no role", () => {
-    expect(
-      escrowAccessReason("assign_wire_in", { ...base, isPending: true }),
-    ).toBe("Checking this wallet's Trustee role…");
-    expect(
-      escrowAccessReason("assign_wire_in", { ...base, isError: true }),
-    ).toBe("Could not verify this wallet's Trustee role.");
-    expect(
-      escrowAccessReason("assign_wire_in", {
-        ...base,
-        access: { immediate: false, delay: 3600 },
-      }),
-    ).toBe(
-      "This wallet holds the Trustee role with a 1 h delay; the app does not schedule wire assignments.",
-    );
-    expect(
-      escrowAccessReason("assign_wire_in", {
-        ...base,
-        access: { immediate: false, delay: 0 },
-      }),
-    ).toBe("Only the Trustee role can assign escrowed wires.");
-    expect(
-      escrowAccessReason("return_wire_in", {
-        ...base,
-        access: { immediate: false, delay: 0 },
-      }),
-    ).toBe("Only the Trustee role can return escrowed wires.");
-  });
-});
 
 describe("onChainRowState", () => {
   const read = (status?: string, over = {}) => ({
@@ -98,12 +55,6 @@ describe("onChainRowState", () => {
 describe("wireEscrowErrorCopy", () => {
   const sim = (code: number) =>
     new Error(`execute simulation error: Error(Contract, #${code})`);
-
-  it("keeps the wallet rejection copy", () => {
-    const e = wireEscrowErrorCopy("assign_wire_in", new Error("User rejected"));
-    expect(e.message).toBe("You cancelled the transaction in your wallet.");
-    expect(e.details).toBe("User rejected");
-  });
 
   it("maps RefHashSeen text and #7 on return only", () => {
     const reused =

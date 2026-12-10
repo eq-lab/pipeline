@@ -9,7 +9,6 @@ const mocks = vi.hoisted(() => ({
     isPending: false,
     isSuccess: false,
     error: null as Error | null,
-    stage: null as string | null,
   },
 }));
 
@@ -53,10 +52,9 @@ function renderDialog(seed = SEED) {
 
 beforeEach(() => {
   mocks.revalue.mutateAsync.mockReset();
-  mocks.revalue.mutateAsync.mockResolvedValue({ hash: "TXHASH" });
+  mocks.revalue.mutateAsync.mockResolvedValue({ hash: "" });
   mocks.revalue.isPending = false;
   mocks.revalue.error = null;
-  mocks.revalue.stage = null;
   onClose.mockReset();
   onDone.mockReset();
 });
@@ -86,7 +84,7 @@ describe("RevalueDialog", () => {
         reportHash: HASH,
       }),
     );
-    expect(onDone).toHaveBeenCalledWith({ recordId: 7, hash: "TXHASH" });
+    expect(onDone).toHaveBeenCalledWith({ recordId: 7 });
   });
 
   it("requires evidence on override and submits its sha256", async () => {
@@ -162,13 +160,9 @@ describe("RevalueDialog", () => {
     expect(onDone).not.toHaveBeenCalled();
   });
 
-  it("labels the submit button with the relay stage", () => {
+  it("disables the submit button while sending", () => {
     mocks.revalue.isPending = true;
-    mocks.revalue.stage = "awaiting-signature";
     renderDialog();
-    expect(screen.getByTestId("revalue-confirm")).toHaveTextContent(
-      "Waiting for wallet signature…",
-    );
     expect(screen.getByTestId("revalue-confirm")).toBeDisabled();
   });
 });

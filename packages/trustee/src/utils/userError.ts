@@ -54,37 +54,15 @@ export function parseSorobanContractErrorCode(raw: string): number | null {
   return Number.isFinite(code) ? code : null;
 }
 
-// ── Wallet / user-rejection detection ──────────────────────────────────────
-// Checked FIRST in `toUserError` — a rejection can arrive wrapped inside a
-// simulation/revert string. Ported verbatim from the LP module (D1).
-
-const REJECTION_PATTERNS: RegExp[] = [
-  /user rejected/i,
-  /user declined/i,
-  /declined by user/i,
-  /user cancell?ed/i,
-  /request rejected/i,
-  /action_rejected/i,
-  // toError JSON-stringifies bare `{ code: 4001 }` / `{ code: -4001 }`
-  // objects (EIP-1193 user-rejection code) into `'{"code":4001}'`.
-  /"code":\s*-?4001\b/,
-];
-
-function isWalletRejection(raw: string): boolean {
-  return REJECTION_PATTERNS.some((pattern) => pattern.test(raw));
-}
-
 // ── Trustee preflight guards ────────────────────────────────────────────────
-// The five on-chain hooks (useDrawLoan/useRollover/useUpdateLifecycle/
-// useRecordPayment/useCloseLoan) throw these BEFORE any RPC call, and their
-// text is already a short, hook-specific, human sentence — not a diagnostic
-// dump — so "not configured" is rendered as-is; "not connected" is
-// translated to the same copy `mapMintError` already ships for that case.
+// The trustee hooks throw these BEFORE any request, and their text is already
+// a short human sentence, so it is rendered as-is.
 
 function matchPreflightGuard(raw: string): string | null {
-  if (/not configured for this environment/i.test(raw)) return raw;
-  if (/wallet not connected/i.test(raw)) {
-    return "Connect your trustee wallet to approve on-chain.";
+  if (
+    /not configured for this environment|not supported via backend/i.test(raw)
+  ) {
+    return raw;
   }
   return null;
 }
@@ -149,7 +127,7 @@ function matchApiStatus(error: ApiError): string | null {
  * whether a specific mapping matched.
  *
  * Match order (spec: docs/frontend/error-handling.md#trustee-match-order):
- * wallet/user rejection → trustee preflight guard → Soroban contract error →
+ * trustee preflight guard → Soroban contract error →
  * simulation-error shape → `ApiError.status` → `fallback`.
  */
 export function toUserError(
@@ -157,14 +135,6 @@ export function toUserError(
   fallback: string = GENERIC_MESSAGE,
 ): UserFacingError {
   const details = toError(err).message;
-
-  if (isWalletRejection(details)) {
-    return {
-      message: "You cancelled the transaction in your wallet.",
-      details,
-      isSpecific: true,
-    };
-  }
 
   const guardCopy = matchPreflightGuard(details);
   if (guardCopy !== null) {

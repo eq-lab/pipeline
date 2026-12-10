@@ -14,8 +14,7 @@ const CAPTION_CLASSNAME =
  * (Figma → token mapping), docs/frontend/trustee-flows.md#sign-in-flow-791-hardened-793794795.
  */
 export function SignInCard() {
-  const { status, error, signIn, signInWithEmail, signOut } =
-    useTrusteeSession();
+  const { status, error, signInWithEmail } = useTrusteeSession();
   const isConnecting = status === "connecting";
   const isUnauthorized = status === "unauthorized";
   const [email, setEmail] = useState("");
@@ -45,7 +44,7 @@ export function SignInCard() {
             Sign in to access Pipeline
           </h1>
           <p className="w-full font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-body)] leading-[var(--text-pipeline-body--line-height)] text-[color:var(--color-pipeline-ink-muted)]">
-            Connect your wallet to unlock the dashboard, metrics, and deal
+            Sign in with your email to unlock the dashboard, metrics, and deal
             activity.
           </p>
         </div>
@@ -100,27 +99,12 @@ export function SignInCard() {
               Sign up and verify your email
             </a>
           </p>
-        ) : null}
+        ) : (
+          <p className={CAPTION_CLASSNAME}>
+            No account? Contact your administrator.
+          </p>
+        )}
       </form>
-
-      <div className="flex w-full flex-col items-start gap-3">
-        <Button
-          variant="primary-dark"
-          // spec: docs/frontend/trustee-flows.md#sign-in-card-figma-node-417433891-frame-4174-31660-unauthenticated-overlay.
-          className="!w-full !min-w-0 !rounded-[var(--radius-pipeline-pill)]"
-          disabled={isConnecting}
-          onClick={isUnauthorized ? signOut : signIn}
-        >
-          {isConnecting
-            ? "Connecting…"
-            : isUnauthorized
-              ? "Try a different wallet"
-              : "Connect Wallet"}
-        </Button>
-        <p className="w-full text-center font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)] leading-[var(--text-pipeline-caption--line-height)] text-[color:var(--color-pipeline-ink-muted)]">
-          No account? Contact your administrator.
-        </p>
-      </div>
     </div>
   );
 }

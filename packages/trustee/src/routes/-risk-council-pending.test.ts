@@ -44,17 +44,17 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@pipeline/wallet-connect", () => ({
   FLAG_OUTCOMES: ["Accepted", "TopUpRequired", "Escalated"],
   SECURITY_PAYMENT_TERMS: ["Lc", "Dp", "Da", "OpenAccount"],
-  useStellarWallet: () => ({ address: mocks.wallet.address }),
-  useEvmWallet: () => ({
-    address: mocks.evmWallet.address,
-    isConnected: mocks.evmWallet.address !== undefined,
-  }),
 }));
 vi.mock("@/api/useRiskCouncil", async () => {
   const actual = await vi.importActual<typeof import("@/api/useRiskCouncil")>(
     "@/api/useRiskCouncil",
   );
-  return { ...actual, usePendingOperationExecute: () => mocks.execute() };
+  return {
+    ...actual,
+    usePendingOperationExecute: () => mocks.execute(),
+    useCouncilVault: () =>
+      mocks.evmWallet.address ?? mocks.wallet.address ?? undefined,
+  };
 });
 
 import {
@@ -847,18 +847,6 @@ describe("usePendingOperationView", () => {
     expect(view({}, { state: "expired" }).disabled).toBe(true);
   });
 
-  it("shows the other-wallet copy for another or no wallet", () => {
-    mocks.wallet.address = "GOTHERWALLETADDRESS1234567890XYZ";
-    const other = view();
-    expect(other.disabled).toBe(true);
-    expect(other.notice).toBe(
-      "Only the scheduling wallet (GSCHED…ABCD) can execute this.",
-    );
-    mocks.wallet.address = null;
-    expect(view().disabled).toBe(true);
-    expect(view().notice).toMatch(/Only the scheduling wallet/);
-  });
-
   it("blocks on a paused registry only for a ready row", () => {
     const paused = view({ executeGate: "paused" });
     expect(paused.disabled).toBe(true);
@@ -893,14 +881,11 @@ describe("usePendingOperationView", () => {
       mutateAsync: vi.fn(),
       isPending: true,
       error: null,
-      hash: null,
-      stage: "submitting",
       reset: vi.fn(),
     });
     const v = view();
     expect(v.disabled).toBe(true);
     expect(v.pending).toBe(true);
-    expect(v.stageText).toBe("Submitting on-chain…");
   });
 
   it("runs with the served arguments verbatim", () => {
@@ -1366,15 +1351,6 @@ describe("usePendingOperationView on EVM", () => {
     const v = evmView();
     expect(v.disabled).toBe(false);
     expect(v.notice).toBeNull();
-  });
-
-  it("shows the other-wallet copy for another wallet", () => {
-    mocks.evmWallet.address = "0x0000000000000000000000000000000000000001";
-    const v = evmView();
-    expect(v.disabled).toBe(true);
-    expect(v.notice).toBe(
-      "Only the scheduling wallet (0xAbCd…Ef01) can execute this.",
-    );
   });
 
   it("compares the target case-insensitively", () => {

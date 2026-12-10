@@ -1,48 +1,19 @@
 // spec: docs/frontend/trustee-flows.md#security-inspections-1857
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import React from "react";
 import { renderHook, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useRecordInspection } from "./useSecurityInspections";
 
-const recordMock = vi.fn();
 const submitMock = vi.fn();
-let emailSession = false;
-const signTransactionMock = vi.fn();
-let walletState = {
-  address: "GCALLER",
-  isConnected: true,
-  signTransaction: signTransactionMock,
-};
 
-vi.mock("@pipeline/wallet-connect", () => ({
-  recordInspection: (...args: unknown[]) => recordMock(...args),
-  readCanCall: vi.fn(),
-  relaySecurityRegistry: vi.fn(),
-  checkCoverage: vi.fn(),
-  useStellarWallet: () => walletState,
-}));
-vi.mock("@/auth/sessionStore", () => ({ isEmailSession: () => emailSession }));
 vi.mock("./useTrusteeActions", () => ({
   submitTrusteeAction: (...args: unknown[]) => submitMock(...args),
 }));
-vi.mock("./useRiskCouncil", () => ({
-  SECURITY_NOT_CONFIGURED:
-    "On-chain SecurityRegistry actions are not configured for this environment.",
-}));
 
-const { ENV_CONFIGURED, envMock } = vi.hoisted(() => {
-  const configured = {
-    STELLAR_CHAIN_ID: 99_000_001,
-    EVM_CHAIN_ID: 560_048,
-    STELLAR_NETWORK_PASSPHRASE: "Test SDF Network ; September 2015",
-    STELLAR_RPC_URL: "https://soroban-testnet.stellar.org",
-    STELLAR_LOAN_REGISTRY_EXECUTOR_ID: "CEXEC",
-    STELLAR_SECURITY_REGISTRY_ID: "CSEC",
-  };
-  return { ENV_CONFIGURED: configured, envMock: { ...configured } };
-});
-vi.mock("@/lib/env", () => ({ ENV: envMock }));
+vi.mock("@/lib/env", () => ({
+  ENV: { STELLAR_CHAIN_ID: 99_000_001, EVM_CHAIN_ID: 560_048 },
+}));
 
 const STELLAR = 99_000_001;
 const INSPECTION = {
@@ -68,73 +39,12 @@ beforeEach(() => {
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  recordMock.mockReset();
-  recordMock.mockResolvedValue({ hash: "TX", inspectionId: 42 });
   submitMock.mockReset();
   submitMock.mockResolvedValue({ id: "a1" });
-  emailSession = false;
-  Object.assign(envMock, ENV_CONFIGURED);
-  walletState = {
-    address: "GCALLER",
-    isConnected: true,
-    signTransaction: signTransactionMock,
-  };
-});
-
-afterEach(() => {
-  vi.useRealTimers();
 });
 
 describe("useRecordInspection", () => {
-  it("calls the registry directly with the wallet as caller and returns the id", async () => {
-    const { result } = renderHook(() => useRecordInspection(), { wrapper });
-    let done: unknown;
-    await act(async () => {
-      done = await result.current.mutateAsync({
-        chainId: STELLAR,
-        recordId: 7,
-        inspection: INSPECTION,
-      });
-    });
-    expect(done).toEqual({ hash: "TX", inspectionId: 42 });
-    expect(recordMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        registryId: "CSEC",
-        caller: "GCALLER",
-        recordId: 7,
-        inspection: INSPECTION,
-        signTransaction: signTransactionMock,
-      }),
-    );
-  });
-
-  it("refuses an EVM loan, a missing registry id and a missing wallet", async () => {
-    const { result } = renderHook(() => useRecordInspection(), { wrapper });
-    const input = { chainId: STELLAR, recordId: 7, inspection: INSPECTION };
-    await act(async () => {
-      await expect(
-        result.current.mutateAsync({ ...input, chainId: 560_048 }),
-      ).rejects.toThrow(/Stellar only/);
-    });
-    envMock.STELLAR_SECURITY_REGISTRY_ID = "";
-    await act(async () => {
-      await expect(result.current.mutateAsync(input)).rejects.toThrow(
-        /not configured/,
-      );
-    });
-    Object.assign(envMock, ENV_CONFIGURED);
-    walletState = { ...walletState, address: "", isConnected: false };
-    const second = renderHook(() => useRecordInspection(), { wrapper });
-    await act(async () => {
-      await expect(second.result.current.mutateAsync(input)).rejects.toThrow(
-        "Stellar wallet not connected.",
-      );
-    });
-    expect(recordMock).not.toHaveBeenCalled();
-  });
-
-  it("needs no AccessManager id", async () => {
-    envMock.STELLAR_LOAN_REGISTRY_EXECUTOR_ID = "";
+  it("submits a trustee action", async () => {
     const { result } = renderHook(() => useRecordInspection(), { wrapper });
     await act(async () => {
       await result.current.mutateAsync({
@@ -143,23 +53,6 @@ describe("useRecordInspection", () => {
         inspection: INSPECTION,
       });
     });
-    expect(recordMock).toHaveBeenCalled();
-  });
-});
-
-describe("useRecordInspection for an email session", () => {
-  it("submits a trustee action and signs nothing in a wallet", async () => {
-    emailSession = true;
-    walletState = { ...walletState, address: "", isConnected: false };
-    const { result } = renderHook(() => useRecordInspection(), { wrapper });
-    await act(async () => {
-      await result.current.mutateAsync({
-        chainId: STELLAR,
-        recordId: 7,
-        inspection: INSPECTION,
-      });
-    });
-    expect(recordMock).not.toHaveBeenCalled();
     expect(submitMock).toHaveBeenCalledWith(
       expect.objectContaining({
         chain_id: STELLAR,
@@ -167,5 +60,19 @@ describe("useRecordInspection for an email session", () => {
         params: expect.objectContaining({ record_id: 7 }),
       }),
     );
+  });
+
+  it("refuses an EVM loan before sending", async () => {
+    const { result } = renderHook(() => useRecordInspection(), { wrapper });
+    await act(async () => {
+      await expect(
+        result.current.mutateAsync({
+          chainId: 560_048,
+          recordId: 7,
+          inspection: INSPECTION,
+        }),
+      ).rejects.toThrow(/Stellar only/);
+    });
+    expect(submitMock).not.toHaveBeenCalled();
   });
 });

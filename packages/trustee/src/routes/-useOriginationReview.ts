@@ -14,7 +14,7 @@
  */
 import { useState } from "react";
 import { useReviewSubmission } from "@/api/useReviewSubmission";
-import { useDrawLoan, type DrawLoanStage } from "@/api/useDrawLoan";
+import { useDrawLoan } from "@/api/useDrawLoan";
 import { type TrusteeAction } from "@/api/useTrusteeActions";
 import { drawChainReason } from "@/lib/targetChains";
 import { useLoanSubmissions } from "@/api/useLoanSubmissions";
@@ -89,77 +89,6 @@ export interface UseOriginationReviewResult {
   sentAction: TrusteeAction | null;
 }
 
-/**
- * Maps a thrown `useDrawLoan` (on-chain mint) error to user-facing copy.
- * Uses substring heuristics on the error message since wallet kits/Soroban
- * RPC don't expose a stable typed error taxonomy for "user rejected" vs.
- * other failures. Kept local rather than folded into the shared
- * `toUserError` table (#1037) — every branch here carries Approve-specific
- * wording ("the loan", "Click Approve again") that would be wrong on the
- * other four on-chain hooks sharing `toUserError`'s generic copy.
- * spec: docs/frontend/error-handling.md
- */
-function mapMintError(error: Error): UserFacingError {
-  const details = error.message;
-
-  if (/simulation error/i.test(details)) {
-    return {
-      message:
-        "Could not verify the loan on-chain. No signature was requested — safe to retry.",
-      details,
-      isSpecific: true,
-    };
-  }
-  if (/reject|cancel|declin|denied|dismiss/i.test(details)) {
-    return {
-      message: "Signature cancelled. Click Approve again to retry.",
-      details,
-      isSpecific: true,
-    };
-  }
-  if (/invalid draw_loan input/i.test(details)) {
-    return {
-      message:
-        "This submission's on-chain inputs are incomplete. No signature was requested.",
-      details,
-      isSpecific: true,
-    };
-  }
-  if (/not configured/i.test(details)) {
-    return {
-      message: "On-chain minting isn't configured for this environment.",
-      details,
-      isSpecific: true,
-    };
-  }
-  if (/not connected/i.test(details)) {
-    return {
-      message: "Connect your trustee wallet to approve on-chain.",
-      details,
-      isSpecific: true,
-    };
-  }
-  return {
-    message: "The on-chain transaction failed. Please try again.",
-    details,
-    isSpecific: false,
-  };
-}
-
-/** Progress copy for each `useDrawLoan` stage, shown on the Approve button. */
-function mintStageLabel(stage: DrawLoanStage | null): string {
-  switch (stage) {
-    case "awaiting-signature":
-      return "Waiting for wallet signature…";
-    case "submitting":
-      return "Submitting on-chain…";
-    case "confirming":
-      return "Confirming…";
-    default:
-      return "Registering on-chain…";
-  }
-}
-
 export function useOriginationReview(id: string): UseOriginationReviewResult {
   const reviewMutation = useReviewSubmission();
   const drawLoanMutation = useDrawLoan();
@@ -178,14 +107,12 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
     submission.status === "InReview" &&
     submission.loan_id != null;
   const sentAction = drawLoanMutation.data?.action ?? null;
-  const drawnHere = drawLoanMutation.isSuccess && !sentAction;
-  const reviewOnly = drawnHere || alreadyDrawn;
-  const approveReviewOnlyNotice = reviewOnly
+  const approveReviewOnlyNotice = alreadyDrawn
     ? "Already on-chain — confirm to record the review."
     : null;
   // After a reload this page no longer knows about a sent draw; the API then refuses a second draw_loan of the same metadata_uri with 409.
   const approveBlockedReason =
-    !submission || reviewOnly
+    !submission || alreadyDrawn
       ? null
       : sentAction
         ? "The draw is waiting for approval in Fordefi. Approve again once the loan is on-chain to record the review."
@@ -209,7 +136,7 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
     if (submission.status === "Approved") return;
 
     // Idempotency guard — spec: docs/frontend/trustee-flows.md#chain-first-approve-ordering-831.
-    if (reviewOnly) {
+    if (alreadyDrawn) {
       fireApprovalReview();
       return;
     }
@@ -217,22 +144,10 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
 
     const args = readyDrawLoanArgs(submission.draw_loan);
     if (!args) return;
-    void (async () => {
-      try {
-        const r = await drawLoanMutation.mutateAsync({
-          args,
-          chainId: submission.target_chain_id,
-        });
-        if (r.action) {
-          setApproveOpen(false);
-          return;
-        }
-      } catch {
-        // Mint failed / wallet rejected — stay InReview, no review call.
-        return;
-      }
-      fireApprovalReview();
-    })();
+    drawLoanMutation
+      .mutateAsync({ args, chainId: submission.target_chain_id })
+      .then(() => setApproveOpen(false))
+      .catch(() => {});
   }
 
   function openApprove() {
@@ -293,23 +208,17 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
   // #831 Open Question 4) — not a plain `toUserError` review-mapping case,
   // since retrying would attempt a second on-chain mint.
   const mappedError: UserFacingError | null = drawLoanMutation.error
-    ? mapMintError(drawLoanMutation.error)
+    ? toUserError(
+        drawLoanMutation.error,
+        "The on-chain transaction failed. Please try again.",
+      )
     : reviewMutation.error
-      ? drawnHere
-        ? {
-            message:
-              "The loan was drawn on-chain, but marking it Approved failed. Click Approve again — it only records the review and does not draw the loan again.",
-            details: reviewMutation.error.message || "unknown error",
-            isSpecific: true,
-          }
-        : toUserError(reviewMutation.error)
+      ? toUserError(reviewMutation.error)
       : null;
 
   const mintingLabel = drawLoanMutation.isPending
-    ? mintStageLabel(drawLoanMutation.stage)
-    : drawLoanMutation.isSuccess && reviewMutation.isPending
-      ? "Finalizing approval…"
-      : null;
+    ? "Sending for approval…"
+    : null;
 
   return {
     approve,

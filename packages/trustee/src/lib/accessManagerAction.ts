@@ -148,5 +148,5 @@ export const NO_LONGER_SCHEDULED =
   "No longer scheduled — cancelled by the Guardian or the Admin, or executed from another session.";
 
 export function otherWalletCopy(caller: string): string {
-  return `Only the scheduling wallet (${truncateAddress(caller)}) can execute this.`;
+  return `Only the scheduling vault (${truncateAddress(caller)}) can execute this.`;
 }
