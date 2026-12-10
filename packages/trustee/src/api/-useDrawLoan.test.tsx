@@ -49,6 +49,7 @@ describe("useDrawLoan", () => {
       { ...ARGS },
       STELLAR_CHAIN,
       expect.any(Function),
+      expect.any(Function),
     );
     expect(outcome).toEqual({ hash: "", action, loanId: null });
   });

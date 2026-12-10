@@ -1,5 +1,6 @@
 // spec: docs/frontend/trustee-flows.md#wired-actions
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { encodeRolloverArgs } from "@pipeline/wallet-connect";
 import { sendCouncilCall, type SentOrHash } from "./useTrusteeActions";
 
 export interface UseRolloverInput {
@@ -32,6 +33,12 @@ export function useRollover(): UseRolloverResult {
         },
         chainId,
         (p) => p.loan_id === loanId,
+        (p) =>
+          encodeRolloverArgs(
+            Number(p.loan_id),
+            Number(p.new_rate_bps),
+            Number(p.new_maturity),
+          ),
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["loan-book"] });

@@ -45,6 +45,7 @@ describe("useRollover", () => {
       { loan_id: 4488, new_rate_bps: 1450, new_maturity: 1_790_000_000 },
       STELLAR_CHAIN,
       expect.any(Function),
+      expect.any(Function),
     );
   });
 
