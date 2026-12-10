@@ -13,8 +13,11 @@ act as a role while Fordefi keeps them in that group. Removing them from the
 group revokes the role here within one sync interval, on the same session,
 without signing in again.
 
-The API's wallet login and `auth_users` rows are unchanged, but the trustee app no longer uses
-them (#2620): trustee sign-in is by email only. LP signup and login, and deposit routing, are
+The trustee app no longer uses the API's wallet login (#2620): trustee sign-in is by email only.
+A wallet login never carries `trustee` (#2650): `POST /v1/auth/verify` leaves it out of the
+token even when the `auth_users` row lists it, and `AuthClaims` drops it from older wallet
+tokens, so `trustee` comes only from an email session plus Fordefi groups. Other `auth_users`
+roles (`originator`) still work by wallet. LP signup and login, and deposit routing, are
 unchanged.
 
 ## Behavior
@@ -32,7 +35,8 @@ unchanged.
    `AuthClaims` extractor replaces the token's `roles` on every request with the
    app roles of the account's membership rows that are younger than
    `FORDEFI_ROLE_SYNC_MAX_AGE_SECS` (default 900, i.e. 3 × the default interval),
-   mapped through `FORDEFI_ROLES`. Wallet tokens keep their `auth_users` roles.
+   mapped through `FORDEFI_ROLES`. Wallet tokens keep their `auth_users` roles
+   except `trustee`, which the extractor drops.
 3. **Fail closed.** No row younger than the bound (worker down, Fordefi
    unreachable, credentials missing) → no Fordefi-derived roles. The API keeps
    running; the endpoints answer `403` for the role they require.

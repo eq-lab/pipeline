@@ -246,7 +246,7 @@ async fn me(app: &axum::Router, token: &str) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn the_extractor_replaces_email_token_roles_and_keeps_wallet_token_roles() {
+async fn the_extractor_replaces_email_token_roles_and_drops_trustee_from_wallet_tokens() {
     let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
         return;
     };
@@ -262,16 +262,35 @@ async fn the_extractor_replaces_email_token_roles_and_keeps_wallet_token_roles()
     let baked = vec!["trustee".to_owned(), "originator".to_owned()];
     let email_token = k.issue_email_token(id, baked.clone()).unwrap();
     let wallet_token = k.issue_wallet_token("0xabc", 1, id, baked.clone()).unwrap();
+    assert_eq!(k.decode_token(&wallet_token).unwrap().roles, ["originator"]);
+    // A wallet token signed before wallet logins stopped carrying `trustee`.
+    let now = chrono::Utc::now().timestamp() as usize;
+    let legacy = pipeline_api::auth::Claims {
+        sub: "0xabc".to_owned(),
+        chain_id: Some(1),
+        account_id: id,
+        roles: baked.clone(),
+        iat: now,
+        exp: now + 3600,
+    };
+    let legacy_token = jsonwebtoken::encode(
+        &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::ES256),
+        &legacy,
+        &jsonwebtoken::EncodingKey::from_ec_pem(PRIVATE_PEM.as_bytes()).unwrap(),
+    )
+    .unwrap();
 
     replace(&pool, &[]).await.unwrap();
     assert!(me(&app, &email_token).await.is_empty());
-    assert_eq!(me(&app, &wallet_token).await, baked);
+    assert_eq!(me(&app, &wallet_token).await, ["originator"]);
+    assert_eq!(me(&app, &legacy_token).await, ["originator"]);
 
     replace(&pool, &[member(&email, "pipeline-trustee")])
         .await
         .unwrap();
     assert_eq!(me(&app, &email_token).await, ["trustee"]);
-    assert_eq!(me(&app, &wallet_token).await, baked);
+    assert_eq!(me(&app, &wallet_token).await, ["originator"]);
+    assert_eq!(me(&app, &legacy_token).await, ["originator"]);
 
     replace(&pool, &[]).await.unwrap();
     assert!(me(&app, &email_token).await.is_empty());
@@ -281,7 +300,7 @@ async fn the_extractor_replaces_email_token_roles_and_keeps_wallet_token_roles()
         .unwrap();
     let unconfigured = pipeline_api::routes::auth::router().with_state(Arc::new(state(pool, None)));
     assert!(me(&unconfigured, &email_token).await.is_empty());
-    assert_eq!(me(&unconfigured, &wallet_token).await, baked);
+    assert_eq!(me(&unconfigured, &legacy_token).await, ["originator"]);
 }
 
 async fn call(

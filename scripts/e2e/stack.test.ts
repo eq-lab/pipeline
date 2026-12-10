@@ -156,6 +156,15 @@ describe("generated env", () => {
     assert.deepEqual([generated.VITE_EVM_CLEAN_WALLET_ADDRESS, generated.VITE_STELLAR_CLEAN_WALLET_ID], [E, G]);
   });
 
+  // Wallet tokens never carry `trustee` (#2650), so an EVM-only stack's trustee needs the stand-in's groups too.
+  it("maps the stand-in's groups to trustee on either chain, with role vaults on Stellar only", () => {
+    const roles = (env: Record<string, string>) => JSON.parse(env.FORDEFI_ROLES ?? "{}").trustee;
+    assert.deepEqual(roles(generated).vaults["99000001"].vault_id, FORDEFI.roles.trustee.vaultId);
+    const evmOnly = generateEnv({ ...envInput, stellar: undefined });
+    assert.deepEqual(roles(evmOnly), { group: FORDEFI.roles.trustee.group, app_roles: ["trustee"], vaults: {} });
+    assert.equal(evmOnly.FORDEFI_ROLE_SYNC_INTERVAL_SECS, "5");
+  });
+
   // The stand-in cannot move mainnet USDC: a Stellar stack without the local USDC issuer (stellar-mainnet) takes the real Fordefi and routing env as given, never the stand-in's.
   it("takes the given Fordefi and routing env, not the stand-in's, without the local USDC issuer", () => {
     const { usdcIssuer: _, ...accounts } = stellar.accounts;

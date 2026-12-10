@@ -93,7 +93,19 @@ export function generateEnv({ ports: p, jwt, stellar, evm, network, intercepta, 
   const db = `postgres://pipeline:pipeline@localhost:${p.postgres}/${E2E_DATABASE}`;
   const net = network ?? localStellar(p);
   const chains = [...(stellar ? [net.id] : []), ...(evm ? [EVM_CHAIN_ID] : [])];
-  const fordefi: Record<string, string> = realFordefi ?? (evm || stellar?.accounts.usdcIssuer ? { FORDEFI_API_USER_TOKEN: FORDEFI.token, FORDEFI_API_SIGNING_KEY: FORDEFI.signingPem, FORDEFI_BASE_URL: `${fakes}/fordefi` } : {});
+  // The stand-in's user groups grant `trustee` on either chain (the only way to it, #2650); the role vaults exist on the local Stellar chain only.
+  const roleVaults = (r: (typeof FORDEFI.roles)[keyof typeof FORDEFI.roles]) => (stellar?.accounts.usdcIssuer ? { [net.id]: { vault_id: r.vaultId, vault_address: r.vault.publicKey() } } : {});
+  const fordefi: Record<string, string> =
+    realFordefi ??
+    (evm || stellar?.accounts.usdcIssuer
+      ? {
+          FORDEFI_API_USER_TOKEN: FORDEFI.token,
+          FORDEFI_API_SIGNING_KEY: FORDEFI.signingPem,
+          FORDEFI_BASE_URL: `${fakes}/fordefi`,
+          FORDEFI_ROLES: JSON.stringify(Object.fromEntries(Object.entries(FORDEFI.roles).map(([role, r]) => [role, { group: r.group, app_roles: ["trustee"], vaults: roleVaults(r) }]))),
+          FORDEFI_ROLE_SYNC_INTERVAL_SECS: "5",
+        }
+      : {});
   return {
     ...fordefi,
     DATABASE_URL: db,
@@ -214,10 +226,6 @@ function stellarEnv({ id: ID, passphrase, rpc }: StellarNetwork, { addresses: a,
       [`CHAIN_${ID}_DEPOSIT_ROUTING_FLAGGED_WALLET`]: FORDEFI.stellarFlaggedWallet.publicKey(),
       [`CHAIN_${ID}_API_STELLAR_CUSTODY_ADDRESSES`]: k.withdrawalCustodian,
       VITE_STELLAR_CLEAN_WALLET_ID: k.withdrawalCustodian,
-      FORDEFI_ROLES: JSON.stringify(
-        Object.fromEntries(Object.entries(FORDEFI.roles).map(([role, r]) => [role, { group: r.group, app_roles: ["trustee"], vaults: { [ID]: { vault_id: r.vaultId, vault_address: r.vault.publicKey() } } }])),
-      ),
-      FORDEFI_ROLE_SYNC_INTERVAL_SECS: "5",
     }),
   };
 }
