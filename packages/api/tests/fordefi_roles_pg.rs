@@ -891,4 +891,48 @@ async fn risk_council_actions_need_the_risk_council_role_and_valid_params() {
         .issue_wallet_token("0xabc", 1, rc2, vec!["trustee".into()])
         .unwrap();
     assert_eq!(in_flight(&wallet).await.0, StatusCode::FORBIDDEN);
+
+    let done = |id: &serde_json::Value| {
+        let (pool, id) = (pool.clone(), id.as_str().unwrap().parse::<Uuid>().unwrap());
+        async move {
+            sqlx::query("UPDATE trustee_actions SET status = 'done' WHERE id = $1")
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+    let scheduled = |token: &str| {
+        let (app, token) = (app.clone(), token.to_owned());
+        async move {
+            let uri = "/trustee/actions/scheduled?chain_id=99000001";
+            let (st, list) = call(&app, Method::GET, uri, &token, None).await;
+            assert_eq!(st, StatusCode::OK, "{list}");
+            ours(&list)
+        }
+    };
+    done(&amend_id).await;
+    done(&default_id).await;
+    let seen = scheduled(&member_token).await;
+    assert_eq!(
+        seen.iter().map(|a| &a["id"]).collect::<Vec<_>>(),
+        [&amend_id],
+        "another member sees the first member's done schedule, not its execute"
+    );
+    assert!(seen[0].get("created_by").is_none());
+    assert!(scheduled(&trustee_token).await.is_empty());
+    let mut execute = schedule.clone();
+    execute["mode"] = json!("execute");
+    let (st, a) = post(&rc_token, "r4", "amend_economics", execute).await;
+    assert_eq!(st, StatusCode::ACCEPTED, "{a}");
+    assert_eq!(
+        scheduled(&member_token).await.len(),
+        1,
+        "a queued execute consumes nothing"
+    );
+    done(&a["id"]).await;
+    assert!(
+        scheduled(&member_token).await.is_empty(),
+        "a done execute of the same call consumes the schedule"
+    );
 }

@@ -54,6 +54,7 @@ vi.mock("@/api/useTrusteeActions", async (orig) => ({
   submitTrusteeAction: mocks.submitTrusteeAction,
   useTrusteeVaultAddress: () => mocks.vault,
   useTrusteeActions: () => ({ data: mocks.actions }),
+  useScheduledActions: () => ({ data: mocks.actions }),
 }));
 
 const envMock = vi.hoisted(() => ({

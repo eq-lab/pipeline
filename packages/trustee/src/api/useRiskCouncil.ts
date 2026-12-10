@@ -40,6 +40,7 @@ import {
   NOT_SUPPORTED_VIA_BACKEND,
   submitTrusteeAction,
   useInFlightActions,
+  useScheduledActions,
   useTrusteeActions,
   useTrusteeVaultAddress,
   type InFlightAction,
@@ -402,7 +403,7 @@ export interface ScheduledCouncilOp {
 }
 
 function isScheduleOf(
-  a: TrusteeAction,
+  a: InFlightAction,
   chainId: number | null | undefined,
   fn: CouncilCall["fn"],
 ): boolean {
@@ -434,7 +435,7 @@ export function useScheduledCouncilOps(
 ): ScheduledCouncilOp[] {
   const target = councilTarget(fn);
   const address = useCouncilVault(chainId);
-  const { data: actions } = useTrusteeActions();
+  const { data: actions } = useScheduledActions(chainId);
   const calls = new Map<string, CouncilCall>();
   for (const a of actions ?? []) {
     if (!isScheduleOf(a, chainId, fn)) continue;
