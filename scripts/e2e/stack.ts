@@ -417,7 +417,7 @@ async function deployContracts(tag: string, contracts: string, startLedger: numb
       // The Fordefi stand-in's role vaults sign trustee actions; the Risk Council vault holds its role behind a delay, so it schedules, then executes.
       trustee: [...now(addr.trustee), ...now(roleVaults.trustee)],
       risk_council: [...now(addr["risk-council"]), { address: roleVaults.risk_council, delay: "5" }],
-      security_agent: now(addr.trustee),
+      security_agent: [...now(addr.trustee), ...now(roleVaults.security_agent)],
       cash_reporter: [...now(addr.trustee), ...now(roleVaults.cash_reporter)],
       guardian: now(addr.deployer),
       // The risk council pauses (fast pause); the pinned justfile leaves `unpause` to ADMIN, so the deployer unpauses.

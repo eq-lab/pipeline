@@ -37,6 +37,7 @@ pub(crate) enum F {
     Symbol,
     Variant(&'static [&'static str]),
     Map(&'static [(&'static str, F)]),
+    List(&'static F),
     Zero,
 }
 
@@ -90,8 +91,61 @@ const TERMS: &[(&str, F)] = &[
     ("tolerance_bps", F::U32),
 ];
 
+const DOC_KINDS: &[&str] = &[
+    "Ebl",
+    "WarehouseReceipt",
+    "Assay",
+    "Insurance",
+    "SupplyContract",
+    "OfftakeContract",
+    "NoticeOfAssignment",
+    "LC",
+    "Inspection",
+    "LegalOpinion",
+    "Perfection",
+    "Proceeds",
+    "Other",
+];
+const DOC: &[(&str, F)] = &[("kind", F::Variant(DOC_KINDS)), ("sha256", F::Hash)];
+const CONTROL: &[(&str, F)] = &[
+    (
+        "kind",
+        F::Variant(&["Agent", "CollateralManager", "StockMonitor", "Bank"]),
+    ),
+    ("reference", F::Text),
+];
+const NEW_RECORD: &[(&str, F)] = &[
+    ("commodity", F::Text),
+    ("control", F::Map(CONTROL)),
+    ("docs", F::List(&F::Map(DOC))),
+    (
+        "perfection",
+        F::Variant(&["Endorsement", "Registration", "NoticeAndAcknowledgment"]),
+    ),
+    (
+        "protection",
+        F::Variant(&[
+            "EndorsedBl",
+            "WarehousePledge",
+            "CollateralManagement",
+            "AssignedReceivable",
+            "LcProceeds",
+            "CashCover",
+            "Prepayment",
+            "InsuranceLossPayee",
+        ]),
+    ),
+    ("reference_grade", F::Dec7),
+    ("reference_quantity", F::Dec7),
+    ("region", F::Text),
+    ("release_condition", F::Hash),
+    ("site_hash", F::Hash),
+    ("unit", F::Variant(&["Dmt", "Mt", "Bbl", "Usd"])),
+];
+
 const COUNCIL: &[&str] = &["risk_council"];
 const TRUSTEE: &[&str] = &["trustee"];
+const AGENT: &[&str] = &["security_agent"];
 
 pub fn spec(action_type: &str) -> Option<Spec> {
     let (function, roles, route, args): (_, _, _, &'static [(&str, F)]) = match action_type {
@@ -154,6 +208,82 @@ pub fn spec(action_type: &str) -> Option<Spec> {
             TRUSTEE,
             Some(Route::Bare),
             &[("loan_id", F::U32)],
+        ),
+        "register" => (
+            "register",
+            AGENT,
+            Some(Route::Direct),
+            &[
+                ("loan_id", F::U32),
+                ("lot_id", F::U32),
+                ("record", F::Map(NEW_RECORD)),
+            ],
+        ),
+        "perfect" => (
+            "perfect",
+            AGENT,
+            Some(Route::Direct),
+            &[("record_id", F::U32), ("evidence_hash", F::Hash)],
+        ),
+        "handover" => (
+            "handover",
+            AGENT,
+            Some(Route::Direct),
+            &[
+                ("from_record_id", F::U32),
+                ("to_record_id", F::U32),
+                ("evidence_hash", F::Hash),
+            ],
+        ),
+        "attest" => (
+            "attest",
+            AGENT,
+            Some(Route::Direct),
+            &[("record_id", F::U32)],
+        ),
+        "add_doc" => (
+            "add_doc",
+            AGENT,
+            Some(Route::Direct),
+            &[
+                ("record_id", F::U32),
+                ("kind", F::Variant(DOC_KINDS)),
+                ("sha256", F::Hash),
+            ],
+        ),
+        "release" => (
+            "release",
+            AGENT,
+            Some(Route::Direct),
+            &[("record_id", F::U32), ("reason_hash", F::Hash)],
+        ),
+        "pay_down" => (
+            "pay_down",
+            AGENT,
+            Some(Route::Direct),
+            &[
+                ("record_id", F::U32),
+                ("new_quantity", F::Dec7),
+                ("evidence_hash", F::Hash),
+            ],
+        ),
+        "start_enforcement" => (
+            "start_enforcement",
+            AGENT,
+            Some(Route::Direct),
+            &[("record_id", F::U32)],
+        ),
+        "mark_enforced" => (
+            "mark_enforced",
+            AGENT,
+            Some(Route::Direct),
+            &[("record_id", F::U32), ("proceeds_hash", F::Hash)],
+        ),
+        "report_mandate_breach" => (
+            "report_mandate_breach",
+            AGENT,
+            Some(Route::Direct),
+            &[("loan_id", F::U32), ("evidence_hash", F::Hash)],
         ),
         _ => return None,
     };
@@ -349,6 +479,14 @@ fn enc(v: Option<&Value>, f: F) -> Result<ScVal, String> {
             let entries = entries.try_into().map_err(|_| "too many fields")?;
             Ok(ScVal::Map(Some(ScMap(entries))))
         }
+        F::List(item) => {
+            let list = v.as_array().ok_or("must be an array")?;
+            let items = list
+                .iter()
+                .map(|x| enc(Some(x), *item))
+                .collect::<Result<Vec<_>, _>>()?;
+            vec_of(items)
+        }
         F::Zero => unreachable!("handled above"),
     }
 }
@@ -438,6 +576,68 @@ mod tests {
         let dup = json!({ "mode": "execute", "inspectors": [G, G] });
         assert!(encode("set_inspectors", &dup).is_err());
         assert!(encode("approve_inspection", &json!({ "inspection_id": 1 })).is_err());
+    }
+
+    #[test]
+    fn only_the_security_agent_vault_may_send_its_ten_calls_directly() {
+        for t in [
+            "register",
+            "perfect",
+            "handover",
+            "attest",
+            "add_doc",
+            "release",
+            "pay_down",
+            "start_enforcement",
+            "mark_enforced",
+            "report_mandate_breach",
+        ] {
+            let s = spec(t).unwrap();
+            assert_eq!((s.function, s.route), (t, Some(Route::Direct)), "{t}");
+            assert_eq!(
+                crate::trustee_actions::allowed_roles(t),
+                Some(&["security_agent"][..]),
+                "{t}"
+            );
+        }
+    }
+
+    #[test]
+    fn security_agent_calls_are_direct_and_register_encodes_the_new_record() {
+        let record = json!({ "loan_id": 3, "lot_id": 0, "record": {
+            "protection": "WarehousePledge", "commodity": "Gold", "unit": "Mt",
+            "reference_quantity": "1", "reference_grade": "0", "region": "CH", "site_hash": H,
+            "control": { "kind": "CollateralManager", "reference": "CM" },
+            "perfection": "Registration", "release_condition": H,
+            "docs": [{ "kind": "WarehouseReceipt", "sha256": H }] } });
+        let e = encode("register", &record).unwrap();
+        assert_eq!((e.route, e.args.len()), (Route::Direct, 3));
+        let ScVal::Map(Some(m)) = &e.args[2] else {
+            panic!("map")
+        };
+        assert_eq!(m.0.len(), 11);
+        assert!(matches!(&m.0[2].val, ScVal::Vec(Some(v)) if v.0.len() == 1));
+        let mut bad = record.clone();
+        bad["record"]["docs"][0]["kind"] = json!("Nope");
+        assert!(encode("register", &bad).is_err());
+        for t in [
+            "perfect", "handover", "attest", "add_doc", "release", "pay_down",
+        ] {
+            assert_eq!(spec(t).unwrap().roles, &["security_agent"], "{t}");
+        }
+        let e = encode("perfect", &json!({ "record_id": 2, "evidence_hash": H })).unwrap();
+        assert_eq!((e.route, e.args.len()), (Route::Direct, 2));
+        assert!(encode("attest", &json!({ "record_id": 2, "mode": "execute" })).is_err());
+        let p = json!({ "record_id": 2, "new_quantity": "0.5", "evidence_hash": H });
+        let e = encode("pay_down", &p).unwrap();
+        assert_eq!((e.route, e.args.len()), (Route::Direct, 3));
+        assert!(matches!(
+            e.args[1],
+            ScVal::I128(Int128Parts {
+                hi: 0,
+                lo: 5_000_000
+            })
+        ));
     }
 
     #[test]

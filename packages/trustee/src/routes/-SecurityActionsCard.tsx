@@ -24,6 +24,7 @@ import {
 import { stellarOnlyActionReason } from "@/lib/targetChains";
 import { todayUtcDateInput } from "@/lib/wireOut";
 import { useTextHash } from "./-risk-council-shared";
+import { SecurityAgentCard } from "./-SecurityAgentCard";
 import { HINT_CLASS, INPUT_CLASS, shortHash } from "./-WireOutsSection";
 import {
   NO_CONSENTS_TEXT,
@@ -117,8 +118,8 @@ function CheckCoverage({
           className={NOTE_CLASS}
           style={{ color: INK }}
         >
-          Coverage check sent for approval. The card updates once it is on
-          chain and indexed.
+          Coverage check sent for approval. The card updates once it is on chain
+          and indexed.
         </p>
       )}
       {error && (
@@ -257,9 +258,22 @@ export function SecurityActionsCard({
   loanId: number | null;
 }) {
   const stellar = stellarOnlyActionReason(chainId) === null;
-  if (view.state === "hidden" || !stellar || loanId === null) return null;
-  const marks = securityMarksConfigured();
-  if (!marks) return null;
+  if (!stellar || loanId === null || !securityMarksConfigured()) return null;
+  const agent = <SecurityAgentCard chainId={chainId} loanId={loanId} />;
+  if (view.state === "hidden") return agent;
+  return (
+    <>
+      {actions(view, chainId, loanId)}
+      {agent}
+    </>
+  );
+}
+
+function actions(
+  view: SecurityActionsView,
+  chainId: number | null | undefined,
+  loanId: number,
+) {
   return (
     <div
       className={`${CARD_CLASS} gap-[16px] p-[26px]`}
