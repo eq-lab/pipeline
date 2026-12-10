@@ -15,7 +15,10 @@
 import { useState } from "react";
 import { useReviewSubmission } from "@/api/useReviewSubmission";
 import { useDrawLoan } from "@/api/useDrawLoan";
-import { type TrusteeAction } from "@/api/useTrusteeActions";
+import {
+  useHoldsTrusteeRole,
+  type TrusteeAction,
+} from "@/api/useTrusteeActions";
 import { drawChainReason } from "@/lib/targetChains";
 import { useLoanSubmissions } from "@/api/useLoanSubmissions";
 import { drawLoanBlockedReason, readyDrawLoanArgs } from "@/lib/drawLoanArgs";
@@ -89,6 +92,9 @@ export interface UseOriginationReviewResult {
   sentAction: TrusteeAction | null;
 }
 
+export const NOT_COUNCIL_MEMBER =
+  "Only Risk Council members can approve: the loan is drawn through the Risk Council.";
+
 export function useOriginationReview(id: string): UseOriginationReviewResult {
   const reviewMutation = useReviewSubmission();
   const drawLoanMutation = useDrawLoan();
@@ -107,6 +113,11 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
     submission.status === "InReview" &&
     submission.loan_id != null;
   const sentAction = drawLoanMutation.data?.action ?? null;
+  // draw_loan is a Risk Council call (#2669): only its members may approve and draw.
+  const councilMember = useHoldsTrusteeRole(
+    "risk_council",
+    submission?.target_chain_id,
+  );
   const approveReviewOnlyNotice = alreadyDrawn
     ? "Already on-chain — confirm to record the review."
     : null;
@@ -117,6 +128,7 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
       : sentAction
         ? "The draw is waiting for approval in Fordefi. After the Risk Council delay, reload and Approve again to execute it, then once more when the loan is on-chain to record the review."
         : (drawChainReason(submission.target_chain_id) ??
+          (councilMember === false ? NOT_COUNCIL_MEMBER : null) ??
           drawLoanBlockedReason(submission.draw_loan));
 
   // Fires the review call and, on success, closes the approve dialog (issue

@@ -1,7 +1,10 @@
 // spec: docs/frontend/trustee-flows.md#chain-first-approve-ordering-831
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
-import { useOriginationReview } from "./-useOriginationReview";
+import {
+  NOT_COUNCIL_MEMBER,
+  useOriginationReview,
+} from "./-useOriginationReview";
 import { ApiError, ApiUnauthorizedError } from "@/api/client";
 import type { SubmissionView } from "@/api/useLoanSubmissions";
 
@@ -55,6 +58,14 @@ vi.mock("@/api/useLoanSubmissions", () => ({
     error: null,
     refetch: vi.fn(),
   }),
+}));
+
+// ── Mock @/api/useTrusteeActions (Risk Council membership, #2669) ──────────────
+
+let mockCouncilMember: boolean | null;
+
+vi.mock("@/api/useTrusteeActions", () => ({
+  useHoldsTrusteeRole: () => mockCouncilMember,
 }));
 
 // ── Fixtures ───────────────────────────────────────────────────────────────────
@@ -140,6 +151,7 @@ beforeEach(() => {
   };
   mockDrawLoanData = undefined;
   mockSubmissions = [makeSubmission()];
+  mockCouncilMember = null;
 });
 
 describe("useOriginationReview", () => {
@@ -202,6 +214,25 @@ describe("useOriginationReview", () => {
     act(() => result.current.approve());
     expect(mockMutate).not.toHaveBeenCalled();
     expect(mockMutateAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("a user without the Risk Council vault cannot draw; a member can (#2669)", () => {
+    mockCouncilMember = false;
+    const { result, rerender } = renderHook(() => useOriginationReview("7"));
+    expect(result.current.approveBlockedReason).toBe(NOT_COUNCIL_MEMBER);
+    act(() => result.current.approve());
+    expect(mockMutateAsync).not.toHaveBeenCalled();
+
+    mockCouncilMember = true;
+    rerender();
+    expect(result.current.approveBlockedReason).toBeNull();
+  });
+
+  it("an already-drawn loan's review is not gated on Risk Council membership", () => {
+    mockCouncilMember = false;
+    mockSubmissions = [makeSubmission({ draw_loan: null, loan_id: "9" })];
+    const { result } = renderHook(() => useOriginationReview("7"));
+    expect(result.current.approveBlockedReason).toBeNull();
   });
 
   it("skips the mint entirely for an already-Approved submission (no-double-mint guard)", async () => {

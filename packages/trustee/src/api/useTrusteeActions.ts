@@ -191,6 +191,25 @@ export function useTrusteeVaultAddress(
     : undefined;
 }
 
+/**
+ * Whether the caller holds a vault of `role` on this backend (Stellar) chain;
+ * `null` while the vault list loads, on its error, or off a backend chain.
+ */
+export function useHoldsTrusteeRole(
+  role: string,
+  chainId: number | null | undefined,
+): boolean | null {
+  const enabled = chainId != null && isStellarTarget(chainId);
+  const { data } = useQuery<TrusteeVault[], Error>({
+    queryKey: ["trustee-vaults"],
+    queryFn: () => apiFetch<TrusteeVault[]>("/v1/trustee/vaults"),
+    enabled,
+    staleTime: 60_000,
+  });
+  if (!enabled || !data) return null;
+  return data.some((v) => v.role === role && v.chain_id === chainId);
+}
+
 export function useTrusteeActions(enabled = true) {
   return useQuery<TrusteeAction[], Error>({
     queryKey: ["trustee-actions"],

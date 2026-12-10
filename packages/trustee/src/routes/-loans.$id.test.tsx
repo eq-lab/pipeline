@@ -153,6 +153,11 @@ vi.mock("./-SecurityActionsCard", () => ({
   ),
 }));
 
+// The session holds the Risk Council vault (rollover is its call, #2669).
+vi.mock("@/api/useTrusteeActions", () => ({
+  useHoldsTrusteeRole: () => true,
+}));
+
 vi.mock("@/api/useSecurityMarks", () => ({
   securityMarksConfigured: () => false,
 }));

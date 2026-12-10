@@ -2461,7 +2461,9 @@ from the AccessManager (`hash_operation` + `get_schedule` for the RC vault and t
 and re-sends the scheduled params with `mode: execute` (`sendCouncilCall`, from the caller's own
 action list). Before the ready time it sends nothing and shows when the operation becomes executable;
 if the operation is no longer pending (executed, cancelled or expired) it schedules the current input
-again. Shortcut: the buttons are not hidden for a trustee-only user, whom the API refuses with `403`.
+again. Only Risk Council members get them: without a `risk_council` vault on the chain
+(`/v1/trustee/vaults`) Approve is blocked with a reason (recording the review of an already drawn
+loan is not) and Roll over is hidden on the loan page; the API refuses such a user with `403` anyway.
 
 Approve ran the trustee-wallet-signed on-chain `draw_loan` mint (`useDrawLoan`,
 `@pipeline/wallet-connect`) **before** the DB review call (`useReviewSubmission`, `POST
