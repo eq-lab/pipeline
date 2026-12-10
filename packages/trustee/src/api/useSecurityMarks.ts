@@ -88,6 +88,14 @@ export function useRevalue() {
   }));
 }
 
+export function useSecurityAgentAction() {
+  return useSecurityWrite<{
+    chainId: number | null | undefined;
+    type: string;
+    params: Record<string, unknown>;
+  }>(({ type, params }) => ({ type, params }));
+}
+
 export function useCheckCoverage() {
   return useSecurityWrite<{
     chainId: number | null | undefined;

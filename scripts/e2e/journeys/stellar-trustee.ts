@@ -138,6 +138,15 @@ const journey: Journey = {
       },
     },
     {
+      name: "securities: add_doc (security agent)",
+      run: async ({ recorded }) => {
+        const docs = async () => ((await chain<Entry>(ids().security, "record", [u32(recordId)])).docs as Entry[]).length;
+        const before = await docs();
+        const action = await run("add_doc", { record_id: recordId, kind: "Other", sha256: ref() });
+        recorded["trustee.securityAgent"] = { action, added: (await docs()) - before };
+      },
+    },
+    {
       name: "rejection",
       run: async ({ recorded }) => {
         const seen: string[] = [];
@@ -213,6 +222,10 @@ journey.checks = [
   check("stellar.trustee.securities", "revalue from the trustee vault lands and the security registry values the collateral at the new price", (r) => {
     const s = need(r, "trustee.securities");
     return verdict(landed(s.action) && s.value === (2500n * ONE).toString(), s);
+  }),
+  check("stellar.trustee.security-agent", "add_doc from the security agent vault lands and the record carries one more document", (r) => {
+    const s = need(r, "trustee.securityAgent");
+    return verdict(landed(s.action) && s.action.role === "security_agent" && s.added === 1, s);
   }),
   check("stellar.trustee.rejected", "An approver's rejection in Fordefi ends the action rejected, with nothing on chain", (r) => {
     const a = need(r, "trustee.rejected");

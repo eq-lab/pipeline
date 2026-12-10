@@ -25,6 +25,15 @@ places, addresses are `G…` or `C…`.
 | `record_extension_consent` | `trustee` | AccessManager `execute` | `loan_id`, `new_maturity`, `consent_hash` |
 | `check_coverage` | `trustee` | the registry directly, no `caller` (permissionless; the vault is only the source account) | `loan_id` |
 
+| `register` | `security_agent` | the registry directly, vault as `caller` | `loan_id`, `lot_id`, `record { commodity, control { kind, reference }, docs [{ kind, sha256 }], perfection, protection, reference_grade, reference_quantity, region, release_condition, site_hash, unit }` |
+| `perfect` | `security_agent` | as `register` | `record_id`, `evidence_hash` |
+| `handover` | `security_agent` | as `register` | `from_record_id`, `to_record_id`, `evidence_hash` |
+| `attest`, `start_enforcement` | `security_agent` | as `register` | `record_id` |
+| `add_doc` | `security_agent` | as `register` | `record_id`, `kind` (`DocKind`), `sha256` |
+| `release` | `security_agent` | as `register` | `record_id`, `reason_hash` |
+| `mark_enforced` | `security_agent` | as `register` | `record_id`, `proceeds_hash` |
+| `report_mandate_breach` | `security_agent` | as `register` | `loan_id`, `evidence_hash` |
+
 A Risk Council call is two actions: `mode: schedule` sends AccessManager
 `schedule(registry, fn, args, 0, vault)`; after the delay, `mode: execute` with
 the same params sends `execute(registry, fn, args, vault)`. The operation id
@@ -32,8 +41,11 @@ covers the caller, so the same role vault must send both.
 
 `approve_inspection` is not an action: the contracts removed it (contracts #71),
 and `record_inspection` applies the inspection at entry. `resolve_flag` takes 4
-arguments (`inspection_id` after `record_id`). SECURITY_AGENT's calls
-(`register`, `perfect`, …) are not ported here: the wallet client has none.
+arguments (`inspection_id` after `record_id`). The nine `security_agent` rows are
+every SecurityRegistry method the testnet AccessManager maps to `SECURITY_AGENT`
+(`get_target_function_role`, #2666); `register` takes `docs` with the listed
+entries and `mode` is refused. Enum names are the contract's (`Unit`, `Protection`,
+`Perfection`, `ControlKind`, `DocKind`).
 
 ## Inspection count
 
@@ -49,4 +61,6 @@ target. Unset or invalid → these actions end `failed` ("not configured");
 `update_mutable` is unaffected. Grant each role vault's `vault_address` on every
 chain it serves: `TRUSTEE` (also `update_mutable`) to the trustee vault,
 `RISK_COUNCIL` (delay 86400, so `schedule` then `execute`) to the risk council
-vault, `INSPECTION_OPERATOR` (immediate) to the inspection operator vault.
+vault, `INSPECTION_OPERATOR` (immediate) to the inspection operator vault,
+`SECURITY_AGENT` (immediate, the registry enforces `can_call` itself) to the
+security agent vault. A user without that vault gets `403` "your Fordefi roles do not allow <type>".

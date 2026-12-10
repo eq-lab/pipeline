@@ -19,6 +19,7 @@ vi.mock("@/api/useSecurityMarks", () => ({
   securityMarksConfigured: () => mocks.marksConfigured,
   useRecordExtensionConsent: () => mocks.consent,
   useCheckCoverage: () => mocks.consent,
+  useSecurityAgentAction: () => mocks.consent,
 }));
 vi.mock("@/lib/env", () => ({
   ENV: { STELLAR_CHAIN_ID: 99_000_001, EVM_CHAIN_ID: 560_048 },
@@ -61,13 +62,19 @@ beforeEach(() => {
 });
 
 describe("SecurityActionsCard", () => {
-  it("renders nothing when hidden, for an EVM loan or without a numeric loan", () => {
+  it("renders only the security agent card when hidden, nothing for an EVM loan or without a numeric loan", () => {
     const hidden: SecurityActionsView = {
       state: "hidden",
       notes: [],
       consents: [],
     };
-    expect(renderCard(hidden).container).toBeEmptyDOMElement();
+    renderCard(hidden);
+    expect(
+      screen.getByTestId("loan-detail-security-agent"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("loan-detail-security-actions"),
+    ).not.toBeInTheDocument();
     expect(renderCard(READY, 560_048).container).toBeEmptyDOMElement();
     expect(renderCard(READY, STELLAR, null).container).toBeEmptyDOMElement();
   });
