@@ -160,8 +160,10 @@ describe("usePendingOperationExecute email-path in-flight guard", () => {
     });
     await waitFor(() => expect(result.current.sentInFlight).toBe(true));
 
+    const invalidate = vi.spyOn(client, "invalidateQueries");
     list = [action({ status: "confirmed" })];
     await refetch();
     await waitFor(() => expect(result.current.sentInFlight).toBe(false));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["loan-book"] });
   });
 });
