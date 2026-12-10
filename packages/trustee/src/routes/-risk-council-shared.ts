@@ -29,6 +29,7 @@ import {
 import { isStellarTarget, riskCouncilChainReason } from "@/lib/targetChains";
 import { toUserError, type UserFacingError } from "@/utils/userError";
 import { formatChainAmount } from "./-repayment-recovery";
+import type { PendingOpItem } from "./-risk-council-pending";
 
 export interface LabelValue {
   label: string;
@@ -209,6 +210,7 @@ export function useRiskCouncilActionView({
   executeGate,
   loanId,
   recordIds,
+  pending = [],
   onExecuted,
 }: {
   chainId: number;
@@ -220,6 +222,8 @@ export function useRiskCouncilActionView({
   executeGate?: string | null;
   loanId?: number;
   recordIds?: readonly number[];
+  // Ops the page's indexer «Scheduled operations» card already lists.
+  pending?: readonly PendingOpItem[];
   onExecuted?: () => void;
 }): ActionView {
   const blockedReason = riskCouncilChainReason(chainId);
@@ -235,6 +239,15 @@ export function useRiskCouncilActionView({
     recordIds,
   )
     .filter((s) => riskCouncilCallKey(s.call) !== currentKey)
+    .filter(
+      (s) =>
+        !pending.some(
+          (p) =>
+            p.call != null &&
+            p.call.fn !== "reverse_repay" &&
+            riskCouncilCallKey(p.call) === riskCouncilCallKey(s.call),
+        ),
+    )
     .map((s) => ({
       ...s,
       key: riskCouncilCallKey(s.call),
