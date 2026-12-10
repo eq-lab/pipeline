@@ -378,21 +378,45 @@ export interface ScheduledCouncilOp {
   readyAt: number;
 }
 
+function isScheduleOf(
+  a: TrusteeAction,
+  chainId: number | null | undefined,
+  fn: CouncilCall["fn"],
+): boolean {
+  return (
+    a.chain_id === chainId &&
+    a.type === fn &&
+    a.status === "done" &&
+    a.params.mode === "schedule"
+  );
+}
+
+// resolve_flag and release_with_consent carry no loan id: their record ids
+// tie them to the page's loan.
+export function inScope(
+  call: CouncilCall,
+  loanId: number | null,
+  recordIds: readonly number[],
+): boolean {
+  if ("recordId" in call) return recordIds.includes(call.recordId);
+  if (loanId != null && "loanId" in call) return call.loanId === loanId;
+  return true;
+}
+
 export function useScheduledCouncilOps(
   chainId: number | null | undefined,
   fn: CouncilCall["fn"],
   loanId: number | null,
+  recordIds: readonly number[] = [],
 ): ScheduledCouncilOp[] {
   const target = councilTarget(fn);
   const address = useCouncilVault(chainId);
   const { data: actions } = useTrusteeActions();
   const calls = new Map<string, CouncilCall>();
   for (const a of actions ?? []) {
-    if (a.chain_id !== chainId || a.type !== fn || a.status !== "done") continue;
-    if (a.params.mode !== "schedule") continue;
+    if (!isScheduleOf(a, chainId, fn)) continue;
     const call = councilCallOf(a.type, a.params);
-    if (call == null) continue;
-    if (loanId != null && "loanId" in call && call.loanId !== loanId) continue;
+    if (call == null || !inScope(call, loanId, recordIds)) continue;
     calls.set(riskCouncilCallKey(call), call);
   }
   const list = [...calls];

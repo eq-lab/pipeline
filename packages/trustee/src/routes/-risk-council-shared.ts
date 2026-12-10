@@ -208,6 +208,7 @@ export function useRiskCouncilActionView({
   enabled,
   executeGate,
   loanId,
+  recordIds,
   onExecuted,
 }: {
   chainId: number;
@@ -218,6 +219,7 @@ export function useRiskCouncilActionView({
   enabled: boolean;
   executeGate?: string | null;
   loanId?: number;
+  recordIds?: readonly number[];
   onExecuted?: () => void;
 }): ActionView {
   const blockedReason = riskCouncilChainReason(chainId);
@@ -226,7 +228,12 @@ export function useRiskCouncilActionView({
   const op = useScheduledOp(chainId, call);
   const [lastMode, setLastMode] = useState<"schedule" | "execute">("execute");
   const currentKey = call === null ? null : riskCouncilCallKey(call);
-  const scheduled = useScheduledCouncilOps(chainId, fn, loanId ?? null)
+  const scheduled = useScheduledCouncilOps(
+    chainId,
+    fn,
+    loanId ?? null,
+    recordIds,
+  )
     .filter((s) => riskCouncilCallKey(s.call) !== currentKey)
     .map((s) => ({
       ...s,

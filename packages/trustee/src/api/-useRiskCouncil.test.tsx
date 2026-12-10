@@ -4,6 +4,7 @@ import React from "react";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  inScope,
   PendingArgsMismatchError,
   PendingTargetMismatchError,
   RegistryPausedError,
@@ -344,5 +345,34 @@ describe("reads", () => {
       wrapper: makeWrapper(),
     });
     await waitFor(() => expect(result.current.data).toEqual(["GA"]));
+  });
+});
+
+describe("inScope", () => {
+  const flag = {
+    fn: "resolve_flag",
+    recordId: 4,
+    outcome: "Accepted",
+    reasonHash: "ab",
+  } as const;
+  const release = {
+    fn: "release_with_consent",
+    recordId: 9,
+    consentHash: "cd",
+  } as const;
+
+  it("keeps a record-scoped schedule only on its own record's loan", () => {
+    expect(inScope(flag, 1, [4])).toBe(true);
+    expect(inScope(flag, 1, [5])).toBe(false);
+    expect(inScope(release, 1, [])).toBe(false);
+  });
+
+  it("keeps a loan-scoped schedule only on its own loan", () => {
+    const cure = { fn: "cure", loanId: 3 } as const;
+    expect(inScope(cure, 3, [])).toBe(true);
+    expect(inScope(cure, 2, [])).toBe(false);
+    expect(inScope({ fn: "set_inspectors", inspectors: [] }, null, [])).toBe(
+      true,
+    );
   });
 });
