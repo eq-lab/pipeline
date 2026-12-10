@@ -104,10 +104,11 @@ export function useTrusteeVaultAddress(
     : undefined;
 }
 
-export function useTrusteeActions() {
+export function useTrusteeActions(enabled = true) {
   return useQuery<TrusteeAction[], Error>({
     queryKey: ["trustee-actions"],
     queryFn: () => apiFetch<TrusteeAction[]>("/v1/trustee/actions"),
+    enabled,
     refetchInterval: 15_000,
   });
 }

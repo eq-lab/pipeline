@@ -1056,6 +1056,12 @@ export function usePendingOperationView({
         : null) ??
       gate);
 
+  const sent =
+    execute.sentInFlight === true ||
+    (execute.activeActions ?? []).some(
+      (a) => a.type === item.fn && a.params.loan_id === item.loanId,
+    );
+
   const error = execute.error;
   let userError: UserFacingError | null = null;
   if (error != null && !(error instanceof NoLongerScheduledError)) {
@@ -1097,7 +1103,8 @@ export function usePendingOperationView({
       !isCaller ||
       wrongTarget ||
       gate != null ||
-      execute.isPending,
+      execute.isPending ||
+      sent,
     notice,
     pending: execute.isPending,
     error: userError,

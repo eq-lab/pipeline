@@ -207,7 +207,7 @@ export function useRiskCouncilActionView({
 }): ActionView {
   const blockedReason = riskCouncilChainReason(chainId);
   const access = useRiskCouncilAccess(chainId, call, fn);
-  const relay = useRiskCouncilRelay();
+  const relay = useRiskCouncilRelay(chainId);
   const op = useScheduledOp(chainId, call);
   const [lastMode, setLastMode] = useState<"schedule" | "execute">("execute");
 
@@ -226,13 +226,21 @@ export function useRiskCouncilActionView({
         : null;
 
   const gate = mode === "execute" ? (executeGate ?? null) : null;
+  const callLoanId =
+    call != null && "loanId" in call ? call.loanId : (loanId ?? null);
+  const sent =
+    relay.sentInFlight === true ||
+    (relay.activeActions ?? []).some(
+      (a) => a.type === fn && a.params.loan_id === callLoanId,
+    );
   const disabled =
     blockedReason != null ||
     !enabled ||
     mode === null ||
     call === null ||
     gate !== null ||
-    relay.isPending;
+    relay.isPending ||
+    sent;
 
   const buttonLabel =
     action === "execute-now"

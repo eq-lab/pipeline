@@ -33,6 +33,7 @@ import type { PendingTargetKind } from "@/api/pendingOperations";
 import {
   NOT_SUPPORTED_VIA_BACKEND,
   submitTrusteeAction,
+  useTrusteeActions,
   useTrusteeVaultAddress,
   type TrusteeAction,
 } from "@/api/useTrusteeActions";
@@ -193,6 +194,30 @@ export function useCouncilVault(chainId: number | null | undefined) {
   return useTrusteeVaultAddress("risk_council", chainId, backendChain(chainId));
 }
 
+const IN_FLIGHT = [
+  "queued",
+  "creating",
+  "waiting_approval",
+  "signed",
+  "submitted",
+];
+
+// The action this hook sent stays in flight until the polled list shows it in
+// a terminal status; before the list refetches it, its submit status is used.
+function useInFlightCouncilActions(
+  enabled: boolean,
+  sent: TrusteeAction | null | undefined,
+): { activeActions: TrusteeAction[]; sentInFlight: boolean } {
+  const { data } = useTrusteeActions(enabled);
+  const actions = data ?? [];
+  const latest =
+    sent == null ? undefined : actions.find((a) => a.id === sent.id);
+  return {
+    activeActions: actions.filter((a) => IN_FLIGHT.includes(a.status)),
+    sentInFlight: sent != null && IN_FLIGHT.includes((latest ?? sent).status),
+  };
+}
+
 function submitCouncilAction(
   chainId: number,
   mode: RelayMode,
@@ -329,7 +354,7 @@ function invalidateRiskCouncil(queryClient: QueryClient) {
   }
 }
 
-export function useRiskCouncilRelay() {
+export function useRiskCouncilRelay(chainId?: number) {
   const queryClient = useQueryClient();
 
   const mutation = useMutation<TrusteeAction, Error, RiskCouncilRelayInput>({
@@ -355,6 +380,10 @@ export function useRiskCouncilRelay() {
   });
 
   const reset = useCallback(() => mutation.reset(), [mutation]);
+  const { activeActions, sentInFlight } = useInFlightCouncilActions(
+    backendChain(chainId),
+    mutation.data,
+  );
 
   return {
     mutateAsync: mutation.mutateAsync,
@@ -362,6 +391,8 @@ export function useRiskCouncilRelay() {
     isSuccess: mutation.isSuccess,
     error: mutation.error,
     sentAction: mutation.data ?? null,
+    sentInFlight,
+    activeActions,
     reset,
   };
 }
@@ -407,12 +438,18 @@ export function usePendingOperationExecute() {
   });
 
   const reset = useCallback(() => mutation.reset(), [mutation]);
+  const inFlight = useInFlightCouncilActions(true, mutation.data);
+  const activeActions = inFlight.activeActions.filter(
+    (a) => a.params.mode === "execute",
+  );
 
   return {
     mutateAsync: mutation.mutateAsync,
     isPending: mutation.isPending,
     error: mutation.error,
     sentAction: mutation.data ?? null,
+    sentInFlight: inFlight.sentInFlight,
+    activeActions,
     reset,
   };
 }

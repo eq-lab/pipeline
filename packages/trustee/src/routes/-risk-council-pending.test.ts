@@ -842,6 +842,21 @@ describe("usePendingOperationView", () => {
     expect(v.chip).toBeNull();
   });
 
+  it("disables Execute while an execute action for the row is in flight", () => {
+    const item = fromServed(pendingOp());
+    const active = { type: item.fn, params: { loan_id: item.loanId } };
+    mocks.execute.mockReturnValue({
+      ...mocks.execute(),
+      activeActions: [active],
+    });
+    expect(view({ item }).disabled).toBe(true);
+    mocks.execute.mockReturnValue({
+      ...mocks.execute(),
+      activeActions: [{ ...active, params: { loan_id: -1 } }],
+    });
+    expect(view({ item }).disabled).toBe(false);
+  });
+
   it("disables waiting and expired rows", () => {
     expect(view({}, { state: "waiting" }).disabled).toBe(true);
     expect(view({}, { state: "expired" }).disabled).toBe(true);
