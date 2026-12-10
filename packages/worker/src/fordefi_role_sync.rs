@@ -20,8 +20,7 @@ pub fn interval_from_env() -> Duration {
 
 pub async fn sync_once(client: &FordefiClient, pool: &PgPool) -> anyhow::Result<u64> {
     let users = client.list_users().await?;
-    let groups = client.list_user_groups().await?;
-    Ok(replace(pool, &memberships(&users, &groups)).await?)
+    Ok(replace(pool, &memberships(&users)).await?)
 }
 
 pub async fn run_fordefi_role_sync_job(

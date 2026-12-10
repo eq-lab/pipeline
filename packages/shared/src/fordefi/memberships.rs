@@ -1,11 +1,9 @@
 // Fordefi user-group membership of verified accounts, matched by lowercased email.
 // spec: docs/product-specs/api-authorization-fordefi-roles.md
-use std::collections::HashMap;
-
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{FordefiUser, FordefiUserGroup};
+use super::FordefiUser;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Membership {
@@ -15,24 +13,18 @@ pub struct Membership {
     pub group_name: String,
 }
 
-pub fn memberships(users: &[FordefiUser], groups: &[FordefiUserGroup]) -> Vec<Membership> {
-    let emails: HashMap<&str, String> = users
+pub fn memberships(users: &[FordefiUser]) -> Vec<Membership> {
+    users
         .iter()
         .filter(|u| u.user_type == "person" && u.state == "active")
-        .filter_map(|u| Some((u.id.as_str(), u.email.as_deref()?.trim().to_lowercase())))
+        .filter_map(|u| Some((u, u.email.as_deref()?.trim().to_lowercase())))
         .filter(|(_, e)| !e.is_empty())
-        .collect();
-    groups
-        .iter()
-        .flat_map(|g| {
-            let emails = &emails;
-            g.users.iter().filter_map(move |u| {
-                Some(Membership {
-                    email: emails.get(u.id.as_str())?.clone(),
-                    fordefi_user_id: u.id.clone(),
-                    group_id: g.id.clone(),
-                    group_name: g.name.clone(),
-                })
+        .flat_map(|(u, email)| {
+            u.user_groups.iter().map(move |g| Membership {
+                email: email.clone(),
+                fordefi_user_id: u.id.clone(),
+                group_id: g.id.clone(),
+                group_name: g.name.clone(),
             })
         })
         .collect()
