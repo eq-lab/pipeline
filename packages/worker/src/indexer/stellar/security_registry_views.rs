@@ -170,9 +170,16 @@ pub fn decode_terms(scval: &ScVal) -> Result<TermsView> {
         tolerance_bps: map_u32(&m, "tolerance_bps", "Terms")?,
         grade_tolerance_bps: map_u32(&m, "grade_tolerance_bps", "Terms")?,
         margin_call_at: map_u64(&m, "margin_call_at", "Terms")?.to_string(),
-        default_ratio_bps: None,
-        originator_fee_rate: None,
-        default_breach_at: None,
+        // Present only on the 15-field registry (chain 99000002); absent on the 12-field one.
+        default_ratio_bps: map_entry(&m, "default_ratio_bps")
+            .map(|_| map_u32(&m, "default_ratio_bps", "Terms"))
+            .transpose()?,
+        originator_fee_rate: map_entry(&m, "originator_fee_rate")
+            .map(|_| map_u32(&m, "originator_fee_rate", "Terms"))
+            .transpose()?,
+        default_breach_at: map_entry(&m, "default_breach_at")
+            .map(|_| map_u64(&m, "default_breach_at", "Terms").map(|v| v.to_string()))
+            .transpose()?,
     })
 }
 
