@@ -48,6 +48,7 @@ import { InlineError } from "@pipeline/ui";
 import { parseLoanRouteSearch } from "@/lib/loanRoute";
 import { RegisterDebtTokenAction } from "./-RegisterDebtTokenAction";
 import { DisburseAction } from "./-DisburseAction";
+import { RepaymentRecoveryCard } from "./-RepaymentRecoveryCard";
 
 const ON_CHAIN_ACTIONS: ReadonlySet<string> = new Set([
   "Update lifecycle",
@@ -1322,6 +1323,7 @@ function LoanDetail() {
             blockedReason={detail.onChainBlockedReason}
             onAction={onOtherAction}
           />
+          <RepaymentRecoveryCard chainId={chain} loanId={id} />
         </>
       ) : detail.variant === "matured" ? (
         <>
@@ -1447,6 +1449,7 @@ function LoanDetail() {
             blockedReason={detail.onChainBlockedReason}
             onAction={onOtherAction}
           />
+          <RepaymentRecoveryCard chainId={chain} loanId={id} />
           <DisbursementConfirmDialog
             open={confirmOpen}
             loanName={detail.hero.title}

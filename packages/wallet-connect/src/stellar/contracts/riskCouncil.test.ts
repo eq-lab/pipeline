@@ -27,6 +27,8 @@ import {
   readLoanMoney,
   readLoanChainState,
 } from "./riskCouncil";
+import { decodeReverseRepayArgs, encodeReverseRepayArgs } from "./minter";
+import { operationArgsXdr } from "./scheduledOperation";
 
 const HASH = "ab".repeat(32);
 const base = {
@@ -59,6 +61,15 @@ describe("decodeRiskCouncilCall", () => {
     ).toThrow();
     expect(() =>
       decodeRiskCouncilCall("set_terms", riskCouncilArgsXdr(calls[0]!)),
+    ).toThrow();
+  });
+
+  it("reads back reverse_repay args and refuses another call's args", () => {
+    const args = { loanId: 4, repaymentId: 2, refHash: HASH };
+    const argsXdr = operationArgsXdr(encodeReverseRepayArgs(args));
+    expect(decodeReverseRepayArgs(argsXdr)).toEqual(args);
+    expect(() =>
+      decodeReverseRepayArgs(riskCouncilArgsXdr({ fn: "cure", loanId: 4 })),
     ).toThrow();
   });
 });

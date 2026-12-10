@@ -159,6 +159,7 @@ export {
   encodeRepayArgs,
   repaymentRefHash,
   encodeReverseRepayArgs,
+  decodeReverseRepayArgs,
   reverseRepayRefHash,
   readMinterRepayment,
   scheduleReverseRepay,

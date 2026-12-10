@@ -123,7 +123,7 @@ export const PENDING_OWNER_LINK_LABELS: Record<PendingOwner, string> = {
   reterm: "Open Amend economics",
   writedown: "Open Default resolution",
   security: "Open Security",
-  recovery: "Open loan",
+  recovery: "Open loan · Repayment recovery",
 };
 
 export function pendingOwner(fn: string): PendingOwner | null {
