@@ -219,6 +219,7 @@ impl SorobanBuilder {
         let caller = address_account(vault);
         let (contract, function, args) = match route {
             Route::Direct => (target, function, [vec![caller], inner].concat()),
+            Route::Bare => (target, function, inner),
             Route::Execute => {
                 let args = vec![
                     address_contract(&target),

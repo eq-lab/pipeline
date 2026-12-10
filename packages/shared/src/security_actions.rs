@@ -13,6 +13,8 @@ const MAX_TEXT_BYTES: usize = 256;
 pub enum Route {
     /// The registry itself, with the vault as `caller` (the contract checks `can_call` itself).
     Direct,
+    /// The registry itself, without a caller (a permissionless function).
+    Bare,
     /// AccessManager `execute`.
     Execute,
     /// AccessManager `schedule`, for the Risk Council's delayed calls.
@@ -146,6 +148,12 @@ pub fn spec(action_type: &str) -> Option<Spec> {
                 ("new_maturity", F::U64),
                 ("consent_hash", F::Hash),
             ],
+        ),
+        "check_coverage" => (
+            "check_coverage",
+            TRUSTEE,
+            Some(Route::Bare),
+            &[("loan_id", F::U32)],
         ),
         _ => return None,
     };
@@ -397,6 +405,20 @@ mod tests {
         let mut no_mode = p;
         no_mode.as_object_mut().unwrap().remove("mode");
         assert!(encode("resolve_flag", &no_mode).is_err());
+    }
+
+    #[test]
+    fn check_coverage_is_a_bare_trustee_call_with_only_the_loan_id() {
+        assert_eq!(spec("check_coverage").unwrap().roles, &["trustee"]);
+        let e = encode("check_coverage", &json!({ "loan_id": 4 })).unwrap();
+        assert_eq!((e.route, e.args), (Route::Bare, vec![ScVal::U32(4)]));
+        for bad in [
+            json!({ "loan_id": 4, "mode": "execute" }),
+            json!({ "loan_id": 4, "caller": G }),
+            json!({}),
+        ] {
+            assert!(encode("check_coverage", &bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
