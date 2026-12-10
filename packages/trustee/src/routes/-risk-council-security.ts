@@ -4,13 +4,13 @@ import {
   FLAG_OUTCOMES,
   SECURITY_PAYMENT_TERMS,
   securityReasonHash,
-  type EvmSecurityTermsShape,
   type FlagOutcome,
   type SecurityPaymentTerm,
   type SecurityRegistryCall,
   type SecurityTermsInput,
+  type SecurityTermsShape,
 } from "@pipeline/wallet-connect";
-import { useEvmSecurityTermsShape } from "@/api/useRiskCouncil";
+import { useSecurityTermsShape } from "@/api/useRiskCouncil";
 import {
   useLoanSecurity,
   type LoanSecurityInspection,
@@ -27,7 +27,7 @@ import {
   SECONDS_PER_HOUR,
   secondsToUnitText,
 } from "@/utils/securityTermsUnits";
-import { isStellarTarget, riskCouncilTargetId } from "@/lib/targetChains";
+import { riskCouncilTargetId } from "@/lib/targetChains";
 import { toUserError, type UserFacingError } from "@/utils/userError";
 import { buildSecurityCard, ltvRowText } from "./-loanSecurity";
 import {
@@ -165,18 +165,10 @@ const ORIGINATOR_FEE_FIELD: TermsFieldSpec = {
   placeholder: "e.g. 1",
 };
 
-function evmTermsExtras(
-  chainId: number | null | undefined,
-  termsShape: EvmSecurityTermsShape | null,
-): boolean {
-  return !isStellarTarget(chainId) && termsShape === "terms15";
-}
-
 export function termsFieldsFor(
-  chainId: number | null | undefined,
-  termsShape: EvmSecurityTermsShape | null,
+  termsShape: SecurityTermsShape | null,
 ): ReadonlyArray<TermsFieldSpec> {
-  if (!evmTermsExtras(chainId, termsShape)) return STELLAR_TERMS_FIELDS;
+  if (termsShape !== "terms15") return STELLAR_TERMS_FIELDS;
   return STELLAR_TERMS_FIELDS.flatMap((field) =>
     field.key === "marginCallRatio"
       ? [field, DEFAULT_RATIO_FIELD]
@@ -310,11 +302,10 @@ export function defaultRatioOrderInvalid(parsed: ParsedTerms): boolean {
 
 export function ratioOrderErrorFor(
   parsed: ParsedTerms,
-  chainId: number | null | undefined,
-  termsShape: EvmSecurityTermsShape | null,
+  termsShape: SecurityTermsShape | null,
 ): string | null {
   if (ratioOrderInvalid(parsed)) return RATIO_ORDER_ERROR;
-  return evmTermsExtras(chainId, termsShape) && defaultRatioOrderInvalid(parsed)
+  return termsShape === "terms15" && defaultRatioOrderInvalid(parsed)
     ? DEFAULT_RATIO_ORDER_ERROR
     : null;
 }
@@ -322,14 +313,13 @@ export function ratioOrderErrorFor(
 export function buildSetTermsCall(
   loanId: number | null,
   values: TermsFormValues,
-  chainId: number | null | undefined,
-  termsShape: EvmSecurityTermsShape | null,
+  termsShape: SecurityTermsShape | null,
 ): SecurityRegistryCall | null {
   const p = parseTermsForm(values);
-  if (!isStellarTarget(chainId) && termsShape === null) return null;
-  const evm = evmTermsExtras(chainId, termsShape);
+  if (termsShape === null) return null;
+  const full = termsShape === "terms15";
   if (
-    evm &&
+    full &&
     (p.defaultRatioBps === null ||
       p.originatorFeeRate === null ||
       defaultRatioOrderInvalid(p))
@@ -365,7 +355,7 @@ export function buildSetTermsCall(
     inspectionInterval: p.inspectionInterval,
     toleranceBps: p.toleranceBps,
     gradeToleranceBps: p.gradeToleranceBps,
-    ...(evm
+    ...(full
       ? {
           defaultRatioBps: p.defaultRatioBps ?? undefined,
           originatorFeeRate: p.originatorFeeRate ?? undefined,
@@ -623,7 +613,7 @@ export function useRiskCouncilSecurity(
   const [overrides, setOverrides] = useState<Partial<TermsFormValues>>({});
   const prefill = prefillTermsForm(served?.terms);
   const values: TermsFormValues = { ...prefill, ...overrides };
-  const shapeQuery = useEvmSecurityTermsShape(chainId);
+  const shapeQuery = useSecurityTermsShape(chainId);
   const termsShape = shapeQuery.data ?? null;
   const shapeError =
     shapeQuery.error && termsShape === null
@@ -632,8 +622,8 @@ export function useRiskCouncilSecurity(
           message: TERMS_SHAPE_ERROR,
         }
       : null;
-  const termsCall = buildSetTermsCall(base.loanId, values, chainId, termsShape);
-  const termsFields = termsFieldsFor(chainId, termsShape);
+  const termsCall = buildSetTermsCall(base.loanId, values, termsShape);
+  const termsFields = termsFieldsFor(termsShape);
   const parsed = parseTermsForm(values);
 
   const termsAction = useRiskCouncilActionView({
@@ -714,7 +704,7 @@ export function useRiskCouncilSecurity(
         error: shapeError,
         retry: () => void shapeQuery.refetch(),
       },
-      ratioOrderError: ratioOrderErrorFor(parsed, chainId, termsShape),
+      ratioOrderError: ratioOrderErrorFor(parsed, termsShape),
       pendingNotice: termsPending ? SET_TERMS_PENDING_NOTICE : null,
       action: termsAction,
     },

@@ -37,6 +37,7 @@ pub(crate) enum F {
     Symbol,
     Variant(&'static [&'static str]),
     Map(&'static [(&'static str, F)]),
+    OneOf(&'static [&'static [(&'static str, F)]]),
     List(&'static F),
     Zero,
 }
@@ -83,6 +84,26 @@ const TERMS: &[(&str, F)] = &[
     ("inspection_interval", F::U64),
     ("margin_call_at", F::Zero),
     ("margin_call_ratio_bps", F::U32),
+    (
+        "payment_term",
+        F::Variant(&["Lc", "Dp", "Da", "OpenAccount"]),
+    ),
+    ("price_stale_after", F::U64),
+    ("tolerance_bps", F::U32),
+];
+const TERMS15: &[(&str, F)] = &[
+    ("advance_ratio_bps", F::U32),
+    ("attestation_interval", F::U64),
+    ("cure_period", F::U64),
+    ("default_breach_at", F::Zero),
+    ("default_rate", F::U32),
+    ("default_ratio_bps", F::U32),
+    ("grace_period", F::U64),
+    ("grade_tolerance_bps", F::U32),
+    ("inspection_interval", F::U64),
+    ("margin_call_at", F::Zero),
+    ("margin_call_ratio_bps", F::U32),
+    ("originator_fee_rate", F::U32),
     (
         "payment_term",
         F::Variant(&["Lc", "Dp", "Da", "OpenAccount"]),
@@ -159,7 +180,7 @@ pub fn spec(action_type: &str) -> Option<Spec> {
             "set_terms",
             COUNCIL,
             None,
-            &[("loan_id", F::U32), ("terms", F::Map(TERMS))],
+            &[("loan_id", F::U32), ("terms", F::OneOf(&[TERMS, TERMS15]))],
         ),
         "resolve_flag" => (
             "resolve_flag",
@@ -479,6 +500,18 @@ fn enc(v: Option<&Value>, f: F) -> Result<ScVal, String> {
             let entries = entries.try_into().map_err(|_| "too many fields")?;
             Ok(ScVal::Map(Some(ScMap(entries))))
         }
+        F::OneOf(shapes) => {
+            let obj = v.as_object().ok_or("must be an object")?;
+            let fits = |fields: &&&[(&str, F)]| {
+                let mut caller = fields.iter().filter(|(_, f)| !matches!(f, F::Zero));
+                caller.clone().count() == obj.len() && caller.all(|(k, _)| obj.contains_key(*k))
+            };
+            let shape = shapes
+                .iter()
+                .find(fits)
+                .ok_or("unknown or missing fields")?;
+            enc(Some(v), F::Map(shape))
+        }
         F::List(item) => {
             let list = v.as_array().ok_or("must be an array")?;
             let items = list
@@ -641,21 +674,49 @@ mod tests {
     }
 
     #[test]
-    fn set_terms_is_the_stellar_terms_shape_without_the_evm_only_fields() {
+    fn set_terms_encodes_the_12_or_15_field_stellar_terms_by_the_given_keys() {
         let p = json!({ "mode": "execute", "loan_id": 1, "terms": {
             "advance_ratio_bps": 6000, "margin_call_ratio_bps": 7000,
             "cure_period": 86400, "price_stale_after": 0, "payment_term": "Lc", "grace_period": 0,
             "default_rate": 0, "attestation_interval": 0,
             "inspection_interval": 0, "tolerance_bps": 200, "grade_tolerance_bps": 200 } });
-        let e = encode("set_terms", &p).unwrap();
-        let ScVal::Map(Some(m)) = &e.args[1] else {
-            panic!("map")
+        let terms_of = |params: &Value| {
+            let encoded = encode("set_terms", params).unwrap();
+            let ScVal::Map(Some(map)) = &encoded.args[1] else {
+                panic!("map")
+            };
+            map.0
+                .iter()
+                .map(|entry| match &entry.key {
+                    ScVal::Symbol(name) => (name.to_utf8_string_lossy(), entry.val.clone()),
+                    _ => panic!("symbol key"),
+                })
+                .collect::<Vec<_>>()
         };
-        assert_eq!(m.0.len(), 12);
-        for key in ["default_ratio_bps", "originator_fee_rate"] {
-            let mut evm = p.clone();
-            evm["terms"][key] = json!(8000);
-            assert!(encode("set_terms", &evm).is_err(), "{key}");
+        assert_eq!(terms_of(&p).len(), 12);
+        let mut full = p.clone();
+        full["terms"]["default_ratio_bps"] = json!(8000);
+        full["terms"]["originator_fee_rate"] = json!(10000);
+        let entries = terms_of(&full);
+        let names: Vec<_> = entries.iter().map(|(name, _)| name.as_str()).collect();
+        let mut sorted = names.clone();
+        sorted.sort_unstable();
+        assert_eq!((names.len(), &names), (15, &sorted));
+        for (k, want) in [
+            ("default_breach_at", ScVal::U64(0)),
+            ("margin_call_at", ScVal::U64(0)),
+            ("default_ratio_bps", ScVal::U32(8000)),
+            ("originator_fee_rate", ScVal::U32(10000)),
+        ] {
+            assert!(entries.contains(&(k.to_string(), want)), "{k}");
         }
+        for key in ["default_ratio_bps", "originator_fee_rate"] {
+            let mut half = p.clone();
+            half["terms"][key] = json!(8000);
+            assert!(encode("set_terms", &half).is_err(), "{key}");
+        }
+        let mut breach = full.clone();
+        breach["terms"]["default_breach_at"] = json!(0);
+        assert!(encode("set_terms", &breach).is_err());
     }
 }

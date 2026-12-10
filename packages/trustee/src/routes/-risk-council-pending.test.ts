@@ -141,6 +141,24 @@ describe("decodeSecurityCall", () => {
     });
   });
 
+  it("decodes the 15-field set_terms of the chain 99000002 registry", () => {
+    const full = {
+      default_breach_at: "0",
+      default_ratio_bps: 9000,
+      originator_fee_rate: 10000,
+    };
+    expect(decodeSecurityCall("set_terms", termsArgs(full))).toMatchObject({
+      terms: { defaultRatioBps: 9000, originatorFeeRate: 10000 },
+    });
+    for (const patch of [
+      { ...full, default_breach_at: "5" },
+      { default_ratio_bps: 9000, originator_fee_rate: 10000 },
+      { ...full, originator_fee_rate: -1 },
+    ]) {
+      expect(decodeSecurityCall("set_terms", termsArgs(patch))).toBeNull();
+    }
+  });
+
   it("decodes resolve_flag and release_with_consent", () => {
     expect(decodeSecurityCall("resolve_flag", RESOLVE_ARGS)).toEqual({
       fn: "resolve_flag",

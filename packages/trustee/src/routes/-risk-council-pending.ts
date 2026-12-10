@@ -160,6 +160,13 @@ const TERMS_KEYS = [
   "tolerance_bps",
 ] as const;
 
+const TERMS15_KEYS = [
+  ...TERMS_KEYS,
+  "default_breach_at",
+  "default_ratio_bps",
+  "originator_fee_rate",
+] as const;
+
 const EVM_TERMS_KEYS = [
   "advanceRatioBps",
   "marginCallRatioBps",
@@ -253,13 +260,8 @@ function decodeTerms(
     return null;
   }
   const terms = value as Record<string, unknown>;
-  const keys = Object.keys(terms);
-  if (
-    keys.length !== TERMS_KEYS.length ||
-    !TERMS_KEYS.every((key) => key in terms)
-  ) {
-    return null;
-  }
+  const full = hasExactKeys(terms, TERMS15_KEYS);
+  if (!full && !hasExactKeys(terms, TERMS_KEYS)) return null;
   const paymentTerm = variantOf<SecurityPaymentTerm>(
     terms.payment_term,
     SECURITY_PAYMENT_TERMS,
@@ -270,6 +272,7 @@ function decodeTerms(
     terms.grade_tolerance_bps,
     terms.margin_call_ratio_bps,
     terms.tolerance_bps,
+    ...(full ? [terms.default_ratio_bps, terms.originator_fee_rate] : []),
   ];
   const u64s = [
     terms.attestation_interval,
@@ -282,7 +285,8 @@ function decodeTerms(
     paymentTerm === null ||
     !u32s.every(isU32) ||
     !u64s.every(isU64) ||
-    terms.margin_call_at !== "0"
+    terms.margin_call_at !== "0" ||
+    (full && terms.default_breach_at !== "0")
   ) {
     return null;
   }
@@ -298,6 +302,12 @@ function decodeTerms(
     inspectionInterval: terms.inspection_interval as string,
     toleranceBps: terms.tolerance_bps as number,
     gradeToleranceBps: terms.grade_tolerance_bps as number,
+    ...(full
+      ? {
+          defaultRatioBps: terms.default_ratio_bps as number,
+          originatorFeeRate: terms.originator_fee_rate as number,
+        }
+      : {}),
   };
 }
 
