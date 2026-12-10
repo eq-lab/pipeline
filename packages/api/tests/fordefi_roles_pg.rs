@@ -794,6 +794,14 @@ async fn risk_council_actions_need_the_risk_council_role_and_valid_params() {
     );
     let (st, again) = post(&rc_token, "d2", "draw_loan", draw("schedule")).await;
     assert_eq!(st, StatusCode::CONFLICT, "second open schedule: {again}");
+    // A done schedule may have expired on chain: a new schedule is accepted.
+    sqlx::query("UPDATE trustee_actions SET status = 'done' WHERE id = $1")
+        .bind(first["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (st, resched) = post(&rc_token, "d2b", "draw_loan", draw("schedule")).await;
+    assert_eq!(st, StatusCode::ACCEPTED, "reschedule after done: {resched}");
     let (st, exec) = post(&rc_token, "d3", "draw_loan", draw("execute")).await;
     assert_eq!(
         st,
