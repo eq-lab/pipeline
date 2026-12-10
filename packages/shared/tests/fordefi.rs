@@ -629,7 +629,9 @@ async fn a_user_without_user_groups_decodes_with_no_memberships() {
     let _m = server
         .mock("GET", "/api/v1/users")
         .match_query(Matcher::Any)
-        .with_body(json!({ "total": 2, "page": 1, "size": 100, "users": [grouped, bare] }).to_string())
+        .with_body(
+            json!({ "total": 2, "page": 1, "size": 100, "users": [grouped, bare] }).to_string(),
+        )
         .create_async()
         .await;
     let users = client(&server.url(), &pem).list_users().await.unwrap();
