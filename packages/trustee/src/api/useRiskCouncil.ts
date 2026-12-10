@@ -33,6 +33,7 @@ import type { PendingTargetKind } from "@/api/pendingOperations";
 import {
   NOT_SUPPORTED_VIA_BACKEND,
   submitTrusteeAction,
+  useTrusteeActions,
   useTrusteeVaultAddress,
   type TrusteeAction,
 } from "@/api/useTrusteeActions";
@@ -366,7 +367,13 @@ export function useRiskCouncilRelay() {
   };
 }
 
+const IN_FLIGHT = ["queued", "creating", "waiting_approval", "signed", "submitted"];
+
 export function usePendingOperationExecute() {
+  const { data: actions } = useTrusteeActions();
+  const activeActions = (actions ?? []).filter(
+    (a) => a.params.mode === "execute" && IN_FLIGHT.includes(a.status),
+  );
   const queryClient = useQueryClient();
 
   const mutation = useMutation<
@@ -413,6 +420,7 @@ export function usePendingOperationExecute() {
     isPending: mutation.isPending,
     error: mutation.error,
     sentAction: mutation.data ?? null,
+    activeActions,
     reset,
   };
 }
