@@ -324,17 +324,15 @@ export function decodeSecurityCall(
         : null;
     }
     case "resolve_flag": {
-      const outcome = variantOf<FlagOutcome>(args[1], FLAG_OUTCOMES);
-      return args.length === 3 &&
+      // 4 args = (record_id, inspection_id, outcome, reason_hash) of the chain 99000002 registry.
+      const four = args.length === 4;
+      const outcome = variantOf<FlagOutcome>(args[four ? 2 : 1], FLAG_OUTCOMES);
+      const reasonHash = args[four ? 3 : 2];
+      return (args.length === 3 || (four && isU32(args[1]))) &&
         isU32(args[0]) &&
         outcome !== null &&
-        isHash(args[2])
-        ? {
-            fn: "resolve_flag",
-            recordId: args[0],
-            outcome,
-            reasonHash: args[2],
-          }
+        isHash(reasonHash)
+        ? { fn: "resolve_flag", recordId: args[0], outcome, reasonHash }
         : null;
     }
     case "release_with_consent":
