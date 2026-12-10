@@ -38,24 +38,7 @@ export {
 } from "./config";
 export type { WalletConnectConfig } from "./config";
 
-// ── Gate (optional, injectable) ───────────────────────────────────────────────
-export { WalletGateContext, useWalletGate } from "./WalletGateContext";
-export type { WalletGateContextValue } from "./WalletGateContext";
-
 // ── EVM namespace ─────────────────────────────────────────────────────────────
-export { EvmWalletProvider } from "./evm/EvmWalletProvider";
-export {
-  useEvmWallet,
-  useContractRead,
-  useEvmConnectors,
-} from "./evm/useEvmWallet";
-export type {
-  WalletState,
-  UseContractReadArgs,
-  ContractReadResult,
-  UseEvmConnectorsResult,
-  EvmWalletConnectorId,
-} from "./evm/useEvmWallet";
 export { evmChainInfo, defineEvmChain, isKnownEvmChain } from "./evm/chains";
 export { namespaceLabel } from "./namespaceLabel";
 export type { WalletNamespaceKind } from "./namespaceLabel";
@@ -69,17 +52,6 @@ export {
 } from "./evm/mock";
 
 // ── Stellar namespace ─────────────────────────────────────────────────────────
-export { StellarWalletProvider } from "./stellar/StellarWalletProvider";
-export { registerStellarE2EWallet } from "./stellar/config";
-export {
-  useStellarWallet,
-  useStellarConnectors,
-} from "./stellar/useStellarWallet";
-export type {
-  StellarWalletState,
-  UseStellarConnectorsResult,
-  SorobanWalletId,
-} from "./stellar/useStellarWallet";
 export {
   getSacBalance,
   isSacBalanceSentinel,
@@ -551,13 +523,6 @@ export type { ScanEvmLogsParams } from "./evm/contracts/logs";
 
 export { getErc20Balance } from "./evm/erc20Balance";
 export type { GetErc20BalanceParams, Erc20Balance } from "./evm/erc20Balance";
-
-// ── Connect-modal (shared single instance) ────────────────────────────────────
-export { ConnectModalProvider } from "./ConnectModalProvider";
-export { useConnectModal } from "./ConnectModalContext";
-export type { ConnectModalContextValue } from "./ConnectModalContext";
-export { ConnectWalletModal } from "./ConnectWalletModal";
-export type { ConnectWalletModalProps, WalletTab } from "./ConnectWalletModal";
 
 /**
  * Network switcher (issue #1032) — cross-deployment link helpers. See

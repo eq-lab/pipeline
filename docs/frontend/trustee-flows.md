@@ -3070,9 +3070,8 @@ No session status change (sign-in, token expiry, unauthorized reset) issues a na
 address bar stays where the user is, no history entries are added, and the content follows the
 session status. The one exception is the explicit **Sign out** click in the sidebar Account menu:
 its handler issues a single `navigate({ to: "/", replace: true })` (so Back never returns to a
-protected URL) and then calls `signOut()`. `signOut()` itself clears the session and disconnects
-wallets and never navigates, so the unauthorized "Try a different wallet" reset stays URL-neutral.
-There is no `/sign-in` route.
+protected URL) and then calls `signOut()`. `signOut()` itself clears the session and never
+navigates. There is no `/sign-in` route.
 
 The root route has a `notFoundComponent` that renders `<Navigate to="/" replace />`, so any
 unknown path (a stale `/sign-in` bookmark included) lands on `/`. Signed out, the shell renders
@@ -3111,59 +3110,26 @@ navigation on auth changes there is nothing to overlap. The router upgrade (>= 1
 `TrusteeSessionProvider` orchestrates; `SignInCard` is the UI (idle / "Connecting…" /
 unauthorized-error states).
 
-1. `signIn()` sets `status = "connecting"` and **always opens the wallet-connect modal** — sign-in
-   must be driven by the user's deliberate chain pick, never ambient wallet state (#795: wagmi
-   auto-reconnects a persisted EVM session on page load, which used to hijack sign-in and skip the
-   modal, so Freighter/Soroban was never offered). The picked chain (`onWalletSelect`) becomes the
-   sole driver, with per-chain semantics:
-   - **EVM:** already connected → sign-in runs immediately (wagmi treats a same-connector
-     reconnect as a no-op, so a watch effect alone would miss this case, #794); not yet connected
-     → the watch effect runs it once EVM connects.
-   - **Stellar:** there is **no** immediate run from ambient state (#1106): the kit persists the
-     last wallet, so the hydrated address may belong to a *different* wallet than the row the
-     user just clicked — signing it produced Hana's "Incorrect wallet" rejection for a
-     Freighter-addressed challenge. Every Soroban row click re-fetches via
-     `useStellarConnectors().connectWallet`, which **clears the shared store address before
-     `setWallet`/`fetchAddress`** — so no consumer can sign for the previous wallet mid-switch,
-     and even a same-address re-pick produces a store transition (undefined → address) that
-     fires the watch effect. Sign-in therefore always uses the freshly fetched address of the
-     wallet actually picked.
-   A wallet on the *other* chain never triggers sign-in. Dismissing the modal with no pick resets
-   to `unauthenticated` (#793 — no stuck "Connecting…"). An `orchestrating` ref makes the
-   challenge/verify orchestration single-flight.
-   The trustee mounts `ConnectModalProvider` with **`signMessageOnly`** (#1112): the Soroban tab
-   offers only wallets whose kit module implements `signMessage` — Freighter, xBull, LOBSTR
-   (Albedo/Rabet cannot sign messages and would dead-end after the challenge; they stay available
-   in the LP app, which only needs `signTransaction`). Belt-and-braces, `runSignIn` also
-   distinguishes the kit's unsupported-wallet rejection (`code: -3`) from a genuine user decline:
-   unsupported surfaces an explanatory `unauthorized` error ("This wallet cannot sign
-   authentication messages…"), while a true decline stays silent per spec.
-   **Fordefi (#2604).** The trustee sets `extraWallets: ["fordefi"]` in `setWalletConnectConfig`
-   (the LP app does not), which adds a Fordefi row on both tabs: Stellar via kit module id
-   `fordefi` (first in the list), EVM via the wagmi connector for the extension's EIP-6963
-   provider (id = its rdns, `FORDEFI_EVM_RDNS`), separate from `injected` so MetaMask and Fordefi
-   coexist. A missing extension opens fordefi.com. Sign-in and signing are unchanged; a Fordefi
-   refusal of a message signature surfaces as is. Manual follow-up: needs the Fordefi extension,
-   a testnet vault, and the AccessManager role on that vault's address.
-2. `GET /v1/auth/challenge?address=&chain_id=` — `401` = address not on the server allow-list →
-   `unauthorized` + explanatory error (authorization is entirely server-side); a `400` whose
-   message starts with `unknown chain_id` (the Trustee's configured chain is not in the API's
-   `CHAINS`, #1568 — e.g. Trustee EVM chain `1` against an API configured for `99000002`) →
-   `unauthorized` + "This network isn't supported by the sign-in server. Contact your
-   administrator." (`isUnsupportedNetwork`, never the raw API error); other failures →
-   "could not reach the sign-in service".
-3. The wallet signs the challenge `message` (EVM `personal_sign` hex / Stellar SEP-0053 base64 via
-   `@pipeline/wallet-connect`). A rejection returns to `unauthenticated` **silently** — a user
-   choice, not an error.
-4. `POST /v1/auth/verify` — on success the token is stored (`setSession`) and `status` flips to
-   `authenticated`; **no navigation happens anywhere in the flow** (the render-level gate swaps the UI
-   on the current URL). A `401` here (nonce race / signature mismatch) surfaces as
-   "verification failed"; the `400 unknown chain_id` case maps to the same network-not-supported
-   message as step 2.
+Trustee sign-in is by **email and password only** (#2620): the trustee app has no browser wallet,
+no connect modal and no wallet login, and the backend signs every on-chain action with a Fordefi
+role vault ([trustee-actions](../product-specs/trustee-actions.md)).
 
-`signOut()` clears the stored token and disconnects both wallets and does not navigate; the
-sidebar Sign out click first replaces the URL with `/`. There is no server logout endpoint (bearer-token transport, per the #791 Decision Log) — sign-out is
-purely client-side.
+1. `signInWithEmail(email, password)` sets `status = "connecting"` and posts `POST /v1/auth/login`.
+   Failures map to explanatory `unauthorized` errors: `401` wrong credentials, `email_not_verified`,
+   `account_suspended`, `429` too many attempts, anything else "could not reach the sign-in service".
+2. `GET /v1/auth/me` returns the account's roles. No role → `unauthorized` with "Your account has
+   no Pipeline role. Ask your administrator to add your email to a Fordefi role group."
+3. Otherwise the token is stored (`setSession`, `kind: "email"`, address = the lower-cased email)
+   and `status` flips to `authenticated`; **no navigation happens anywhere in the flow** (the
+   render-level gate swaps the UI on the current URL).
+
+While authenticated the provider re-reads the roles every 60 s: no role left ends the session with
+the no-role error, a `401` ends it silently.
+
+`signOut()` clears the stored token and does not navigate; the sidebar Sign out click first
+replaces the URL with `/`. There is no server logout endpoint (bearer-token transport, per the
+#791 Decision Log) — sign-out is purely client-side. A session stored by an older build that was
+not an email session is dropped on load.
 
 ### Session store (`sessionStore.ts`)
 
@@ -3219,10 +3185,9 @@ trace: `docs/exec-plans/completed/issue-786-trustee-app-shell.md` "Decisions" + 
 
 ### Sign-in card (Figma node `4174:33891`, frame `4174-31660` "Unauthenticated Overlay")
 
-`SignInCard` renders the "Connect Wallet" prompt inside `SignInOverlay`. "Connect Wallet" wires to
-the sign-in flow above; the `unauthorized` status (backend `401` — address not on the allow-list)
-renders inline as an error state on the card. There is no client-side on-chain role check —
-authorization is entirely server-side.
+`SignInCard` renders the email and password form inside `SignInOverlay`, wired to the sign-in flow
+above; the `unauthorized` status renders its error inline on the card. There is no wallet button.
+There is no client-side on-chain role check — authorization is entirely server-side.
 
 Figma → token mapping: card white surface, border matches `--color-pipeline-line`, `rounded-[24px]`
 (no existing radius token is 24px — `--radius-pipeline-card-lg` is 16px — a documented one-off),
@@ -3231,7 +3196,7 @@ no shared token, scoped to this card only). Icon badge: navy circle `size-[56px]
 (a perfect circle at this size), `--color-pipeline-brand` fill (exact token match), centered white
 `LockIcon`. Heading Besley display serif `36px/46px` ink; subtext body `16px/22px` ink-muted.
 Actions: full-width black pill button (`--color-pipeline-cta` fill, `--radius-pipeline-pill`
-radius, 48px tall) labelled "Connect Wallet"; the `!` override on its className overrides the
+radius, 48px tall) labelled "Sign in with email"; the `!` override on its className overrides the
 `Button` component's built-in radius/`min-w-12` (Tailwind v4 equal-specificity hazard, #357 — the
 same pattern `Button` itself uses for its `compact` size override); caption footer ink-muted,
 centered.
@@ -3247,25 +3212,16 @@ The app's favicon is the Pipeline wordmark SVG (`public/pipeline.svg`, sourced f
 sidebar account chip's avatar glyph paints white (`text-white` on the wrapper —
 `AvatarIcon` fills with `currentColor`), matching its white ring on the dark sidebar (#1102).
 
-`main.tsx` configures the shared `@pipeline/wallet-connect` slice (`setWalletConnectConfig`)
-before rendering `EvmWalletProvider`/`StellarWalletProvider` — those providers initialise AppKit /
-the Stellar kit lazily on first render (not at module load), so the call only needs to precede
-`createRoot(...).render(...)`, not any particular import (#791). The `QueryClient` is a module-
-level singleton so React StrictMode's double-mount doesn't create two clients (`EvmWalletProvider`
-mounts its own internal `QueryClientProvider` for wagmi; this one is for Trustee-owned fetching).
-On a local e2e stack only, `main.tsx` also calls `loadE2EWallet()` (`lib/e2eWallet.ts`), which
-registers the Stellar [E2E test wallet](../../packages/frontend/src/wallet/README.md#e2e-test-wallet)
-under its guards (#1970); a production build drops it.
-
-Provider order mirrors the LP frontend's `main.tsx`, minus `WalletGateProvider` — the Trustee
-omits the LP first-connection terms gate (internal operators; see the #791 exec plan's Decision
-Log). Without a `WalletGateContext.Provider` mounted, `@pipeline/wallet-connect`'s gate hooks
-default to a no-op (immediate proceed). `TrusteeSessionProvider` is NOT mounted in `main.tsx` —
+`main.tsx` calls `setWalletConnectConfig` (the chain read helpers of `@pipeline/wallet-connect`
+need the chain config) before rendering. **No wallet provider, connect modal or e2e wallet is
+mounted** (#2620): the providers are `QueryClientProvider` > `AppErrorBoundary` > `RouterProvider`.
+The `QueryClient` is a module-level singleton so React StrictMode's double-mount doesn't create
+two clients. `TrusteeSessionProvider` is NOT mounted in `main.tsx` —
 it mounts inside the root route (`routes/__root.tsx`), below `<RouterProvider>`, next to the shell
 it feeds. It no longer needs router context (`signOut()` stopped navigating, #1731).
 
 **Error boundary (#1731).** `RouterProvider` is wrapped in `AppErrorBoundary`
-(`components/AppErrorBoundary.tsx`), inside `ConnectModalProvider`. It is a class component that
+(`components/AppErrorBoundary.tsx`). It is a class component that
 stores `{ caught: true, error }` and branches on `caught`, never on `error`, so a thrown
 `undefined` is caught. This is required because TanStack's `CatchBoundary` renders its error
 component only `if (error)` (1.168.x): a router `defaultErrorComponent` alone does not prevent
@@ -3311,14 +3267,7 @@ Management, Risk Council, Audit Log. This replaced the #777 scaffold's `TRUSTEE_
 
 ### Auth endpoint wrappers (`api/auth.ts`)
 
-Typed wrappers over `GET /v1/auth/challenge` / `POST /v1/auth/verify` (#791). Contract source of
-truth: `packages/api/src/routes/auth/wallet.rs` and `docs/product-specs/api-authorization.md`.
-Both calls **require a configured `chain_id`** (#1559): `getAuthChallenge(address, chainId)` and
-`VerifyRequest.chainId: number` (no optional form, so no caller can omit it, #1568); the value is
-the deployment's `ENV.EVM_CHAIN_ID` / `ENV.STELLAR_CHAIN_ID` for the picked chain. A missing id is
-a `400 chain_id is required`; an id not in the API's `CHAINS` is a `400 unknown chain_id: <id>
-(configured: …)`. A `401` from `challenge` means the address is not on the server allow-list —
-the sign-in flow renders it as "not authorized" (see
-[Sign-in card](#sign-in-card-figma-node-417433891-frame-4174-31660-unauthenticated-overlay));
-a `401` from `verify` means an unknown address, no outstanding challenge, or a bad signature
-(usually an expired or already-consumed nonce).
+Typed wrappers over `POST /v1/auth/login` (`postEmailLogin`) and `GET /v1/auth/me`
+(`getAuthRoles`). The wallet challenge and verify wrappers were removed with wallet login (#2620);
+the API endpoints stay for other clients. Contract source of truth:
+`docs/product-specs/api-authorization.md`.

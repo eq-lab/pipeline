@@ -78,11 +78,6 @@ const walletState = vi.hoisted(() => ({
 vi.mock("@pipeline/wallet-connect", () => ({
   FLAG_OUTCOMES: ["Accepted", "TopUpRequired", "Escalated"],
   SECURITY_PAYMENT_TERMS: ["Lc", "Dp", "Da", "OpenAccount"],
-  useStellarWallet: () => ({ address: walletState.address }),
-  useEvmWallet: () => ({
-    address: walletState.evmAddress,
-    isConnected: walletState.evmAddress !== undefined,
-  }),
 }));
 
 vi.mock("@/api/useLoanBook", () => ({ useLoanBook: vi.fn() }));
@@ -96,6 +91,7 @@ vi.mock("@/api/useRiskCouncil", async () => {
     PendingTargetMismatchError: actual.PendingTargetMismatchError,
     RegistryPausedError: actual.RegistryPausedError,
     useRiskCouncilAccess: vi.fn(),
+    useCouncilVault: () => walletState.evmAddress ?? walletState.address,
     useRiskCouncilLoanState: vi.fn(),
     useRiskCouncilRelay: vi.fn(),
     usePendingOperationExecute: vi.fn(),
@@ -515,16 +511,6 @@ describe("Default resolution — scheduled operations", () => {
       calldata: null,
       targetKind: "loan_registry",
     });
-  });
-
-  it("shows the other-wallet copy for another wallet", () => {
-    walletState.address = "GOTHERWALLETADDRESS1234567890XYZ";
-    setup({ pending: [WRITE_DOWN] });
-    renderRoute();
-    expect(screen.getByTestId(`${id(WRITE_DOWN)}-button`)).toBeDisabled();
-    expect(screen.getByTestId(`${id(WRITE_DOWN)}-notice`)).toHaveTextContent(
-      "Only the scheduling wallet",
-    );
   });
 
   it("disables ready owned rows of a loan that is not in Default and leaves link rows alone", () => {

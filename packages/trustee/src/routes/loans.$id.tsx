@@ -46,13 +46,8 @@ import { SecurityActionsCard } from "./-SecurityActionsCard";
 import { toUserError } from "@/utils/userError";
 import { InlineError } from "@pipeline/ui";
 import { parseLoanRouteSearch } from "@/lib/loanRoute";
-import { RepaymentRecoveryDialog } from "./-RepaymentRecoveryDialog";
 import { RegisterDebtTokenAction } from "./-RegisterDebtTokenAction";
 import { DisburseAction } from "./-DisburseAction";
-import {
-  useRecoveryCard,
-  type RecoveryCardView,
-} from "./-useRepaymentRecoveryDialog";
 
 const ON_CHAIN_ACTIONS: ReadonlySet<string> = new Set([
   "Update lifecycle",
@@ -606,56 +601,6 @@ function OtherActionsCard({
           {otherActions.note}
         </p>
       )}
-    </div>
-  );
-}
-
-// ── Repayment recovery (#1711) ────────────────────────────────────────────────
-
-function RepaymentRecoveryCard({
-  card,
-  onOpen,
-}: {
-  card: RecoveryCardView;
-  onOpen: () => void;
-}) {
-  if (card.state === "hidden") return null;
-  const blocked = card.state === "blocked-evm";
-  return (
-    <div
-      className={`${CARD_CLASS} gap-[16px] p-[26px]`}
-      style={cardStyle()}
-      data-testid="loan-detail-repayment-recovery"
-      data-state={card.state}
-    >
-      <CardTitle>Repayment recovery</CardTitle>
-      <p
-        className="font-[family-name:var(--font-body)] text-[13px] leading-[18.2px]"
-        style={{ color: INK_MUTED }}
-      >
-        {card.state === "awaiting-corrected-repayment"
-          ? "A repayment was reversed. Record the corrected repayment."
-          : "The offtaker is fully paid but senior principal is still outstanding. Reverse the mis-split repayment and record it again."}
-      </p>
-      {blocked && card.blockedReason && (
-        <p
-          data-testid="loan-detail-repayment-recovery-blocked"
-          className="font-[family-name:var(--font-body)] text-[13px] leading-[18.2px]"
-          style={{ color: INK_MUTED }}
-        >
-          {card.blockedReason}
-        </p>
-      )}
-      <button
-        type="button"
-        data-testid="loan-detail-open-recovery"
-        disabled={blocked}
-        onClick={onOpen}
-        className="inline-flex h-[40px] w-fit items-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50"
-        style={{ backgroundColor: BRAND }}
-      >
-        Open recovery
-      </button>
     </div>
   );
 }
@@ -1274,8 +1219,6 @@ function LoanDetail() {
     what: string;
   } | null>(null);
   const mutableState = useLoanMutableState(chain, Number(id), updateOpen);
-  const recoveryCard = useRecoveryCard(chain, id);
-  const [recoveryOpen, setRecoveryOpen] = useState(false);
 
   const onOtherAction = (label: string) => {
     if (detail.onChainBlockedReason !== null && ON_CHAIN_ACTIONS.has(label)) {
@@ -1378,10 +1321,6 @@ function LoanDetail() {
             otherActions={detail.otherActions}
             blockedReason={detail.onChainBlockedReason}
             onAction={onOtherAction}
-          />
-          <RepaymentRecoveryCard
-            card={recoveryCard}
-            onOpen={() => setRecoveryOpen(true)}
           />
         </>
       ) : detail.variant === "matured" ? (
@@ -1508,10 +1447,6 @@ function LoanDetail() {
             blockedReason={detail.onChainBlockedReason}
             onAction={onOtherAction}
           />
-          <RepaymentRecoveryCard
-            card={recoveryCard}
-            onOpen={() => setRecoveryOpen(true)}
-          />
           <DisbursementConfirmDialog
             open={confirmOpen}
             loanName={detail.hero.title}
@@ -1534,15 +1469,6 @@ function LoanDetail() {
           />
         </>
       )}
-
-      <RepaymentRecoveryDialog
-        open={recoveryOpen}
-        chainId={chain}
-        loanId={id}
-        loanName={detail.hero.title}
-        onchainStatus={recoveryCard.onchainStatus}
-        onClose={() => setRecoveryOpen(false)}
-      />
 
       <SentForApproval
         action={sentAction?.action}

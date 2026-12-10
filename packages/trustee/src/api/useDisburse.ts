@@ -1,5 +1,4 @@
 // spec: docs/frontend/trustee-flows.md#disburse-1898
-import { useCallback, useState } from "react";
 import {
   useMutation,
   useQuery,
@@ -8,29 +7,16 @@ import {
 } from "@tanstack/react-query";
 import {
   bankReferenceRefHash,
-  disburse,
-  disburseEvmLoan,
-  evmDisburseSelector,
-  readCanCall,
   readDebtTrustline,
-  readEvmCanCall,
   readEvmLoanDisbursementState,
   readEvmMinterBankCash,
   readEvmMinterPaused,
-  readEvmRefHashSeen,
   readLoanDisbursementState,
   readLoanOwner,
   readRefHashSeen,
-  useEvmWallet,
-  useStellarWallet,
-  type CanCall,
   type LoanDisbursementState,
-  type RelayStage,
 } from "@pipeline/wallet-connect";
-import { isEmailSession } from "@/auth/sessionStore";
 import { ENV } from "@/lib/env";
-import { pickChainWallet, useChainWallet } from "@/lib/chainWallet";
-import { evmPreflight } from "@/lib/evmPreflight";
 import { isStellarTarget, loanActionChainReason } from "@/lib/targetChains";
 import {
   DISBURSE_NOT_CONFIGURED,
@@ -39,9 +25,11 @@ import {
   type DebtTrustlineRead,
 } from "@/lib/disburse";
 import { fetchMinterPaused, minterPoolStateKey } from "./useConversions";
-import { sendForApproval } from "./useTrusteeActions";
-
-export type { RelayStage };
+import {
+  NOT_SUPPORTED_VIA_BACKEND,
+  sendForApproval,
+  type SentOrHash,
+} from "./useTrusteeActions";
 
 export interface DisburseInput {
   chainId: number | null | undefined;
@@ -174,35 +162,6 @@ export function useEvmMinterPaused(enabled: boolean) {
   });
 }
 
-export function useDisburseAccess(
-  chainId: number | null | undefined,
-  enabled: boolean,
-) {
-  const { address } = useChainWallet(chainId);
-  const stellar = isStellarTarget(chainId);
-  return useQuery<CanCall, Error>({
-    queryKey: ["disburse-access", chainId ?? null, address],
-    enabled: enabled && !!address && disburseConfigured(chainId),
-    staleTime: 30_000,
-    retry: false,
-    queryFn: () =>
-      stellar
-        ? readCanCall({
-            accessManagerId: ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
-            caller: address!,
-            target: ENV.STELLAR_YIELD_MINTER_ID,
-            fn: "disburse",
-            ...rpc(),
-          })
-        : readEvmCanCall({
-            accessManager: ENV.EVM_ACCESS_MANAGER_ADDRESS,
-            caller: address!,
-            target: ENV.EVM_MINTER_ADDRESS,
-            selector: evmDisburseSelector(),
-          }),
-  });
-}
-
 function invalidateDisburse(queryClient: QueryClient) {
   for (const key of INVALIDATED_KEYS) {
     void queryClient.invalidateQueries({ queryKey: [key] });
@@ -213,12 +172,9 @@ function invalidateDisburse(queryClient: QueryClient) {
 }
 
 export function useDisburse() {
-  const stellar = useStellarWallet();
-  const evm = useEvmWallet();
-  const [stage, setStage] = useState<RelayStage | null>(null);
   const queryClient = useQueryClient();
 
-  const mutation = useMutation<{ hash: string }, Error, DisburseInput>({
+  const mutation = useMutation<SentOrHash, Error, DisburseInput>({
     mutationFn: async ({
       chainId,
       loanId,
@@ -226,46 +182,12 @@ export function useDisburse() {
       valueDate,
       reference,
     }) => {
-      setStage(null);
-      const wallet = pickChainWallet(chainId, stellar, evm);
       const blocked = loanActionChainReason(chainId);
       if (blocked) throw new Error(blocked);
       if (!disburseConfigured(chainId))
         throw new Error(DISBURSE_NOT_CONFIGURED);
+      if (!isStellarTarget(chainId)) throw new Error(NOT_SUPPORTED_VIA_BACKEND);
 
-      if (wallet.kind === "evm") {
-        const { caller, chainId: evmChainId } = evmPreflight({
-          chainId,
-          wallet,
-          config: disburseConfigured(chainId),
-          notConfigured: DISBURSE_NOT_CONFIGURED,
-        });
-        const evmRefHash = `0x${await bankReferenceRefHash(reference)}`;
-        const evmSeen = await readEvmRefHashSeen({
-          minter: ENV.EVM_MINTER_ADDRESS,
-          refHash: evmRefHash,
-        });
-        if (evmSeen) throw new Error(REUSED_DISBURSE_REFERENCE);
-        if (await readEvmMinterPaused({ minter: ENV.EVM_MINTER_ADDRESS })) {
-          throw new Error(MINTER_PAUSED);
-        }
-        return disburseEvmLoan({
-          accessManager: ENV.EVM_ACCESS_MANAGER_ADDRESS,
-          minter: ENV.EVM_MINTER_ADDRESS,
-          caller,
-          chainId: evmChainId,
-          loanId,
-          amountRaw,
-          valueDate,
-          refHash: evmRefHash,
-          onStageChange: setStage,
-        });
-      }
-
-      const email = isEmailSession();
-      if (!email && (!stellar.isConnected || !stellar.address)) {
-        throw new Error("Stellar wallet not connected.");
-      }
       const refHash = await bankReferenceRefHash(reference);
       const seen = await readRefHashSeen({
         minterId: ENV.STELLAR_YIELD_MINTER_ID,
@@ -274,27 +196,16 @@ export function useDisburse() {
       });
       if (seen) throw new Error(REUSED_DISBURSE_REFERENCE);
       if (await fetchMinterPaused()) throw new Error(MINTER_PAUSED);
-      if (email) {
-        const params = {
+      return sendForApproval(
+        "disburse",
+        {
           loan_id: loanId,
           amount: amountRaw,
           value_date: valueDate,
           ref_hash: refHash,
-        };
-        return sendForApproval("disburse", params, chainId ?? undefined);
-      }
-      return disburse({
-        accessManagerId: ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
-        minterId: ENV.STELLAR_YIELD_MINTER_ID,
-        caller: stellar.address!,
-        loanId,
-        amountRaw,
-        valueDate,
-        refHash,
-        signTransaction: stellar.signTransaction,
-        onStageChange: setStage,
-        ...rpc(),
-      });
+        },
+        chainId,
+      );
     },
     onSuccess: () => {
       invalidateDisburse(queryClient);
@@ -304,17 +215,11 @@ export function useDisburse() {
     },
   });
 
-  const reset = useCallback(() => {
-    setStage(null);
-    mutation.reset();
-  }, [mutation]);
-
   return {
     mutateAsync: mutation.mutateAsync,
     isPending: mutation.isPending,
     isSuccess: mutation.isSuccess,
     error: mutation.error,
-    stage,
-    reset,
+    reset: mutation.reset,
   };
 }

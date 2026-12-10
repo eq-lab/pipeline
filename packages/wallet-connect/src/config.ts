@@ -20,8 +20,6 @@ export interface WalletConnectConfig {
   /** App display metadata surfaced by the AppKit connect modal. */
   appName: string;
   appDescription: string;
-  /** Opt-in wallets listed in the Connect modal on top of the default set. */
-  extraWallets?: "fordefi"[];
 }
 
 let config: WalletConnectConfig | null = null;

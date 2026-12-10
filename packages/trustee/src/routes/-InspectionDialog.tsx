@@ -12,7 +12,6 @@ import {
   DETAIL_SECONDARY_BUTTON_CLASS,
   detailSecondaryButtonStyle,
 } from "@/components/detail/detailTokens";
-import { stageLabel } from "@/lib/accessManagerAction";
 import {
   ENTER_HELP,
   emptyInspectionForm,
@@ -29,8 +28,6 @@ import type { InspectionTarget } from "./-loanSecurityRecords";
 
 export interface InspectionEntered {
   recordId: number;
-  hash: string;
-  inspectionId: number | null;
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -84,16 +81,12 @@ export function InspectionDialog({
   async function submit() {
     if (formError !== null || pending) return;
     try {
-      const done = await record.mutateAsync({
+      await record.mutateAsync({
         chainId,
         recordId: seed.recordId,
         inspection: toNewInspection(form),
       });
-      onDone({
-        recordId: seed.recordId,
-        hash: done.hash,
-        inspectionId: done.inspectionId,
-      });
+      onDone({ recordId: seed.recordId });
     } catch {
       return;
     }
@@ -284,7 +277,7 @@ export function InspectionDialog({
             disabled={formError !== null || pending}
             onClick={() => void submit()}
           >
-            {stageLabel(record.stage, "Enter inspection")}
+            Enter inspection
           </Button>
         </div>
       </div>

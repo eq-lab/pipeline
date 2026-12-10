@@ -1,6 +1,5 @@
 // spec: docs/product-specs/trustee-actions.md
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { isEmailSession } from "@/auth/sessionStore";
 import { ENV } from "@/lib/env";
 import { isStellarTarget } from "@/lib/targetChains";
 import { apiFetch } from "./client";
@@ -50,27 +49,17 @@ export function submitTrusteeAction(
   });
 }
 
-export function viaBackend(
-  chainId: number | null | undefined,
-  type: string,
-  params: Record<string, unknown>,
-): Promise<TrusteeAction> | null {
-  if (!isEmailSession() || !isStellarTarget(chainId) || chainId == null) {
-    return null;
-  }
-  return submitTrusteeAction({
-    chain_id: chainId,
-    type,
-    params,
-    idempotency_key: crypto.randomUUID(),
-  });
-}
+export const NOT_SUPPORTED_VIA_BACKEND =
+  "Not supported via backend: the trustee app sends Stellar actions only.";
 
 export async function sendForApproval(
   type: string,
   params: Record<string, unknown>,
-  chainId: number = ENV.STELLAR_CHAIN_ID,
+  chainId: number | null | undefined = ENV.STELLAR_CHAIN_ID,
 ): Promise<{ hash: string; action: TrusteeAction }> {
+  if (chainId == null || !isStellarTarget(chainId)) {
+    throw new Error(NOT_SUPPORTED_VIA_BACKEND);
+  }
   const action = await submitTrusteeAction({
     chain_id: chainId,
     type,

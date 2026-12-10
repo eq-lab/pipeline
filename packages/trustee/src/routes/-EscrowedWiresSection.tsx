@@ -13,7 +13,6 @@ import { formatUsdExact } from "@/utils/formatUsd";
 import { useLpReviewDialog } from "./-useLpReviewDialog";
 import {
   escrowResultMessage,
-  escrowStageLabel,
   returnReferenceError,
   useEscrowedWiresSection,
   type AssignDialogState,
@@ -222,8 +221,8 @@ function WireRow({
   index: number;
   section: Section;
 }) {
-  const assignReason = section.actionReason(row, "assign_wire_in");
-  const returnReason = section.actionReason(row, "return_wire_in");
+  const assignReason = section.actionReason(row);
+  const returnReason = assignReason;
   const reason = assignReason ?? returnReason;
   return (
     <tr
@@ -432,9 +431,7 @@ function AssignWireDialog({
             disabled={state.phase !== "authorized" || state.submitting}
             onClick={() => void section.confirmAssign()}
           >
-            {state.submitting
-              ? escrowStageLabel(section.assignStage, "Checking…")
-              : "Assign wire"}
+            {state.submitting ? "Checking…" : "Assign wire"}
           </Button>
         </div>
       </div>
@@ -541,9 +538,7 @@ function ReturnWireDialog({
             disabled={invalid !== null || state.submitting}
             onClick={() => void section.confirmReturn()}
           >
-            {state.submitting
-              ? escrowStageLabel(section.returnStage, "Checking…")
-              : "Return wire"}
+            {state.submitting ? "Checking…" : "Return wire"}
           </Button>
         </div>
       </div>

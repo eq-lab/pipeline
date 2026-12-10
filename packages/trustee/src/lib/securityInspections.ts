@@ -10,9 +10,6 @@ import { amErrorCode } from "./accessManagerAction";
 import { valueDateSeconds } from "./wireOut";
 import { toUserError, type UserFacingError } from "@/utils/userError";
 
-export const ENTER_NO_ROLE = "This wallet is not allowed to enter inspections.";
-export const CONNECT_TO_ENTER =
-  "Connect a Stellar wallet to enter an inspection.";
 export const REGISTRY_PAUSED_INSPECTIONS =
   "The SecurityRegistry is paused. Inspections can't be entered until it resumes.";
 export const NO_PANEL =
@@ -209,7 +206,6 @@ export function inspectionErrorCopy(
   fallback: string,
 ): UserFacingError {
   const mapped = toUserError(err, fallback);
-  if (/^You cancelled the transaction/.test(mapped.message)) return mapped;
   const code = amErrorCode(mapped.details);
   const name = code == null ? undefined : SECURITY_REGISTRY_ERROR_NAMES[code];
   if (code == null || name == null) return mapped;

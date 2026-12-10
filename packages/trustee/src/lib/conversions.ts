@@ -1,7 +1,6 @@
 // spec: docs/frontend/trustee-flows.md#cash-management--conversions-and-bank-charges
 import {
   parseUsdDollarsToI128,
-  type CanCall,
   type MinterRamp,
   type RampDirection,
 } from "@pipeline/wallet-connect";
@@ -37,31 +36,6 @@ export type RampChainState =
   | "confirmed"
   | "closed-pending-index"
   | "mismatch";
-
-export interface ConversionAccessInput {
-  access: CanCall | undefined;
-  isPending: boolean;
-  isError: boolean;
-}
-
-const ROLE_COPY: Record<ConversionFn, string> = {
-  open_ramp: "Only the Trustee role can open conversions.",
-  close_ramp: "Only the Trustee role can close conversions.",
-  record_expense: "Only the Trustee role can record bank charges.",
-};
-
-export function conversionAccessReason(
-  fn: ConversionFn,
-  { access, isPending, isError }: ConversionAccessInput,
-): string | null {
-  if (access?.immediate) return null;
-  if (isPending) return "Checking this wallet's Trustee role…";
-  if (isError || !access) return "Could not verify this wallet's Trustee role.";
-  if (access.delay > 0) {
-    return `This wallet holds the Trustee role with a ${access.delay / 3600} h delay; the app does not schedule cash-book bookings.`;
-  }
-  return ROLE_COPY[fn];
-}
 
 export interface RampChainRead {
   data: MinterRamp | undefined;

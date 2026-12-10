@@ -6,7 +6,6 @@ import {
   disburseConfigured,
   useDebtTrustline,
   useDisburse,
-  useDisburseAccess,
   useEvmMinterBankCash,
   useEvmMinterPaused,
   useLoanDisbursementState,
@@ -23,8 +22,9 @@ import {
   cardStyle,
   detailSecondaryButtonStyle,
 } from "@/components/detail/detailTokens";
-import { stageLabel } from "@/lib/accessManagerAction";
-import { useChainWallet } from "@/lib/chainWallet";
+import { SentForApproval } from "@/components/SentForApproval";
+import type { TrusteeAction } from "@/api/useTrusteeActions";
+import { isStellarTarget } from "@/lib/targetChains";
 import {
   disburseErrorCopy,
   disburseFormError,
@@ -45,7 +45,7 @@ const NOTE_CLASS =
 interface DisburseResult {
   amount: string;
   valueDate: string;
-  hash: string;
+  action: TrusteeAction | undefined;
 }
 
 function usd(raw: string | undefined, decimals: number): string {
@@ -70,8 +70,7 @@ export function DisburseAction({
   loanId: number | null;
   loanName: string;
 }) {
-  const { kind, address, isConnected } = useChainWallet(chainId);
-  const stellar = kind === "stellar";
+  const stellar = isStellarTarget(chainId);
   const active = loanActionChainReason(chainId) === null;
   const configured = disburseConfigured(chainId);
   const decimals = chainAmountDecimals(chainId);
@@ -90,19 +89,16 @@ export function DisburseAction({
   const stellarPaused = useMinterPaused(active && stellar && configured);
   const evmPaused = useEvmMinterPaused(active && !stellar && configured);
   const paused = stellar ? stellarPaused : evmPaused;
-  const access = useDisburseAccess(chainId, active);
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState<DisburseResult | null>(null);
 
   const view = disburseView({
     chainId,
     configured,
-    connected: isConnected && !!address,
     loan,
     deal,
     trustline,
     paused,
-    access,
   });
 
   if (view.kind === "hidden" && !result) return null;
@@ -143,12 +139,11 @@ export function DisburseAction({
         </p>
       )}
       {result && (
-        <p
-          data-testid="loan-detail-disburse-result"
-          className={`${NOTE_CLASS} break-all`}
-        >
-          Disbursed {result.amount} on-chain, value date {result.valueDate}.
-          Transaction {result.hash}. The loan book updates once indexed.{" "}
+        <div data-testid="loan-detail-disburse-result" className={NOTE_CLASS}>
+          <SentForApproval
+            action={result.action}
+            what={`Disbursement of ${result.amount} (value date ${result.valueDate})`}
+          />
           <button
             type="button"
             className="underline"
@@ -156,7 +151,7 @@ export function DisburseAction({
           >
             Dismiss
           </button>
-        </p>
+        </div>
       )}
       {view.kind !== "hidden" && (
         <button
@@ -252,7 +247,7 @@ function DisburseDialog({
     if (formError !== null || pending) return;
     const amountRaw = parseExactAmount(amountInput, decimals)!.toString();
     try {
-      const { hash } = await disburse.mutateAsync({
+      const { action } = await disburse.mutateAsync({
         chainId,
         loanId,
         amountRaw,
@@ -262,7 +257,7 @@ function DisburseDialog({
       onDone({
         amount: formatUsdExact(rawToDecimal(amountRaw, decimals)),
         valueDate: valueDateInput,
-        hash,
+        action,
       });
     } catch {
       return;
@@ -380,7 +375,7 @@ function DisburseDialog({
             disabled={formError !== null || pending}
             onClick={() => void submit()}
           >
-            {stageLabel(disburse.stage, "Disburse")}
+            Disburse
           </Button>
         </div>
       </div>

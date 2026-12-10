@@ -12,7 +12,7 @@ import { EVM_CHAIN_ID, guard, STANDALONE_PASSPHRASE, type GuardNetwork } from ".
 import { guardNetwork, loadMainnetConfig, mainnetSecrets, readiness, type MainnetConfig } from "./lib/mainnet";
 import { e2eHome, errorMessage, readJson, stackDir } from "./lib/stack";
 import { FORDEFI } from "./lib/fordefi";
-import { Asset, classic, friendbot, stackKey, stackStellarEnv, trust } from "./lib/stellar";
+import { Asset, classic, friendbot, stackStellarEnv, trust } from "./lib/stellar";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../..");
@@ -519,9 +519,7 @@ export async function up(tag: string, reclaim: boolean, chains: readonly Chain[]
   fs.writeFileSync(join(dir, "env.json"), JSON.stringify(envJson(env, mainnet), null, 2), { mode: 0o600 });
   const vite = Object.entries(env).filter(([k]) => k.startsWith("VITE_"));
   const wallet = Object.entries(env).filter(([k]) => k === "E2E_WALLET_SECRET" || k === "E2E_EVM_WALLET_KEY");
-  // The console's test wallet signs as the stack's `trustee` key, the operator run.ts puts in auth_users.
-  const operator = stellar ? [["E2E_WALLET_SECRET", stackKey(tag, "trustee").secret()]] : [];
-  const envFiles = { frontend: [...vite, ...wallet], trustee: [...vite, ...operator] };
+  const envFiles = { frontend: [...vite, ...wallet], trustee: vite };
   for (const [app, vars] of Object.entries(envFiles)) fs.writeFileSync(join(dir, `.env.e2e-${app}`), vars.map(([k, v]) => `${k}=${v}`).join("\n") + "\n", { mode: 0o600 });
   fs.mkdirSync(join(dir, "ipfs"), { recursive: true });
 

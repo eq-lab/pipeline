@@ -18,7 +18,6 @@ import {
 } from "@/lib/conversions";
 import { rawToDecimal7, todayUtcDateInput } from "@/lib/wireOut";
 import { useLpReviewDialog } from "./-useLpReviewDialog";
-import { escrowStageLabel } from "./-escrowed-wires";
 import {
   ACTION_BUTTON_CLASS,
   BODY_CELL_CLASS,
@@ -717,11 +716,7 @@ function OpenConversionDialog({
         id="conversion-open"
         submitting={state.submitting}
         disabled={invalid !== null}
-        confirmLabel={
-          state.submitting
-            ? escrowStageLabel(section.openStage, "Checking…")
-            : "Open conversion"
-        }
+        confirmLabel={state.submitting ? "Checking…" : "Open conversion"}
         onCancel={section.closeOpen}
         onConfirm={() => void section.confirmOpen()}
       />
@@ -805,11 +800,7 @@ function CloseConversionDialog({
         submitting={state.submitting}
         disabled={state.phase !== "open" || invalid !== null}
         cancelLabel="Keep open"
-        confirmLabel={
-          state.submitting
-            ? escrowStageLabel(section.closeStage, "Checking…")
-            : "Close conversion"
-        }
+        confirmLabel={state.submitting ? "Checking…" : "Close conversion"}
         onCancel={section.closeClose}
         onConfirm={() => void section.confirmClose()}
       />
@@ -875,11 +866,7 @@ function RecordExpenseDialog({
         id="expense"
         submitting={state.submitting}
         disabled={invalid !== null}
-        confirmLabel={
-          state.submitting
-            ? escrowStageLabel(section.expenseStage, "Checking…")
-            : "Record bank charge"
-        }
+        confirmLabel={state.submitting ? "Checking…" : "Record bank charge"}
         onCancel={section.closeExpense}
         onConfirm={() => void section.confirmExpense()}
       />

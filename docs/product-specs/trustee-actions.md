@@ -7,7 +7,8 @@ Part of epic #2611, children #2613, #2614 (queue, cash book, rebuild), #2616
 
 ## Overview
 
-A trustee signed in by email does not sign on-chain calls in a wallet. The app sends the action to
+The trustee app has no browser wallet (#2620): a trustee signs in by email only and every on-chain
+action goes through this path. The app sends the action to
 the API; the backend builds the Soroban transaction with the **role vault** (a Fordefi vault) as
 source and caller, and Fordefi collects the quorum of the vault's user group, signs and broadcasts
 it. Nobody keeps a tab open while it waits.
@@ -16,8 +17,9 @@ The LoanRegistry and DealTokenFactory writes (see [Calls](#calls)), the Risk Cou
 calls (through AccessManager `execute` or `schedule`,
 [trustee-actions-risk-council.md](./trustee-actions-risk-council.md), #2617), the SecurityRegistry
 calls ([trustee-actions-security.md](./trustee-actions-security.md), #2618) and the Minter cash and
-wire calls ([trustee-actions-cash.md](./trustee-actions-cash.md), #2615) take this path. Every other
-trustee action, any wallet-signed-in user and any EVM target stay on the wallet path.
+wire calls ([trustee-actions-cash.md](./trustee-actions-cash.md), #2615) take this path. The path is
+**Stellar only**: the app refuses an EVM-target action before any request with "Not supported via
+backend: the trustee app sends Stellar actions only." There is no wallet fallback.
 
 ## Calls
 
@@ -85,8 +87,8 @@ a chain, whichever role vault sends them: `disburse`, `record_expense`, `close_r
 `record_income` (cash reporter), `reverse_disburse`, `record_correction` (risk council). A partial
 unique index on `chain_id` over these types in the Fordefi statuses enforces it; the worker only
 reacts to its refusal. `close_ramp` counts whether or not it books a loss, since the loss depends
-on the ramp on chain. The trustee and cash reporter types are actions since #2615; the risk
-council's still go through the wallet, and the lock holds as soon as they are accepted as actions.
+on the ramp on chain. The trustee and cash reporter types are actions since #2615 and the risk
+council's since #2617.
 `record_wire_in` (`NextWireInId`) and `open_ramp` (`NextRampId`) have their own per-chain indexes
 ([trustee-actions-cash.md](./trustee-actions-cash.md#counters)).
 
@@ -146,10 +148,11 @@ idempotency_key, fordefi_tx_id, status, tx_hash, error, valid_until, rebuild_of,
 
 ## Trustee app
 
-For an email session on a Stellar target, **Update lifecycle**, **Rollover**, **Close loan**,
-**Register debt token** and the origination **Approve** draw post the action instead of asking a
-wallet to sign, and show "<action> sent for approval" with links to Fordefi and to **My Actions**.
-Register debt token skips the wallet `can_call` read. A sent draw records no review: Approve stays
+Every trustee action in the app, **Update lifecycle**, **Rollover**, **Close loan**,
+**Register debt token**, the origination **Approve** draw and the cash, security and Risk Council
+actions, posts the action and shows "<action> sent for approval" with links to Fordefi and to **My
+Actions**. There is no wallet, `can_call` read or connect prompt; the API checks roles. On an EVM
+target the action fails with "Not supported via backend". A sent draw records no review: Approve stays
 blocked on the page until the indexer links the drawn loan, then records the review only, as for a
 loan already on-chain; after a reload, Approve gets the API's `409` instead.
 **My Actions** (`/actions`) lists the caller's actions with status, reason, Fordefi link and
@@ -191,9 +194,6 @@ resource fee is refunded). In Fordefi, the role vault's policy must require the 
 
 ## Open points
 
-- The Fordefi console link is `https://app.fordefi.com/transactions/<id>`, not
-  checked against the live console.
-- An expired action's Fordefi transaction is not cancelled in Fordefi; it
-  cannot land after `maxTime`, so its vault is freed anyway.
-- Moved-state failures are recognised by result-code words in Fordefi's error text, not checked
-  against live Fordefi failure messages.
+- The Fordefi console link `https://app.fordefi.com/transactions/<id>` and the moved-state
+  result-code words in Fordefi's error text are not checked against the live console.
+- An expired action's Fordefi transaction is not cancelled; it cannot land after `maxTime`.

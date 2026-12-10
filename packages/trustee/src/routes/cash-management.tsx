@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { CapitalAllocationCard } from "@/components/CapitalAllocationCard";
+import { SentForApproval } from "@/components/SentForApproval";
 import {
   useCashManagement,
   type RampEventRow as RampEventRowData,
@@ -789,20 +790,23 @@ function CashManagement() {
             </button>
           </div>
           {income.lastBooked && (
-            <p
+            <div
               data-testid="cash-management-income-success"
               className="font-[family-name:var(--font-body)] text-[14px] leading-[19.6px]"
               style={{ color: POSITIVE_GREEN }}
             >
-              Booked {formatUsdDecimal(income.lastBooked.amount)} income, value
-              date {income.lastBooked.valueDate}. Transaction{" "}
-              <span className="break-all">{income.lastBooked.hash}</span>. It
-              appears in the{" "}
-              <Link to="/audit-log" className="underline">
-                Audit Log
-              </Link>{" "}
-              once indexed.
-            </p>
+              <SentForApproval
+                action={income.lastBooked.action}
+                what={`Income of ${formatUsdDecimal(income.lastBooked.amount)} (value date ${income.lastBooked.valueDate})`}
+              />
+              <p>
+                It appears in the{" "}
+                <Link to="/audit-log" className="underline">
+                  Audit Log
+                </Link>{" "}
+                once approved and indexed.
+              </p>
+            </div>
           )}
         </div>
       ) : activeTab === "escrow" ? (

@@ -8,9 +8,7 @@ vi.mock("@/lib/env", () => ({
 
 import {
   DEBT_NOT_REGISTERED,
-  DISBURSE_CONNECT_WALLET,
   DISBURSE_NOT_CONFIGURED,
-  DISBURSE_NO_ROLE,
   MINTER_PAUSED,
   REUSED_DISBURSE_REFERENCE,
   disburseErrorCopy,
@@ -34,12 +32,10 @@ function input(overrides: Partial<DisburseViewInput> = {}): DisburseViewInput {
   return {
     chainId: STELLAR,
     configured: true,
-    connected: true,
     loan: { data: LOAN, ...OK },
     deal: { data: { debt: "CDEBT" }, ...OK },
     trustline: { data: { holder: "CHOLDER", trustline: "present" }, ...OK },
     paused: { data: false, ...OK },
-    access: { data: { immediate: true, delay: 0 }, ...OK },
     ...overrides,
   };
 }
@@ -202,49 +198,6 @@ describe("disburseView", () => {
       ),
     ).toMatch(/Could not check/);
   });
-
-  it("asks for a wallet before checking the role", () => {
-    expect(reason(disburseView(input({ connected: false })))).toBe(
-      DISBURSE_CONNECT_WALLET,
-    );
-  });
-
-  it("maps the can_call states", () => {
-    expect(
-      reason(
-        disburseView(
-          input({
-            access: { data: undefined, isPending: true, isError: false },
-          }),
-        ),
-      ),
-    ).toMatch(/Checking this wallet/);
-    expect(
-      reason(
-        disburseView(
-          input({
-            access: { data: undefined, isPending: false, isError: true },
-          }),
-        ),
-      ),
-    ).toMatch(/Could not verify this wallet/);
-    expect(
-      reason(
-        disburseView(
-          input({ access: { data: { immediate: false, delay: 7200 }, ...OK } }),
-        ),
-      ),
-    ).toBe(
-      "This wallet holds the Trustee role with a 2 h delay; the app does not schedule disbursements.",
-    );
-    expect(
-      reason(
-        disburseView(
-          input({ access: { data: { immediate: false, delay: 0 }, ...OK } }),
-        ),
-      ),
-    ).toBe(DISBURSE_NO_ROLE);
-  });
 });
 
 describe("disburseFormError", () => {
@@ -401,11 +354,6 @@ describe("disburseErrorCopy", () => {
         "This exceeds the loan's senior tranche ($10,000 of $50,000 already disbursed).",
       );
     });
-  });
-
-  it("passes a wallet rejection through", () => {
-    const copy = disburseErrorCopy(new Error("User declined access"));
-    expect(copy.message).toMatch(/cancelled the transaction/);
   });
 
   it("falls back for an unknown code", () => {

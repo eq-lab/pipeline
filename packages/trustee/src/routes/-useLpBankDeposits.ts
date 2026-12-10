@@ -8,8 +8,7 @@ import {
   type LpBankDeposit,
 } from "@/api/useLpBankDeposits";
 import { fetchLp, useLp, type LpDetail } from "@/api/useLp";
-import { useCashReporterAccess } from "@/api/useCashReporterAccess";
-import { useRecordWireIn, type RecordWireInStage } from "@/api/useRecordWireIn";
+import { useRecordWireIn } from "@/api/useRecordWireIn";
 import { ApiError } from "@/api/client";
 import { ENV } from "@/lib/env";
 import { useSessionState } from "@/auth/sessionStore";
@@ -21,10 +20,7 @@ import {
   type UserFacingError,
 } from "@/utils/userError";
 import { ensureMinterPlusdId } from "@/api/useEscrowedWires";
-import {
-  readPlusdAuthorization,
-  useStellarWallet,
-} from "@pipeline/wallet-connect";
+import { readPlusdAuthorization } from "@pipeline/wallet-connect";
 import {
   formatIsoDateTimeUtc,
   nowUtcDateTimeInput,
@@ -100,19 +96,6 @@ export function plusdBlockMessage(
   return isCapitalWallet
     ? "The capital wallet's PLUSD trustline is not authorised yet. Authorise it before minting."
     : PLUSD_NOT_AUTHORIZED_COPY;
-}
-
-export function mintStageLabel(stage: RecordWireInStage | null): string {
-  switch (stage) {
-    case "awaiting-signature":
-      return "Awaiting signature…";
-    case "submitting":
-      return "Submitting…";
-    case "confirming":
-      return "Confirming…";
-    default:
-      return "Mint PLUSD";
-  }
 }
 
 export interface CapitalWallets {
@@ -260,7 +243,6 @@ export function useLpBankDepositsSection(
   );
   const lpQuery = useLp(lpId);
   const mutation = useRecordBankDeposit();
-  const wallet = useStellarWallet();
   const mint = useRecordWireIn();
   const queryClient = useQueryClient();
   const initialRef = useRef(
@@ -326,10 +308,6 @@ export function useLpBankDepositsSection(
     evm: ENV.EVM_CAPITAL_WALLET_ADDRESS,
   };
   const receiver = wireInReceiver(lpQuery.data, kind, capitalWallets);
-  const roleReason = useCashReporterAccess(
-    "record_wire_in",
-    kind === "stellar",
-  ).reason;
 
   const mintDisabledReason = useCallback(
     (row: DepositRow): string | null => {
@@ -338,13 +316,9 @@ export function useLpBankDepositsSection(
       }
       const matchedReason = matchedChainReason(row, chainId);
       if (matchedReason !== null) return matchedReason;
-      if (!wallet.isConnected || !wallet.address) {
-        return "Connect your trustee wallet to mint PLUSD.";
-      }
       if (!ENV.STELLAR_YIELD_MINTER_ID) {
         return "On-chain PLUSD minting is not configured for this environment.";
       }
-      if (roleReason !== null) return roleReason;
       if (!receiver) {
         return noReceiverMessage(kind);
       }
@@ -357,16 +331,7 @@ export function useLpBankDepositsSection(
       }
       return null;
     },
-    [
-      kind,
-      chainId,
-      chainLabel,
-      wallet.isConnected,
-      wallet.address,
-      roleReason,
-      receiver,
-      mintingDepositId,
-    ],
+    [kind, chainId, chainLabel, receiver, mintingDepositId],
   );
 
   const normalizedAmount = parseUsdCentsInput(amount);
@@ -621,7 +586,6 @@ export function useLpBankDepositsSection(
     closeMint,
     mintDisabledReason,
     mintingDepositId,
-    mintStage: mint.stage,
     mintError: mintError(mint.error),
   };
 }

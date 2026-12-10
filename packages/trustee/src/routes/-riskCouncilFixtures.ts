@@ -159,18 +159,15 @@ export const SCHEDULED: RiskCouncilAccess = {
 export function relayResult(
   overrides: Partial<{
     isPending: boolean;
-    stage: string | null;
     error: Error | null;
-    hash: string | null;
   }> = {},
 ) {
   return {
-    mutateAsync: vi.fn().mockResolvedValue({ hash: "H" }),
+    mutateAsync: vi.fn().mockResolvedValue({ id: "A" }),
     isPending: false,
     isSuccess: false,
     error: null,
-    hash: null,
-    stage: null,
+    sentAction: null,
     reset: vi.fn(),
     ...overrides,
   };
@@ -178,11 +175,10 @@ export function relayResult(
 
 export function pendingExecuteResult(error: Error | null = null) {
   return {
-    mutateAsync: vi.fn().mockResolvedValue({ hash: "EH" }),
+    mutateAsync: vi.fn().mockResolvedValue({ id: "A" }),
     isPending: false,
     error,
-    hash: null,
-    stage: null,
+    sentAction: null,
     reset: vi.fn(),
   };
 }

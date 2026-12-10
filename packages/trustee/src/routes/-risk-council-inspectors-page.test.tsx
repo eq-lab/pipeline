@@ -31,6 +31,7 @@ vi.mock("@pipeline/wallet-connect", () => ({
 vi.mock("@/auth/sessionStore", () => ({ useSessionState: vi.fn() }));
 vi.mock("@/api/useRiskCouncil", () => ({
   useRiskCouncilAccess: vi.fn(),
+  useCouncilVault: () => undefined,
   useRiskCouncilRelay: vi.fn(),
   useSecurityInspectors: vi.fn(),
 }));

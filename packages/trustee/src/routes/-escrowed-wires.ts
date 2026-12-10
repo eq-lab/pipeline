@@ -4,11 +4,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   readPlusdAuthorization,
   readWireInRefHashSeen,
-  useStellarWallet,
   wireInReturnRefHash,
   type MinterWireIn,
   type PlusdAuthorization,
-  type RelayStage,
 } from "@pipeline/wallet-connect";
 import { useSessionState } from "@/auth/sessionStore";
 import { fetchLp } from "@/api/useLp";
@@ -21,8 +19,6 @@ import {
   useMinterPlusdId,
   useMinterWireIns,
   useReturnWireIn,
-  useWireEscrowAccess,
-  type WireEscrowFn,
 } from "@/api/useEscrowedWires";
 import { ENV } from "@/lib/env";
 import { targetChainLabel } from "@/lib/targetChains";
@@ -30,7 +26,6 @@ import {
   NOT_IN_ESCROW_COPY,
   REUSED_REFERENCE_COPY,
   cashBookError,
-  escrowAccessReason,
   onChainRowState,
   onChainStateLabel,
   onChainStateReason,
@@ -93,37 +88,15 @@ export interface ReturnDialogState {
 }
 
 export type EscrowResult =
-  | {
-      kind: "assigned";
-      id: number;
-      hash: string;
-      legalName: string;
-      receiver: string;
-      status: string;
-    }
-  | {
-      kind: "returned";
-      id: number;
-      hash: string;
-      returnRef: string;
-      status: string;
-    }
-  | {
-      kind: "unverified";
-      id: number;
-      hash: string;
-      action: "assigned" | "returned";
-    };
+  | { kind: "assigned"; id: number; legalName: string; receiver: string }
+  | { kind: "returned"; id: number; returnRef: string };
 
 export function escrowResultMessage(result: EscrowResult): string {
-  const tail = `Transaction ${result.hash}. It leaves this list once indexed.`;
+  const tail = "It leaves this list once approved and indexed.";
   if (result.kind === "assigned") {
-    return `Wire #${result.id} assigned on-chain to ${result.legalName} (${result.receiver}). Status ${result.status}. ${tail}`;
+    return `Assigning wire #${result.id} to ${result.legalName} (${result.receiver}) sent for approval. ${tail}`;
   }
-  if (result.kind === "returned") {
-    return `Wire #${result.id} returned on-chain. Status ${result.status}, return reference ${result.returnRef}. ${tail}`;
-  }
-  return `Wire #${result.id} ${result.action} on-chain, but the result could not be re-read. Refresh the list. ${tail}`;
+  return `Returning wire #${result.id} (return reference ${result.returnRef}) sent for approval. ${tail}`;
 }
 
 export function returnReferenceError(reference: string): string | null {
@@ -162,7 +135,6 @@ export function useEscrowedWiresSection() {
   const kind = chainKindOf(chainId);
   const chainLabel = targetChainLabel(chainId);
   const stellar = kind === "stellar";
-  const wallet = useStellarWallet();
   const queryClient = useQueryClient();
   const lpsQuery = useLps();
   const assignMutation = useAssignWireIn();
@@ -190,11 +162,6 @@ export function useEscrowedWiresSection() {
     stellar,
   );
   useMinterPlusdId(stellar);
-
-  const connected = wallet.isConnected && !!wallet.address;
-  const accessEnabled = stellar && connected;
-  const assignAccess = useWireEscrowAccess("assign_wire_in", accessEnabled);
-  const returnAccess = useWireEscrowAccess("return_wire_in", accessEnabled);
 
   const rows: EscrowRow[] = served.map((wire: CashBookWireIn, index) => {
     const read = reads[index];
@@ -252,10 +219,7 @@ export function useEscrowedWiresSection() {
     cashBook.data.minter !== ENV.STELLAR_YIELD_MINTER_ID;
   const busy = !!assign?.submitting || !!ret?.submitting;
 
-  function actionReason(row: EscrowRow, fn: WireEscrowFn): string | null {
-    if (!connected) {
-      return "Connect your trustee wallet to act on escrowed wires.";
-    }
+  function actionReason(row: EscrowRow): string | null {
     if (
       !ENV.STELLAR_YIELD_MINTER_ID ||
       !ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID
@@ -265,13 +229,6 @@ export function useEscrowedWiresSection() {
     if (minterMismatch) {
       return "The app's minter differs from the server's cash-book minter.";
     }
-    const q = fn === "assign_wire_in" ? assignAccess : returnAccess;
-    const access = escrowAccessReason(fn, {
-      access: q.data,
-      isPending: q.isPending,
-      isError: q.isError,
-    });
-    if (access) return access;
     const chain = reads[rows.findIndex((r) => r.id === row.id)]?.data;
     const chainReason = onChainStateReason(row.chainState, chain?.status);
     if (chainReason) return chainReason;
@@ -289,7 +246,7 @@ export function useEscrowedWiresSection() {
   }
 
   function openAssign(row: EscrowRow) {
-    if (actionReason(row, "assign_wire_in") !== null) return;
+    if (actionReason(row) !== null) return;
     assignMutation.reset();
     token.current += 1;
     setAssign({
@@ -406,9 +363,8 @@ export function useEscrowedWiresSection() {
         patch({ submitting: false, phase: auth });
         return;
       }
-      let hash: string;
       try {
-        ({ hash } = await assignMutation.mutateAsync({ id: row.id, receiver }));
+        await assignMutation.mutateAsync({ id: row.id, receiver });
       } catch (error) {
         patch({
           submitting: false,
@@ -416,9 +372,12 @@ export function useEscrowedWiresSection() {
         });
         return;
       }
-      setLastResult(
-        await afterAssign(row.id, hash, fresh.legal_name, receiver),
-      );
+      setLastResult({
+        kind: "assigned",
+        id: row.id,
+        legalName: fresh.legal_name,
+        receiver,
+      });
       token.current += 1;
       setAssign(null);
     } catch (error) {
@@ -430,27 +389,6 @@ export function useEscrowedWiresSection() {
     }
   }
 
-  async function afterAssign(
-    id: number,
-    hash: string,
-    legalName: string,
-    fallbackReceiver: string,
-  ): Promise<EscrowResult> {
-    try {
-      const chain = await fetchMinterWireIn(id);
-      return {
-        kind: "assigned",
-        id,
-        hash,
-        legalName,
-        receiver: chain.receiver || fallbackReceiver,
-        status: chain.status,
-      };
-    } catch {
-      return { kind: "unverified", id, hash, action: "assigned" };
-    }
-  }
-
   function closeReturn() {
     if (ret?.submitting) return;
     token.current += 1;
@@ -459,7 +397,7 @@ export function useEscrowedWiresSection() {
   }
 
   function openReturn(row: EscrowRow) {
-    if (actionReason(row, "return_wire_in") !== null) return;
+    if (actionReason(row) !== null) return;
     returnMutation.reset();
     token.current += 1;
     setRet({
@@ -517,9 +455,8 @@ export function useEscrowedWiresSection() {
         patch({ submitting: false, error: notInEscrow(chain) });
         return;
       }
-      let hash: string;
       try {
-        ({ hash } = await returnMutation.mutateAsync({ id: row.id, refHash }));
+        await returnMutation.mutateAsync({ id: row.id, refHash });
       } catch (error) {
         patch({
           submitting: false,
@@ -527,7 +464,7 @@ export function useEscrowedWiresSection() {
         });
         return;
       }
-      setLastResult(await afterReturn(row.id, hash));
+      setLastResult({ kind: "returned", id: row.id, returnRef: reference });
       token.current += 1;
       setRet(null);
     } catch (error) {
@@ -536,21 +473,6 @@ export function useEscrowedWiresSection() {
         submitting: false,
         error: wireEscrowErrorCopy("return_wire_in", error),
       });
-    }
-  }
-
-  async function afterReturn(id: number, hash: string): Promise<EscrowResult> {
-    try {
-      const chain = await fetchMinterWireIn(id);
-      return {
-        kind: "returned",
-        id,
-        hash,
-        returnRef: chain.returnRef,
-        status: chain.status,
-      };
-    } catch {
-      return { kind: "unverified", id, hash, action: "returned" };
     }
   }
 
@@ -585,31 +507,13 @@ export function useEscrowedWiresSection() {
     closeAssign,
     selectLp,
     confirmAssign,
-    assignStage: assignMutation.stage,
     ret,
     openReturn,
     closeReturn,
     setReference,
     confirmReturn,
-    returnStage: returnMutation.stage,
     busy,
   };
 }
 
 export type EscrowedWiresSection = ReturnType<typeof useEscrowedWiresSection>;
-
-export function escrowStageLabel(
-  stage: RelayStage | null,
-  idle: string,
-): string {
-  switch (stage) {
-    case "awaiting-signature":
-      return "Awaiting signature…";
-    case "submitting":
-      return "Submitting…";
-    case "confirming":
-      return "Confirming…";
-    default:
-      return idle;
-  }
-}

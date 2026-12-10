@@ -4,7 +4,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   readPlusdAuthorization,
   readWireInRefHashSeen,
-  useStellarWallet,
   wireInReturnRefHash,
   type PlusdAuthorization,
   type WireOutRecord,
@@ -16,9 +15,7 @@ import {
   fetchWireOutRecord,
   useCancelWireOut,
   useSettleWireOut,
-  useWireOutAccess,
   useWireOutRecords,
-  type WireOutFn,
 } from "@/api/useWireOuts";
 import { ENV } from "@/lib/env";
 import { targetChainLabel } from "@/lib/targetChains";
@@ -35,7 +32,6 @@ import {
   settleFormError,
   todayUtcDateInput,
   valueDateSeconds,
-  wireOutAccessReason,
   wireOutErrorCopy,
   wireOutRowState,
   wireOutStateLabel,
@@ -104,24 +100,15 @@ export interface CancelDialogState {
 }
 
 export type WireOutResult =
-  | { kind: "settled"; id: number; hash: string; status: string }
-  | { kind: "cancelled"; id: number; hash: string; status: string; lp: string }
-  | {
-      kind: "unverified";
-      id: number;
-      hash: string;
-      action: "settled" | "cancelled";
-    };
+  | { kind: "settled"; id: number }
+  | { kind: "cancelled"; id: number; lp: string };
 
 export function wireOutResultMessage(result: WireOutResult): string {
-  const indexed = "It updates in this list once indexed.";
+  const indexed = "It updates in this list once approved and indexed.";
   if (result.kind === "settled") {
-    return `Wire-out #${result.id} settled on-chain. Status ${result.status}; the escrowed PLUSD was burned. Transaction ${result.hash}. ${indexed}`;
+    return `Settling wire-out #${result.id} sent for approval; the escrowed PLUSD is burned once it lands. ${indexed}`;
   }
-  if (result.kind === "cancelled") {
-    return `Wire-out #${result.id} cancelled on-chain. Status ${result.status}; the PLUSD was returned to ${result.lp}. Transaction ${result.hash}. ${indexed}`;
-  }
-  return `Wire-out #${result.id} ${result.action} on-chain, but the result could not be re-read. Refresh the list. Transaction ${result.hash}.`;
+  return `Cancelling wire-out #${result.id} sent for approval; the PLUSD returns to ${result.lp} once it lands. ${indexed}`;
 }
 
 export function plusdAmount(amount: string): string {
@@ -166,7 +153,6 @@ export function useWireOutsSection() {
   const kind = chainKindOf(chainId);
   const chainLabel = targetChainLabel(chainId);
   const stellar = kind === "stellar";
-  const wallet = useStellarWallet();
   const queryClient = useQueryClient();
   const settleMutation = useSettleWireOut();
   const cancelMutation = useCancelWireOut();
@@ -193,11 +179,6 @@ export function useWireOutsSection() {
     stellar,
   );
   useMinterPlusdId(stellar);
-
-  const connected = wallet.isConnected && !!wallet.address;
-  const accessEnabled = stellar && connected;
-  const settleAccess = useWireOutAccess("settle_wire_out", accessEnabled);
-  const cancelAccess = useWireOutAccess("cancel_wire_out", accessEnabled);
 
   const rows: WireOutRow[] = served.map((wire: CashBookWireOut) => {
     const readIndex = pendingServed.findIndex((w) => w.id === wire.id);
@@ -270,10 +251,7 @@ export function useWireOutsSection() {
     cashBook.data.minter !== ENV.STELLAR_YIELD_MINTER_ID;
   const busy = !!settle?.submitting || !!cancel?.submitting;
 
-  function actionReason(row: WireOutRow, fn: WireOutFn): string | null {
-    if (!connected) {
-      return "Connect your trustee wallet to act on bank wire-outs.";
-    }
+  function actionReason(row: WireOutRow): string | null {
     if (
       !ENV.STELLAR_YIELD_MINTER_ID ||
       !ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID
@@ -283,13 +261,6 @@ export function useWireOutsSection() {
     if (minterMismatch) {
       return "The app's minter differs from the server's cash-book minter.";
     }
-    const q = fn === "settle_wire_out" ? settleAccess : cancelAccess;
-    const access = wireOutAccessReason(fn, {
-      access: q.data,
-      isPending: q.isPending,
-      isError: q.isError,
-    });
-    if (access) return access;
     if (row.chainState !== null && row.chainState !== "confirmed") {
       return wireOutStateReason(row.chainState, row.record?.status);
     }
@@ -313,7 +284,7 @@ export function useWireOutsSection() {
   }
 
   function openSettle(row: WireOutRow) {
-    if (actionReason(row, "settle_wire_out") !== null || !row.record) return;
+    if (actionReason(row) !== null || !row.record) return;
     settleMutation.reset();
     token.current += 1;
     setSettle({
@@ -400,14 +371,13 @@ export function useWireOutsSection() {
         });
         return;
       }
-      let hash: string;
       try {
-        ({ hash } = await settleMutation.mutateAsync({
+        await settleMutation.mutateAsync({
           id: row.id,
           amountRaw: chain.amount,
           valueDate: valueDateSeconds(valueDateInput),
           refHash,
-        }));
+        });
       } catch (error) {
         patchSettle({
           submitting: false,
@@ -415,7 +385,7 @@ export function useWireOutsSection() {
         });
         return;
       }
-      setLastResult(await afterSettle(row.id, hash));
+      setLastResult({ kind: "settled", id: row.id });
       token.current += 1;
       setSettle(null);
     } catch (error) {
@@ -424,15 +394,6 @@ export function useWireOutsSection() {
         submitting: false,
         error: wireOutErrorCopy("settle_wire_out", error),
       });
-    }
-  }
-
-  async function afterSettle(id: number, hash: string): Promise<WireOutResult> {
-    try {
-      const chain = await fetchWireOutRecord(id);
-      return { kind: "settled", id, hash, status: chain.status };
-    } catch {
-      return { kind: "unverified", id, hash, action: "settled" };
     }
   }
 
@@ -453,7 +414,7 @@ export function useWireOutsSection() {
   }
 
   async function openCancel(row: WireOutRow) {
-    if (actionReason(row, "cancel_wire_out") !== null) return;
+    if (actionReason(row) !== null) return;
     cancelMutation.reset();
     const mine = ++token.current;
     setCancel({ row, phase: "reading", error: null, submitting: false });
@@ -497,9 +458,8 @@ export function useWireOutsSection() {
         patchCancel({ submitting: false, phase: auth });
         return;
       }
-      let hash: string;
       try {
-        ({ hash } = await cancelMutation.mutateAsync({ id: row.id }));
+        await cancelMutation.mutateAsync({ id: row.id });
       } catch (error) {
         patchCancel({
           submitting: false,
@@ -507,7 +467,7 @@ export function useWireOutsSection() {
         });
         return;
       }
-      setLastResult(await afterCancel(row.id, hash, chain.lp));
+      setLastResult({ kind: "cancelled", id: row.id, lp: chain.lp });
       token.current += 1;
       setCancel(null);
     } catch (error) {
@@ -516,19 +476,6 @@ export function useWireOutsSection() {
         submitting: false,
         error: wireOutErrorCopy("cancel_wire_out", error),
       });
-    }
-  }
-
-  async function afterCancel(
-    id: number,
-    hash: string,
-    lp: string,
-  ): Promise<WireOutResult> {
-    try {
-      const chain = await fetchWireOutRecord(id);
-      return { kind: "cancelled", id, hash, status: chain.status, lp };
-    } catch {
-      return { kind: "unverified", id, hash, action: "cancelled" };
     }
   }
 
@@ -567,12 +514,10 @@ export function useWireOutsSection() {
     setValueDateInput,
     setReference,
     confirmSettle,
-    settleStage: settleMutation.stage,
     cancel,
     openCancel,
     closeCancel,
     confirmCancel,
-    cancelStage: cancelMutation.stage,
     busy,
   };
 }

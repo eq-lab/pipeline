@@ -211,10 +211,7 @@ describe("inspectionErrorCopy", () => {
     expect(copy(999).details).toContain("#999");
   });
 
-  it("passes a wallet rejection through and pins all 32 names", () => {
-    expect(
-      inspectionErrorCopy(new Error("User rejected the request"), "x").message,
-    ).toMatch(/cancelled/);
+  it("pins all 32 names", () => {
     expect(Object.keys(SECURITY_REGISTRY_ERROR_NAMES)).toHaveLength(32);
     expect(SECURITY_REGISTRY_ERROR_NAMES["31"]).toBe("SameOperator");
   });

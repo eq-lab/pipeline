@@ -16,7 +16,6 @@ import {
   riskCouncilErrorCopy,
   riskCouncilRoleLine,
   securityRegistryErrorCopy,
-  stageLabel,
   type AccessAction,
 } from "@/lib/accessManagerAction";
 import type { TrusteeAction } from "@/api/useTrusteeActions";
@@ -51,7 +50,6 @@ export interface ActionView {
   disabled: boolean;
   notice: string | null;
   pending: boolean;
-  stageText: string;
   error: UserFacingError | null;
   hash: string | null;
   sentAction?: TrusteeAction | null;
@@ -271,9 +269,8 @@ export function useRiskCouncilActionView({
     disabled,
     notice: blockedReason ?? gate,
     pending: relay.isPending,
-    stageText: relay.isPending ? stageLabel(relay.stage, "Working…") : "",
     error: relayError ?? accessError,
-    hash: relay.hash,
+    hash: null,
     sentAction: relay.sentAction,
     noLongerScheduled: noLonger ? NO_LONGER_SCHEDULED : null,
     chip: chipFor(action, canCall?.delay),

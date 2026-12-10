@@ -21,20 +21,6 @@ const INK_MUTED = "rgba(56,55,53,0.6)";
 const POSITIVE_GREEN = "var(--color-pipeline-positive-primary)";
 const BRAND = "var(--color-pipeline-brand)";
 
-/** Progress copy for each `record_payment` stage, shown on the confirm button. */
-function recordStageLabel(stage: string | null): string {
-  switch (stage) {
-    case "awaiting-signature":
-      return "Waiting for wallet signature…";
-    case "submitting":
-      return "Submitting on-chain…";
-    case "confirming":
-      return "Confirming…";
-    default:
-      return "Recording…";
-  }
-}
-
 const FIELD_FILL = "rgba(191,189,187,0.12)";
 
 // The input is a single filled/bordered box holding its label (small, top) and
@@ -489,15 +475,6 @@ function RecordCoupon() {
                 />
               </div>
             )}
-            {view.roleBlockedReason && (
-              <p
-                data-testid="record-coupon-role-blocked"
-                className="font-[family-name:var(--font-body)] text-[13px] leading-[18.2px]"
-                style={{ color: INK_MUTED }}
-              >
-                {view.roleBlockedReason}
-              </p>
-            )}
             {view.onChainBlockedReason && (
               <p
                 data-testid="record-coupon-onchain-blocked"
@@ -519,9 +496,7 @@ function RecordCoupon() {
               className="flex h-[48px] w-full items-center justify-center rounded-[4px] px-[28px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50"
               style={{ backgroundColor: BRAND }}
             >
-              {record.isPending
-                ? recordStageLabel(record.stage)
-                : "Record on the ledger"}
+              {record.isPending ? "Recording…" : "Record on the ledger"}
             </button>
             <p
               className="text-center font-[family-name:var(--font-body)] text-[13px] leading-[18.2px]"

@@ -2,8 +2,7 @@
 
 Part of epic #2611, child #2615. Extends [trustee-actions.md](./trustee-actions.md)
 (submit, queue, Fordefi lifecycle, rebuild); only what is specific to the
-Minter's cash and wire calls is here. The wallet path stays in place until the
-wallet-removal child.
+Minter's cash and wire calls is here. The trustee app has no wallet path (#2620).
 
 ## Calls
 
@@ -48,10 +47,11 @@ scheduled operations child.
 
 ## Trustee app
 
-For an email session, the hooks behind Record wire-in, Record payment, Record
-income, Disburse, Conversions (open and close ramp, bank charge), Escrowed
-wires (assign, return) and Wire-outs (settle, cancel) post the action instead
-of asking a wallet to sign; their read-only pre-checks (reference already used,
+The hooks behind Record wire-in, Record payment, Record income, Disburse,
+Conversions (open and close ramp, bank charge), Escrowed wires (assign, return)
+and Wire-outs (settle, cancel) post the action; there is no wallet and no
+wallet `can_call` read, and an EVM target fails with "Not supported via
+backend". Their read-only pre-checks (reference already used,
 minter paused) still run first. The action then appears in **My Actions**.
 
 ## Configuration and grants

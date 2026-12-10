@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   parseUsdDollarsToI128,
   readWireInRefHashSeen,
-  useStellarWallet,
   wireInReturnRefHash,
   type MinterRamp,
   type RampDirection,
@@ -14,7 +13,6 @@ import {
   fetchMinterPaused,
   fetchMinterRamp,
   useCloseRamp,
-  useConversionAccess,
   useMinterPaused,
   useMinterPoolState,
   useMinterRamps,
@@ -28,7 +26,6 @@ import { cashBookError } from "@/lib/wireEscrow";
 import {
   RAMP_DIRECTION_LABEL,
   closeFormError,
-  conversionAccessReason,
   conversionErrorCopy,
   expenseFormError,
   openFormError,
@@ -118,21 +115,18 @@ export interface ExpenseDialogState {
 }
 
 export type ConversionResult =
-  | { kind: "opened"; hash: string; direction: RampDirection; amount: string }
-  | { kind: "closed"; id: number; hash: string; received: string }
-  | { kind: "close-unverified"; id: number; hash: string }
-  | { kind: "expense"; hash: string; amount: string; valueDate: string };
+  | { kind: "opened"; direction: RampDirection; amount: string }
+  | { kind: "expense"; amount: string; valueDate: string }
+  | { kind: "closed"; id: number; received: string };
 
 export function conversionResultMessage(result: ConversionResult): string {
   switch (result.kind) {
     case "opened":
-      return `Conversion opened on-chain (${RAMP_DIRECTION_LABEL[result.direction]}, ${result.amount}). Transaction ${result.hash}. It appears in the list once indexed.`;
+      return `Conversion (${RAMP_DIRECTION_LABEL[result.direction]}, ${result.amount}) sent for approval. It appears in the list once approved and indexed.`;
     case "closed":
-      return `Conversion #${result.id} closed on-chain. Received ${result.received}; any shortfall is booked as an expense and shows in this list once indexed. Transaction ${result.hash}.`;
-    case "close-unverified":
-      return `Conversion #${result.id} closed on-chain, but the result could not be re-read. Refresh the list. Transaction ${result.hash}.`;
+      return `Closing conversion #${result.id} (received ${result.received}) sent for approval. Any shortfall is booked as an expense once it lands.`;
     case "expense":
-      return `Bank charge of ${result.amount} booked on-chain, value date ${result.valueDate}; it was burned from the vault. Transaction ${result.hash}. It appears in the Audit Log once indexed.`;
+      return `Bank charge of ${result.amount}, value date ${result.valueDate}, sent for approval. It appears in the Audit Log once approved and indexed.`;
   }
 }
 
@@ -173,7 +167,6 @@ export function useConversionsSection() {
   const kind = chainKindOf(chainId);
   const chainLabel = targetChainLabel(chainId);
   const stellar = kind === "stellar";
-  const wallet = useStellarWallet();
   const openMutation = useOpenRamp();
   const closeMutation = useCloseRamp();
   const expenseMutation = useRecordExpense();
@@ -217,14 +210,6 @@ export function useConversionsSection() {
     openServed.map((r) => r.id),
     stellar,
   );
-
-  const connected = wallet.isConnected && !!wallet.address;
-  const accessEnabled = stellar && connected;
-  const access: Record<ConversionFn, ReturnType<typeof useConversionAccess>> = {
-    open_ramp: useConversionAccess("open_ramp", accessEnabled),
-    close_ramp: useConversionAccess("close_ramp", accessEnabled),
-    record_expense: useConversionAccess("record_expense", accessEnabled),
-  };
 
   const rows: ConversionRow[] = served.map((ramp: CashBookRamp) => {
     const readIndex = openServed.findIndex((r) => r.id === ramp.id);
@@ -272,19 +257,9 @@ export function useConversionsSection() {
   }
 
   function actionReason(fn: ConversionFn, row?: ConversionRow): string | null {
-    if (!connected) {
-      return "Connect your trustee wallet to book conversions and bank charges.";
-    }
     if (!configured) return NOT_CONFIGURED_COPY;
     const check = minterCheckReason();
     if (check) return check;
-    const q = access[fn];
-    const role = conversionAccessReason(fn, {
-      access: q.data,
-      isPending: q.isPending,
-      isError: q.isError,
-    });
-    if (role) return role;
     if (fn === "open_ramp") {
       if (paused.isPending) return "Checking whether the minter is paused…";
       if (paused.isError)
@@ -392,13 +367,12 @@ export function useConversionsSection() {
         return;
       }
       if (mine !== token.current) return;
-      let hash: string;
       try {
-        ({ hash } = await openMutation.mutateAsync({
+        await openMutation.mutateAsync({
           direction,
           amountRaw: parseUsdDollarsToI128(amountInput).toString(),
           refHash,
-        }));
+        });
       } catch (error) {
         patchOpen({
           submitting: false,
@@ -410,7 +384,6 @@ export function useConversionsSection() {
       startPendingWindow();
       setLastResult({
         kind: "opened",
-        hash,
         direction,
         amount: amountInput.trim(),
       });
@@ -526,13 +499,12 @@ export function useConversionsSection() {
         });
         return;
       }
-      let hash: string;
       try {
-        ({ hash } = await closeMutation.mutateAsync({
+        await closeMutation.mutateAsync({
           id: row.id,
           receivedRaw: received.toString(),
           refHash,
-        }));
+        });
       } catch (error) {
         patchClose({
           submitting: false,
@@ -541,7 +513,11 @@ export function useConversionsSection() {
         return;
       }
       startPendingWindow();
-      setLastResult(await afterClose(row.id, hash));
+      setLastResult({
+        kind: "closed",
+        id: row.id,
+        received: receivedInput.trim(),
+      });
       token.current += 1;
       setCloseDialog(null);
     } catch (error) {
@@ -550,23 +526,6 @@ export function useConversionsSection() {
         submitting: false,
         error: conversionErrorCopy("close_ramp", error),
       });
-    }
-  }
-
-  async function afterClose(
-    id: number,
-    hash: string,
-  ): Promise<ConversionResult> {
-    try {
-      const chain = await fetchMinterRamp(id);
-      return {
-        kind: "closed",
-        id,
-        hash,
-        received: rawToDecimal7(chain.received),
-      };
-    } catch {
-      return { kind: "close-unverified", id, hash };
     }
   }
 
@@ -624,13 +583,12 @@ export function useConversionsSection() {
         patchExpense({ submitting: false, refHash, error: reused });
         return;
       }
-      let hash: string;
       try {
-        ({ hash } = await expenseMutation.mutateAsync({
+        await expenseMutation.mutateAsync({
           deltaRaw: parseUsdDollarsToI128(amountInput).toString(),
           valueDate: valueDateSeconds(valueDateInput),
           refHash,
-        }));
+        });
       } catch (error) {
         patchExpense({
           submitting: false,
@@ -641,7 +599,6 @@ export function useConversionsSection() {
       void poolState.refetch();
       setLastResult({
         kind: "expense",
-        hash,
         amount: amountInput.trim(),
         valueDate: valueDateInput,
       });
@@ -723,14 +680,12 @@ export function useConversionsSection() {
     setOpenAmount,
     setOpenReference,
     confirmOpen,
-    openStage: openMutation.stage,
     closeDialog,
     openClose,
     closeClose,
     setReceivedInput,
     setCloseReference,
     confirmClose,
-    closeStage: closeMutation.stage,
     expenseDialog,
     openExpense,
     closeExpense,
@@ -738,7 +693,6 @@ export function useConversionsSection() {
     setExpenseDate,
     setExpenseReference,
     confirmExpense,
-    expenseStage: expenseMutation.stage,
     busy,
   };
 }

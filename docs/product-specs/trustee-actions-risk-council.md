@@ -39,7 +39,7 @@ waits in the same per-vault queue.
 
 ## Trustee app
 
-For an email session on a Stellar chain, the Risk Council pages (Escalate,
+On a Stellar chain, the Risk Council pages (Escalate,
 Amend economics, Default resolution) read `can_call` and the schedule as the
 Risk Council vault (`GET /v1/trustee/vaults`), not a wallet. Their action
 button posts the call as an action with `mode` from that read (`schedule` while
@@ -50,8 +50,8 @@ ready; it decodes the served `args_xdr` back to the call (a row whose args do
 not re-encode to the same XDR shows the argument-mismatch copy) and posts it
 with `mode: execute`. The session bridge of scheduled operations is not used on
 this path: the operation is served by the pending-operations read API once
-Fordefi has landed it. Wallet sessions, EVM chains and SecurityRegistry or
-Minter rows are unchanged.
+Fordefi has landed it. On an EVM chain the action fails with "Not supported
+via backend"; there is no wallet path.
 
 ## Not on this path
 
@@ -61,10 +61,9 @@ Minter rows are unchanged.
   `release_with_consent`, `set_inspectors`) are trustee actions of #2618, not
   of this path; see [trustee-actions-security.md](./trustee-actions-security.md).
 - Minter Risk Council calls (`reverse_repay`, `reverse_disburse`,
-  `record_correction`): wallet path until their own children of #2611.
-  `reverse_disburse` and `record_correction` are already in the cash-book
-  index, so they serialize as soon as they are accepted.
-- The wallet path stays for wallet sessions until the wallet-removal child.
+  `record_correction`): no screen in the trustee app after the wallet removal
+  (#2620). `reverse_disburse` and `record_correction` are already in the
+  cash-book index, so they serialize as soon as they are accepted.
 
 ## Deployment
 

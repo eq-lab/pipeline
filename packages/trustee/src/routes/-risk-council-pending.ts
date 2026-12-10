@@ -22,6 +22,7 @@ import {
   PendingArgsMismatchError,
   PendingTargetMismatchError,
   RegistryPausedError,
+  useCouncilVault,
   usePendingOperationExecute,
   type CouncilCall,
 } from "@/api/useRiskCouncil";
@@ -33,7 +34,6 @@ import {
   REGISTRY_PAUSED_COPY,
   riskCouncilErrorCopy,
   securityRegistryErrorCopy,
-  stageLabel,
 } from "@/lib/accessManagerAction";
 import {
   councilTarget,
@@ -45,7 +45,6 @@ import {
   type ExecutedOperation,
   type ScheduledOp,
 } from "@/lib/riskCouncilOps";
-import { useChainWallet } from "@/lib/chainWallet";
 import {
   isStellarTarget,
   riskCouncilChainReason,
@@ -1036,12 +1035,8 @@ export function usePendingOperationView({
   executeGate: string | null;
   expectedTarget: string;
 }): ActionView {
-  const { address: wallet } = useChainWallet(chainId);
-  const execute = usePendingOperationExecute(chainId);
-  const address =
-    item.targetKind === "loan_registry"
-      ? (execute.vaultAddress ?? wallet)
-      : wallet;
+  const execute = usePendingOperationExecute();
+  const address = useCouncilVault(chainId);
 
   const blocked = riskCouncilChainReason(chainId);
   const isCaller =
@@ -1105,9 +1100,8 @@ export function usePendingOperationView({
       execute.isPending,
     notice,
     pending: execute.isPending,
-    stageText: execute.isPending ? stageLabel(execute.stage, "Working…") : "",
     error: userError,
-    hash: execute.hash ?? item.executed?.hash ?? null,
+    hash: item.executed?.hash ?? null,
     sentAction: execute.sentAction,
     noLongerScheduled:
       error instanceof NoLongerScheduledError ? NO_LONGER_SCHEDULED : null,

@@ -8,7 +8,6 @@ import {
   DETAIL_SECONDARY_BUTTON_CLASS,
   detailSecondaryButtonStyle,
 } from "@/components/detail/detailTokens";
-import { stageLabel } from "@/lib/accessManagerAction";
 import {
   EVIDENCE_HELP,
   reportHashFor,
@@ -24,7 +23,6 @@ import type { SecurityRow } from "./-loanSecurity";
 
 export interface RevalueResult {
   recordId: number;
-  hash: string;
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -72,14 +70,14 @@ export function RevalueDialog({
   async function submit() {
     if (formError !== null || reportHash === null || pending) return;
     try {
-      const { hash } = await revalue.mutateAsync({
+      await revalue.mutateAsync({
         chainId,
         recordId: seed.recordId,
         valuePerUnit: value.trim(),
         benchmark: benchmark.trim(),
         reportHash,
       });
-      onDone({ recordId: seed.recordId, hash });
+      onDone({ recordId: seed.recordId });
     } catch {
       return;
     }
@@ -198,7 +196,7 @@ export function RevalueDialog({
             disabled={formError !== null || reportHash === null || pending}
             onClick={() => void submit()}
           >
-            {stageLabel(revalue.stage, "Set price")}
+            Set price
           </Button>
         </div>
       </div>

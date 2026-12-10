@@ -15,7 +15,6 @@ const { mockNavigate, mockRecord, mockCloseLoan } = vi.hoisted(() => ({
     isPending: false,
     isSuccess: false,
     error: null as Error | null,
-    stage: null as string | null,
   },
   mockCloseLoan: {
     mutate: vi.fn(),
@@ -69,25 +68,6 @@ vi.mock("@/api/useRecordPayment", () => ({
 }));
 vi.mock("@/api/useCloseLoan", () => ({
   useCloseLoan: () => mockCloseLoan,
-}));
-
-const { mockRole } = vi.hoisted(() => ({
-  mockRole: {
-    reason: null as string | null,
-    lastEnabled: false,
-    lastChain: undefined as number | null | undefined,
-  },
-}));
-vi.mock("@/api/useCashReporterAccess", () => ({
-  useCashReporterAccess: (
-    _fn: string,
-    enabled: boolean,
-    chainId?: number | null,
-  ) => {
-    mockRole.lastEnabled = enabled;
-    mockRole.lastChain = chainId;
-    return { reason: enabled ? mockRole.reason : null };
-  },
 }));
 
 import { useLoanBook } from "@/api/useLoanBook";
@@ -257,7 +237,6 @@ beforeEach(() => {
   mockRecord.reset = vi.fn();
   mockRecord.isPending = false;
   mockRecord.error = null;
-  mockRecord.stage = null;
   mockCloseLoan.mutateAsync = vi.fn(() =>
     Promise.resolve({ hash: "0xclosehash" }),
   );
@@ -265,7 +244,6 @@ beforeEach(() => {
   mockCloseLoan.isPending = false;
   mockCloseLoan.error = null;
   mockCloseLoan.stage = null;
-  mockRole.reason = null;
 });
 
 describe("Record Repayment route — ready state", () => {
@@ -470,17 +448,6 @@ describe("Record Repayment route — ready state", () => {
     });
   });
 
-  it("disables the submit and shows the Cash reporter reason for a wallet without the role", async () => {
-    mockRole.reason = "Only the Cash reporter can book repayments.";
-    mockWaterfall(WATERFALL_TERMINAL);
-    renderRoute();
-    expect(
-      screen.getByTestId("record-repayment-role-blocked"),
-    ).toHaveTextContent("Only the Cash reporter can book repayments.");
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    expect(screen.getByTestId("record-repayment-submit")).toBeDisabled();
-  });
-
   function onChain(chain: number, run: () => void | Promise<void>) {
     const RouteWithSearch = Route as unknown as {
       useSearch: () => { chain: number };
@@ -496,7 +463,7 @@ describe("Record Repayment route — ready state", () => {
     readyWith({ senior, offtaker, chain });
   }
 
-  it("opens an EVM loan: the role read is enabled for that chain and the record passes the chain id", async () => {
+  it("opens an EVM loan: the record passes the chain id", async () => {
     mockWaterfall(WATERFALL_TERMINAL);
     readyOnChain(560048, "4800000.000000", "6150000.000000");
     await onChain(560048, async () => {
@@ -504,8 +471,6 @@ describe("Record Repayment route — ready state", () => {
       expect(
         screen.queryByTestId("record-repayment-onchain-blocked"),
       ).not.toBeInTheDocument();
-      expect(mockRole.lastEnabled).toBe(true);
-      expect(mockRole.lastChain).toBe(560048);
       fireEvent.change(screen.getByTestId("record-repayment-amount"), {
         target: { value: "6150000" },
       });
@@ -537,27 +502,19 @@ describe("Record Repayment route — ready state", () => {
     nowSpy.mockRestore();
   });
 
-  it("blocks an unknown chain with the Stellar-only reason, no role read and no close", async () => {
+  it("blocks an unknown chain with the Stellar-only reason and no close", async () => {
     readyOnChain(1234, "0", "0.000000");
     await onChain(1234, async () => {
       renderRoute();
       expect(
         screen.getByTestId("record-repayment-onchain-blocked"),
       ).toBeInTheDocument();
-      expect(mockRole.lastEnabled).toBe(false);
       expect(
         screen.getByTestId("record-repayment-close-submit"),
       ).toBeDisabled();
     });
     expect(mockRecord.mutateAsync).not.toHaveBeenCalled();
     expect(mockCloseLoan.mutateAsync).not.toHaveBeenCalled();
-  });
-
-  it("keeps Close-loan enabled when the checklist passes for a wallet without the role", () => {
-    mockRole.reason = "Only the Cash reporter can book repayments.";
-    readyWith({ senior: "0", offtaker: "0.000000" });
-    renderRoute();
-    expect(screen.getByTestId("record-repayment-close-submit")).toBeEnabled();
   });
 
   it("keeps submit disabled through the prefill debounce window, then records the prefilled amount (#1622)", async () => {
@@ -607,7 +564,7 @@ describe("Record Repayment route — ready state", () => {
     // The record button now reads as complete and is locked to prevent a
     // double-record.
     const submit = screen.getByTestId("record-repayment-submit");
-    expect(submit).toHaveTextContent("Payment recorded");
+    expect(submit).toHaveTextContent("Sent for approval");
     expect(submit).toBeDisabled();
   });
 
@@ -621,7 +578,7 @@ describe("Record Repayment route — ready state", () => {
     expect(unmet[0]).toHaveTextContent("Senior principal outstanding is zero");
     expect(unmet[0]).toHaveTextContent("$1,200,000 outstanding");
     const submit = screen.getByTestId("record-repayment-submit");
-    expect(submit).toHaveTextContent("Payment recorded");
+    expect(submit).toHaveTextContent("Sent for approval");
     expect(submit).toBeDisabled();
   });
 
@@ -868,7 +825,7 @@ describe("Record Repayment route — offtaker fully paid (#1090)", () => {
       screen.queryByTestId("record-repayment-fully-paid"),
     ).not.toBeInTheDocument();
     const submit = screen.getByTestId("record-repayment-submit");
-    expect(submit).toHaveTextContent("Payment recorded");
+    expect(submit).toHaveTextContent("Sent for approval");
     expect(screen.getByTestId("record-repayment-close-submit")).toBeEnabled();
   });
 });

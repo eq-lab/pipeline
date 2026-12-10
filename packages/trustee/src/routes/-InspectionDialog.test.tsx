@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
     reset: vi.fn(),
     isPending: false,
     error: null as Error | null,
-    stage: null as string | null,
   },
 }));
 
@@ -71,13 +70,9 @@ function fillValid() {
 
 beforeEach(() => {
   mocks.record.mutateAsync.mockReset();
-  mocks.record.mutateAsync.mockResolvedValue({
-    hash: "TXHASH",
-    inspectionId: 42,
-  });
+  mocks.record.mutateAsync.mockResolvedValue({ hash: "", inspectionId: null });
   mocks.record.isPending = false;
   mocks.record.error = null;
-  mocks.record.stage = null;
   onClose.mockReset();
   onDone.mockReset();
 });
@@ -147,20 +142,12 @@ describe("InspectionDialog", () => {
         },
       }),
     );
-    expect(onDone).toHaveBeenCalledWith({
-      recordId: 7,
-      hash: "TXHASH",
-      inspectionId: 42,
-    });
+    expect(onDone).toHaveBeenCalledWith({ recordId: 7 });
   });
 
-  it("labels the submit button with the relay stage", () => {
+  it("disables the submit button while sending", () => {
     mocks.record.isPending = true;
-    mocks.record.stage = "awaiting-signature";
     renderDialog();
-    expect(screen.getByTestId("inspection-confirm")).toHaveTextContent(
-      "Waiting for wallet signature…",
-    );
     expect(screen.getByTestId("inspection-confirm")).toBeDisabled();
   });
 

@@ -5,22 +5,18 @@ import { renderHook, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useRecordWireIn, toValueDateSeconds } from "./useRecordWireIn";
 
-const recordWireInMock = vi.fn();
 const readRefHashSeenMock = vi.fn();
-const signTransactionMock = vi.fn();
-let stellarWalletState = {
-  address: "GCALLER0000000000000000000000000000000000000000000000000",
-  isConnected: true,
-  signTransaction: signTransactionMock,
-};
+const sendMock = vi.fn();
 
 vi.mock("@pipeline/wallet-connect", () => ({
-  recordWireIn: (...args: unknown[]) => recordWireInMock(...args),
   readRefHashSeen: (...args: unknown[]) => readRefHashSeenMock(...args),
-  useStellarWallet: () => stellarWalletState,
+  parseUsdDollarsToI128: (amount: string) =>
+    BigInt(Math.round(Number(amount) * 1e7)),
+}));
+vi.mock("./useTrusteeActions", () => ({
+  sendForApproval: (...args: unknown[]) => sendMock(...args),
 }));
 
-// Hoisted: useTrusteeActions imports targetChains, which reads ENV at load.
 const { ENV_CONFIGURED, envState } = vi.hoisted(() => {
   const ENV_CONFIGURED = {
     STELLAR_NETWORK_PASSPHRASE: "Test SDF Network ; September 2015",
@@ -61,12 +57,8 @@ const INPUT = {
 
 beforeEach(() => {
   envState.current = { ...ENV_CONFIGURED };
-  stellarWalletState = {
-    address: "GCALLER0000000000000000000000000000000000000000000000000",
-    isConnected: true,
-    signTransaction: signTransactionMock,
-  };
-  recordWireInMock.mockReset();
+  sendMock.mockReset();
+  sendMock.mockResolvedValue({ hash: "", action: { id: "a1" } });
   readRefHashSeenMock.mockReset();
   readRefHashSeenMock.mockResolvedValue(false);
 });
@@ -88,9 +80,7 @@ describe("toValueDateSeconds", () => {
 });
 
 describe("useRecordWireIn", () => {
-  it("threads env, wallet, scaled args and value_date through to recordWireIn", async () => {
-    recordWireInMock.mockResolvedValueOnce({ hash: "tx-hash", wireId: 9 });
-
+  it("sends record_wire_in for approval with the scaled amount and value_date", async () => {
     const { result } = renderHook(() => useRecordWireIn(), {
       wrapper: makeWrapper(),
     });
@@ -99,22 +89,15 @@ describe("useRecordWireIn", () => {
       await result.current.mutateAsync(INPUT);
     });
 
-    expect(recordWireInMock).toHaveBeenCalledTimes(1);
-    const call = recordWireInMock.mock.calls[0]![0] as Record<string, unknown>;
-    expect(call.minterId).toBe(ENV_CONFIGURED.STELLAR_YIELD_MINTER_ID);
-    expect(call.caller).toBe(stellarWalletState.address);
-    expect(call.receiver).toBe(INPUT.receiver);
-    expect(call.amount).toBe("50000.00");
-    expect(call.valueDate).toBe(1_770_110_100);
-    expect(call.refHash).toBe(INPUT.refHash);
-    expect(call.rpcUrl).toBe(ENV_CONFIGURED.STELLAR_RPC_URL);
-    expect(call.networkPassphrase).toBe(
-      ENV_CONFIGURED.STELLAR_NETWORK_PASSPHRASE,
-    );
-    expect(call.signTransaction).toBe(signTransactionMock);
+    expect(sendMock).toHaveBeenCalledWith("record_wire_in", {
+      receiver: INPUT.receiver,
+      amount: "500000000000",
+      value_date: 1_770_110_100,
+      ref_hash: INPUT.refHash,
+    });
   });
 
-  it("refuses a consumed ref_hash before recordWireIn is called", async () => {
+  it("refuses a consumed ref_hash before anything is sent", async () => {
     readRefHashSeenMock.mockResolvedValueOnce(true);
     const { result } = renderHook(() => useRecordWireIn(), {
       wrapper: makeWrapper(),
@@ -131,12 +114,10 @@ describe("useRecordWireIn", () => {
         refHash: INPUT.refHash,
       }),
     );
-    expect(recordWireInMock).not.toHaveBeenCalled();
+    expect(sendMock).not.toHaveBeenCalled();
   });
 
   it("invalidates the deposits and LP queries on success", async () => {
-    recordWireInMock.mockResolvedValueOnce({ hash: "tx-hash", wireId: null });
-
     const { result } = renderHook(() => useRecordWireIn(), {
       wrapper: makeWrapper(),
     });
@@ -164,26 +145,7 @@ describe("useRecordWireIn", () => {
         /not configured for this environment/,
       );
     });
-    expect(recordWireInMock).not.toHaveBeenCalled();
-  });
-
-  it("short-circuits when the wallet is not connected", async () => {
-    stellarWalletState = {
-      address: "",
-      isConnected: false,
-      signTransaction: signTransactionMock,
-    };
-
-    const { result } = renderHook(() => useRecordWireIn(), {
-      wrapper: makeWrapper(),
-    });
-
-    await act(async () => {
-      await expect(result.current.mutateAsync(INPUT)).rejects.toThrow(
-        /wallet not connected/,
-      );
-    });
-    expect(recordWireInMock).not.toHaveBeenCalled();
+    expect(sendMock).not.toHaveBeenCalled();
   });
 
   it("short-circuits when no receiver could be resolved", async () => {
@@ -198,30 +160,6 @@ describe("useRecordWireIn", () => {
         /no linked Stellar wallet and no capital wallet is configured/,
       );
     });
-    expect(recordWireInMock).not.toHaveBeenCalled();
-  });
-
-  it("exposes the stage reported by recordWireIn", async () => {
-    recordWireInMock.mockImplementationOnce(
-      async ({ onStageChange }: { onStageChange?: (s: string) => void }) => {
-        onStageChange?.("awaiting-signature");
-        onStageChange?.("submitting");
-        onStageChange?.("confirming");
-        return { hash: "tx-hash", wireId: null };
-      },
-    );
-
-    const { result } = renderHook(() => useRecordWireIn(), {
-      wrapper: makeWrapper(),
-    });
-
-    await act(async () => {
-      await result.current.mutateAsync(INPUT);
-    });
-
-    expect(result.current.stage).toBe("confirming");
-
-    act(() => result.current.reset());
-    expect(result.current.stage).toBeNull();
+    expect(sendMock).not.toHaveBeenCalled();
   });
 });

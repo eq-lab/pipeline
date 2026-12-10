@@ -40,13 +40,11 @@ vi.mock("@/api/useEscrowedWires", () => ({
 }));
 vi.mock("@/api/useWireOuts", () => ({
   useWireOutRecords: vi.fn(),
-  useWireOutAccess: vi.fn(),
   useSettleWireOut: vi.fn(),
   useCancelWireOut: vi.fn(),
   fetchWireOutRecord: vi.fn(),
 }));
 vi.mock("@pipeline/wallet-connect", () => ({
-  useStellarWallet: vi.fn(),
   readPlusdAuthorization: vi.fn(),
   readWireInRefHashSeen: vi.fn(),
   wireInReturnRefHash: vi.fn(),
@@ -82,13 +80,11 @@ import {
   fetchWireOutRecord,
   useCancelWireOut,
   useSettleWireOut,
-  useWireOutAccess,
   useWireOutRecords,
 } from "@/api/useWireOuts";
 import {
   readPlusdAuthorization,
   readWireInRefHashSeen,
-  useStellarWallet,
   wireInReturnRefHash,
 } from "@pipeline/wallet-connect";
 import { WireOutsSection } from "./-WireOutsSection";
@@ -96,12 +92,10 @@ import { WireOutsSection } from "./-WireOutsSection";
 const mockCashBook = vi.mocked(useCashBook);
 const mockSession = vi.mocked(useSessionState);
 const mockReads = vi.mocked(useWireOutRecords);
-const mockAccess = vi.mocked(useWireOutAccess);
 const mockSettleHook = vi.mocked(useSettleWireOut);
 const mockCancelHook = vi.mocked(useCancelWireOut);
 const mockFetchRecord = vi.mocked(fetchWireOutRecord);
 const mockEnsurePlusd = vi.mocked(ensureMinterPlusdId);
-const mockWallet = vi.mocked(useStellarWallet);
 const mockAuth = vi.mocked(readPlusdAuthorization);
 const mockSeen = vi.mocked(readWireInRefHashSeen);
 const mockHash = vi.mocked(wireInReturnRefHash);
@@ -196,18 +190,6 @@ function setReads(
   );
 }
 
-function setAccess(value: {
-  data?: { immediate: boolean; delay: number };
-  isPending?: boolean;
-  isError?: boolean;
-}) {
-  mockAccess.mockReturnValue({
-    data: value.data,
-    isPending: value.isPending ?? false,
-    isError: value.isError ?? false,
-  } as unknown as ReturnType<typeof useWireOutAccess>);
-}
-
 function renderSection() {
   const client = new QueryClient();
   return render(
@@ -226,24 +208,18 @@ beforeEach(() => {
     address: "GTRUSTEE",
     chainId: 99_000_001,
   } as unknown as ReturnType<typeof useSessionState>);
-  mockWallet.mockReturnValue({
-    isConnected: true,
-    address: "GTRUSTEE",
-  } as unknown as ReturnType<typeof useStellarWallet>);
   mockPlusdHook.mockReturnValue({} as ReturnType<typeof useMinterPlusdId>);
   mockEnsurePlusd.mockResolvedValue("CPLUSD");
   mockSettleHook.mockReturnValue({
     mutateAsync: settleAsync,
     isPending: false,
     error: null,
-    stage: null,
     reset: vi.fn(),
   });
   mockCancelHook.mockReturnValue({
     mutateAsync: cancelAsync,
     isPending: false,
     error: null,
-    stage: null,
     reset: vi.fn(),
   });
   mockHash.mockResolvedValue(REF_HASH);
@@ -269,7 +245,6 @@ beforeEach(() => {
     ]),
   });
   setReads([{ data: chainRecord("Pending") }]);
-  setAccess({ data: { immediate: true, delay: 0 } });
 });
 
 describe("list and states", () => {
@@ -369,45 +344,11 @@ describe("row gating", () => {
     );
   });
 
-  it("explains a disconnected wallet and an unconfigured environment", () => {
-    mockWallet.mockReturnValue({
-      isConnected: false,
-      address: undefined,
-    } as unknown as ReturnType<typeof useStellarWallet>);
-    const first = renderSection();
-    expect(screen.getByTestId("wireout-row-5-reason")).toHaveTextContent(
-      "Connect your trustee wallet to act on bank wire-outs.",
-    );
-    first.unmount();
-    mockWallet.mockReturnValue({
-      isConnected: true,
-      address: "GTRUSTEE",
-    } as unknown as ReturnType<typeof useStellarWallet>);
+  it("explains an unconfigured environment", () => {
     envMock.STELLAR_LOAN_REGISTRY_EXECUTOR_ID = "";
     renderSection();
     expect(screen.getByTestId("wireout-row-5-reason")).toHaveTextContent(
       "Bank wire-out actions are not configured for this environment.",
-    );
-  });
-
-  it.each([
-    [{ isPending: true }, "Checking this wallet's Trustee role…"],
-    [{ isError: true }, "Could not verify this wallet's Trustee role."],
-    [
-      { data: { immediate: false, delay: 0 } },
-      "Only the Trustee role can settle bank wire-outs.",
-    ],
-    [
-      { data: { immediate: false, delay: 7200 } },
-      "This wallet holds the Trustee role with a 2 h delay; the app does not schedule wire-out settlements.",
-    ],
-  ])("access %j", (access, reason) => {
-    setAccess(access);
-    renderSection();
-    expect(screen.getByTestId("wireout-row-5-settle")).toBeDisabled();
-    expect(screen.getByTestId("wireout-row-5-cancel")).toBeDisabled();
-    expect(screen.getByTestId("wireout-row-5-reason")).toHaveTextContent(
-      reason,
     );
   });
 
@@ -493,10 +434,8 @@ describe("settle", () => {
   });
 
   it("settles with the on-chain raw amount and the hash of the reference", async () => {
-    mockFetchRecord
-      .mockResolvedValueOnce(chainRecord("Pending") as never)
-      .mockResolvedValueOnce(chainRecord("Settled") as never);
-    settleAsync.mockResolvedValue({ hash: "TXHASH" });
+    mockFetchRecord.mockResolvedValueOnce(chainRecord("Pending") as never);
+    settleAsync.mockResolvedValue({ hash: "" });
     await openSettle();
     fillReference();
     fireEvent.change(screen.getByTestId("wireout-settle-date"), {
@@ -516,24 +455,9 @@ describe("settle", () => {
       refHash: REF_HASH,
     });
     expect(screen.getByTestId("wireout-result")).toHaveTextContent(
-      "Wire-out #5 settled on-chain. Status Settled; the escrowed PLUSD was burned. Transaction TXHASH. It updates in this list once indexed.",
+      "Settling wire-out #5 sent for approval; the escrowed PLUSD is burned once it lands.",
     );
     expect(screen.queryByTestId("wireout-settle-dialog")).toBeNull();
-  });
-
-  it("reports an unverified result when the re-read fails", async () => {
-    mockFetchRecord
-      .mockResolvedValueOnce(chainRecord("Pending") as never)
-      .mockRejectedValueOnce(new Error("rpc down"));
-    settleAsync.mockResolvedValue({ hash: "TXHASH" });
-    await openSettle();
-    fillReference();
-    fireEvent.click(screen.getByTestId("wireout-settle-confirm"));
-    await waitFor(() =>
-      expect(screen.getByTestId("wireout-result")).toHaveTextContent(
-        "settled on-chain, but the result could not be re-read",
-      ),
-    );
   });
 
   it("blocks a reused reference without signing", async () => {
@@ -597,26 +521,6 @@ describe("settle", () => {
     );
   });
 
-  it("shows the stage label while signing", async () => {
-    mockFetchRecord.mockResolvedValue(chainRecord("Pending") as never);
-    settleAsync.mockReturnValue(new Promise(() => {}));
-    mockSettleHook.mockReturnValue({
-      mutateAsync: settleAsync,
-      isPending: true,
-      error: null,
-      stage: "awaiting-signature",
-      reset: vi.fn(),
-    });
-    await openSettle();
-    fillReference();
-    fireEvent.click(screen.getByTestId("wireout-settle-confirm"));
-    await waitFor(() =>
-      expect(screen.getByTestId("wireout-settle-confirm")).toHaveTextContent(
-        "Awaiting signature…",
-      ),
-    );
-  });
-
   it("Escape and backdrop cancel, and are blocked while pending", async () => {
     await openSettle();
     fireEvent.keyDown(document, { key: "Escape" });
@@ -647,10 +551,8 @@ describe("cancel", () => {
   }
 
   it("cancels after the authorisation and wire-out re-reads", async () => {
-    mockFetchRecord
-      .mockResolvedValueOnce(chainRecord("Pending") as never)
-      .mockResolvedValueOnce(chainRecord("Cancelled") as never);
-    cancelAsync.mockResolvedValue({ hash: "CTX" });
+    mockFetchRecord.mockResolvedValueOnce(chainRecord("Pending") as never);
+    cancelAsync.mockResolvedValue({ hash: "" });
     await openCancel();
     await waitFor(() =>
       expect(screen.getByTestId("wireout-cancel-auth")).toHaveTextContent(
@@ -669,7 +571,7 @@ describe("cancel", () => {
     );
     expect(cancelAsync).toHaveBeenCalledWith({ id: 5 });
     expect(screen.getByTestId("wireout-result")).toHaveTextContent(
-      `Wire-out #5 cancelled on-chain. Status Cancelled; the PLUSD was returned to ${LP_ADDR}. Transaction CTX.`,
+      `Cancelling wire-out #5 sent for approval; the PLUSD returns to ${LP_ADDR} once it lands.`,
     );
   });
 
