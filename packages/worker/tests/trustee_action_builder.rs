@@ -220,6 +220,47 @@ async fn each_risk_council_call_builds_the_relayed_arguments_with_the_simulated_
     }
 }
 
+#[test]
+fn reverse_repay_relays_to_the_minter_through_execute_or_schedule_with_the_derived_ref_hash() {
+    const MINTER: [u8; 32] = [5; 32];
+    let builder = SorobanBuilder {
+        rpc: StellarRpc::new("http://unused"),
+        access_manager: Contract(AM),
+        loan_registry: Contract(REGISTRY),
+        security_registry: None,
+        deal_token_factory: None,
+        minter: Some(Contract(MINTER)),
+        max_time: Duration::from_secs(3600),
+    };
+    let hash = shared::cash_actions::reverse_repay_ref_hash(&Contract(MINTER).to_string(), 7, 2);
+    let hash_bytes = ScVal::Bytes(ScBytes(hex::decode(&hash).unwrap().try_into().unwrap()));
+    let vault = ScVal::Address(ScAddress::Account(AccountId(
+        PublicKey::PublicKeyTypeEd25519(Uint256(VAULT)),
+    )));
+    for mode in ["execute", "schedule"] {
+        let p = json!({ "mode": mode, "loan_id": 7, "repayment_id": 2, "ref_hash": hash });
+        let (contract, function, args) = builder
+            .invocation(&action("reverse_repay", p), &Ed25519Pub(VAULT))
+            .unwrap();
+        let mut expected = vec![
+            ScVal::Address(ScAddress::Contract(ContractId(Hash(MINTER)))),
+            sym("reverse_repay"),
+            vec(vec![ScVal::U32(7), ScVal::U32(2), hash_bytes.clone()]),
+        ];
+        if mode == "schedule" {
+            expected.push(ScVal::U64(0));
+        }
+        expected.push(vault.clone());
+        assert_eq!((contract, function), (Contract(AM), mode));
+        assert_eq!(args, expected, "{mode}");
+    }
+    let other = json!({ "mode": "execute", "loan_id": 7, "repayment_id": 3, "ref_hash": hash });
+    let err = builder
+        .invocation(&action("reverse_repay", other), &Ed25519Pub(VAULT))
+        .unwrap_err();
+    assert!(err.contains("ref_hash"), "{err}");
+}
+
 #[tokio::test]
 async fn bad_params_are_refused_before_any_rpc_call() {
     let server = mockito::Server::new_async().await;

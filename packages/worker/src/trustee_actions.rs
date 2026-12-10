@@ -193,6 +193,17 @@ impl SorobanBuilder {
             let minter = self
                 .minter
                 .ok_or("the Minter address is not configured on this chain")?;
+            if a.action_type == cash_actions::REVERSE_REPAY {
+                let id = |k: &str| a.params[k].as_u64().unwrap_or_default() as u32;
+                let expected = cash_actions::reverse_repay_ref_hash(
+                    &minter.to_string(),
+                    id("loan_id"),
+                    id("repayment_id"),
+                );
+                if a.params["ref_hash"] != expected.as_str() {
+                    return Err("ref_hash must be sha256(\"pipeline:reverse_repay:{minter}:{loan_id}:{repayment_id}\") for this chain's Minter".into());
+                }
+            }
             (minter, e.function, e.route, e.args)
         } else if security_actions::spec(&a.action_type).is_some() {
             let e = security_actions::encode(&a.action_type, &a.params)?;

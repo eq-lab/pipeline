@@ -14,6 +14,7 @@ const REPAYMENT: &[(&str, F)] = &[
     ("senior_principal_repaid", F::U128),
 ];
 
+pub const REVERSE_REPAY: &str = "reverse_repay";
 const CASH_REPORTER: &[&str] = &["cash_reporter"];
 const TRUSTEE: &[&str] = &["trustee"];
 
@@ -122,6 +123,18 @@ pub fn spec(action_type: &str) -> Option<Spec> {
             Route::Execute,
             &[("id", F::U32)],
         ),
+        REVERSE_REPAY => {
+            return Some(Spec {
+                function: REVERSE_REPAY,
+                roles: &["risk_council"],
+                route: None,
+                args: &[
+                    ("loan_id", F::U32),
+                    ("repayment_id", F::U32),
+                    ("ref_hash", F::Ref),
+                ],
+            })
+        }
         _ => return None,
     };
     Some(Spec {
@@ -135,6 +148,14 @@ pub fn spec(action_type: &str) -> Option<Spec> {
 pub fn encode(action_type: &str, params: &Value) -> Result<Encoded, String> {
     let s = spec(action_type).ok_or_else(|| format!("unknown action type {action_type}"))?;
     encode_spec(&s, params)
+}
+
+/// The `ref_hash` of a reversal: lowercase hex `sha256("pipeline:reverse_repay:{minter}:{loan_id}:{repayment_id}")`.
+pub fn reverse_repay_ref_hash(minter: &str, loan_id: u32, repayment_id: u32) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(format!(
+        "pipeline:reverse_repay:{minter}:{loan_id}:{repayment_id}"
+    )))
 }
 
 #[cfg(test)]
@@ -179,6 +200,35 @@ mod tests {
         let closed = json!({ "id": 3, "received": "0", "ref_hash": H });
         assert!(encode("close_ramp", &closed).is_ok());
         assert!(encode("cancel_wire_out", &json!({ "id": 9 })).is_ok());
+    }
+
+    #[test]
+    fn reverse_repay_is_a_risk_council_minter_call_whose_mode_picks_the_route() {
+        assert_eq!(spec(REVERSE_REPAY).unwrap().roles, &["risk_council"]);
+        let p =
+            |mode: &str| json!({ "mode": mode, "loan_id": 4, "repayment_id": 2, "ref_hash": H });
+        let e = encode(REVERSE_REPAY, &p("schedule")).unwrap();
+        assert_eq!((e.function, e.route), ("reverse_repay", Route::Schedule));
+        assert_eq!(e.args[..2], [ScVal::U32(4), ScVal::U32(2)]);
+        assert_eq!(
+            encode(REVERSE_REPAY, &p("execute")).unwrap().route,
+            Route::Execute
+        );
+        for bad in [
+            json!({ "loan_id": 4, "repayment_id": 2, "ref_hash": H }),
+            json!({ "mode": "execute", "loan_id": 4, "ref_hash": H }),
+            json!({ "mode": "execute", "loan_id": 4, "repayment_id": 2, "ref_hash": "0".repeat(64) }),
+        ] {
+            assert!(encode(REVERSE_REPAY, &bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn reverse_repay_ref_hash_is_the_pinned_preimage_digest() {
+        assert_eq!(
+            reverse_repay_ref_hash("CMINT", 7, 0),
+            "3984e47ab728617c1a46b2d9f6c63198aa1d34a85e3c2b6ebd482d3cc9a30607"
+        );
     }
 
     #[test]
