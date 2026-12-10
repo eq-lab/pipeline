@@ -620,6 +620,27 @@ async fn users_and_groups_are_read_across_pages() {
 }
 
 #[tokio::test]
+async fn a_user_without_user_groups_decodes_with_no_memberships() {
+    use shared::fordefi::memberships::memberships;
+    let mut server = mockito::Server::new_async().await;
+    let (pem, _) = pem_key();
+    let grouped = json!({ "id": "u1", "user_type": "person", "state": "active", "email": "u1@x.io", "user_groups": [{ "id": "g1", "name": "pipeline-trustee", "users_count": 1 }] });
+    let bare = json!({ "id": "u2", "user_type": "person", "state": "active", "email": "u2@x.io" });
+    let _m = server
+        .mock("GET", "/api/v1/users")
+        .match_query(Matcher::Any)
+        .with_body(
+            json!({ "total": 2, "page": 1, "size": 100, "users": [grouped, bare] }).to_string(),
+        )
+        .create_async()
+        .await;
+    let users = client(&server.url(), &pem).list_users().await.unwrap();
+    let got = memberships(&users);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].fordefi_user_id, "u1");
+}
+
+#[tokio::test]
 async fn a_short_or_misshapen_listing_is_an_error_not_an_empty_one() {
     let mut server = mockito::Server::new_async().await;
     let (pem, _) = pem_key();

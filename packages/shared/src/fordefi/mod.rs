@@ -599,6 +599,8 @@ pub struct FordefiUser {
     pub state: String,
     pub email: Option<String>,
     /// Membership lives on the user side: Fordefi's group items carry no member list.
+    /// The live API omits the key for a user in no group.
+    #[serde(default)]
     pub user_groups: Vec<FordefiUserGroup>,
 }
 
