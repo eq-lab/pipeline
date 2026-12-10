@@ -194,6 +194,19 @@ export function useCouncilVault(chainId: number | null | undefined) {
   return useTrusteeVaultAddress("risk_council", chainId, backendChain(chainId));
 }
 
+const IN_FLIGHT = [
+  "queued",
+  "creating",
+  "waiting_approval",
+  "signed",
+  "submitted",
+];
+
+function useInFlightCouncilActions(enabled = true): TrusteeAction[] {
+  const { data } = useTrusteeActions(enabled);
+  return (data ?? []).filter((a) => IN_FLIGHT.includes(a.status));
+}
+
 function submitCouncilAction(
   chainId: number,
   mode: RelayMode,
@@ -330,7 +343,8 @@ function invalidateRiskCouncil(queryClient: QueryClient) {
   }
 }
 
-export function useRiskCouncilRelay() {
+export function useRiskCouncilRelay(chainId?: number) {
+  const activeActions = useInFlightCouncilActions(backendChain(chainId));
   const queryClient = useQueryClient();
 
   const mutation = useMutation<TrusteeAction, Error, RiskCouncilRelayInput>({
@@ -363,16 +377,14 @@ export function useRiskCouncilRelay() {
     isSuccess: mutation.isSuccess,
     error: mutation.error,
     sentAction: mutation.data ?? null,
+    activeActions,
     reset,
   };
 }
 
-const IN_FLIGHT = ["queued", "creating", "waiting_approval", "signed", "submitted"];
-
 export function usePendingOperationExecute() {
-  const { data: actions } = useTrusteeActions();
-  const activeActions = (actions ?? []).filter(
-    (a) => a.params.mode === "execute" && IN_FLIGHT.includes(a.status),
+  const activeActions = useInFlightCouncilActions().filter(
+    (a) => a.params.mode === "execute",
   );
   const queryClient = useQueryClient();
 
