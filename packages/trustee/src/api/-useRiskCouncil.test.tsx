@@ -13,6 +13,7 @@ import {
   useRiskCouncilLoanState,
   useReverseRepay,
   useRiskCouncilRelay,
+  useScheduledCouncilOps,
   useSecurityInspectors,
 } from "./useRiskCouncil";
 
@@ -29,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   reverseRepayRefHash: vi.fn(),
   submitTrusteeAction: vi.fn(),
   vault: "GVAULT" as string | undefined,
+  actions: [] as unknown[],
 }));
 
 vi.mock("@pipeline/wallet-connect", () => ({
@@ -51,6 +53,7 @@ vi.mock("@/api/useTrusteeActions", async (orig) => ({
   ...(await orig<typeof import("@/api/useTrusteeActions")>()),
   submitTrusteeAction: mocks.submitTrusteeAction,
   useTrusteeVaultAddress: () => mocks.vault,
+  useTrusteeActions: () => ({ data: mocks.actions }),
 }));
 
 const envMock = vi.hoisted(() => ({
@@ -89,6 +92,7 @@ beforeEach(() => {
     if (typeof m === "function") (m as ReturnType<typeof vi.fn>).mockReset();
   });
   mocks.vault = "GVAULT";
+  mocks.actions = [];
   mocks.submitTrusteeAction.mockResolvedValue(ACTION);
 });
 
@@ -345,6 +349,90 @@ describe("reads", () => {
       wrapper: makeWrapper(),
     });
     await waitFor(() => expect(result.current.data).toEqual(["GA"]));
+  });
+});
+
+describe("useScheduledCouncilOps", () => {
+  function action(id: string, over: Record<string, unknown>) {
+    return {
+      id,
+      chain_id: STELLAR,
+      type: "adjust_interest",
+      status: "done",
+      params: {
+        mode: "schedule",
+        loan_id: 4,
+        delta: "-5",
+        reason_hash: "ab",
+      },
+      ...over,
+    };
+  }
+
+  it("rebuilds done schedules of the loan and drops ops no longer scheduled", async () => {
+    mocks.actions = [
+      action("live", {}),
+      action("dup", {}),
+      action("gone", {
+        params: { mode: "schedule", loan_id: 4, delta: "7", reason_hash: "cd" },
+      }),
+      action("exec", { params: { mode: "execute", loan_id: 4, delta: "1" } }),
+      action("failed", { status: "failed" }),
+      action("other-loan", {
+        params: { mode: "schedule", loan_id: 9, delta: "2", reason_hash: "ef" },
+      }),
+      action("other-fn", { type: "write_down" }),
+      action("other-chain", { chain_id: EVM }),
+    ];
+    mocks.readRiskCouncilSchedule.mockImplementation(
+      async ({ call }: { call: { delta: string } }) => ({
+        operationId: call.delta,
+        readyAt: call.delta === "-5" ? 1_800_000_000 : 0,
+      }),
+    );
+    const { result } = renderHook(
+      () => useScheduledCouncilOps(STELLAR, "adjust_interest", 4),
+      { wrapper: makeWrapper() },
+    );
+    await waitFor(() => expect(result.current).toHaveLength(1));
+    expect(result.current[0]).toEqual({
+      call: {
+        fn: "adjust_interest",
+        loanId: 4,
+        delta: "-5",
+        reasonHash: "ab",
+      },
+      readyAt: 1_800_000_000,
+    });
+    expect(mocks.readRiskCouncilSchedule).toHaveBeenCalledTimes(2);
+    expect(mocks.readRiskCouncilSchedule).toHaveBeenCalledWith(
+      expect.objectContaining({ caller: "GVAULT", accessManagerId: "CAM" }),
+    );
+  });
+
+  it("lists a scheduled set_inspectors change from its stored params", async () => {
+    mocks.actions = [
+      action("insp", {
+        type: "set_inspectors",
+        params: { mode: "schedule", inspectors: ["GA", "GB"] },
+      }),
+    ];
+    mocks.readSecurityRegistrySchedule.mockResolvedValue({
+      operationId: "op",
+      readyAt: 1_800_000_000,
+    });
+    const { result } = renderHook(
+      () => useScheduledCouncilOps(STELLAR, "set_inspectors", null),
+      { wrapper: makeWrapper() },
+    );
+    await waitFor(() => expect(result.current).toHaveLength(1));
+    expect(result.current[0]!.call).toEqual({
+      fn: "set_inspectors",
+      inspectors: ["GA", "GB"],
+    });
+    expect(mocks.readSecurityRegistrySchedule).toHaveBeenCalledWith(
+      expect.objectContaining({ registryId: "CSECURITY" }),
+    );
   });
 });
 
