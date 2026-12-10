@@ -579,6 +579,30 @@ mod tests {
     }
 
     #[test]
+    fn only_the_security_agent_vault_may_send_its_ten_calls_directly() {
+        for t in [
+            "register",
+            "perfect",
+            "handover",
+            "attest",
+            "add_doc",
+            "release",
+            "pay_down",
+            "start_enforcement",
+            "mark_enforced",
+            "report_mandate_breach",
+        ] {
+            let s = spec(t).unwrap();
+            assert_eq!((s.function, s.route), (t, Some(Route::Direct)), "{t}");
+            assert_eq!(
+                crate::trustee_actions::allowed_roles(t),
+                Some(&["security_agent"][..]),
+                "{t}"
+            );
+        }
+    }
+
+    #[test]
     fn security_agent_calls_are_direct_and_register_encodes_the_new_record() {
         let record = json!({ "loan_id": 3, "lot_id": 0, "record": {
             "protection": "WarehousePledge", "commodity": "Gold", "unit": "Mt",
