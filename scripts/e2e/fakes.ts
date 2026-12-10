@@ -254,13 +254,14 @@ function fordefiControl(method: string, path: string, body: string): Reply {
   return json({ email: m.email, groups });
 }
 
-/** `GET /api/v1/users` and `/api/v1/user-groups`, all on one page. */
+/** `GET /api/v1/users` and `/api/v1/user-groups`, all on one page, in the live shapes (#2622): membership is on the user (`user_groups`), group items carry no member list. */
 function fordefiDirectory(path: string): Reply {
+  const group = ([name, members]: [string, Set<string>]) => ({ id: `e2e-${name}`, name, users_count: members.size, admins_count: 0, state: "active" });
   if (path.endsWith("/users")) {
-    const users = [...fordefiUsers].map(([email, id]) => ({ id, user_type: "person", state: "active", email }));
+    const users = [...fordefiUsers].map(([email, id]) => ({ id, user_type: "person", state: "active", email, user_groups: [...fordefiGroups].filter(([, members]) => members.has(id)).map(group) }));
     return json({ users, total: users.length, page: 1, size: users.length });
   }
-  const groups = [...fordefiGroups].map(([name, members]) => ({ id: `e2e-${name}`, name, users: [...members].map((id) => ({ id })) }));
+  const groups = [...fordefiGroups].map(group);
   return json({ user_groups: groups, total: groups.length, page: 1, size: groups.length });
 }
 
