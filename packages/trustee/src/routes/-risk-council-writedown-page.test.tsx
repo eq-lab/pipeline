@@ -473,7 +473,7 @@ describe("Default resolution — scheduled operations", () => {
       ],
       [
         REVERSE,
-        "Open loan · Repayment recovery",
+        "Open loan",
         `/loans/4471?chain=${STELLAR}`,
       ],
     ];
