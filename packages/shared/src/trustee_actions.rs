@@ -2,7 +2,7 @@
 // spec: docs/product-specs/trustee-actions.md
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use stellar_xdr::curr::{Int128Parts, ScBytes, ScSymbol, ScVal, ScVec, UInt128Parts};
 use uuid::Uuid;
 
@@ -402,6 +402,64 @@ const COLUMNS: &str = "id, chain_id, type, params, role, vault_id, vault_address
      idempotency_key, fordefi_tx_id, status, tx_hash, error, valid_until, rebuild_of, created_at, \
      updated_at";
 
+async fn submit_on(c: &mut PgConnection, a: &NewAction<'_>) -> Result<TrusteeAction, sqlx::Error> {
+    sqlx::query(
+        "WITH a AS (
+             INSERT INTO trustee_actions
+                 (id, chain_id, type, params, role, vault_id, vault_address, created_by, idempotency_key)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             ON CONFLICT (created_by, idempotency_key) DO NOTHING
+             RETURNING id, created_by)
+         INSERT INTO trustee_action_status_history (action_id, from_status, to_status, actor)
+         SELECT id, NULL, 'queued', created_by FROM a",
+    )
+    .bind(Uuid::new_v4())
+    .bind(a.chain_id)
+    .bind(a.action_type)
+    .bind(a.params)
+    .bind(a.role)
+    .bind(a.vault_id)
+    .bind(a.vault_address)
+    .bind(a.created_by)
+    .bind(a.idempotency_key)
+    .execute(&mut *c)
+    .await?;
+    sqlx::query_as(&format!(
+        "SELECT {COLUMNS} FROM trustee_actions WHERE created_by = $1 AND idempotency_key = $2"
+    ))
+    .bind(a.created_by)
+    .bind(a.idempotency_key)
+    .fetch_one(c)
+    .await
+}
+
+/// Another `draw_loan` of `metadata_uri` on the chain that is open or done: anything but
+/// `failed`/`rejected`/`expired`, and a `rebuild_needed` one only until it has a rebuild
+/// (the rebuild then counts). The caller's own action with `idempotency_key` is not "another".
+async fn other_open_draw(
+    c: &mut PgConnection,
+    chain_id: i64,
+    metadata_uri: &str,
+    created_by: Uuid,
+    idempotency_key: &str,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT t.id FROM trustee_actions t
+         WHERE t.chain_id = $1 AND t.type = 'draw_loan' AND t.params->>'metadata_uri' = $2
+           AND t.status NOT IN ('failed', 'rejected', 'expired')
+           AND NOT (t.status = 'rebuild_needed'
+                    AND EXISTS (SELECT 1 FROM trustee_actions r WHERE r.rebuild_of = t.id))
+           AND NOT (t.created_by = $3 AND t.idempotency_key = $4)
+         ORDER BY t.created_at LIMIT 1",
+    )
+    .bind(chain_id)
+    .bind(metadata_uri)
+    .bind(created_by)
+    .bind(idempotency_key)
+    .fetch_optional(c)
+    .await
+}
+
 #[derive(Clone)]
 pub struct TrusteeActionRepo {
     pool: PgPool,
@@ -414,61 +472,37 @@ impl TrusteeActionRepo {
 
     /// Inserts a `queued` action, or returns the caller's existing one with the same key.
     pub async fn submit(&self, a: &NewAction<'_>) -> Result<TrusteeAction, sqlx::Error> {
-        sqlx::query(
-            "WITH a AS (
-                 INSERT INTO trustee_actions
-                     (id, chain_id, type, params, role, vault_id, vault_address, created_by, idempotency_key)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-                 ON CONFLICT (created_by, idempotency_key) DO NOTHING
-                 RETURNING id, created_by)
-             INSERT INTO trustee_action_status_history (action_id, from_status, to_status, actor)
-             SELECT id, NULL, 'queued', created_by FROM a",
-        )
-        .bind(Uuid::new_v4())
-        .bind(a.chain_id)
-        .bind(a.action_type)
-        .bind(a.params)
-        .bind(a.role)
-        .bind(a.vault_id)
-        .bind(a.vault_address)
-        .bind(a.created_by)
-        .bind(a.idempotency_key)
-        .execute(&self.pool)
-        .await?;
-        sqlx::query_as(&format!(
-            "SELECT {COLUMNS} FROM trustee_actions WHERE created_by = $1 AND idempotency_key = $2"
-        ))
-        .bind(a.created_by)
-        .bind(a.idempotency_key)
-        .fetch_one(&self.pool)
-        .await
+        submit_on(&mut *self.pool.acquire().await?, a).await
     }
 
-    /// Another `draw_loan` of `metadata_uri` on the chain that is open or done: anything but
-    /// `failed`/`rejected`/`expired`, and a `rebuild_needed` one only until it has a rebuild
-    /// (the rebuild then counts). The caller's own action with `idempotency_key` is not "another".
-    pub async fn other_open_draw(
+    /// `submit` of a `draw_loan`, atomic with the duplicate check: submissions of one
+    /// `metadata_uri` on a chain are serialized by a transaction advisory lock.
+    /// The inner `Err(id)` is the other open draw.
+    pub async fn submit_draw(
         &self,
-        chain_id: i64,
+        a: &NewAction<'_>,
         metadata_uri: &str,
-        created_by: Uuid,
-        idempotency_key: &str,
-    ) -> Result<Option<Uuid>, sqlx::Error> {
-        sqlx::query_scalar(
-            "SELECT t.id FROM trustee_actions t
-             WHERE t.chain_id = $1 AND t.type = 'draw_loan' AND t.params->>'metadata_uri' = $2
-               AND t.status NOT IN ('failed', 'rejected', 'expired')
-               AND NOT (t.status = 'rebuild_needed'
-                        AND EXISTS (SELECT 1 FROM trustee_actions r WHERE r.rebuild_of = t.id))
-               AND NOT (t.created_by = $3 AND t.idempotency_key = $4)
-             ORDER BY t.created_at LIMIT 1",
+    ) -> Result<Result<TrusteeAction, Uuid>, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('draw_loan:' || $1::text || ':' || $2, 0))")
+            .bind(a.chain_id)
+            .bind(metadata_uri)
+            .execute(&mut *tx)
+            .await?;
+        let other = other_open_draw(
+            &mut tx,
+            a.chain_id,
+            metadata_uri,
+            a.created_by,
+            a.idempotency_key,
         )
-        .bind(chain_id)
-        .bind(metadata_uri)
-        .bind(created_by)
-        .bind(idempotency_key)
-        .fetch_optional(&self.pool)
-        .await
+        .await?;
+        if let Some(id) = other {
+            return Ok(Err(id));
+        }
+        let action = submit_on(&mut tx, a).await?;
+        tx.commit().await?;
+        Ok(Ok(action))
     }
 
     /// Queues a new action from a `rebuild_needed` one's stored params, linked by `rebuild_of`;

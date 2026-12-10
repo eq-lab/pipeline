@@ -587,3 +587,40 @@ async fn one_in_fordefi_per_chain(url: &str, kind: &'static str) {
         "the next {kind} goes once the first lands"
     );
 }
+
+#[tokio::test]
+async fn concurrent_draws_of_one_metadata_uri_queue_only_one() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let chain = rand::random::<u32>() as i64 + 1_000_000;
+    let person = Uuid::new_v4();
+    sqlx::query("INSERT INTO accounts (id, email, email_verified_at) VALUES ($1, $2, now())")
+        .bind(person)
+        .bind(format!("trustee-{person}@example.com"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let repo = TrusteeActionRepo::new(pool);
+    let params = json!({ "metadata_uri": "ipfs://draw" });
+    let draw = |key: String| {
+        let (repo, params) = (repo.clone(), params.clone());
+        async move {
+            let a = NewAction {
+                chain_id: chain,
+                action_type: "draw_loan",
+                params: &params,
+                role: "trustee",
+                vault_id: "v",
+                vault_address: "G",
+                created_by: person,
+                idempotency_key: &key,
+            };
+            repo.submit_draw(&a, "ipfs://draw").await.unwrap()
+        }
+    };
+    let results = futures::future::join_all((0..8).map(|i| draw(format!("k{i}")))).await;
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+}
