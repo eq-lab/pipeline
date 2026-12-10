@@ -349,6 +349,9 @@ function ScheduledRows({
             {vault ? ` by ${truncateAddress(vault)}` : ""} · executable from{" "}
             {formatReadyAt(row.readyAt)} (
             {new Date(row.readyAt * 1000).toLocaleString()})
+            {row.remainingSec > 0
+              ? ` · ${Math.floor(row.remainingSec / 3600)}h ${Math.floor((row.remainingSec % 3600) / 60)}m ${row.remainingSec % 60}s left`
+              : ""}
           </Muted>
           {pendingArgRows({ call: row.call, rawArgs: null }, row.chainId).map(
             (r) => (

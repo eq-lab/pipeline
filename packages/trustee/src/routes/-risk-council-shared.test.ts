@@ -1,6 +1,6 @@
 // spec: docs/frontend/trustee-flows.md#risk-council-actions
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { STELLAR } from "./-riskCouncilFixtures";
 
 const mocks = vi.hoisted(() => ({
@@ -153,6 +153,41 @@ describe("useRiskCouncilActionView scheduled rows", () => {
     const future = Math.floor(Date.now() / 1000) + 3600;
     mocks.scheduled = [{ call: STORED, readyAt: future }];
     expect(reloaded(null).scheduled![0]!.disabled).toBe(true);
+  });
+
+  it("enables Execute at readyAt without a re-render from outside", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+      const readyAt = Math.floor(Date.now() / 1000) + 3;
+      mocks.scheduled = [{ call: STORED, readyAt }];
+      const { result } = renderHook(() =>
+        useRiskCouncilActionView({
+          chainId: STELLAR,
+          call: null,
+          fn: "adjust_interest",
+          noRoleCopy: "",
+          labels: { now: "Now", schedule: "Schedule", execute: "Execute" },
+          enabled: true,
+          loanId: 7,
+        }),
+      );
+      expect(result.current.scheduled![0]!.disabled).toBe(true);
+      expect(result.current.scheduled![0]!.remainingSec).toBe(3);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(result.current.scheduled![0]!.remainingSec).toBe(2);
+      expect(result.current.scheduled![0]!.disabled).toBe(true);
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(result.current.scheduled![0]!.disabled).toBe(false);
+      expect(result.current.scheduled![0]!.remainingSec).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("leaves the op matching the current edit to the main control", () => {
