@@ -800,6 +800,29 @@ async fn risk_council_actions_need_the_risk_council_role_and_valid_params() {
         StatusCode::ACCEPTED,
         "execute follows its schedule: {exec}"
     );
+    // A second open execute of the same metadata_uri would mint twice: refused, while the
+    // caller's idempotent retry returns the first; a failed execute no longer blocks.
+    let (st, again) = post(&rc_token, "d4", "draw_loan", draw("execute")).await;
+    assert_eq!(st, StatusCode::CONFLICT, "second open execute: {again}");
+    let (st, retry) = post(&rc_token, "d3", "draw_loan", draw("execute")).await;
+    assert_eq!(
+        (st, &retry["id"]),
+        (StatusCode::ACCEPTED, &exec["id"]),
+        "{retry}"
+    );
+    let exec_id: Uuid = exec["id"].as_str().unwrap().parse().unwrap();
+    sqlx::query("UPDATE trustee_actions SET status = 'failed' WHERE id = $1")
+        .bind(exec_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (st, after) = post(&rc_token, "d5", "draw_loan", draw("execute")).await;
+    assert_eq!(
+        st,
+        StatusCode::ACCEPTED,
+        "a failed execute does not block: {after}"
+    );
+    assert_ne!(after["id"], exec["id"]);
     let roll = json!({ "mode": "schedule", "loan_id": 1, "new_rate_bps": 1250, "new_maturity": 9 });
     let (st, _) = post(&rc_token, "ro1", "rollover", roll.clone()).await;
     assert_eq!(st, StatusCode::ACCEPTED);
