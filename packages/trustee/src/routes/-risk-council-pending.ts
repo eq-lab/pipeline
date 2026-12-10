@@ -1057,7 +1057,7 @@ export function usePendingOperationView({
       gate);
 
   const sent =
-    execute.sentAction != null ||
+    execute.sentInFlight === true ||
     (execute.activeActions ?? []).some(
       (a) => a.type === item.fn && a.params.loan_id === item.loanId,
     );

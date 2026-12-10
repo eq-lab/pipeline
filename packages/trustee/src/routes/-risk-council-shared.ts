@@ -229,7 +229,7 @@ export function useRiskCouncilActionView({
   const callLoanId =
     call != null && "loanId" in call ? call.loanId : (loanId ?? null);
   const sent =
-    relay.sentAction != null ||
+    relay.sentInFlight === true ||
     (relay.activeActions ?? []).some(
       (a) => a.type === fn && a.params.loan_id === callLoanId,
     );

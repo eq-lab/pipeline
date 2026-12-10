@@ -56,6 +56,7 @@ beforeEach(() => {
     error: null,
     hash: null,
     sentAction: null,
+    sentInFlight: false,
     activeActions: [],
     stage: null,
   };
@@ -68,9 +69,16 @@ describe("useRiskCouncilActionView after an email-path submit", () => {
     expect(v.disabled).toBe(false);
   });
 
-  it("disables Schedule once this click sent an action", () => {
+  it("disables Schedule while the action this click sent is in flight", () => {
     mocks.relay.sentAction = { id: "a1" };
+    mocks.relay.sentInFlight = true;
     expect(view().disabled).toBe(true);
+  });
+
+  it("re-enables once the action this click sent is no longer in flight", () => {
+    mocks.relay.sentAction = { id: "a1" };
+    mocks.relay.sentInFlight = false;
+    expect(view().disabled).toBe(false);
   });
 
   it("disables Schedule while an action for the same loan and fn is in flight", () => {
