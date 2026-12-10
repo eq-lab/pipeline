@@ -257,6 +257,16 @@ pub fn spec(action_type: &str) -> Option<Spec> {
             Some(Route::Direct),
             &[("record_id", F::U32), ("reason_hash", F::Hash)],
         ),
+        "pay_down" => (
+            "pay_down",
+            AGENT,
+            Some(Route::Direct),
+            &[
+                ("record_id", F::U32),
+                ("new_quantity", F::Dec7),
+                ("evidence_hash", F::Hash),
+            ],
+        ),
         "start_enforcement" => (
             "start_enforcement",
             AGENT,
@@ -586,12 +596,24 @@ mod tests {
         let mut bad = record.clone();
         bad["record"]["docs"][0]["kind"] = json!("Nope");
         assert!(encode("register", &bad).is_err());
-        for t in ["perfect", "handover", "attest", "add_doc", "release"] {
+        for t in [
+            "perfect", "handover", "attest", "add_doc", "release", "pay_down",
+        ] {
             assert_eq!(spec(t).unwrap().roles, &["security_agent"], "{t}");
         }
         let e = encode("perfect", &json!({ "record_id": 2, "evidence_hash": H })).unwrap();
         assert_eq!((e.route, e.args.len()), (Route::Direct, 2));
         assert!(encode("attest", &json!({ "record_id": 2, "mode": "execute" })).is_err());
+        let p = json!({ "record_id": 2, "new_quantity": "0.5", "evidence_hash": H });
+        let e = encode("pay_down", &p).unwrap();
+        assert_eq!((e.route, e.args.len()), (Route::Direct, 3));
+        assert!(matches!(
+            e.args[1],
+            ScVal::I128(Int128Parts {
+                hi: 0,
+                lo: 5_000_000
+            })
+        ));
     }
 
     #[test]

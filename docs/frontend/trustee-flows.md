@@ -894,7 +894,7 @@ Council writes stay on `/risk-council/security/$id`.
 #### Security agent actions (#2666)
 
 On the loan security page, Stellar loans only, a "Security agent actions" card (shown even before
-the loan has security data, so the first `register` can be sent): pick one of the nine
+the loan has security data, so the first `register` can be sent): pick one of the ten
 `security_agent` actions of
 [trustee-actions-security.md](../product-specs/trustee-actions-security.md), fill its fields and
 Send. Hash fields take a 64-hex sha256 as is, or free text that is hashed (sha256 of the trimmed

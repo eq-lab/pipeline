@@ -92,6 +92,14 @@ export const AGENT_ACTIONS = {
     label: "Release a record",
     fields: [record, f("reason_hash", "Reason (text or sha256)", "hash")],
   },
+  pay_down: {
+    label: "Pay down a record",
+    fields: [
+      record,
+      f("new_quantity", "New quantity", "dec"),
+      f("evidence_hash", "Evidence (text or sha256)", "hash"),
+    ],
+  },
   start_enforcement: { label: "Start enforcement", fields: [record] },
   mark_enforced: {
     label: "Mark a record enforced",

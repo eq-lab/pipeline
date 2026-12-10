@@ -24,13 +24,13 @@ places, addresses are `G…` or `C…`.
 | `revalue` | `trustee` | AccessManager `execute` | `record_id`, `value_per_unit`, `benchmark` (symbol), `report_hash` |
 | `record_extension_consent` | `trustee` | AccessManager `execute` | `loan_id`, `new_maturity`, `consent_hash` |
 | `check_coverage` | `trustee` | the registry directly, no `caller` (permissionless; the vault is only the source account) | `loan_id` |
-
 | `register` | `security_agent` | the registry directly, vault as `caller` | `loan_id`, `lot_id`, `record { commodity, control { kind, reference }, docs [{ kind, sha256 }], perfection, protection, reference_grade, reference_quantity, region, release_condition, site_hash, unit }` |
 | `perfect` | `security_agent` | as `register` | `record_id`, `evidence_hash` |
 | `handover` | `security_agent` | as `register` | `from_record_id`, `to_record_id`, `evidence_hash` |
 | `attest`, `start_enforcement` | `security_agent` | as `register` | `record_id` |
 | `add_doc` | `security_agent` | as `register` | `record_id`, `kind` (`DocKind`), `sha256` |
 | `release` | `security_agent` | as `register` | `record_id`, `reason_hash` |
+| `pay_down` | `security_agent` | as `register` | `record_id`, `new_quantity` (decimal), `evidence_hash` |
 | `mark_enforced` | `security_agent` | as `register` | `record_id`, `proceeds_hash` |
 | `report_mandate_breach` | `security_agent` | as `register` | `loan_id`, `evidence_hash` |
 
@@ -41,9 +41,11 @@ covers the caller, so the same role vault must send both.
 
 `approve_inspection` is not an action: the contracts removed it (contracts #71),
 and `record_inspection` applies the inspection at entry. `resolve_flag` takes 4
-arguments (`inspection_id` after `record_id`). The nine `security_agent` rows are
-every SecurityRegistry method the testnet AccessManager maps to `SECURITY_AGENT`
-(`get_target_function_role`, #2666); `register` takes `docs` with the listed
+arguments (`inspection_id` after `record_id`). The ten `security_agent` rows are
+every SecurityRegistry method the AccessManager maps to `SECURITY_AGENT`
+(`get_target_function_role`, #2666), on testnet and on chain 99000002; `pay_down`
+exists only on the chain 99000002 registry (on testnet it is an unknown
+function, so the action fails at simulation); `register` takes `docs` with the listed
 entries and `mode` is refused. Enum names are the contract's (`Unit`, `Protection`,
 `Perfection`, `ControlKind`, `DocKind`).
 
