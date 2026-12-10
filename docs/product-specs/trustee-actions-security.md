@@ -23,6 +23,7 @@ places, addresses are `G…` or `C…`.
 | `set_inspectors` | `risk_council` | as `set_terms` | `mode`, `inspectors` (no duplicates) |
 | `revalue` | `trustee` | AccessManager `execute` | `record_id`, `value_per_unit`, `benchmark` (symbol), `report_hash` |
 | `record_extension_consent` | `trustee` | AccessManager `execute` | `loan_id`, `new_maturity`, `consent_hash` |
+| `check_coverage` | `trustee` | the registry directly, no `caller` (permissionless; the vault is only the source account) | `loan_id` |
 
 A Risk Council call is two actions: `mode: schedule` sends AccessManager
 `schedule(registry, fn, args, 0, vault)`; after the delay, `mode: execute` with

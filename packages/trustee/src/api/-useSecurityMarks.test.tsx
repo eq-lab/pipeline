@@ -3,7 +3,11 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import React from "react";
 import { renderHook, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useRecordExtensionConsent, useRevalue } from "./useSecurityMarks";
+import {
+  useCheckCoverage,
+  useRecordExtensionConsent,
+  useRevalue,
+} from "./useSecurityMarks";
 
 const submitMock = vi.fn();
 
@@ -77,6 +81,19 @@ describe("useRevalue", () => {
 });
 
 describe("useRecordExtensionConsent", () => {
+  it("submits check_coverage with only the loan id", async () => {
+    const { result } = renderHook(() => useCheckCoverage(), { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync({ chainId: STELLAR, loanId: 4488 });
+    });
+    expect(submitMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "check_coverage",
+        params: { loan_id: 4488 },
+      }),
+    );
+  });
+
   it("submits record_extension_consent with the u64 maturity", async () => {
     const { result } = renderHook(() => useRecordExtensionConsent(), {
       wrapper,

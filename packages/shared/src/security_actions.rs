@@ -13,6 +13,8 @@ const MAX_TEXT_BYTES: usize = 256;
 pub enum Route {
     /// The registry itself, with the vault as `caller` (the contract checks `can_call` itself).
     Direct,
+    /// The registry itself, without a caller (a permissionless function).
+    Bare,
     /// AccessManager `execute`.
     Execute,
     /// AccessManager `schedule`, for the Risk Council's delayed calls.
@@ -146,6 +148,12 @@ pub fn spec(action_type: &str) -> Option<Spec> {
                 ("new_maturity", F::U64),
                 ("consent_hash", F::Hash),
             ],
+        ),
+        "check_coverage" => (
+            "check_coverage",
+            TRUSTEE,
+            Some(Route::Bare),
+            &[("loan_id", F::U32)],
         ),
         _ => return None,
     };

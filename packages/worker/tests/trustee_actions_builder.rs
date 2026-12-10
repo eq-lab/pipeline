@@ -159,6 +159,13 @@ fn cases() -> Vec<(TrusteeAction, u8, &'static str, usize, Option<ScVal>)> {
             Some(ScVal::U32(1)),
         ),
         (
+            action("check_coverage", json!({ "loan_id": 1 })),
+            REGISTRY,
+            "check_coverage",
+            1,
+            Some(ScVal::U32(1)),
+        ),
+        (
             action("record_wire_in", with(json!({ "receiver": INSPECTOR }))),
             MINTER,
             "record_wire_in",
@@ -350,6 +357,8 @@ async fn each_call_is_built_against_the_current_signature_with_the_simulated_foo
             }
             assert_eq!(call.args[arg_count - 1], vault, "{t}");
             inner.first().cloned()
+        } else if function == "check_coverage" {
+            call.args.first().cloned()
         } else {
             assert_eq!(call.args[0], vault, "{t}");
             call.args.get(1).cloned()

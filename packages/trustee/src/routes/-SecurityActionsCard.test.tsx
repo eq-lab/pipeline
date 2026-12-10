@@ -18,6 +18,7 @@ vi.mock("@pipeline/wallet-connect", () => ({
 vi.mock("@/api/useSecurityMarks", () => ({
   securityMarksConfigured: () => mocks.marksConfigured,
   useRecordExtensionConsent: () => mocks.consent,
+  useCheckCoverage: () => mocks.consent,
 }));
 vi.mock("@/lib/env", () => ({
   ENV: { STELLAR_CHAIN_ID: 99_000_001, EVM_CHAIN_ID: 560_048 },

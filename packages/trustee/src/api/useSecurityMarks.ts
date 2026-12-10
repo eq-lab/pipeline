@@ -88,6 +88,16 @@ export function useRevalue() {
   }));
 }
 
+export function useCheckCoverage() {
+  return useSecurityWrite<{
+    chainId: number | null | undefined;
+    loanId: number;
+  }>((input) => ({
+    type: "check_coverage",
+    params: { loan_id: input.loanId },
+  }));
+}
+
 export function useRecordExtensionConsent() {
   return useSecurityWrite<ExtensionConsentInput>((input) => ({
     type: "record_extension_consent",

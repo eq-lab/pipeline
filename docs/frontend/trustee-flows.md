@@ -940,10 +940,10 @@ the served coverage hints (`CURABLE_NOTE` on `margin_call.open_call_curable === 
 `ABOVE_RATIO_NO_CALL_NOTE` on `ltv_above_ratio_no_onchain_call === true`) and three parts:
 
 1. **Check coverage** (`check-coverage-button`). `check_coverage(loan_id: u32)` is permissionless and
-   invoked directly on the SecurityRegistry (`checkCoverage`, no AccessManager). It needs only a
-   connected Stellar wallet and `VITE_STELLAR_SECURITY_REGISTRY_ID`; without a wallet the button is
-   disabled with "Connect a Stellar wallet to check coverage." (`check-coverage-connect`). The
-   outcome (a margin call opened or cured) is read from the refetched card, not computed.
+   invoked directly on the SecurityRegistry with no caller argument and no AccessManager. The button
+   posts a `check_coverage` trustee action (`{ loan_id }`, role `trustee`; `useCheckCoverage`), so
+   no wallet is needed. The outcome (a margin call opened or cured) is read from the refetched card,
+   not computed.
 2. **Extension consents** (`loan-detail-extension-consents`). `extension_consents[]` verbatim:
    position, new maturity date, consent hash (truncated, full in the tooltip) and recorded date.
    "No extension consents are recorded." when empty.

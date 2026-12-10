@@ -4,6 +4,7 @@ import { Button, InlineError } from "@pipeline/ui";
 import { securityReasonHash } from "@pipeline/wallet-connect";
 import {
   securityMarksConfigured,
+  useCheckCoverage,
   useRecordExtensionConsent,
 } from "@/api/useSecurityMarks";
 import { CardTitle } from "@/components/detail/DetailCard";
@@ -78,6 +79,51 @@ function ConsentList({ rows }: { rows: ExtensionConsentRow[] }) {
           </span>
         </KeyValueRow>
       ))}
+    </div>
+  );
+}
+
+function CheckCoverage({
+  chainId,
+  loanId,
+}: {
+  chainId: number | null | undefined;
+  loanId: number;
+}) {
+  const check = useCheckCoverage();
+  const error = check.error
+    ? securityMarksErrorCopy(
+        check.error,
+        "Could not check coverage. Please try again.",
+      )
+    : null;
+  return (
+    <div className="flex flex-col gap-[12px]">
+      <Button
+        type="button"
+        variant="primary-blue"
+        size="m"
+        data-testid="check-coverage-button"
+        disabled={check.isPending}
+        onClick={() => void check.mutateAsync({ chainId, loanId }).catch(() => {})}
+      >
+        Check coverage
+      </Button>
+      {check.isSuccess && (
+        <p
+          data-testid="check-coverage-result"
+          className={NOTE_CLASS}
+          style={{ color: INK }}
+        >
+          Coverage check sent for approval. The card updates once it is on
+          chain and indexed.
+        </p>
+      )}
+      {error && (
+        <div role="alert" data-testid="check-coverage-error">
+          <InlineError message={error.message} details={error.details} />
+        </div>
+      )}
     </div>
   );
 }
@@ -229,6 +275,7 @@ export function SecurityActionsCard({
           {note}
         </p>
       ))}
+      <CheckCoverage chainId={chainId} loanId={loanId} />
       <span className={SUBTITLE_CLASS} style={{ color: INK_MUTED }}>
         Extension consents
       </span>
