@@ -79,6 +79,13 @@ const TERMS_FIELDS: [(&str, Kind); 12] = [
     ("payment_term", Kind::Enum),
 ];
 
+/// Present only on the 15-field registry (chain 99000002); absent on the 12-field one.
+const TERMS15_EXTRA_FIELDS: [(&str, Kind); 3] = [
+    ("default_ratio_bps", Kind::Bps),
+    ("originator_fee_rate", Kind::Bps),
+    ("default_breach_at", Kind::U64),
+];
+
 const LOAN: &[&str] = &["loan_id"];
 const LOAN_RECORD: &[&str] = &["loan_id", "record_id"];
 const LOAN_RECORD_INSPECTION: &[&str] = &["loan_id", "record_id", "inspection_id"];
@@ -319,6 +326,13 @@ fn parse_with(raw: &RawEvent, name: &str, spec: &Spec) -> Option<StellarLog> {
             (*key).to_owned(),
             decode_field(map_entry(source, key)?, *kind)?,
         );
+    }
+    if spec.name == "SecurityTermsSet" {
+        for (key, kind) in TERMS15_EXTRA_FIELDS {
+            if let Some(v) = map_entry(source, key) {
+                params.insert(key.to_owned(), decode_field(v, kind)?);
+            }
+        }
     }
     Some(StellarLog {
         contract_address: raw.contract_id.clone(),

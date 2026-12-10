@@ -152,6 +152,33 @@ fn terms_set_flattens_the_nested_terms_map() {
 }
 
 #[test]
+fn terms_set_on_the_15_field_registry_keeps_the_extras() {
+    let terms = map_val(vec![
+        ("advance_ratio_bps", ScVal::U32(8000)),
+        ("margin_call_ratio_bps", ScVal::U32(8500)),
+        ("default_rate", ScVal::U32(200_000)),
+        ("tolerance_bps", ScVal::U32(50)),
+        ("grade_tolerance_bps", ScVal::U32(100)),
+        ("cure_period", ScVal::U64(604_800)),
+        ("price_stale_after", ScVal::U64(172_800)),
+        ("grace_period", ScVal::U64(86_400)),
+        ("attestation_interval", ScVal::U64(0)),
+        ("inspection_interval", ScVal::U64(0)),
+        ("margin_call_at", ScVal::U64(0)),
+        ("payment_term", enum_val("Lc")),
+        ("default_ratio_bps", ScVal::U32(9500)),
+        ("originator_fee_rate", ScVal::U32(25_000)),
+        ("default_breach_at", ScVal::U64(0)),
+    ]);
+    let log =
+        dispatch_security_registry(&raw("terms_set", &[1], encode_map(vec![("terms", terms)])))
+            .unwrap();
+    assert_eq!(log.params["default_ratio_bps"], json!(9500));
+    assert_eq!(log.params["originator_fee_rate"], json!(25_000));
+    assert_eq!(log.params["default_breach_at"], json!("0"));
+}
+
+#[test]
 fn revalued_and_margin_events_decode() {
     check(
         &raw(
