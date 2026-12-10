@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef } from "react";
 import {
   queryOptions,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
@@ -42,7 +43,7 @@ import {
   type InFlightAction,
   type TrusteeAction,
 } from "@/api/useTrusteeActions";
-import { securityActionOf } from "@/lib/securityActions";
+import { councilCallOf, securityActionOf } from "@/lib/securityActions";
 import { ENV } from "@/lib/env";
 import {
   isStellarTarget,
@@ -372,6 +373,59 @@ export function useRiskCouncilAccess(
   });
 }
 
+export interface ScheduledCouncilOp {
+  call: CouncilCall;
+  readyAt: number;
+}
+
+export function useScheduledCouncilOps(
+  chainId: number | null | undefined,
+  fn: CouncilCall["fn"],
+  loanId: number | null,
+): ScheduledCouncilOp[] {
+  const target = councilTarget(fn);
+  const address = useCouncilVault(chainId);
+  const { data: actions } = useTrusteeActions();
+  const calls = new Map<string, CouncilCall>();
+  for (const a of actions ?? []) {
+    if (a.chain_id !== chainId || a.type !== fn || a.status !== "done") continue;
+    if (a.params.mode !== "schedule") continue;
+    const call = councilCallOf(a.type, a.params);
+    if (call == null) continue;
+    if (loanId != null && "loanId" in call && call.loanId !== loanId) continue;
+    calls.set(riskCouncilCallKey(call), call);
+  }
+  const list = [...calls];
+  return useQueries({
+    queries: list.map(([callKey, call]) => ({
+      queryKey: ["risk-council-schedule", chainId, address, target, callKey],
+      enabled:
+        backendChain(chainId) &&
+        riskCouncilChainReason(chainId) === null &&
+        !!address,
+      staleTime: 5_000,
+      retry: false,
+      queryFn: async () => {
+        const cfg = riskCouncilConfig(target);
+        if (!cfg) throw new Error(notConfiguredFor(target));
+        return readScheduleFor(call, {
+          accessManagerId: cfg.accessManagerId,
+          registryId: cfg.registryId,
+          caller: address!,
+          rpcUrl: cfg.rpcUrl,
+          networkPassphrase: cfg.networkPassphrase,
+        });
+      },
+    })),
+    combine: (results) =>
+      results.flatMap((r, i) =>
+        r.data != null && r.data.readyAt > 0
+          ? [{ call: list[i]![1], readyAt: r.data.readyAt }]
+          : [],
+      ),
+  });
+}
+
 export function useRiskCouncilLoanState(
   chainId: number | null | undefined,
   loanId: number | null,
@@ -414,6 +468,7 @@ export function useRiskCouncilLoanState(
 
 const RISK_COUNCIL_KEYS = [
   "risk-council-access",
+  "risk-council-schedule",
   "risk-council-loan",
   "risk-council-inspectors",
   "loan-book",

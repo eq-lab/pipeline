@@ -22,6 +22,7 @@ vi.mock("@/api/useRiskCouncil", async () => {
       dataUpdatedAt: 0,
     }),
     useRiskCouncilRelay: () => mocks.relay,
+    useScheduledCouncilOps: () => [],
   };
 });
 vi.mock("@/lib/riskCouncilOps", async () => {

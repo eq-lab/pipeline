@@ -923,11 +923,13 @@ const CLOSURE_LABELS: Record<RiskCouncilClosureReason, string> = {
 };
 
 export function pendingArgRows(
-  item: PendingOpItem,
+  item: Pick<PendingOpItem, "call" | "rawArgs">,
   chainId: number,
 ): LabelValue[] {
   const call = item.call;
   switch (call?.fn) {
+    case "set_inspectors":
+      return [{ label: "Inspectors", value: call.inspectors.join(", ") }];
     case "set_default":
     case "cure":
       return [];

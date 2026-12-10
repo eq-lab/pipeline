@@ -20,7 +20,14 @@ import {
   type PendingOpItem,
   type PendingOwner,
 } from "./-risk-council-pending";
-import type { ActionView, LabelValue, PageState } from "./-risk-council-shared";
+import { formatReadyAt } from "@/lib/accessManagerAction";
+import { truncateAddress } from "@/lib/truncateAddress";
+import type {
+  ActionView,
+  LabelValue,
+  PageState,
+  ScheduledRow,
+} from "./-risk-council-shared";
 
 export const LINE_COLOR = "rgba(56, 55, 53, 0.18)";
 export const INK = "#262524";
@@ -321,6 +328,51 @@ function ConfirmDialog({
   );
 }
 
+function ScheduledRows({
+  prefix,
+  rows,
+}: {
+  prefix: string;
+  rows: ScheduledRow[];
+}) {
+  const vault = useCouncilVault(rows[0]?.chainId);
+  return (
+    <>
+      {rows.map((row) => (
+        <div
+          key={row.key}
+          data-testid={`${prefix}-scheduled`}
+          className="flex flex-col gap-[6px]"
+        >
+          <Muted>
+            Scheduled
+            {vault ? ` by ${truncateAddress(vault)}` : ""} · executable from{" "}
+            {formatReadyAt(row.readyAt)} (
+            {new Date(row.readyAt * 1000).toLocaleString()})
+          </Muted>
+          {pendingArgRows({ call: row.call, rawArgs: null }, row.chainId).map(
+            (r) => (
+              <Muted key={r.label}>
+                {r.label}: {r.value}
+              </Muted>
+            ),
+          )}
+          <button
+            type="button"
+            data-testid={`${prefix}-scheduled-execute`}
+            onClick={row.run}
+            disabled={row.disabled}
+            className="flex h-[48px] items-center justify-center rounded-[4px] px-[28px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-70"
+            style={{ backgroundColor: BRAND }}
+          >
+            Execute
+          </button>
+        </div>
+      ))}
+    </>
+  );
+}
+
 export function ActionControls({
   prefix,
   view,
@@ -353,6 +405,7 @@ export function ActionControls({
         {view.buttonLabel}
       </button>
       {view.notice && <Muted testId={`${prefix}-notice`}>{view.notice}</Muted>}
+      <ScheduledRows prefix={prefix} rows={view.scheduled ?? []} />
       {view.error && (
         <div data-testid={`${prefix}-error`}>
           <InlineError
