@@ -71,6 +71,7 @@ export interface ScheduledRow {
   call: CouncilCall;
   chainId: number;
   readyAt: number;
+  remainingSec: number;
   disabled: boolean;
   run: () => void;
 }
@@ -247,22 +248,31 @@ export function useRiskCouncilActionView({
   const op = useScheduledOp(chainId, call);
   const [lastMode, setLastMode] = useState<"schedule" | "execute">("execute");
   const currentKey = call === null ? null : riskCouncilCallKey(call);
-  const scheduled = useScheduledCouncilOps(
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  const listed = useScheduledCouncilOps(
     chainId,
     fn,
     loanId ?? null,
     recordIds,
   )
     .filter((s) => riskCouncilCallKey(s.call) !== currentKey)
-    .filter((s) => !inPendingCard(pending, s.call))
-    .map((s) => ({
+    .filter((s) => !inPendingCard(pending, s.call));
+  const waiting = listed.some((s) => now < s.readyAt);
+  useEffect(() => {
+    if (!waiting) return;
+    setNow(Date.now() / 1000);
+    const id = setInterval(() => setNow(Date.now() / 1000), 1000);
+    return () => clearInterval(id);
+  }, [waiting]);
+  const scheduled = listed.map((s) => ({
       ...s,
       key: riskCouncilCallKey(s.call),
       chainId,
+      remainingSec: Math.max(0, Math.ceil(s.readyAt - now)),
       disabled:
         blockedReason != null ||
         executeGate != null ||
-        Date.now() / 1000 < s.readyAt ||
+        now < s.readyAt ||
         relay.isPending ||
         relay.sentInFlight === true,
       run: () => {
