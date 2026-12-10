@@ -82,7 +82,7 @@ describe("terms form conversions", () => {
   it("prefills from served terms and reproduces them exactly", () => {
     const prefill = prefillTermsForm(SERVED_TERMS);
     expect(prefill).toEqual(FILLED);
-    expect(buildSetTermsCall(4, prefill, STELLAR, null)).toEqual({
+    expect(buildSetTermsCall(4, prefill, "terms12")).toEqual({
       fn: "set_terms",
       loanId: 4,
       terms: {
@@ -104,34 +104,34 @@ describe("terms form conversions", () => {
   it("leaves a non-representable served duration empty", () => {
     const prefill = prefillTermsForm({ ...SERVED_TERMS, grace_period: "1" });
     expect(prefill.gracePeriod).toBe("");
-    expect(buildSetTermsCall(4, prefill, STELLAR, null)).toBeNull();
+    expect(buildSetTermsCall(4, prefill, "terms12")).toBeNull();
   });
 
   it("prefills nothing when the loan has no terms", () => {
     const prefill = prefillTermsForm(null);
     expect(Object.values(prefill).every((v) => v === "")).toBe(true);
-    expect(buildSetTermsCall(4, prefill, STELLAR, null)).toBeNull();
+    expect(buildSetTermsCall(4, prefill, "terms12")).toBeNull();
   });
 });
 
 describe("buildSetTermsCall", () => {
   it("needs a loan id, a payment term and every field", () => {
-    expect(buildSetTermsCall(null, FILLED, STELLAR, null)).toBeNull();
+    expect(buildSetTermsCall(null, FILLED, "terms12")).toBeNull();
     expect(
-      buildSetTermsCall(1, { ...FILLED, paymentTerm: "" }, STELLAR, null),
+      buildSetTermsCall(1, { ...FILLED, paymentTerm: "" }, "terms12"),
     ).toBeNull();
     expect(
-      buildSetTermsCall(1, { ...FILLED, tolerance: "" }, STELLAR, null),
+      buildSetTermsCall(1, { ...FILLED, tolerance: "" }, "terms12"),
     ).toBeNull();
     expect(
-      buildSetTermsCall(1, { ...FILLED, curePeriod: "x" }, STELLAR, null),
+      buildSetTermsCall(1, { ...FILLED, curePeriod: "x" }, "terms12"),
     ).toBeNull();
   });
 
   it("refuses a margin call ratio below the advance ratio", () => {
     const values = { ...FILLED, advanceRatio: "90", marginCallRatio: "80" };
     expect(ratioOrderInvalid(parseTermsForm(values))).toBe(true);
-    expect(buildSetTermsCall(1, values, STELLAR, null)).toBeNull();
+    expect(buildSetTermsCall(1, values, "terms12")).toBeNull();
     expect(
       ratioOrderInvalid(parseTermsForm({ ...FILLED, marginCallRatio: "70" })),
     ).toBe(false);
@@ -152,8 +152,8 @@ const EVM_FILLED: TermsFormValues = {
 
 describe("EVM terms form", () => {
   it("lists 12 fields with the two EVM fields after their neighbours", () => {
-    expect(termsFieldsFor(STELLAR, null).map((f) => f.key)).toHaveLength(10);
-    const keys = termsFieldsFor(EVM, "terms15").map((f) => f.key);
+    expect(termsFieldsFor("terms12").map((f) => f.key)).toHaveLength(10);
+    const keys = termsFieldsFor("terms15").map((f) => f.key);
     expect(keys).toHaveLength(12);
     expect(keys.indexOf("defaultRatio")).toBe(
       keys.indexOf("marginCallRatio") + 1,
@@ -162,14 +162,14 @@ describe("EVM terms form", () => {
       keys.indexOf("defaultRate") + 1,
     );
     expect(
-      termsFieldsFor(EVM, "terms15").find((f) => f.key === "defaultRatio"),
+      termsFieldsFor("terms15").find((f) => f.key === "defaultRatio"),
     ).toEqual({
       key: "defaultRatio",
       label: "Default ratio (%)",
       placeholder: "e.g. 90",
     });
     expect(
-      termsFieldsFor(EVM, "terms15").find((f) => f.key === "originatorFeeRate")
+      termsFieldsFor("terms15").find((f) => f.key === "originatorFeeRate")
         ?.label,
     ).toBe("Originator fee rate (%)");
   });
@@ -178,32 +178,28 @@ describe("EVM terms form", () => {
     expect(prefillTermsForm(EVM_SERVED_TERMS)).toEqual(EVM_FILLED);
   });
 
-  it("builds set_terms with both fields on EVM and never on Stellar", () => {
-    expect(buildSetTermsCall(4, EVM_FILLED, EVM, "terms15")).toMatchObject({
+  it("builds set_terms with both fields on terms15 only", () => {
+    expect(buildSetTermsCall(4, EVM_FILLED, "terms15")).toMatchObject({
       fn: "set_terms",
       loanId: 4,
       terms: { defaultRatioBps: 9000, originatorFeeRate: 10000 },
     });
-    const stellar = buildSetTermsCall(4, EVM_FILLED, STELLAR, null);
-    expect(stellar).not.toBeNull();
-    expect(
-      (stellar as unknown as { terms: Record<string, unknown> }).terms,
-    ).not.toHaveProperty("defaultRatioBps");
-    expect(
-      (stellar as unknown as { terms: Record<string, unknown> }).terms,
-    ).not.toHaveProperty("originatorFeeRate");
+    const call = buildSetTermsCall(4, EVM_FILLED, "terms12");
+    expect(call).not.toBeNull();
+    const terms = (call as unknown as { terms: Record<string, unknown> }).terms;
+    expect(terms).not.toHaveProperty("defaultRatioBps");
+    expect(terms).not.toHaveProperty("originatorFeeRate");
   });
 
-  it("requires both fields on EVM", () => {
-    expect(buildSetTermsCall(4, FILLED, EVM, "terms15")).toBeNull();
+  it("requires both fields on terms15", () => {
+    expect(buildSetTermsCall(4, FILLED, "terms15")).toBeNull();
     expect(
-      buildSetTermsCall(4, { ...EVM_FILLED, defaultRatio: "" }, EVM, "terms15"),
+      buildSetTermsCall(4, { ...EVM_FILLED, defaultRatio: "" }, "terms15"),
     ).toBeNull();
     expect(
       buildSetTermsCall(
         4,
         { ...EVM_FILLED, originatorFeeRate: "x" },
-        EVM,
         "terms15",
       ),
     ).toBeNull();
@@ -211,24 +207,24 @@ describe("EVM terms form", () => {
 
   it("refuses both ratio-order violations with their own message", () => {
     const belowMargin = { ...EVM_FILLED, defaultRatio: "80" };
-    expect(buildSetTermsCall(4, belowMargin, EVM, "terms15")).toBeNull();
-    expect(
-      ratioOrderErrorFor(parseTermsForm(belowMargin), EVM, "terms15"),
-    ).toBe(DEFAULT_RATIO_ORDER_ERROR);
+    expect(buildSetTermsCall(4, belowMargin, "terms15")).toBeNull();
+    expect(ratioOrderErrorFor(parseTermsForm(belowMargin), "terms15")).toBe(
+      DEFAULT_RATIO_ORDER_ERROR,
+    );
     const marginBelowAdvance = {
       ...EVM_FILLED,
       advanceRatio: "90",
       marginCallRatio: "80",
     };
-    expect(buildSetTermsCall(4, marginBelowAdvance, EVM, "terms15")).toBeNull();
+    expect(buildSetTermsCall(4, marginBelowAdvance, "terms15")).toBeNull();
     expect(
-      ratioOrderErrorFor(parseTermsForm(marginBelowAdvance), EVM, "terms15"),
+      ratioOrderErrorFor(parseTermsForm(marginBelowAdvance), "terms15"),
     ).toBe(RATIO_ORDER_ERROR);
     expect(
-      ratioOrderErrorFor(parseTermsForm(EVM_FILLED), EVM, "terms15"),
+      ratioOrderErrorFor(parseTermsForm(EVM_FILLED), "terms15"),
     ).toBeNull();
     expect(
-      ratioOrderErrorFor(parseTermsForm(belowMargin), STELLAR, null),
+      ratioOrderErrorFor(parseTermsForm(belowMargin), "terms12"),
     ).toBeNull();
   });
 
@@ -249,46 +245,34 @@ describe("EVM terms form", () => {
   });
 });
 
-describe("EVM terms form on an f92d719 registry", () => {
-  it("shows the Stellar fields on terms12 and while the build is unknown", () => {
-    const stellar = termsFieldsFor(STELLAR, null).map((f) => f.key);
-    expect(stellar).toHaveLength(10);
-    expect(termsFieldsFor(EVM, "terms12").map((f) => f.key)).toEqual(stellar);
-    expect(termsFieldsFor(EVM, null).map((f) => f.key)).toEqual(stellar);
-    expect(termsFieldsFor(EVM, "terms15")).toHaveLength(12);
+describe("terms form on a 12-field registry", () => {
+  it("shows the 10 fields on terms12 and while the build is unknown", () => {
+    const short = termsFieldsFor("terms12").map((f) => f.key);
+    expect(short).toHaveLength(10);
+    expect(termsFieldsFor(null).map((f) => f.key)).toEqual(short);
+    expect(termsFieldsFor("terms15")).toHaveLength(12);
   });
 
-  it("builds the Stellar-shaped call on terms12, with no extras", () => {
-    expect(buildSetTermsCall(4, FILLED, EVM, "terms12")).toEqual(
-      buildSetTermsCall(4, FILLED, STELLAR, null),
-    );
-    const call = buildSetTermsCall(4, EVM_FILLED, EVM, "terms12");
-    expect(call).not.toBeNull();
-    const terms = (call as unknown as { terms: Record<string, unknown> }).terms;
-    expect(terms).not.toHaveProperty("defaultRatioBps");
-    expect(terms).not.toHaveProperty("originatorFeeRate");
-  });
-
-  it("builds nothing on EVM until the build is known", () => {
-    expect(buildSetTermsCall(4, FILLED, EVM, null)).toBeNull();
-    expect(buildSetTermsCall(4, EVM_FILLED, EVM, null)).toBeNull();
+  it("builds nothing until the build is known", () => {
+    expect(buildSetTermsCall(4, FILLED, null)).toBeNull();
+    expect(buildSetTermsCall(4, EVM_FILLED, null)).toBeNull();
   });
 
   it("applies only the margin-over-advance rule on terms12", () => {
     const belowMargin = { ...EVM_FILLED, defaultRatio: "80" };
     expect(
-      ratioOrderErrorFor(parseTermsForm(belowMargin), EVM, "terms12"),
+      ratioOrderErrorFor(parseTermsForm(belowMargin), "terms12"),
     ).toBeNull();
-    expect(buildSetTermsCall(4, belowMargin, EVM, "terms12")).not.toBeNull();
+    expect(buildSetTermsCall(4, belowMargin, "terms12")).not.toBeNull();
     const marginBelowAdvance = {
       ...EVM_FILLED,
       advanceRatio: "90",
       marginCallRatio: "80",
     };
     expect(
-      ratioOrderErrorFor(parseTermsForm(marginBelowAdvance), EVM, "terms12"),
+      ratioOrderErrorFor(parseTermsForm(marginBelowAdvance), "terms12"),
     ).toBe(RATIO_ORDER_ERROR);
-    expect(buildSetTermsCall(4, marginBelowAdvance, EVM, "terms12")).toBeNull();
+    expect(buildSetTermsCall(4, marginBelowAdvance, "terms12")).toBeNull();
   });
 });
 

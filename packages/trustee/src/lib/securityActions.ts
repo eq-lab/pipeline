@@ -59,6 +59,12 @@ export function councilCallOf(
           inspectionInterval: t.inspection_interval as number,
           toleranceBps: t.tolerance_bps as number,
           gradeToleranceBps: t.grade_tolerance_bps as number,
+          ...("default_ratio_bps" in t
+            ? {
+                defaultRatioBps: t.default_ratio_bps as number,
+                originatorFeeRate: t.originator_fee_rate as number,
+              }
+            : {}),
         },
       };
     }
@@ -107,6 +113,12 @@ export function securityActionOf(
             inspection_interval: Number(t.inspectionInterval),
             tolerance_bps: t.toleranceBps,
             grade_tolerance_bps: t.gradeToleranceBps,
+            ...(t.defaultRatioBps !== undefined
+              ? {
+                  default_ratio_bps: t.defaultRatioBps,
+                  originator_fee_rate: t.originatorFeeRate,
+                }
+              : {}),
           },
         },
       };
