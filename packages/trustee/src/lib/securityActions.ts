@@ -17,13 +17,11 @@ export function securityActionOf(
           terms: {
             advance_ratio_bps: t.advanceRatioBps,
             margin_call_ratio_bps: t.marginCallRatioBps,
-            default_ratio_bps: t.defaultRatioBps,
             cure_period: Number(t.curePeriod),
             price_stale_after: Number(t.priceStaleAfter),
             payment_term: t.paymentTerm,
             grace_period: Number(t.gracePeriod),
             default_rate: t.defaultRate,
-            originator_fee_rate: t.originatorFeeRate,
             attestation_interval: Number(t.attestationInterval),
             inspection_interval: Number(t.inspectionInterval),
             tolerance_bps: t.toleranceBps,

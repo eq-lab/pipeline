@@ -72,8 +72,8 @@ fn cases() -> Vec<(TrusteeAction, u8, &'static str, usize, Option<ScVal>)> {
         "region": "Rotterdam", "site_hash": HASH, "quantity": "12.5", "grade": "0",
         "certificate_hash": HASH, "certificate_no": "C-1" } });
     let terms = json!({ "advance_ratio_bps": 6000, "margin_call_ratio_bps": 7000,
-        "default_ratio_bps": 8000, "cure_period": 86400, "price_stale_after": 0,
-        "payment_term": "Lc", "grace_period": 0, "default_rate": 0, "originator_fee_rate": 0,
+        "cure_period": 86400, "price_stale_after": 0,
+        "payment_term": "Lc", "grace_period": 0, "default_rate": 0,
         "attestation_interval": 0, "inspection_interval": 0, "tolerance_bps": 200,
         "grade_tolerance_bps": 200 });
     let repayment = json!({ "equity_distributed": "0", "mgmt_fee": "0", "oet_alloc": "0",
