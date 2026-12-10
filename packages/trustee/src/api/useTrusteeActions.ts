@@ -236,6 +236,18 @@ export function useInFlightActions(chainId: number | null | undefined) {
   });
 }
 
+export function useScheduledActions(chainId: number | null | undefined) {
+  return useQuery<InFlightAction[], Error>({
+    queryKey: ["trustee-actions", "scheduled", chainId],
+    queryFn: () =>
+      apiFetch<InFlightAction[]>(
+        `/v1/trustee/actions/scheduled?chain_id=${chainId}`,
+      ),
+    enabled: chainId != null && isStellarTarget(chainId),
+    refetchInterval: 15_000,
+  });
+}
+
 export function useLatestAction(
   sent: TrusteeAction | null | undefined,
 ): TrusteeAction | null {

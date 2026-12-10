@@ -1,4 +1,4 @@
-// Trustee actions signed by a Fordefi role vault: submit, list own, list the role's in flight, read own.
+// Trustee actions signed by a Fordefi role vault: submit, list own, list the role's in flight or scheduled, read own.
 // spec: docs/product-specs/trustee-actions.md
 use std::sync::Arc;
 
@@ -35,7 +35,7 @@ pub struct SubmitAction {
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(submit, list, in_flight, get_one, rebuild, vaults),
+    paths(submit, list, in_flight, scheduled, get_one, rebuild, vaults),
     components(schemas(SubmitAction, HeldVault)),
     modifiers(&SecurityAddon),
     tags((name = "TrusteeActions", description = "On-chain trustee actions signed by a Fordefi role vault"))
@@ -46,6 +46,7 @@ pub fn router() -> Router<Arc<AppState>> {
     Router::new()
         .route("/trustee/actions", get(list).post(submit))
         .route("/trustee/actions/in-flight", get(in_flight))
+        .route("/trustee/actions/scheduled", get(scheduled))
         .route("/trustee/actions/{id}", get(get_one))
         .route("/trustee/actions/{id}/rebuild", post(rebuild))
         .route("/trustee/vaults", get(vaults))
@@ -310,16 +311,52 @@ async fn in_flight(
     State(state): State<Arc<AppState>>,
     Query(q): Query<InFlightQuery>,
 ) -> Result<Json<Vec<InFlightAction>>, ApiError> {
-    let (config, access) = fresh_access(&state, &claims).await?;
-    let roles: Vec<&str> = config
-        .roles
-        .keys()
-        .map(String::as_str)
-        .filter(|r| config.holds(r, &access, Some(q.chain_id)))
-        .collect();
+    let roles = held_roles(&state, &claims, q.chain_id).await?;
     Ok(Json(
         TrusteeActionRepo::new(state.pool.clone())
             .in_flight(q.chain_id, &roles)
+            .await?,
+    ))
+}
+
+async fn held_roles<'a>(
+    state: &'a AppState,
+    claims: &Claims,
+    chain_id: i64,
+) -> Result<Vec<&'a str>, ApiError> {
+    let (config, access) = fresh_access(state, claims).await?;
+    Ok(config
+        .roles
+        .keys()
+        .map(String::as_str)
+        .filter(|r| config.holds(r, &access, Some(chain_id)))
+        .collect())
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/trustee/actions/scheduled",
+    params(InFlightQuery),
+    responses(
+        (status = 200, description = "Every member's done mode: schedule actions on the chain, of the roles the caller holds there, that no later done execute of the same call consumed, newest first (at most 100); shaped as in-flight", body = Object),
+        (status = 401, description = "Missing, invalid, or expired token"),
+        (status = 403, description = "Not an email sign-in"),
+        (status = 503, description = "FORDEFI_ROLES is not set"),
+    ),
+    security(("bearer_auth" = [])),
+    tag = "TrusteeActions"
+)]
+async fn scheduled(
+    AuthClaims(claims): AuthClaims,
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<InFlightQuery>,
+) -> Result<Json<Vec<InFlightAction>>, ApiError> {
+    let roles = held_roles(&state, &claims, q.chain_id).await?;
+    // shortcut: at most 100 unconsumed schedules (cancelled or expired ones stay until then);
+    // upgrade to the AccessManager schedule index of epic #1920 once it exists.
+    Ok(Json(
+        TrusteeActionRepo::new(state.pool.clone())
+            .scheduled(q.chain_id, &roles, LIST_LIMIT)
             .await?,
     ))
 }

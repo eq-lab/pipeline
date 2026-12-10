@@ -639,6 +639,32 @@ impl TrusteeActionRepo {
         .await
     }
 
+    /// Every creator's `done` `mode: schedule` actions of `roles` on the chain that no later
+    /// `done` execute of the same type and params consumed, newest first.
+    pub async fn scheduled(
+        &self,
+        chain_id: i64,
+        roles: &[&str],
+        limit: i64,
+    ) -> Result<Vec<InFlightAction>, sqlx::Error> {
+        sqlx::query_as(
+            "SELECT s.id, s.chain_id, s.type, s.params, s.role, s.status, s.created_at \
+             FROM trustee_actions s \
+             WHERE s.chain_id = $1 AND s.role = ANY($2) AND s.status = 'done' \
+               AND s.params->>'mode' = 'schedule' \
+               AND NOT EXISTS (SELECT 1 FROM trustee_actions e \
+                   WHERE e.chain_id = s.chain_id AND e.role = s.role AND e.type = s.type \
+                     AND e.status = 'done' AND e.params->>'mode' = 'execute' \
+                     AND e.params - 'mode' = s.params - 'mode' AND e.created_at > s.created_at) \
+             ORDER BY s.created_at DESC LIMIT $3",
+        )
+        .bind(chain_id)
+        .bind(roles)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+    }
+
     pub async fn creator_email(&self, id: Uuid) -> Result<Option<String>, sqlx::Error> {
         sqlx::query_scalar(
             "SELECT a.email FROM trustee_actions t JOIN accounts a ON a.id = t.created_by WHERE t.id = $1",

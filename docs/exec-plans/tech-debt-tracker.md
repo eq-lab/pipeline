@@ -13,7 +13,7 @@ Shortcuts, structural gaps, and deferred cleanup. Log here, don't fix inline.
 - **Suggested fix:** approach when we address it
 ```
 
-**Next free number: TD-211.**
+**Next free number: TD-212.**
 
 The whole file is one `TD-<N>` sequence: a new entry takes the next free number and bumps this
 line, whichever section it lands in.
@@ -21,6 +21,14 @@ line, whichever section it lands in.
 ---
 
 ## Known Gaps
+
+### TD-211: Risk Council scheduled rows come from trustee actions, not the chain's schedule index
+
+- **Date:** 2026-12-10
+- **Location:** `packages/api/src/routes/trustee_actions.rs` (`scheduled`), `packages/trustee/src/api/useRiskCouncil.ts` (`useScheduledCouncilOps`) — Issue #2674.
+- **Gap:** `GET /v1/trustee/actions/scheduled` serves at most 100 done schedules not consumed by a later done execute with the same params; cancelled or expired schedules stay listed (the app drops them after reading `get_schedule = 0`), and an execute whose params JSON differs from the schedule's consumes nothing.
+- **Impact:** Each listed call costs one `get_schedule` read per page; past 100 unconsumed schedules on a chain the oldest drop out.
+- **Suggested fix:** Read the AccessManager schedule index planned in epic #1920 instead.
 
 ### TD-210: The unrestricted role-vault warning is logged on every email request
 

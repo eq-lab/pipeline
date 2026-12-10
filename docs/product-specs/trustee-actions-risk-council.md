@@ -47,6 +47,14 @@ operation that is not ready or no longer scheduled fails at simulation
 that waits in the queue builds the same way later; an `execute` after the delay
 waits in the same per-vault queue.
 
+`GET /v1/trustee/actions/scheduled?chain_id=` (email session) serves every
+member's `done` `mode: schedule` actions on the chain, of the roles the caller
+holds there now, that no later `done` `mode: execute` action of the same role,
+type and other params consumed, newest first, at most 100, in the in-flight
+shape (no creator or idempotency key). The Risk Council pages list scheduled
+operations from it and keep a call only while its AccessManager schedule reads
+a ready time, so one member's schedule shows to every member of the role.
+
 ## Trustee app
 
 On a Stellar chain, the Risk Council pages (Escalate,
