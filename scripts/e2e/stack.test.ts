@@ -628,13 +628,18 @@ describe("fakes", () => {
     it("serves users and user groups as the members route sets them", async () => {
       const dir = (p: string) => parsed(fordefi("GET", `/fordefi/api/v1/${p}`, { authorization: `Bearer ${FORDEFI.token}` }, ""));
       const members = (groups: string[]) => fordefi("POST", "/fordefi/e2e/members", {}, JSON.stringify({ email: "t@example.com", groups }));
-      const trusteeGroup = async () => (await dir("user-groups")).user_groups.find((g: { name: string }) => g.name === FORDEFI.roles.trustee.group).users;
+      const user = async () => (await dir("users")).users.find((u: { email: string }) => u.email === "t@example.com");
+      const trusteeGroup = async () => (await dir("user-groups")).user_groups.find((g: { name: string }) => g.name === FORDEFI.roles.trustee.group);
       assert.equal((await members(["pipeline-unknown"]))?.status, 400);
       await members([FORDEFI.roles.trustee.group]);
-      const user = (await dir("users")).users.find((u: { email: string }) => u.email === "t@example.com");
-      assert.deepEqual([user.user_type, user.state, await trusteeGroup()], ["person", "active", [{ id: user.id }]]);
+      const u = await user();
+      const g = await trusteeGroup();
+      assert.deepEqual([u.user_type, u.state, u.user_groups.map((x: { id: string; name: string }) => [x.id, x.name])], ["person", "active", [[g.id, g.name]]]);
+      assert.equal(g.users_count, 1);
+      assert.equal("users" in g, false);
       await members([]);
-      assert.deepEqual(await trusteeGroup(), []);
+      assert.deepEqual((await user()).user_groups, []);
+      assert.equal((await trusteeGroup()).users_count, 0);
     });
   });
 });

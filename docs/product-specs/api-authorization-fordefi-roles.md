@@ -20,7 +20,7 @@ unchanged.
 ## Behavior
 
 1. **Sync (worker).** Every `FORDEFI_ROLE_SYNC_INTERVAL_SECS` (default 300) the
-   worker reads `GET /api/v1/users` and `GET /api/v1/user-groups` (all pages)
+   worker reads `GET /api/v1/users` (all pages; each user lists its `user_groups`)
    with the Fordefi API credentials deposit routing already uses. It keeps
    Fordefi users that are `person`, `active` and have an email, lowercases and
    trims that email, and matches it to `accounts.email` **only for accounts with
@@ -120,8 +120,9 @@ user (email delivery must work on the environment for the OTP).
 
 ## Open points
 
-- The Fordefi response shapes (`users` / `user_groups` arrays, `total`, 1-based
-  `page`, `size` ≤ 100, group members as `users: [{ id }]`, user
-  `user_type`/`state`/`email`) are from Fordefi's API reference as remembered,
-  not yet checked against the live API (see #2483). The decoder is strict, so a
-  mismatch fails the sync loudly and grants nothing.
+- None. The Fordefi response shapes were checked against the live API with the
+  deposit-routing API user (#2622): `GET /api/v1/users` returns `{ total, page,
+  size, users }` (1-based `page`, `size` ≤ 100) with `user_type`, `state`,
+  `email` and `user_groups: [{ id, name }]`. Group items carry no member list,
+  so membership is read from the users alone. The decoder is strict, so a
+  future mismatch fails the sync loudly and grants nothing.

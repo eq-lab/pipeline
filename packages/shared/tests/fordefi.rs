@@ -586,7 +586,7 @@ async fn users_and_groups_are_read_across_pages() {
             Matcher::UrlEncoded("size".into(), "100".into()),
         ])
     };
-    let user = |id: &str| json!({ "id": id, "user_type": "person", "state": "active", "email": format!("{id}@x.io") });
+    let user = |id: &str| json!({ "id": id, "user_type": "person", "state": "active", "email": format!("{id}@x.io"), "user_groups": [{ "id": "g1", "name": "pipeline-trustee", "users_count": 2 }] });
     let mut mocks = vec![];
     for (n, body) in [
         (
@@ -609,30 +609,11 @@ async fn users_and_groups_are_read_across_pages() {
                 .await,
         );
     }
-    mocks.push(
-        server
-            .mock("GET", "/api/v1/user-groups")
-            .match_query(page("1"))
-            .with_body(
-                json!({ "total": 1, "page": 1, "size": 100, "user_groups": [
-                    { "id": "g1", "name": "pipeline-trustee", "users": [{ "id": "u1" }] }
-                ] })
-                .to_string(),
-            )
-            .create_async()
-            .await,
-    );
     let c = client(&server.url(), &pem);
-    let ids: Vec<_> = c
-        .list_users()
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|u| u.id)
-        .collect();
+    let users = c.list_users().await.unwrap();
+    let ids: Vec<_> = users.iter().map(|u| u.id.as_str()).collect();
     assert_eq!(ids, ["u1", "u2", "u3"]);
-    let groups = c.list_user_groups().await.unwrap();
-    assert_eq!(groups[0].users[0].id, "u1");
+    assert_eq!(users[0].user_groups[0].id, "g1");
     for m in mocks {
         m.assert_async().await;
     }
@@ -648,15 +629,8 @@ async fn a_short_or_misshapen_listing_is_an_error_not_an_empty_one() {
         .with_body(json!({ "total": 5, "users": [] }).to_string())
         .create_async()
         .await;
-    server
-        .mock("GET", "/api/v1/user-groups")
-        .match_query(Matcher::Any)
-        .with_body(json!({ "total": 1, "user_groups": [{ "id": "g1", "name": "n" }] }).to_string())
-        .create_async()
-        .await;
     let c = client(&server.url(), &pem);
     assert!(c.list_users().await.is_err());
-    assert!(c.list_user_groups().await.is_err());
 }
 
 #[tokio::test]
@@ -679,12 +653,16 @@ async fn a_misshapen_user_listing_error_does_not_carry_the_emails() {
 #[test]
 fn memberships_keep_active_people_with_an_email_lowercased() {
     use shared::fordefi::memberships::memberships;
-    use shared::fordefi::{FordefiUser, FordefiUserGroup, FordefiUserRef};
+    use shared::fordefi::{FordefiUser, FordefiUserGroup};
     let user = |id: &str, kind: &str, state: &str, email: Option<&str>| FordefiUser {
         id: id.into(),
         user_type: kind.into(),
         state: state.into(),
         email: email.map(Into::into),
+        user_groups: vec![FordefiUserGroup {
+            id: "g1".into(),
+            name: "pipeline-trustee".into(),
+        }],
     };
     let users = [
         user("u1", "person", "active", Some(" Alice@Example.COM ")),
@@ -692,14 +670,7 @@ fn memberships_keep_active_people_with_an_email_lowercased() {
         user("u3", "person", "disabled", Some("gone@example.com")),
         user("u4", "person", "active", None),
     ];
-    let groups = [FordefiUserGroup {
-        id: "g1".into(),
-        name: "pipeline-trustee".into(),
-        users: ["u1", "u2", "u3", "u4", "missing"]
-            .map(|id| FordefiUserRef { id: id.into() })
-            .to_vec(),
-    }];
-    let got = memberships(&users, &groups);
+    let got = memberships(&users);
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].email, "alice@example.com");
     assert_eq!(got[0].fordefi_user_id, "u1");

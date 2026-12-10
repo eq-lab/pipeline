@@ -31,7 +31,6 @@ use crate::custody::{
 
 const TRANSACTIONS: &str = "/api/v1/transactions";
 const USERS: &str = "/api/v1/users";
-const USER_GROUPS: &str = "/api/v1/user-groups";
 const PAGE_SIZE: usize = 100;
 /// Stellar inclusion fee bid: 0.001 XLM (mainnet rejected the 100-stroop base fee, #2464).
 pub const STELLAR_FEE_STROOPS: u32 = 10_000;
@@ -599,34 +598,25 @@ pub struct FordefiUser {
     pub user_type: String,
     pub state: String,
     pub email: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct FordefiUserRef {
-    pub id: String,
+    /// Membership lives on the user side: Fordefi's group items carry no member list.
+    pub user_groups: Vec<FordefiUserGroup>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct FordefiUserGroup {
     pub id: String,
     pub name: String,
-    pub users: Vec<FordefiUserRef>,
 }
 
 #[derive(Deserialize)]
 struct Page<T> {
     total: usize,
-    #[serde(alias = "users", alias = "user_groups")]
-    items: Vec<T>,
+    users: Vec<T>,
 }
 
 impl FordefiClient {
     pub async fn list_users(&self) -> Result<Vec<FordefiUser>> {
         self.list(USERS).await
-    }
-
-    pub async fn list_user_groups(&self) -> Result<Vec<FordefiUserGroup>> {
-        self.list(USER_GROUPS).await
     }
 
     async fn list<T: DeserializeOwned>(&self, path: &str) -> Result<Vec<T>> {
@@ -647,8 +637,8 @@ impl FordefiClient {
                 .await?;
             let got: Page<T> = serde_json::from_value(body)
                 .with_context(|| format!("unexpected Fordefi {path} page {page} shape"))?;
-            let empty = got.items.is_empty();
-            all.extend(got.items);
+            let empty = got.users.is_empty();
+            all.extend(got.users);
             if all.len() >= got.total {
                 return Ok(all);
             }
