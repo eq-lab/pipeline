@@ -3287,6 +3287,7 @@ Stellar only. `ENV.EVM_DISABLED` (the inverse) removes the EVM chain from `TARGE
 and loans pickers/filters), makes `loanActionChainReason` / `drawChainReason` report "Stellar only" for
 an EVM loan (so every EVM write, preflight and action stays unreachable), makes `useLoanBook()` with
 no chain filter ask for the Stellar chain only (no EVM loan reaches a list), skips the EVM custody read,
+keeps a reconnected EVM wallet out of the sidebar wallet status (the Connect link stays),
 and passes `evmEnabled: false` to `setWalletConnectConfig`, so the Connect modal lists Stellar wallets
 only, without tabs. The EVM code and providers stay mounted; the LP app is unaffected.
 
