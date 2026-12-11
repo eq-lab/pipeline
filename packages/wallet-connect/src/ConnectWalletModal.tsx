@@ -599,7 +599,10 @@ export function ConnectWalletModal({
   const panelRef = useRef<HTMLDivElement>(null);
   const headingId = "connect-wallet-modal-heading";
 
-  const [activeTab, setActiveTab] = useState<WalletTab>("evm");
+  const evmEnabled = getWalletConnectConfig().evmEnabled !== false;
+  const [activeTab, setActiveTab] = useState<WalletTab>(
+    evmEnabled ? "evm" : "soroban",
+  );
   const [showMore, setShowMore] = useState(false);
 
   // Reset showMore when tab changes
@@ -757,15 +760,17 @@ export function ConnectWalletModal({
             {/* Tab control + wallet list */}
             <div className="flex flex-col gap-4">
               {/* EVM / Soroban tabs */}
-              <SegmentedTabs
-                variant="track"
-                tabs={[
-                  { id: "evm", label: namespaceLabel("evm") },
-                  { id: "soroban", label: namespaceLabel("soroban") },
-                ]}
-                activeId={activeTab}
-                onSelect={handleTabChange}
-              />
+              {evmEnabled ? (
+                <SegmentedTabs
+                  variant="track"
+                  tabs={[
+                    { id: "evm", label: namespaceLabel("evm") },
+                    { id: "soroban", label: namespaceLabel("soroban") },
+                  ]}
+                  activeId={activeTab}
+                  onSelect={handleTabChange}
+                />
+              ) : null}
 
               {/* Wallet rows */}
               <div className="flex flex-col" role="list">
