@@ -14,9 +14,15 @@
  */
 import { useState } from "react";
 import { useReviewSubmission } from "@/api/useReviewSubmission";
-import { useDrawLoan } from "@/api/useDrawLoan";
 import {
+  useDrawLoan,
+  useDrawSchedule,
+  type DrawPhase,
+} from "@/api/useDrawLoan";
+import {
+  DEAD_STATUSES,
   useHoldsTrusteeRole,
+  useLatestAction,
   type TrusteeAction,
 } from "@/api/useTrusteeActions";
 import { drawChainReason } from "@/lib/targetChains";
@@ -90,6 +96,12 @@ export interface UseOriginationReviewResult {
    */
   mintedLoanId: number | null;
   sentAction: TrusteeAction | null;
+  /** The draw's schedule state, from the API and the chain; `null` if not scheduled. */
+  drawPhase: DrawPhase | null;
+  executeDisabled: boolean;
+  executeBlockedReason: string | null;
+  executeDraw: () => void;
+  executeError: string | null;
 }
 
 export const NOT_COUNCIL_MEMBER =
@@ -113,20 +125,31 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
     submission.status === "InReview" &&
     submission.loan_id != null;
   const sentAction = drawLoanMutation.data?.action ?? null;
+  // A schedule that died in Fordefi no longer blocks a new Approve.
+  const sentLatest = useLatestAction(sentAction);
+  const sentLive =
+    sentLatest != null && !DEAD_STATUSES.includes(sentLatest.status);
   // draw_loan is a Risk Council call (#2669): only its members may approve and draw.
   const councilMember = useHoldsTrusteeRole(
     "risk_council",
     submission?.target_chain_id,
   );
   const approveReviewOnlyNotice = alreadyDrawn
-    ? "Already on-chain — confirm to record the review."
+    ? "Already on-chain — confirm to record the review (off-chain, no transaction)."
     : null;
-  // After a reload this page no longer knows about a sent draw; the API then refuses a second draw_loan of the same metadata_uri with 409.
+  const schedule = useDrawSchedule(
+    submission?.target_chain_id,
+    submission?.draw_loan?.metadata_uri,
+  );
+  const phase = alreadyDrawn ? null : schedule.phase;
+  const executeBlockedReason =
+    councilMember === false ? NOT_COUNCIL_MEMBER : null;
+  // The schedule is read from the API and the chain, so it survives a reload.
   const approveBlockedReason =
     !submission || alreadyDrawn
       ? null
-      : sentAction
-        ? "The draw is waiting for approval in Fordefi. After the Risk Council delay, reload and Approve again to execute it, then once more when the loan is on-chain to record the review."
+      : phase || sentLive
+        ?"The draw is already scheduled — use Execute below."
         : (drawChainReason(submission.target_chain_id) ??
           (councilMember === false ? NOT_COUNCIL_MEMBER : null) ??
           drawLoanBlockedReason(submission.draw_loan));
@@ -253,5 +276,13 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
     requestChangesOpen,
     mintedLoanId: drawLoanMutation.mintedLoanId,
     sentAction,
+    drawPhase: phase,
+    executeDisabled:
+      phase?.kind !== "ready" ||
+      executeBlockedReason !== null ||
+      schedule.executing,
+    executeBlockedReason,
+    executeDraw: schedule.execute,
+    executeError: schedule.executeError?.message ?? null,
   };
 }

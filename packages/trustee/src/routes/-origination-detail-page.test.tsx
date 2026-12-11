@@ -144,6 +144,11 @@ function mockReview(overrides?: Partial<UseOriginationReviewResult>) {
     approveBlockedReason: null,
     approveReviewOnlyNotice: null,
     sentAction: null,
+    drawPhase: null,
+    executeDisabled: true,
+    executeBlockedReason: null,
+    executeDraw: vi.fn(),
+    executeError: null,
     ...overrides,
   });
 }

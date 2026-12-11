@@ -44,8 +44,16 @@ vi.mock("@/api/useDrawLoan", () => ({
     data: mockDrawLoanData,
     reset: mockDrawLoanReset,
   }),
+  useDrawSchedule: () => ({
+    phase: mockDrawPhase,
+    execute: mockExecuteDraw,
+    executing: false,
+    executeError: null,
+  }),
 }));
 let mockDrawLoanData: unknown;
+let mockDrawPhase: unknown = null;
+const mockExecuteDraw = vi.fn();
 
 // ── Mock @/api/useLoanSubmissions ──────────────────────────────────────────────
 
@@ -64,8 +72,17 @@ vi.mock("@/api/useLoanSubmissions", () => ({
 
 let mockCouncilMember: boolean | null;
 
+let mockLatestStatus: string | null = null;
+
 vi.mock("@/api/useTrusteeActions", () => ({
+  DEAD_STATUSES: ["failed", "rejected", "expired"],
   useHoldsTrusteeRole: () => mockCouncilMember,
+  useLatestAction: (sent: { status: string } | null) =>
+    sent == null
+      ? null
+      : mockLatestStatus == null
+        ? sent
+        : { ...sent, status: mockLatestStatus },
 }));
 
 // ── Fixtures ───────────────────────────────────────────────────────────────────
@@ -150,8 +167,10 @@ beforeEach(() => {
     stage: null,
   };
   mockDrawLoanData = undefined;
+  mockDrawPhase = null;
   mockSubmissions = [makeSubmission()];
   mockCouncilMember = null;
+  mockLatestStatus = null;
 });
 
 describe("useOriginationReview", () => {
@@ -214,6 +233,48 @@ describe("useOriginationReview", () => {
     act(() => result.current.approve());
     expect(mockMutate).not.toHaveBeenCalled();
     expect(mockMutateAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("a schedule rejected in Fordefi no longer blocks a new Approve (#2695)", () => {
+    mockDrawLoanState = { ...mockDrawLoanState, isSuccess: true };
+    mockDrawLoanData = {
+      hash: "",
+      loanId: null,
+      action: { id: "a1", status: "queued" },
+    };
+    const { result, rerender } = renderHook(() => useOriginationReview("7"));
+    expect(result.current.approveBlockedReason).not.toBeNull();
+
+    mockLatestStatus = "rejected";
+    rerender();
+    expect(result.current.approveBlockedReason).toBeNull();
+  });
+
+  it("a scheduled draw read from the API blocks Approve and enables Execute only when ready, for any council member (#2695)", () => {
+    mockCouncilMember = true;
+    mockDrawPhase = { kind: "scheduled", readyAt: 2e9, remainingSec: 60 };
+    const { result, rerender } = renderHook(() => useOriginationReview("7"));
+    expect(result.current.approveBlockedReason).not.toBeNull();
+    expect(result.current.executeDisabled).toBe(true);
+
+    mockDrawPhase = { kind: "ready", remainingSec: 0 };
+    rerender();
+    expect(result.current.executeDisabled).toBe(false);
+    act(() => result.current.executeDraw());
+    expect(mockExecuteDraw).toHaveBeenCalledTimes(1);
+
+    mockCouncilMember = false;
+    rerender();
+    expect(result.current.executeDisabled).toBe(true);
+  });
+
+  it("an on-chain draw offers only the off-chain review record, whatever the schedule says (#2695)", () => {
+    mockDrawPhase = { kind: "ready", remainingSec: 0 };
+    mockSubmissions = [makeSubmission({ loan_id: "5" })];
+    const { result } = renderHook(() => useOriginationReview("7"));
+    expect(result.current.drawPhase).toBeNull();
+    expect(result.current.approveBlockedReason).toBeNull();
+    expect(result.current.approveReviewOnlyNotice).toContain("off-chain");
   });
 
   it("a user without the Risk Council vault cannot draw; a member can (#2669)", () => {
