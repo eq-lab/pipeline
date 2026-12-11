@@ -10,7 +10,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { ApiError, ApiUnauthorizedError } from "@/api/client";
-import { NOT_SUPPORTED_VIA_BACKEND } from "@/api/useTrusteeActions";
+import { NOT_SUPPORTED_VIA_BACKEND, NotReadyError } from "@/api/useTrusteeActions";
 import {
   isChainIdError,
   mapResubmitError,
@@ -21,6 +21,15 @@ import {
 } from "./userError";
 
 const GENERIC_MESSAGE = "Something went wrong. Please try again.";
+
+describe("toUserError NotReadyError (#2682)", () => {
+  it("is specific and states the ready time", () => {
+    const readyAt = 1_900_000_000;
+    const res = toUserError(new NotReadyError(readyAt), "fallback");
+    expect(res.isSpecific).toBe(true);
+    expect(res.message).toContain(new Date(readyAt * 1000).toLocaleString());
+  });
+});
 
 describe("toError", () => {
   it("passes real Errors through unchanged", () => {

@@ -141,6 +141,15 @@ export function toUserError(
     return { message: guardCopy, details, isSpecific: true };
   }
 
+  if (err instanceof Error && err.name === "NotReadyError") {
+    const readyAt = (err as Error & { readyAt: number }).readyAt;
+    return {
+      message: `The Risk Council delay has not passed yet. Execute becomes available at ${new Date(readyAt * 1000).toLocaleString()}.`,
+      details,
+      isSpecific: true,
+    };
+  }
+
   const contractCode = parseSorobanContractErrorCode(details);
   if (contractCode !== null) {
     const copy = SOROBAN_ERROR_COPY[contractCode];
