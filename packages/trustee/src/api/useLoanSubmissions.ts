@@ -7,6 +7,7 @@
  * (conventions, TD-42 duplication).
  */
 import { useQuery } from "@tanstack/react-query";
+import { ENV } from "@/lib/env";
 import { apiFetch } from "./client";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -189,6 +190,10 @@ export interface UseLoanSubmissionsOptions {
  *   and unfiltered variants cache independently. Omitting `status` preserves
  *   the pre-#818 behavior exactly.
  */
+function stellarSubmissionsOnly(rows: SubmissionView[]): SubmissionView[] {
+  return rows.filter((row) => row.target_chain_id === ENV.STELLAR_CHAIN_ID);
+}
+
 export function useLoanSubmissions(
   options?: UseLoanSubmissionsOptions,
 ): UseLoanSubmissionsResult {
@@ -199,6 +204,8 @@ export function useLoanSubmissions(
       apiFetch<SubmissionView[]>(
         `/v1/loan-book/submissions${status ? `?status=${status}` : ""}`,
       ),
+    // The endpoint has no chain filter; with EVM off (#2711) drop EVM-targeted submissions here.
+    select: ENV.EVM_DISABLED ? stellarSubmissionsOnly : undefined,
     refetchInterval: 30_000,
   });
 
