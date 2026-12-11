@@ -17,6 +17,7 @@ import {
   type DrawLoanArgs,
   type RepaymentInput,
 } from "./loanRegistry";
+import { setStellarTxValiditySeconds } from "../txValidity";
 
 // ── Hoisted mocks ─────────────────────────────────────────────────────────────
 
@@ -30,6 +31,7 @@ const {
   mockAssembleTransaction,
   mockFromXDR,
   mockAddOperation,
+  mockSetTimeout,
 } = vi.hoisted(() => {
   const mockBuild = vi
     .fn()
@@ -49,6 +51,7 @@ const {
     mockAssembleTransaction: vi.fn().mockReturnValue({ build: mockBuild }),
     mockFromXDR: vi.fn().mockReturnValue("signed-tx"),
     mockAddOperation,
+    mockSetTimeout,
   };
 });
 
@@ -849,6 +852,18 @@ describe("buildCloseLoanEnvelope", () => {
       expect.objectContaining({ t: "vec" }),
       { t: "address", v: CALLER },
     );
+  });
+
+  it("sets the configured validity window, 72 h by default (#2609)", async () => {
+    await buildCloseLoanEnvelope(args());
+    expect(mockSetTimeout).toHaveBeenLastCalledWith(259_200);
+    setStellarTxValiditySeconds("86400");
+    try {
+      await buildCloseLoanEnvelope(args());
+      expect(mockSetTimeout).toHaveBeenLastCalledWith(86_400);
+    } finally {
+      setStellarTxValiditySeconds("");
+    }
   });
 
   it("throws a simulation error without assembling", async () => {

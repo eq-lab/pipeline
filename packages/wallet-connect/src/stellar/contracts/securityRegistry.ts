@@ -21,6 +21,7 @@ import {
 } from "./accessManager";
 import { hexToBytes32ScVal } from "./minter";
 import { sha256Hex } from "./hash";
+import { assembleWithFeeMargin, stellarTxValiditySeconds } from "../txValidity";
 import { operationArgsXdr } from "./scheduledOperation";
 import { scMap, u32, u64 } from "./scval";
 import { simulateRead, type SimulateReadOptions } from "./simulateRead";
@@ -426,13 +427,13 @@ async function buildDirectEnvelope(
     networkPassphrase,
   })
     .addOperation(new Contract(registryId).call(fn, ...args))
-    .setTimeout(30)
+    .setTimeout(stellarTxValiditySeconds())
     .build();
   const simResult = await server.simulateTransaction(tx);
   if (SorobanRpc.Api.isSimulationError(simResult)) {
     throw new Error(`${label} simulation error: ${simResult.error}`);
   }
-  return SorobanRpc.assembleTransaction(tx, simResult).build().toXDR();
+  return assembleWithFeeMargin(tx, simResult).build().toXDR();
 }
 
 async function submitDirect(

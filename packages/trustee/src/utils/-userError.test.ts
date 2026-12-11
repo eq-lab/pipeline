@@ -33,6 +33,12 @@ describe("toError", () => {
     );
   });
 
+  it("unwraps a wallet {code, message} rejection instead of [object Object]", () => {
+    expect(toError({ code: -4, message: "User rejected" }).message).toBe(
+      "User rejected",
+    );
+  });
+
   it("falls back to JSON for message-less objects and to the string itself for strings", () => {
     expect(toError({ code: -4001 }).message).toBe('{"code":-4001}');
     expect(toError("plain failure").message).toBe("plain failure");

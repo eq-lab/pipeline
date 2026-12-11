@@ -5,6 +5,7 @@ import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   setWalletConnectConfig,
+  setStellarTxValiditySeconds,
   EvmWalletProvider,
   StellarWalletProvider,
   ConnectModalProvider,
@@ -26,6 +27,7 @@ setWalletConnectConfig({
   appDescription: "Pipeline Trustee Admin Panel",
   extraWallets: ["fordefi"],
 });
+setStellarTxValiditySeconds(ENV.STELLAR_TX_VALIDITY_SECONDS);
 void loadE2EWallet();
 
 // Module-level singleton so StrictMode's double-mount doesn't create two

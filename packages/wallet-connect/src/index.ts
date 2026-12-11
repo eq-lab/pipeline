@@ -71,6 +71,7 @@ export {
 // ── Stellar namespace ─────────────────────────────────────────────────────────
 export { StellarWalletProvider } from "./stellar/StellarWalletProvider";
 export { registerStellarE2EWallet } from "./stellar/config";
+export { setStellarTxValiditySeconds } from "./stellar/txValidity";
 export {
   useStellarWallet,
   useStellarConnectors,
