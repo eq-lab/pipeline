@@ -107,6 +107,8 @@ export function actionErrorCopy(
   }
 }
 
+export const READING_BANK_CASH = "Reading the Minter's booked bank cash…";
+
 export function reverseBlockedReason({
   councilVault,
   action,
@@ -133,7 +135,7 @@ export function reverseBlockedReason({
   if (action === "execute-scheduled" && readyAt > nowSec) {
     return `Scheduled. Executable from ${formatReadyAt(readyAt)}.`;
   }
-  if (bankCash == null) return "Reading the Minter's booked bank cash…";
+  if (bankCash == null) return READING_BANK_CASH;
   if (BigInt(bankCash) < BigInt(cash)) {
     return `The Minter's booked bank cash (${formatChainAmount(bankCash, chainId)}) is below this repayment's cash (${formatChainAmount(cash, chainId)}). Book the incoming wires first.`;
   }
