@@ -3285,7 +3285,8 @@ sidebar account chip's avatar glyph paints white (`text-white` on the wrapper â€
 **EVM is off by default (#2711).** `VITE_EVM_ENABLED=true` turns it back on; unset, the dashboard is
 Stellar only. `ENV.EVM_DISABLED` (the inverse) removes the EVM chain from `TARGET_CHAINS` (origination
 and loans pickers/filters), makes `loanActionChainReason` / `drawChainReason` report "Stellar only" for
-an EVM loan (so every EVM write, preflight and action stays unreachable), skips the EVM custody read,
+an EVM loan (so every EVM write, preflight and action stays unreachable), makes `useLoanBook()` with
+no chain filter ask for the Stellar chain only (no EVM loan reaches a list), skips the EVM custody read,
 and passes `evmEnabled: false` to `setWalletConnectConfig`, so the Connect modal lists Stellar wallets
 only, without tabs. The EVM code and providers stay mounted; the LP app is unaffected.
 
