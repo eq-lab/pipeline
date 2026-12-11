@@ -126,8 +126,9 @@ describe("useDrawSchedule", () => {
       wrapper: makeWrapper(),
     });
     await waitFor(() =>
-      expect(result.current.executeError?.message).toBe("rpc down"),
+      expect(result.current.readError?.message).toBe("rpc down"),
     );
+    expect(result.current.phase).toBeNull();
   });
 
   it("ignores a schedule of another loan", async () => {

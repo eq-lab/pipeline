@@ -152,7 +152,11 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
         ? "The draw is executed on chain — waiting for the loan to be linked."
         : phase || sentLive
         ?"The draw is already scheduled — use Execute below."
-        : (drawChainReason(submission.target_chain_id) ??
+        : schedule.readError
+          ? // A done schedule exists but its ready time is unreadable: a new
+            // Approve would only fail the same way, so show why instead.
+            `The draw is already scheduled, but its ready time could not be read: ${schedule.readError.message}`
+          : (drawChainReason(submission.target_chain_id) ??
           (councilMember === false ? NOT_COUNCIL_MEMBER : null) ??
           drawLoanBlockedReason(submission.draw_loan));
 

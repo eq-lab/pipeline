@@ -89,9 +89,10 @@ export function useDrawSchedule(
     executed,
     execute: () => execute.mutate(),
     executing: execute.isPending,
-    // A failed ready-time read surfaces here too, so the page shows why no
-    // schedule state / Execute appears instead of staying silent.
-    executeError: execute.error ?? readyError,
+    executeError: execute.error,
+    // Set only while a done schedule exists but its ready time cannot be
+    // read (RPC failure, no Risk Council vault, council not configured).
+    readError: readyError,
   };
 }
 
