@@ -100,6 +100,25 @@ describe("useDrawSchedule", () => {
     expect(result.current.phase?.kind).toBe("ready");
   });
 
+  it("shows no draw state once the sent execute is done (no Fordefi label, no second Execute)", async () => {
+    m.sendForApproval.mockResolvedValue({
+      hash: "",
+      action: { id: "e1", status: "queued" },
+    });
+    const { result, rerender } = renderHook(() => useDrawSchedule(CHAIN, URI), {
+      wrapper: makeWrapper(),
+    });
+    await waitFor(() => expect(result.current.phase?.kind).toBe("ready"));
+    act(() => result.current.execute());
+    await waitFor(() =>
+      expect(result.current.phase?.kind).toBe("in-fordefi"),
+    );
+
+    m.latestStatus = "done";
+    rerender();
+    expect(result.current.phase).toBeNull();
+  });
+
   it("ignores a schedule of another loan", async () => {
     const { result } = renderHook(
       () => useDrawSchedule(CHAIN, "ipfs://other"),
