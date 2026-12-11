@@ -300,6 +300,21 @@ async fn the_extractor_resolves_email_token_roles_on_every_request() {
     let wallet = k
         .issue_wallet_token("0xabc", 1, id, vec!["trustee".into()])
         .unwrap();
+    assert!(k.decode_token(&wallet).unwrap().roles.is_empty());
+    let now = chrono::Utc::now().timestamp() as usize;
+    let legacy_wallet = jsonwebtoken::encode(
+        &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::ES256),
+        &pipeline_api::auth::Claims {
+            sub: "0xabc".to_owned(),
+            chain_id: Some(1),
+            account_id: id,
+            roles: vec!["trustee".into()],
+            iat: now,
+            exp: now + 3600,
+        },
+        &jsonwebtoken::EncodingKey::from_ec_pem(PRIVATE_PEM.as_bytes()).unwrap(),
+    )
+    .unwrap();
     let granted = StatusCode::NOT_FOUND;
 
     replace(&pool, &Snapshot::default()).await.unwrap();
@@ -307,7 +322,17 @@ async fn the_extractor_resolves_email_token_roles_on_every_request() {
         trustee_endpoint(&configured, &baked).await,
         StatusCode::FORBIDDEN
     );
-    assert_eq!(trustee_endpoint(&configured, &wallet).await, granted);
+
+    replace(&pool, &snap(&[], &[vault(&email, "v")]))
+        .await
+        .unwrap();
+    for token in [&wallet, &legacy_wallet] {
+        assert_eq!(
+            trustee_endpoint(&configured, token).await,
+            StatusCode::FORBIDDEN,
+            "a wallet token never carries trustee"
+        );
+    }
 
     replace(&pool, &snap(&[], &[vault(&email, "v")]))
         .await

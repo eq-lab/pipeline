@@ -19,10 +19,11 @@ pub mod wallet;
 
 use std::sync::Arc;
 
-use axum::Router;
+use axum::routing::get;
+use axum::{Json, Router};
 use utoipa::OpenApi;
 
-use crate::auth::{Claims, SecurityAddon};
+use crate::auth::{AuthClaims, Claims, SecurityAddon};
 use crate::AppState;
 
 /// OpenAPI doc bundle for the auth routes.
@@ -37,6 +38,7 @@ use crate::AppState;
         password::login,
         password_reset::forgot_password,
         password_reset::reset_password,
+        me,
     ),
     components(schemas(
         wallet::ChallengeResponse,
@@ -60,4 +62,20 @@ pub fn router() -> Router<Arc<AppState>> {
     wallet::router()
         .merge(password::router())
         .merge(password_reset::router())
+        .route("/auth/me", get(me))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/auth/me",
+    responses(
+        (status = 200, description = "The session's claims, with the roles in force now", body = Claims),
+        (status = 401, description = "Missing, invalid or expired token"),
+        (status = 403, description = "account_suspended"),
+    ),
+    security(("bearer_auth" = [])),
+    tag = "Auth"
+)]
+pub async fn me(AuthClaims(claims): AuthClaims) -> Json<Claims> {
+    Json(claims)
 }

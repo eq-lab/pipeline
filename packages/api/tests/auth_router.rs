@@ -32,6 +32,7 @@ fn the_auth_openapi_bundle_builds_and_documents_every_route() {
         "/v1/auth/login",
         "/v1/auth/forgot-password",
         "/v1/auth/reset-password",
+        "/v1/auth/me",
     ] {
         assert!(
             documented.contains(&expected),
