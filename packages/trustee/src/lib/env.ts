@@ -154,6 +154,8 @@ export const ENV = Object.freeze({
     "",
   ),
 
+  STELLAR_TX_VALIDITY_SECONDS: readString("VITE_STELLAR_TX_VALIDITY_SECONDS", ""),
+
   STELLAR_YIELD_MINTER_ID: readString("VITE_STELLAR_YIELD_MINTER_ID", ""),
 
   STELLAR_DEAL_TOKEN_FACTORY_ID: readString(

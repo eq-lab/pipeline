@@ -3322,3 +3322,22 @@ the sign-in flow renders it as "not authorized" (see
 [Sign-in card](#sign-in-card-figma-node-417433891-frame-4174-31660-unauthenticated-overlay));
 a `401` from `verify` means an unknown address, no outstanding challenge, or a bad signature
 (usually an expired or already-consumed nonce).
+
+## Stellar transaction validity window
+
+**Sources:** `packages/wallet-connect/src/stellar/txValidity.ts`, `lib/env.ts`, `main.tsx`. Issue #2609.
+
+Every wallet-signed Stellar write (AccessManager relay, LoanRegistry, Minter, SecurityRegistry) is built
+with `setTimeout(stellarTxValiditySeconds())`, so a custodial wallet (Fordefi) whose policy quorum takes
+hours or days can still return a signature before `maxTime`. The window is
+`VITE_STELLAR_TX_VALIDITY_SECONDS` (seconds, default 259200 = 72 h); an unset or invalid value (not a
+positive integer) falls back to the default and never fails startup. The resource fee is the simulated
+`minResourceFee` plus a 20 % margin, because contract state may grow while the app waits. Read-only
+simulations keep their 30 s. The LP app uses its own `WALLET_TX_TIMEOUT_SECONDS`.
+
+Accepted limitations:
+
+- The tab must stay open until the signature returns; closing it drops the pending transaction.
+- A second pending transaction from the same vault fails on its sequence number once the first lands.
+- Actions that share contract counters can fail if another lands first.
+- In each failure case the user repeats the action.

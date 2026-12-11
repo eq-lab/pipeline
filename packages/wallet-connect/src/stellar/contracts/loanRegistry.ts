@@ -13,6 +13,7 @@ import {
 } from "@stellar/stellar-sdk";
 import { enumTag } from "./enumTag";
 import { simulateRead } from "./simulateRead";
+import { assembleWithFeeMargin, stellarTxValiditySeconds } from "../txValidity";
 import { scMap, u64, u128 } from "./scval";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -265,7 +266,7 @@ export async function buildDrawLoanEnvelope({
     networkPassphrase,
   })
     .addOperation(op)
-    .setTimeout(30)
+    .setTimeout(stellarTxValiditySeconds())
     .build();
 
   const simResult = await server.simulateTransaction(tx);
@@ -274,7 +275,7 @@ export async function buildDrawLoanEnvelope({
     throw new Error(`drawLoan simulation error: ${simResult.error}`);
   }
 
-  const assembled = SorobanRpc.assembleTransaction(tx, simResult).build();
+  const assembled = assembleWithFeeMargin(tx, simResult).build();
   return assembled.toXDR();
 }
 
@@ -522,7 +523,7 @@ export async function buildRolloverEnvelope({
     networkPassphrase,
   })
     .addOperation(op)
-    .setTimeout(30)
+    .setTimeout(stellarTxValiditySeconds())
     .build();
 
   const simResult = await server.simulateTransaction(tx);
@@ -531,7 +532,7 @@ export async function buildRolloverEnvelope({
     throw new Error(`rollover simulation error: ${simResult.error}`);
   }
 
-  const assembled = SorobanRpc.assembleTransaction(tx, simResult).build();
+  const assembled = assembleWithFeeMargin(tx, simResult).build();
   return assembled.toXDR();
 }
 
@@ -686,7 +687,7 @@ export async function buildUpdateMutableEnvelope({
     networkPassphrase,
   })
     .addOperation(op)
-    .setTimeout(30)
+    .setTimeout(stellarTxValiditySeconds())
     .build();
 
   const simResult = await server.simulateTransaction(tx);
@@ -695,7 +696,7 @@ export async function buildUpdateMutableEnvelope({
     throw new Error(`updateMutable simulation error: ${simResult.error}`);
   }
 
-  const assembled = SorobanRpc.assembleTransaction(tx, simResult).build();
+  const assembled = assembleWithFeeMargin(tx, simResult).build();
   return assembled.toXDR();
 }
 
@@ -979,7 +980,7 @@ export async function buildCloseLoanEnvelope({
     networkPassphrase,
   })
     .addOperation(op)
-    .setTimeout(30)
+    .setTimeout(stellarTxValiditySeconds())
     .build();
 
   const simResult = await server.simulateTransaction(tx);
@@ -988,7 +989,7 @@ export async function buildCloseLoanEnvelope({
     throw new Error(`closeLoan simulation error: ${simResult.error}`);
   }
 
-  const assembled = SorobanRpc.assembleTransaction(tx, simResult).build();
+  const assembled = assembleWithFeeMargin(tx, simResult).build();
   return assembled.toXDR();
 }
 
