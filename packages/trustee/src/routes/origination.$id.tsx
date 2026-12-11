@@ -8,6 +8,7 @@ import { DocumentIcon } from "@/components/DocumentIcon";
 import { SentForApproval } from "@/components/SentForApproval";
 import { InlineError } from "@pipeline/ui";
 import { RegisterDebtTokenAction } from "./-RegisterDebtTokenAction";
+import { formatReadyAt } from "@/lib/accessManagerAction";
 
 /**
  * Origination details / review page — the destination opened by clicking a
@@ -228,6 +229,7 @@ interface ActionButtonsProps {
   isPending: boolean;
   /** #1536: set when the submission targets a chain the app cannot draw on. */
   approveBlockedReason: string | null;
+  recordOnly: boolean;
   errorMessage: string | null;
   errorDetails: string | null;
 }
@@ -240,6 +242,7 @@ function ActionButtons({
   onRequestChanges,
   isPending,
   approveBlockedReason,
+  recordOnly,
   errorMessage,
   errorDetails,
 }: ActionButtonsProps) {
@@ -272,7 +275,7 @@ function ActionButtons({
           data-testid="origination-detail-approve"
           className="h-[40px] rounded-[4px] bg-[#000080] px-[17px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50"
         >
-          Approve
+          {recordOnly ? "Record approval (off-chain)" : "Approve"}
         </button>
         <button
           type="button"
@@ -380,6 +383,48 @@ function ChangesRequestedBanner({
   );
 }
 
+function DrawState({
+  review,
+}: {
+  review: ReturnType<typeof useOriginationReview>;
+}) {
+  const phase = review.drawPhase;
+  if (!phase) return null;
+  const left = phase.kind === "scheduled" ? phase.remainingSec : 0;
+  const text =
+    phase.kind === "in-fordefi"
+      ? "Waiting for approvals in Fordefi."
+      : phase.kind === "scheduled"
+        ? `Scheduled · executable from ${formatReadyAt(phase.readyAt)} · ${Math.floor(left / 3600)}h ${Math.floor((left % 3600) / 60)}m ${left % 60}s left`
+        : "Scheduled · ready to execute.";
+  return (
+    <div className="flex flex-col items-start gap-[10px]">
+      <p
+        data-testid="origination-detail-draw-state"
+        className="font-[family-name:var(--font-body)] text-[14px] leading-[19.6px] text-[color:var(--color-pipeline-ink-muted)]"
+      >
+        {text}
+      </p>
+      {phase.kind !== "in-fordefi" && (
+        <button
+          type="button"
+          disabled={review.executeDisabled}
+          onClick={review.executeDraw}
+          data-testid="origination-detail-execute"
+          className="h-[40px] rounded-[4px] bg-[#000080] px-[17px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Execute
+        </button>
+      )}
+      {(review.executeBlockedReason ?? review.executeError) && (
+        <p className="text-[14px] text-[color:var(--color-pipeline-negative)]">
+          {review.executeBlockedReason ?? review.executeError}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function DetailFooter({
   submissionId,
   statusKind,
@@ -392,6 +437,7 @@ function DetailFooter({
   onRequestChanges,
   isPending,
   approveBlockedReason,
+  recordOnly,
   errorMessage,
   errorDetails,
 }: {
@@ -406,6 +452,7 @@ function DetailFooter({
   onRequestChanges: () => void;
   isPending: boolean;
   approveBlockedReason: string | null;
+  recordOnly: boolean;
   errorMessage: string | null;
   errorDetails: string | null;
 }) {
@@ -445,6 +492,7 @@ function DetailFooter({
       onRequestChanges={onRequestChanges}
       isPending={isPending}
       approveBlockedReason={approveBlockedReason}
+      recordOnly={recordOnly}
       errorMessage={errorMessage}
       errorDetails={errorDetails}
     />
@@ -556,6 +604,7 @@ function OriginationDetail() {
           onRequestChanges={review.openRequestChanges}
           isPending={review.isPending}
           approveBlockedReason={review.approveBlockedReason}
+          recordOnly={review.approveReviewOnlyNotice !== null}
           // While any dialog is open, its own error surface (below) owns
           // the mutation error — avoid rendering it twice.
           errorMessage={
@@ -569,6 +618,7 @@ function OriginationDetail() {
               : review.errorDetails
           }
         />
+        {detail.statusKind === "in-review" && <DrawState review={review} />}
         <SentForApproval action={review.sentAction} what="Loan draw" />
       </div>
 

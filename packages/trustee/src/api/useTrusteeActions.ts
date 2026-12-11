@@ -90,7 +90,7 @@ const COUNCIL_NOT_CONFIGURED =
 
 // The AccessManager's ready time of the operation the RC vault scheduled with
 // these params; 0 once it is executed, cancelled or expired.
-async function scheduledReadyAt(
+export async function scheduledReadyAt(
   type: string,
   params: Record<string, unknown>,
   chainId: number,
