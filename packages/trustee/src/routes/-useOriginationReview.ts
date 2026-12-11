@@ -20,7 +20,9 @@ import {
   type DrawPhase,
 } from "@/api/useDrawLoan";
 import {
+  DEAD_STATUSES,
   useHoldsTrusteeRole,
+  useLatestAction,
   type TrusteeAction,
 } from "@/api/useTrusteeActions";
 import { drawChainReason } from "@/lib/targetChains";
@@ -123,6 +125,10 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
     submission.status === "InReview" &&
     submission.loan_id != null;
   const sentAction = drawLoanMutation.data?.action ?? null;
+  // A schedule that died in Fordefi no longer blocks a new Approve.
+  const sentLatest = useLatestAction(sentAction);
+  const sentLive =
+    sentLatest != null && !DEAD_STATUSES.includes(sentLatest.status);
   // draw_loan is a Risk Council call (#2669): only its members may approve and draw.
   const councilMember = useHoldsTrusteeRole(
     "risk_council",
@@ -142,8 +148,8 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
   const approveBlockedReason =
     !submission || alreadyDrawn
       ? null
-      : phase || sentAction
-        ? "The draw is already scheduled — use Execute below."
+      : phase || sentLive
+        ?"The draw is already scheduled — use Execute below."
         : (drawChainReason(submission.target_chain_id) ??
           (councilMember === false ? NOT_COUNCIL_MEMBER : null) ??
           drawLoanBlockedReason(submission.draw_loan));

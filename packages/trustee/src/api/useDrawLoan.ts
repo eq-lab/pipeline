@@ -3,10 +3,12 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { encodeDrawLoanArgs, type DrawLoanArgs } from "@pipeline/wallet-connect";
 import {
+  DEAD_STATUSES,
   scheduledReadyAt,
   sendCouncilCall,
   sendForApproval,
   useInFlightActions,
+  useLatestAction,
   useScheduledActions,
   type InFlightAction,
   type SentOrHash,
@@ -73,7 +75,12 @@ export function useDrawSchedule(
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: ["trustee-actions"] }),
   });
-  const inFordefi = (active ?? []).some(mine) || execute.isSuccess;
+  // The execute this page sent stays "in Fordefi" until it dies there (then
+  // Execute is offered again) or the loan lands on chain.
+  const sentExecute = useLatestAction(execute.data?.action);
+  const inFordefi =
+    (active ?? []).some(mine) ||
+    (sentExecute != null && !DEAD_STATUSES.includes(sentExecute.status));
   return {
     phase: drawPhase(inFordefi, readyAt, now),
     execute: () => execute.mutate(),

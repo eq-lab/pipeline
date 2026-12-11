@@ -70,7 +70,7 @@ export async function sendForApproval(
   return { hash: "", action };
 }
 
-const DEAD_STATUSES = ["failed", "rejected", "expired"];
+export const DEAD_STATUSES = ["failed", "rejected", "expired"];
 
 type OperationArgs = Parameters<typeof readOperationSchedule>[0]["args"];
 

@@ -72,8 +72,17 @@ vi.mock("@/api/useLoanSubmissions", () => ({
 
 let mockCouncilMember: boolean | null;
 
+let mockLatestStatus: string | null = null;
+
 vi.mock("@/api/useTrusteeActions", () => ({
+  DEAD_STATUSES: ["failed", "rejected", "expired"],
   useHoldsTrusteeRole: () => mockCouncilMember,
+  useLatestAction: (sent: { status: string } | null) =>
+    sent == null
+      ? null
+      : mockLatestStatus == null
+        ? sent
+        : { ...sent, status: mockLatestStatus },
 }));
 
 // ── Fixtures ───────────────────────────────────────────────────────────────────
@@ -161,6 +170,7 @@ beforeEach(() => {
   mockDrawPhase = null;
   mockSubmissions = [makeSubmission()];
   mockCouncilMember = null;
+  mockLatestStatus = null;
 });
 
 describe("useOriginationReview", () => {
@@ -223,6 +233,21 @@ describe("useOriginationReview", () => {
     act(() => result.current.approve());
     expect(mockMutate).not.toHaveBeenCalled();
     expect(mockMutateAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("a schedule rejected in Fordefi no longer blocks a new Approve (#2695)", () => {
+    mockDrawLoanState = { ...mockDrawLoanState, isSuccess: true };
+    mockDrawLoanData = {
+      hash: "",
+      loanId: null,
+      action: { id: "a1", status: "queued" },
+    };
+    const { result, rerender } = renderHook(() => useOriginationReview("7"));
+    expect(result.current.approveBlockedReason).not.toBeNull();
+
+    mockLatestStatus = "rejected";
+    rerender();
+    expect(result.current.approveBlockedReason).toBeNull();
   });
 
   it("a scheduled draw read from the API blocks Approve and enables Execute only when ready, for any council member (#2695)", () => {
