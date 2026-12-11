@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use crate::auth::{AuthClaims, Claims, SecurityAddon};
 use crate::error::ApiError;
-use crate::fordefi_roles::{Access, FordefiRoles};
+use crate::fordefi_roles::{Access, FordefiRoles, RoleVault};
 use crate::AppState;
 
 const LIST_LIMIT: i64 = 100;
@@ -102,23 +102,7 @@ async fn submit(
     }
     let (config, role) =
         current_role(&state, &claims, allowed, &body.action_type, body.chain_id).await?;
-    let vault = config.roles[role]
-        .vaults
-        .get(&body.chain_id)
-        .ok_or_else(|| {
-            not_configured(&format!(
-                "role {role} has no vault on chain {}",
-                body.chain_id
-            ))
-        })?;
-    if Uuid::parse_str(&vault.vault_id).is_err()
-        || validate_stellar_account("vault_address", &vault.vault_address).is_err()
-    {
-        return Err(not_configured(&format!(
-            "role {role} on chain {} needs a Fordefi vault UUID and a G… address",
-            body.chain_id
-        )));
-    }
+    let vault = role_vault(config, role, body.chain_id)?;
     let repo = TrusteeActionRepo::new(state.pool.clone());
     let new = NewAction {
         chain_id: body.chain_id,
@@ -142,6 +126,26 @@ async fn submit(
         None => repo.submit(&new).await?,
     };
     Ok((StatusCode::ACCEPTED, Json(action)))
+}
+
+/// The role's vault on the chain from the current config, checked to be usable.
+fn role_vault<'a>(
+    config: &'a FordefiRoles,
+    role: &str,
+    chain_id: i64,
+) -> Result<&'a RoleVault, ApiError> {
+    let vault = config.roles[role]
+        .vaults
+        .get(&chain_id)
+        .ok_or_else(|| not_configured(&format!("role {role} has no vault on chain {chain_id}")))?;
+    if Uuid::parse_str(&vault.vault_id).is_err()
+        || validate_stellar_account("vault_address", &vault.vault_address).is_err()
+    {
+        return Err(not_configured(&format!(
+            "role {role} on chain {chain_id} needs a Fordefi vault UUID and a G… address"
+        )));
+    }
+    Ok(vault)
 }
 
 async fn fresh_access<'a>(
@@ -203,7 +207,7 @@ async fn rebuild(
         .await?
         .filter(|a| a.created_by == claims.account_id)
         .ok_or_else(|| ApiError::NotFound("action not found".into()))?;
-    current_role(
+    let (config, role) = current_role(
         &state,
         &claims,
         &[original.role.as_str()],
@@ -220,7 +224,11 @@ async fn rebuild(
     if original.status != "rebuild_needed" {
         return Err(not_rebuildable());
     }
-    let action = repo.rebuild(id).await?.ok_or_else(not_rebuildable)?;
+    let vault = role_vault(config, role, original.chain_id)?;
+    let action = repo
+        .rebuild(id, &vault.vault_id, &vault.vault_address)
+        .await?
+        .ok_or_else(not_rebuildable)?;
     Ok((StatusCode::ACCEPTED, Json(action)))
 }
 

@@ -463,20 +463,38 @@ async fn queues_per_vault_serialize_the_cash_book_and_rebuild_only_terminal_acti
     );
 
     for not_rebuildable in [&first, &expense, &third] {
-        assert!(repo.rebuild(not_rebuildable.id).await.unwrap().is_none());
+        let (v, a) = (&not_rebuildable.vault_id, &not_rebuildable.vault_address);
+        assert!(repo.rebuild(not_rebuildable.id, v, a).await.unwrap().is_none());
     }
-    let rebuilt = repo.rebuild(income.id).await.unwrap().unwrap();
+    let (new_vault, new_address) = ("remapped-vault", "GREMAPPED");
+    let rebuilt = repo
+        .rebuild(income.id, new_vault, new_address)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
         (
             rebuilt.status.as_str(),
             rebuilt.rebuild_of,
             &rebuilt.params,
-            &rebuilt.vault_id
+            rebuilt.vault_id.as_str(),
+            rebuilt.vault_address.as_str()
         ),
-        ("queued", Some(income.id), &income.params, &income.vault_id)
+        (
+            "queued",
+            Some(income.id),
+            &income.params,
+            new_vault,
+            new_address
+        ),
+        "the rebuild goes to the vault passed in, not the stored one"
     );
     assert_eq!(
-        repo.rebuild(income.id).await.unwrap().unwrap().id,
+        repo.rebuild(income.id, new_vault, new_address)
+            .await
+            .unwrap()
+            .unwrap()
+            .id,
         rebuilt.id,
         "one rebuild per action"
     );
