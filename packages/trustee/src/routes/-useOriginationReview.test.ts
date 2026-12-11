@@ -50,9 +50,11 @@ vi.mock("@/api/useDrawLoan", () => ({
     execute: mockExecuteDraw,
     executing: false,
     executeError: null,
+    readError: mockDrawReadError,
   }),
 }));
 let mockDrawLoanData: unknown;
+let mockDrawReadError: Error | null = null;
 let mockDrawPhase: unknown = null;
 let mockDrawExecuted = false;
 const mockExecuteDraw = vi.fn();
@@ -171,6 +173,7 @@ beforeEach(() => {
   mockDrawLoanData = undefined;
   mockDrawPhase = null;
   mockDrawExecuted = false;
+  mockDrawReadError = null;
   mockSubmissions = [makeSubmission()];
   mockCouncilMember = null;
   mockLatestStatus = null;
@@ -285,6 +288,21 @@ describe("useOriginationReview", () => {
     expect(result.current.approveOpen).toBe(false);
     expect(mockMutateAsync).not.toHaveBeenCalled();
     expect(mockMutate).not.toHaveBeenCalled();
+  });
+
+  it("a done schedule whose ready time cannot be read blocks Approve with the read error (#2700)", async () => {
+    mockCouncilMember = true;
+    mockDrawReadError = new Error("rpc down");
+    const { result } = renderHook(() => useOriginationReview("7"));
+    expect(result.current.drawPhase).toBeNull();
+    expect(result.current.approveBlockedReason).toContain("rpc down");
+    await act(async () => {
+      result.current.openApprove();
+      result.current.approve();
+      await Promise.resolve();
+    });
+    expect(result.current.approveOpen).toBe(false);
+    expect(mockMutateAsync).not.toHaveBeenCalled();
   });
 
   it("an on-chain draw offers only the off-chain review record, whatever the schedule says (#2695)", () => {
