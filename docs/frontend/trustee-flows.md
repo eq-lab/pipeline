@@ -3282,6 +3282,18 @@ The app's favicon is the Pipeline wordmark SVG (`public/pipeline.svg`, sourced f
 sidebar account chip's avatar glyph paints white (`text-white` on the wrapper —
 `AvatarIcon` fills with `currentColor`), matching its white ring on the dark sidebar (#1102).
 
+**EVM is off by default (#2711).** `VITE_EVM_ENABLED=true` turns it back on; unset, the dashboard is
+Stellar only. `ENV.EVM_DISABLED` (the inverse) removes the EVM chain from `TARGET_CHAINS` (origination
+and loans pickers/filters), makes `loanActionChainReason` / `drawChainReason` report "Stellar only" for
+an EVM loan (so every EVM write, preflight and action stays unreachable), makes `useLoanBook()` with
+no chain filter ask for the Stellar chain only (no EVM loan reaches a list), sends the Stellar
+`chain_id` to `/v1/audit-log` and `/v1/attention-counts` (no EVM event in the log, no EVM loan in a
+nav badge), drops EVM-targeted rows from `useLoanSubmissions()` (that endpoint has no chain filter),
+skips the EVM custody read,
+keeps a reconnected EVM wallet out of the sidebar wallet status (the Connect link stays),
+and passes `evmEnabled: false` to `setWalletConnectConfig`, so the Connect modal lists Stellar wallets
+only, without tabs. The EVM code and providers stay mounted; the LP app is unaffected.
+
 `main.tsx` configures the shared `@pipeline/wallet-connect` slice (`setWalletConnectConfig`)
 before rendering `EvmWalletProvider`/`StellarWalletProvider` — those providers initialise AppKit /
 the Stellar kit lazily on first render (not at module load), so the call only needs to precede

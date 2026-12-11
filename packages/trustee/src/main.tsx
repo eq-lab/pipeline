@@ -27,6 +27,7 @@ setWalletConnectConfig({
   appName: "Pipeline Trustee",
   appDescription: "Pipeline Trustee Admin Panel",
   extraWallets: ["fordefi"],
+  evmEnabled: !ENV.EVM_DISABLED,
 });
 setStellarTxValiditySeconds(ENV.STELLAR_TX_VALIDITY_SECONDS);
 void loadE2EWallet();

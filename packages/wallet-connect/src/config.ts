@@ -22,6 +22,8 @@ export interface WalletConnectConfig {
   appDescription: string;
   /** Opt-in wallets listed in the Connect modal on top of the default set. */
   extraWallets?: "fordefi"[];
+  /** Offer EVM wallets in the Connect modal; default true. */
+  evmEnabled?: boolean;
 }
 
 let config: WalletConnectConfig | null = null;

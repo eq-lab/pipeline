@@ -23,6 +23,7 @@ import {
   useLoanSubmissions,
 } from "./useLoanSubmissions";
 import type { SubmissionView } from "./useLoanSubmissions";
+import { ENV } from "@/lib/env";
 
 // ── Mock @/lib/env ────────────────────────────────────────────────────────────
 
@@ -134,6 +135,28 @@ describe("useLoanSubmissions", () => {
     const url = String(fetchMock.mock.calls[0]?.[0] ?? "");
     expect(url).toBe("http://localhost:8080/v1/loan-book/submissions");
     expect(url).not.toContain("chain_id");
+  });
+
+  it("drops EVM-targeted submissions when EVM is off (#2711)", async () => {
+    Object.assign(ENV, { EVM_DISABLED: true });
+    try {
+      const base = FIXTURE_SUBMISSIONS[0]!;
+      const stellar = { ...base, id: 1, target_chain_id: 99_000_001 };
+      const evm = { ...base, id: 2, target_chain_id: 560048 };
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify([stellar, evm]), { status: 200 }),
+      );
+
+      const { result } = renderHook(() => useLoanSubmissions(), {
+        wrapper: makeWrapper(),
+      });
+
+      await waitFor(() => {
+        expect(result.current.data).toEqual([stellar]);
+      });
+    } finally {
+      Object.assign(ENV, { EVM_DISABLED: false });
+    }
   });
 
   it("attaches the Authorization bearer header", async () => {

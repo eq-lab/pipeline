@@ -220,6 +220,23 @@ describe("ConnectWalletModal — EVM wallet list", () => {
   });
 });
 
+describe("ConnectWalletModal — evmEnabled: false (#2711)", () => {
+  afterEach(() => setWalletConnectConfig(baseConfig));
+
+  it("shows only Stellar wallets and no tabs", () => {
+    setWalletConnectConfig({ ...baseConfig, evmEnabled: false });
+    renderModal();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(screen.queryByText("MetaMask")).not.toBeInTheDocument();
+    expect(screen.getByText("Freighter")).toBeInTheDocument();
+  });
+
+  it("keeps both tabs when the flag is unset", () => {
+    renderModal();
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
+  });
+});
+
 describe("ConnectWalletModal — Fordefi (extraWallets)", () => {
   afterEach(() => setWalletConnectConfig(baseConfig));
 

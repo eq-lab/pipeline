@@ -14,6 +14,7 @@ import {
   useEvmWallet,
   useStellarWallet,
 } from "@pipeline/wallet-connect";
+import { ENV } from "@/lib/env";
 import { TRUSTEE_NAV_ITEMS, type TrusteeNavItem } from "@/lib/nav";
 import { truncateAddress } from "@/lib/truncateAddress";
 import {
@@ -268,7 +269,8 @@ function WalletStatus() {
   const { open } = useConnectModal();
   const wallet =
     (stellar.isConnected && stellar.address) ||
-    (evm.isConnected && evm.address);
+    // With EVM off (#2711) a reconnected EVM wallet must not hide the Connect link.
+    (!ENV.EVM_DISABLED && evm.isConnected && evm.address);
   const caption =
     "font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)] whitespace-nowrap";
 
