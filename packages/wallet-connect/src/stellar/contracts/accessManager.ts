@@ -51,6 +51,7 @@ export interface RelayParams extends BuildRelayEnvelopeParams {
 
 export interface RelayResult {
   hash: string;
+  returnValue?: xdr.ScVal;
 }
 
 function requireIds({
@@ -235,5 +236,5 @@ export async function relay({
     );
   }
 
-  return { hash: sendResult.hash };
+  return { hash: sendResult.hash, returnValue: finalResult.returnValue };
 }

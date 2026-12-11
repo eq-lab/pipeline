@@ -4,6 +4,7 @@ import { useOriginationReview } from "./-useOriginationReview";
 import { RejectReasonDialog } from "./-RejectReasonDialog";
 import { RequestChangesDialog } from "./-RequestChangesDialog";
 import { ApproveMintDialog } from "./-ApproveMintDialog";
+import { CouncilSchedule } from "@/components/CouncilSchedule";
 import { DocumentIcon } from "@/components/DocumentIcon";
 import { InlineError } from "@pipeline/ui";
 import { RegisterDebtTokenAction } from "./-RegisterDebtTokenAction";
@@ -227,6 +228,7 @@ interface ActionButtonsProps {
   isPending: boolean;
   /** #1536: set when the submission targets a chain the app cannot draw on. */
   approveBlockedReason: string | null;
+  approveHidden: boolean;
   errorMessage: string | null;
   errorDetails: string | null;
 }
@@ -239,6 +241,7 @@ function ActionButtons({
   onRequestChanges,
   isPending,
   approveBlockedReason,
+  approveHidden,
   errorMessage,
   errorDetails,
 }: ActionButtonsProps) {
@@ -263,16 +266,18 @@ function ActionButtons({
         </div>
       )}
       <div className="flex items-start gap-[10px]">
-        <button
-          type="button"
-          disabled={approveDisabled}
-          aria-disabled={approveDisabled}
-          onClick={onApprove}
-          data-testid="origination-detail-approve"
-          className="h-[40px] rounded-[4px] bg-[#000080] px-[17px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          Approve
-        </button>
+        {!approveHidden && (
+          <button
+            type="button"
+            disabled={approveDisabled}
+            aria-disabled={approveDisabled}
+            onClick={onApprove}
+            data-testid="origination-detail-approve"
+            className="h-[40px] rounded-[4px] bg-[#000080] px-[17px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Approve
+          </button>
+        )}
         <button
           type="button"
           disabled={isPending}
@@ -391,6 +396,7 @@ function DetailFooter({
   onRequestChanges,
   isPending,
   approveBlockedReason,
+  approveHidden,
   errorMessage,
   errorDetails,
 }: {
@@ -405,6 +411,7 @@ function DetailFooter({
   onRequestChanges: () => void;
   isPending: boolean;
   approveBlockedReason: string | null;
+  approveHidden: boolean;
   errorMessage: string | null;
   errorDetails: string | null;
 }) {
@@ -444,6 +451,7 @@ function DetailFooter({
       onRequestChanges={onRequestChanges}
       isPending={isPending}
       approveBlockedReason={approveBlockedReason}
+      approveHidden={approveHidden}
       errorMessage={errorMessage}
       errorDetails={errorDetails}
     />
@@ -555,6 +563,7 @@ function OriginationDetail() {
           onRequestChanges={review.openRequestChanges}
           isPending={review.isPending}
           approveBlockedReason={review.approveBlockedReason}
+          approveHidden={review.approveHidden}
           // While any dialog is open, its own error surface (below) owns
           // the mutation error — avoid rendering it twice.
           errorMessage={
@@ -568,6 +577,16 @@ function OriginationDetail() {
               : review.errorDetails
           }
         />
+        {detail.statusKind === "in-review" && review.drawSchedule && (
+          <CouncilSchedule
+            testId="origination-detail-draw"
+            readyAt={review.drawSchedule.readyAt}
+            remainingSec={review.drawSchedule.remainingSec}
+            label={review.mintingLabel ?? "Execute draw"}
+            disabled={review.executeDisabled}
+            onExecute={review.executeDraw}
+          />
+        )}
       </div>
 
       <ApproveMintDialog
@@ -580,6 +599,7 @@ function OriginationDetail() {
         errorDetails={review.approveOpen ? review.errorDetails : null}
         blockedReason={review.approveBlockedReason}
         notice={review.approveReviewOnlyNotice}
+        confirmLabel={review.approveConfirmLabel}
         preview={detail.transactionPreview}
       />
 
