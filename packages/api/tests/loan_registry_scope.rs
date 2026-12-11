@@ -94,6 +94,7 @@ fn make_test_state(loan_registry_addresses: HashMap<i64, String>) -> AppState {
             app_base_url: pipeline_api::password_reset::DEV_APP_BASE_URL.to_owned(),
             ttl_minutes: pipeline_api::password_reset::DEFAULT_PASSWORD_RESET_TTL_MINUTES,
         },
+        fordefi_roles: None,
     }
 }
 

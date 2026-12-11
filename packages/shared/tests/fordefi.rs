@@ -490,3 +490,132 @@ fn every_served_chain_needs_complete_config() {
     ];
     assert!(parse(&stellar_only, &wrong_address).is_err());
 }
+
+#[tokio::test]
+async fn a_misshapen_user_listing_error_does_not_carry_the_emails() {
+    let mut server = mockito::Server::new_async().await;
+    let (pem, _) = pem_key();
+    server
+        .mock("GET", "/api/v1/users")
+        .match_query(Matcher::Any)
+        .with_body(
+            json!({ "total": 1, "members": [{ "id": "u1", "email": "alice@example.com" }] })
+                .to_string(),
+        )
+        .create_async()
+        .await;
+    let err = client(&server.url(), &pem).list_users().await.unwrap_err();
+    assert!(!format!("{err:#}").contains("alice@example.com"), "{err:#}");
+}
+
+const VG_TRUSTEE: &str = "6a0d2b1e-0000-4000-8000-000000000001";
+const VG_DEFAULT: &str = "6a0d2b1e-0000-4000-8000-000000000002";
+const VG_SHARED: &str = "6a0d2b1e-0000-4000-8000-000000000003";
+
+#[tokio::test]
+async fn vault_access_follows_the_live_vault_group_shapes_and_fails_closed() {
+    use shared::fordefi::memberships::{listed_vaults, memberships, vault_access};
+    let mut server = mockito::Server::new_async().await;
+    let (pem, _) = pem_key();
+    let user = |id: &str, groups: Value| json!({ "id": id, "user_type": "person", "state": "active", "email": format!("{id}@x.io"), "user_groups": groups });
+    let ug = |id: &str| json!([{ "id": id, "name": id, "users_count": 1 }]);
+    let users = json!({ "total": 5, "page": 1, "size": 100, "users": [
+        user("in-group", ug("ug-trustee")), user("direct", json!([])),
+        user("other", ug("ug-other")), user("in-open", ug("ug-trustee")),
+        { "id": "no-groups-key", "user_type": "person", "state": "active", "email": "n@x.io" } ] });
+    let vault_groups = json!({ "total": 3, "page": 1, "size": 100, "vault_groups": [
+        { "id": VG_TRUSTEE, "name": "trustee", "vaults_count": { "count": 1, "has_more": false }, "state": "active",
+          "permissions": { "access_permissions": { "access_type": "permitted",
+            "user_groups": [{ "id": "ug-trustee", "name": "pipeline-trustee", "users_count": 2, "admins_count": 0, "state": "active" }],
+            "users": [{ "id": "direct", "user_type": "person", "name": "D", "state": "active", "role": "trader", "activated_at": "x" }] } } },
+        { "id": VG_DEFAULT, "name": "Default", "permissions": { "access_permissions": { "access_type": "all" } } },
+        { "id": VG_SHARED, "name": "shared", "permissions": { "access_permissions": { "access_type": "permitted" } } } ] });
+    let v_trustee = json!({ "id": "v-trustee", "vault_group": { "id": VG_TRUSTEE }, "vault_groups": [{ "id": VG_TRUSTEE, "name": "trustee" }, { "id": VG_SHARED, "name": "shared" }] });
+    let v_open =
+        json!({ "id": "v-open", "vault_groups": [{ "id": VG_TRUSTEE }, { "id": VG_DEFAULT }] });
+    let v_no_groups = json!({ "id": "v-no-groups" });
+    for (path, query, body) in [
+        ("/api/v1/users", None, users),
+        ("/api/v1/vault-groups", None, vault_groups),
+        (
+            "/api/v1/vaults",
+            Some(VG_TRUSTEE),
+            json!({ "total": 2, "vaults": [v_trustee.clone(), v_open.clone()] }),
+        ),
+        (
+            "/api/v1/vaults",
+            Some(VG_DEFAULT),
+            json!({ "total": 1, "vaults": [v_open] }),
+        ),
+        (
+            "/api/v1/vaults",
+            Some(VG_SHARED),
+            json!({ "total": 2, "vaults": [v_trustee, v_no_groups] }),
+        ),
+    ] {
+        let q = match query {
+            Some(id) => Matcher::UrlEncoded("vault_group_ids".into(), id.into()),
+            None => Matcher::Any,
+        };
+        server
+            .mock("GET", path)
+            .match_query(q)
+            .with_body(body.to_string())
+            .expect(1)
+            .create_async()
+            .await;
+    }
+    let c = client(&server.url(), &pem);
+    let users = c.list_users().await.unwrap();
+    assert_eq!(memberships(&users).len(), 3);
+    let groups = c.list_vault_groups().await.unwrap();
+    let vaults = c.list_vaults(&groups).await.unwrap();
+    assert_eq!(vaults.len(), 3, "a vault in several groups is listed once");
+    assert_eq!(listed_vaults(&groups, &vaults), ["v-trustee", "v-open"]);
+    let (access, open) = vault_access(&users, &groups, &vaults);
+    let mut got: Vec<_> = access
+        .iter()
+        .map(|a| (a.vault_id.as_str(), a.fordefi_user_id.as_str()))
+        .collect();
+    got.sort_unstable();
+    assert_eq!(
+        got,
+        [
+            ("v-trustee", "direct"),
+            ("v-trustee", "in-group"),
+            ("v-trustee", "in-open")
+        ]
+    );
+    assert_eq!(
+        open.iter()
+            .map(|o| (o.vault_id.as_str(), o.vault_group_name.as_str()))
+            .collect::<Vec<_>>(),
+        [("v-open", "Default")]
+    );
+}
+
+#[test]
+fn memberships_keep_active_people_with_an_email_lowercased() {
+    use shared::fordefi::memberships::memberships;
+    use shared::fordefi::{FordefiUser, FordefiUserGroup};
+    let user = |id: &str, kind: &str, state: &str, email: Option<&str>| FordefiUser {
+        id: id.into(),
+        user_type: kind.into(),
+        state: state.into(),
+        email: email.map(Into::into),
+        user_groups: vec![FordefiUserGroup {
+            id: "g1".into(),
+            name: "pipeline-trustee".into(),
+        }],
+    };
+    let users = [
+        user("u1", "person", "active", Some(" Alice@Example.COM ")),
+        user("u2", "api_user", "active", Some("bot@example.com")),
+        user("u3", "person", "disabled", Some("gone@example.com")),
+        user("u4", "person", "active", None),
+    ];
+    let got = memberships(&users);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].email, "alice@example.com");
+    assert_eq!(got[0].fordefi_user_id, "u1");
+}
