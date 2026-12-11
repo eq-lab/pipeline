@@ -207,6 +207,7 @@ function RecoveryCardBody({
     access.data?.schedule ?? undefined,
   );
   const pool = useMinterPoolState(state === "eligible");
+  const poolFailed = pool.error != null && pool.data === undefined;
   const reverse = useReverseRepay(chainId);
   const reverseSent = useLatestAction(reverse.sentAction);
   useRefreshWhenDone(reverseSent);
@@ -363,7 +364,26 @@ function RecoveryCardBody({
                     )}
                   </Muted>
                 )}
-                {reverseReason && (
+                {poolFailed && pool.error && (
+                  <>
+                    <ErrorLine
+                      testId="repayment-recovery-pool-error"
+                      message={toUserError(
+                        pool.error,
+                        "Failed to read the Minter's booked bank cash.",
+                      ).message}
+                      details={pool.error.message}
+                    />
+                    <button
+                      type="button"
+                      data-testid="repayment-recovery-pool-retry"
+                      onClick={() => void pool.refetch()}
+                    >
+                      Retry
+                    </button>
+                  </>
+                )}
+                {reverseReason && !poolFailed && (
                   <Muted testId="repayment-recovery-reverse-blocked">
                     {reverseReason}
                   </Muted>
