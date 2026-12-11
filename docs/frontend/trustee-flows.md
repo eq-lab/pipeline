@@ -1166,8 +1166,8 @@ every variant today.
   to integer bps by `percentToBps` (`@/utils/rateUnits`) and echoed live as `= N bps`; anything
   else shows the inline rate error and keeps Roll over disabled — #1625, which replaced a
   `parseInt` on a "bps" field that turned `14.5` into 14 bps) + new maturity, then submits the
-  on-chain `LoanRegistry.rollover` via `useRollover` (bps; both encoders scale ×100). Stellar goes
-  through the executor; EVM calls `rollover(uint256,uint32,uint64)` through
+  on-chain `LoanRegistry.rollover` via `useRollover` (bps; both encoders scale ×100). Stellar is
+  the Risk Council's, scheduled, then executed ([#2713](#risk-council-draw-and-rollover-2713)); EVM calls `rollover(uint256,uint32,uint64)` through
   `AccessManager.execute` ([EVM (#1574)](#evm-1574)). The mint-ceiling delta is **not** previewed with a figure — the real ceiling change is computed
   on-chain at rollover, avoiding a fabricated transaction-effect number.
 - **Update lifecycle** (S10, Figma node `4116:14087`, #872, #1893) — collects the target status and
@@ -1380,7 +1380,7 @@ Spec: [cash-reporter-bookings.md](../product-specs/cash-reporter-bookings.md) (#
 
 Rollover, Update lifecycle, Close loan, Record coupon / repayment (and recovery step 2) and Disburse run on `ENV.EVM_CHAIN_ID` with the same hooks, pages, dialogs, test ids and copy as on Stellar; the human directive is "everything must be the same as on Stellar, the same approach". The arm is picked by the loan's `chain_id` (`pickChainWallet`), each mutation input carries `chainId`, and `loanActionChainReason` is the one gate ([Chain gate](#wired-actions)). EVM-arm guards run before any RPC call, in this order: chain reason, config ("not configured for this environment", unchanged copy), then "EVM wallet not connected." (mapped by `toUserError` to "Connect your trustee wallet to approve on-chain."). The signing chain is `ENV.EVM_CHAIN_ID`; stages, return shape, invalidations and the 5 s / 15 s re-invalidation are unchanged.
 
-- **Lifecycle writes** go through `AccessManager.execute(registry, calldata)`, `value 0`, with `sendEvmContractCallChecked` (`rolloverEvmLoan`, `updateEvmMutable`, `closeEvmLoan`): `rollover(uint256,uint32,uint64)` `0x0971a074` (rate bps × 100), `updateMutable(uint256,uint8,string)` `0x206293ef` (status ordinal from `EVM_LOAN_STATUSES`, URI verbatim), `closeLoan(uint256,uint8)` `0xd0cdfd5a` (`ScheduledMaturity` 1, `EarlyRepayment` 2). Role: `LOAN_REGISTRY_MANAGER_ADMIN_ROLE`, delay 0; no `canCall` pre-read and no schedule path, as on Stellar. `useLoanMutableState` reads `readEvmLoanChainState` (same `{ status, metadataUri }`, same key).
+- **Lifecycle writes** go through `AccessManager.execute(registry, calldata)`, `value 0`, with `sendEvmContractCallChecked` (`rolloverEvmLoan`, `updateEvmMutable`, `closeEvmLoan`): `rollover(uint256,uint32,uint64)` `0x0971a074` (rate bps × 100), `updateMutable(uint256,uint8,string)` `0x206293ef` (status ordinal from `EVM_LOAN_STATUSES`, URI verbatim), `closeLoan(uint256,uint8)` `0xd0cdfd5a` (`ScheduledMaturity` 1, `EarlyRepayment` 2). Role: `LOAN_REGISTRY_MANAGER_ADMIN_ROLE`, delay 0; no `canCall` pre-read and no schedule path, as on Stellar for `update_mutable` and `close_loan` (Stellar's `rollover` is the Risk Council's, scheduled: [#2713](#risk-council-draw-and-rollover-2713)). `useLoanMutableState` reads `readEvmLoanChainState` (same `{ status, metadataUri }`, same key).
 - **Simulate before sign.** `sendEvmContractCallChecked(label, params)` rethrows a contract revert raised before `awaiting-signature` as `"<label>: simulation error: <message>"`; wallet rejections, switch-chain rejections, RPC errors and receipt reverts pass through. `toUserError` maps it to the same copy as Stellar's `"<fn> simulation error"`: "Could not verify this action on-chain. No signature was requested — safe to retry."; the details carry the decoded custom-error name.
 - **Encoders validate before any RPC call** (`<encoder>: invalid <field> <value>`): safe non-negative ids, `newRateBps` 1 to 10 000, `newMaturity` above 0, status and reason names from the enums (`None` refused), `valueDate` positive, `saleId` non-negative, `RepaymentData` fields digit strings within `uint256`, `refHash` `0x` + 64 hex and not zero.
 - **One preflight (#2060).** The EVM arm of Rollover, Update lifecycle, Close loan, Record payment, Disburse and Approve & draw, and of the Risk Council relay and execute, goes through `evmPreflight` (`lib/evmPreflight.ts`): chain gate, then config, then "EVM wallet not connected."; it hands `ENV.EVM_CHAIN_ID` to the writer, whose `sendEvmContractCall` switches the network. Messages and order are unchanged.
@@ -1391,7 +1391,7 @@ Rollover, Update lifecycle, Close loan, Record coupon / repayment (and recovery 
 | # | Area | Stellar | EVM (#1574) |
 |---|---|---|---|
 | 1 | Chain gate | none (Stellar always open) | `loanActionChainReason`: open on `ENV.EVM_CHAIN_ID`; another non-Stellar id keeps the Stellar-only copy |
-| 2 | Lifecycle call | `executor.execute(registry, "rollover" \| "update_mutable" \| "close_loan", args, caller)` | `AccessManager.execute(registry, calldata)`, `value 0`, caller = `msg.sender` |
+| 2 | Lifecycle call | `executor.execute(registry, "update_mutable" \| "close_loan", args, caller)`; `rollover` is scheduled, then executed by a Risk Council member ([#2713](#risk-council-draw-and-rollover-2713)) | `AccessManager.execute(registry, calldata)`, `value 0`, caller = `msg.sender` |
 | 3 | Repay call | direct `Minter.repay(caller, …)`; the Minter checks `can_call(caller)` | direct `PipelineMinter.repay(…)`; `restricted` checks `canCall(msg.sender)`; no `caller` arg (user decision 2026-11-19) |
 | 4 | Rollover args | `[u32 id, u32 bps×100, u64 maturity]` | `(uint256, uint32 bps×100, uint64)` |
 | 5 | Update-mutable args | `[u32, LoanStatus scvVec([symbol]), String]` | `(uint256, uint8 ordinal, string)` |
@@ -2442,7 +2442,8 @@ differences:
   there is no deep link); `0` is a valid id.
 - Role: the trustee's EVM wallet needs `LOAN_REGISTRY_MANAGER_ADMIN_ROLE` with delay 0 (the role
   that holds `drawLoan`). A delayed role fails the immediate `execute` at simulate
-  (`AccessManagerNotScheduled`); scheduling a draw is not supported, as on Stellar.
+  (`AccessManagerNotScheduled`); scheduling a draw is not supported on EVM (Stellar schedules it:
+  [#2713](#risk-council-draw-and-rollover-2713)).
 
 #### Draw-inputs gate (#1805)
 
@@ -2582,6 +2583,56 @@ Mirrors Reject exactly: a pure DB review call (`{decision:"ChangesRequested", re
 The inert "Request changes" button and the "Approval mints the loan NFT…" footer note (both
 present pre-#838) were removed by #838 — no backend endpoint existed for the former, and the
 latter was redundant with the confirmation dialog's copy.
+
+### Risk Council draw and rollover (#2713)
+
+On the current Stellar contracts `LoanRegistry.draw_loan` and `rollover` belong to `RISK_COUNCIL`
+(pipeline-stellar-contracts #47, "Credit policy v2"), and the council's members hold the role with
+an execution delay. An immediate `AccessManager.execute` from a trustee key fails with
+`Error(Contract, #1)`, so on Stellar both calls take the Risk Council path: `schedule`, then
+`execute` once the delay has passed, as the [Risk Council actions](#risk-council-actions) do. EVM
+is unchanged (immediate `AccessManager.execute`, [EVM draw](#chain-first-approve-ordering-831),
+[EVM (#1574)](#evm-1574)).
+
+- **Client.** `relayCouncilLoan({ mode, call, accessManagerId, registryId, caller, … })`
+  (`wallet-connect/src/stellar/contracts/loanRegistry.ts`) sends the AccessManager's `schedule`
+  (`when` 0) or `execute` for `call` = `{ fn: "draw_loan", args }` or `{ fn: "rollover", loanId,
+  newRateBps, newMaturity }`, encoded by `encodeCouncilLoanArgs` (the same encoders as before).
+  An executed draw returns the loan id from the transaction's return value (`null` for a
+  schedule). `readCouncilLoanSchedule` finds a schedule by the operation hash of the same call
+  (`hash_operation`, `get_schedule`); `readyAt` 0 means none.
+- **Role read.** `useCouncilLoan(chainId, fn, call)` (`api/useCouncilLoan.ts`) reads `can_call` for
+  the connected Stellar wallet and, for a delayed role, the call's schedule; `accessAction` gives
+  `execute-now`, `schedule`, `execute-scheduled` or `no-role`, and a one-second clock counts down
+  to `readyAt`. While the wallet is missing or the read is pending or failed, Approve stays
+  disabled with "Connect your Risk Council wallet.", "Checking this wallet's permissions…" or
+  "Could not verify this wallet's Risk Council role." For an EVM chain the action is `execute-now`.
+- **Origination.** A wallet without the role (`no-role`) does not see Approve. A delayed member's
+  confirm button reads "Schedule draw"; confirming schedules the draw and closes the dialog without
+  recording the review. The page then shows the schedule under the footer
+  (`origination-detail-draw-state`: "Scheduled · executable from <time> · <h m s> left", then
+  "ready to execute") with **Execute draw** (`origination-detail-draw-execute`), enabled at the
+  ready time; Approve reads "The draw is scheduled — execute it below once it is ready." Execute
+  runs the draw, then the review, with the [chain-first ordering](#chain-first-approve-ordering-831)
+  and its idempotency guard. A member without a delay draws immediately, as before. The schedule
+  is read from chain with the submission's served `draw_loan` args, so a reload finds it again.
+  The dialog's subtitle reads "Transaction preview — sent from your Risk Council key."
+- **Rollover.** `useRolloverCouncil(chainId, loanId)` (`api/useRollover.ts`) drives the Matured
+  card. Without the role the Roll over button and the "Roll over" entry of the other actions are
+  hidden. A delayed member's dialog says "scheduled, then executed after the delay" and submits
+  "Schedule rollover"; the card then shows the schedule (`loan-detail-rollover-state`, with the new
+  rate and maturity) and **Execute rollover** (`loan-detail-rollover-execute`), enabled at the ready
+  time. The Matured body copy reads "the post-maturity rollover is available to the Risk Council
+  (scheduled, then executed after its delay)."
+- **Rollover after a reload (shortcut).** The indexer does not attach `rollover` operations to a
+  loan, so the scheduled terms are kept in this browser's `localStorage`
+  (`pipeline.rollover-schedule:<chain>:<loan>:<wallet>`) and the schedule is re-read from chain
+  with them; the entry is dropped once the chain has no schedule for them. Another browser does
+  not find the schedule (TD-207 in [tech-debt-tracker](../exec-plans/tech-debt-tracker.md)); upgrade
+  once the worker indexes `rollover` per loan.
+- **E2E.** The loan journey draws with a delayed council key (schedule, early `execute` refused,
+  `execute` after the delay) and checks that the trustee key has no role on `draw_loan` and
+  `rollover` ([e2e.md](../e2e.md#stellar-loan-journey), `stellar.loan.draw-schedule`).
 
 ## Risk Council actions
 

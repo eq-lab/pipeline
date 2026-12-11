@@ -1,4 +1,4 @@
-// spec: docs/frontend/trustee-flows.md#chain-first-approve-ordering-831
+// spec: docs/frontend/trustee-flows.md#risk-council-draw-and-rollover-2713
 import {
   Contract,
   TransactionBuilder,
@@ -11,8 +11,15 @@ import {
   rpc as SorobanRpc,
   type Transaction,
 } from "@stellar/stellar-sdk";
+import {
+  readOperationSchedule,
+  relay,
+  type OperationSchedule,
+  type RelayParams,
+  type RelayStage,
+} from "./accessManager";
 import { enumTag } from "./enumTag";
-import { simulateRead } from "./simulateRead";
+import { simulateRead, type SimulateReadOptions } from "./simulateRead";
 import { assembleWithFeeMargin, stellarTxValiditySeconds } from "../txValidity";
 import { scMap, u64, u128 } from "./scval";
 
@@ -44,38 +51,11 @@ export interface LocationInput {
   updated_at: number;
 }
 
-/** Progress stages surfaced during `drawLoan` for Approve-button UX (issue #831 Open Question 5). */
-export type DrawLoanStage = "awaiting-signature" | "submitting" | "confirming";
-
-export interface DrawLoanParams {
-  /** Executor / access-control contract id. */
-  executorId: string;
-  /** Loan-registry contract id (the `execute` call's `target`). */
-  targetId: string;
-  /** Connected trustee wallet address — both `caller` and the tx source account. */
-  caller: string;
-  args: DrawLoanArgs;
-  /** Soroban RPC URL. */
-  rpcUrl: string;
-  networkPassphrase: string;
-  /** Injected wallet signing callback (mirrors `useStellarWallet().signTransaction`). */
-  signTransaction: (
-    xdrStr: string,
-    opts?: { networkPassphrase?: string; address?: string },
-  ) => Promise<{ signedTxXdr: string; signerAddress?: string }>;
-  /** Optional progress callback — fired before each major phase. */
-  onStageChange?: (stage: DrawLoanStage) => void;
-}
+export type DrawLoanStage = RelayStage;
+export type RolloverStage = DrawLoanStage;
 
 export interface DrawLoanResult {
   hash: string;
-  /**
-   * The on-chain id of the loan just drawn (#876) — lets the trustee jump
-   * straight to `/loans/{loanId}` after approving. Sourced from the tx's
-   * return value (`draw_loan` returns the new id), falling back to the
-   * `loan_drawn` event topic. `null` if neither is present in the result
-   * (the mint still succeeded — the caller just can't deep-link).
-   */
   loanId: number | null;
 }
 
@@ -205,80 +185,6 @@ export function encodeDrawLoanArgs(args: DrawLoanArgs): xdr.ScVal[] {
   ];
 }
 
-// ── Envelope build + simulate ─────────────────────────────────────────────────
-
-export interface BuildDrawLoanEnvelopeParams {
-  executorId: string;
-  targetId: string;
-  caller: string;
-  args: DrawLoanArgs;
-  rpcUrl: string;
-  networkPassphrase: string;
-}
-
-/**
- * Builds, simulates, and assembles the `execute(target, "draw_loan", args,
- * caller)` transaction — unsigned XDR ready for `signTransaction`.
- *
- * The `simulateTransaction` call here IS the "verify the loan" pre-submit
- * step (issue #831): a bad encoding or an invalid loan fails here with a
- * decode/contract error, before any signature is requested.
- *
- * @throws if any id is empty, or the simulation errors.
- */
-export async function buildDrawLoanEnvelope({
-  executorId,
-  targetId,
-  caller,
-  args,
-  rpcUrl,
-  networkPassphrase,
-}: BuildDrawLoanEnvelopeParams): Promise<string> {
-  if (!executorId) {
-    throw new Error("buildDrawLoanEnvelope: executorId must not be empty");
-  }
-  if (!targetId) {
-    throw new Error("buildDrawLoanEnvelope: targetId must not be empty");
-  }
-  if (!caller) {
-    throw new Error("buildDrawLoanEnvelope: caller must not be empty");
-  }
-
-  const encodedArgs = encodeDrawLoanArgs(args);
-
-  const contract = new Contract(executorId);
-  const server = new SorobanRpc.Server(rpcUrl, {
-    allowHttp: rpcUrl.startsWith("http://"),
-  });
-
-  const sourceAccount = await server.getAccount(caller);
-
-  const op = contract.call(
-    "execute",
-    new Address(targetId).toScVal(),
-    xdr.ScVal.scvSymbol("draw_loan"),
-    xdr.ScVal.scvVec(encodedArgs),
-    new Address(caller).toScVal(),
-  );
-
-  const tx = new TransactionBuilder(sourceAccount, {
-    fee: BASE_FEE,
-    networkPassphrase,
-  })
-    .addOperation(op)
-    .setTimeout(stellarTxValiditySeconds())
-    .build();
-
-  const simResult = await server.simulateTransaction(tx);
-
-  if (SorobanRpc.Api.isSimulationError(simResult)) {
-    throw new Error(`drawLoan simulation error: ${simResult.error}`);
-  }
-
-  const assembled = assembleWithFeeMargin(tx, simResult).build();
-  return assembled.toXDR();
-}
-
 function toLoanId(native: unknown): number | null {
   const n =
     typeof native === "bigint"
@@ -287,164 +193,6 @@ function toLoanId(native: unknown): number | null {
         ? native
         : NaN;
   return Number.isInteger(n) && n >= 0 && n <= 0xffffffff ? n : null;
-}
-
-/**
- * Best-effort extraction of the just-drawn loan id from a successful
- * `draw_loan` transaction (#876). Tries the tx return value first (`draw_loan`
- * returns the new id), then the `loan_drawn` contract event's `loan_id` topic
- * (`topics: [loan_drawn, loan_id: u32, holder]` — see the worker's
- * `parse_loan_drawn`). Returns `null` if neither is present or decodable — the
- * mint still succeeded, the caller just can't deep-link to the loan.
- */
-function extractDrawnLoanId(
-  finalResult: SorobanRpc.Api.GetSuccessfulTransactionResponse,
-): number | null {
-  // 1) The call's return value — `execute` forwards `draw_loan`'s returned id.
-  try {
-    if (finalResult.returnValue) {
-      const id = toLoanId(scValToNative(finalResult.returnValue));
-      if (id != null) return id;
-    }
-  } catch {
-    // fall through to the event scan
-  }
-
-  // 2) The `loan_drawn` contract event topic.
-  try {
-    const events = finalResult.resultMetaXdr.v3().sorobanMeta()?.events() ?? [];
-    for (const event of events) {
-      const topics = event.body().v0().topics();
-      const nameTopic = topics[0];
-      const idTopic = topics[1];
-      if (!nameTopic || !idTopic) continue;
-      if (scValToNative(nameTopic) === "loan_drawn") {
-        const id = toLoanId(scValToNative(idTopic));
-        if (id != null) return id;
-      }
-    }
-  } catch {
-    // ignore — return null below
-  }
-
-  return null;
-}
-
-// ── Orchestration: build → sign → submit → poll ───────────────────────────────
-
-/**
- * Signs and submits the trustee-wallet-signed `draw_loan` mint end-to-end:
- * build envelope (incl. the verifying `simulateTransaction`) → sign via the
- * injected `signTransaction` → submit → poll to a terminal status.
- *
- * No signature is requested if the simulation fails (`buildDrawLoanEnvelope`
- * throws before `signTransaction` is ever called) — a wallet-reject or
- * simulate/send/poll failure all reject this promise; callers must leave the
- * submission `InReview` and make no review call on any rejection (issue
- * #831's chain-first ordering).
- */
-export async function drawLoan({
-  executorId,
-  targetId,
-  caller,
-  args,
-  rpcUrl,
-  networkPassphrase,
-  signTransaction,
-  onStageChange,
-}: DrawLoanParams): Promise<DrawLoanResult> {
-  onStageChange?.("awaiting-signature");
-
-  const assembledXdr = await buildDrawLoanEnvelope({
-    executorId,
-    targetId,
-    caller,
-    args,
-    rpcUrl,
-    networkPassphrase,
-  });
-
-  const { signedTxXdr } = await signTransaction(assembledXdr, {
-    networkPassphrase,
-    address: caller,
-  });
-
-  onStageChange?.("submitting");
-
-  const server = new SorobanRpc.Server(rpcUrl, {
-    allowHttp: rpcUrl.startsWith("http://"),
-  });
-  const signedTx = TransactionBuilder.fromXDR(signedTxXdr, networkPassphrase);
-
-  const sendResult = await server.sendTransaction(signedTx as Transaction);
-
-  if (sendResult.status === "ERROR") {
-    throw new Error(
-      `drawLoan: sendTransaction failed: status=ERROR hash=${sendResult.hash}`,
-    );
-  }
-
-  onStageChange?.("confirming");
-
-  const finalResult = await server.pollTransaction(sendResult.hash);
-
-  if (finalResult.status !== SorobanRpc.Api.GetTransactionStatus.SUCCESS) {
-    throw new Error(
-      `drawLoan: transaction ${sendResult.hash} failed with status ${finalResult.status}`,
-    );
-  }
-
-  return { hash: sendResult.hash, loanId: extractDrawnLoanId(finalResult) };
-}
-
-// ── Rollover (issue #870) ─────────────────────────────────────────────────────
-
-/**
- * Soroban client for the trustee's `rollover` on-chain call (issue #870) —
- * `LoanRegistry.rollover`, run through the SAME executor proxy as `draw_loan`:
- *
- *   executor.execute(target: Address, function: Symbol("rollover"), args, caller)
- *
- * Appends an epoch from the prior maturity, sets `currentMaturityDate`, returns
- * the loan's status to Performing, and raises the mint ceiling only (mints
- * nothing). On success the indexer emits `LoanRolledOver { new_maturity_timestamp:
- * u64, new_rate: u32 }`.
- *
- * Positional args: **`(loan_id: u32, new_rate: u32, new_maturity_timestamp:
- * u64)`** — rate BEFORE maturity, matching the S9 form order. `new_rate` is the
- * on-chain bps × 100 scale (see `encodeRolloverArgs`). The initial cut sent
- * `(loan_id, new_maturity, new_rate)` and the contract trapped
- * (`UnreachableCodeReached` — `new_maturity` decoded as `1234`, a past
- * timestamp, tripping the future-maturity guard). The verifying
- * `simulateTransaction` in `buildRolloverEnvelope` fails loudly on a wrong
- * encoding before any signature is requested.
- */
-export type RolloverStage = DrawLoanStage;
-
-export interface RolloverParams {
-  /** Executor / access-control contract id (same as `draw_loan`). */
-  executorId: string;
-  /** Loan-registry contract id (the `execute` call's `target`). */
-  targetId: string;
-  /** Connected trustee wallet address — both `caller` and the tx source account. */
-  caller: string;
-  /** On-chain loan id (u32). */
-  loanId: number;
-  /** New senior interest rate, basis points (u32). */
-  newRateBps: number;
-  /** New maturity timestamp, Unix seconds (u64). */
-  newMaturity: number;
-  rpcUrl: string;
-  networkPassphrase: string;
-  signTransaction: (
-    xdrStr: string,
-    opts?: { networkPassphrase?: string; address?: string },
-  ) => Promise<{ signedTxXdr: string; signerAddress?: string }>;
-  onStageChange?: (stage: RolloverStage) => void;
-}
-
-export interface RolloverResult {
-  hash: string;
 }
 
 /**
@@ -467,137 +215,64 @@ export function encodeRolloverArgs(
   ];
 }
 
-export interface BuildRolloverEnvelopeParams {
-  executorId: string;
-  targetId: string;
+export type CouncilLoanCall =
+  | { fn: "draw_loan"; args: DrawLoanArgs }
+  | { fn: "rollover"; loanId: number; newRateBps: number; newMaturity: number };
+
+export function encodeCouncilLoanArgs(call: CouncilLoanCall): xdr.ScVal[] {
+  return call.fn === "draw_loan"
+    ? encodeDrawLoanArgs(call.args)
+    : encodeRolloverArgs(call.loanId, call.newRateBps, call.newMaturity);
+}
+
+export interface RelayCouncilLoanParams extends Omit<
+  RelayParams,
+  "target" | "fn" | "args"
+> {
+  call: CouncilLoanCall;
+  registryId: string;
+}
+
+export async function relayCouncilLoan({
+  call,
+  registryId,
+  ...rest
+}: RelayCouncilLoanParams): Promise<DrawLoanResult> {
+  const { hash, returnValue } = await relay({
+    ...rest,
+    target: registryId,
+    fn: call.fn,
+    args: encodeCouncilLoanArgs(call),
+  });
+  let loanId: number | null = null;
+  if (call.fn === "draw_loan" && rest.mode === "execute" && returnValue) {
+    try {
+      loanId = toLoanId(scValToNative(returnValue));
+    } catch {
+      loanId = null;
+    }
+  }
+  return { hash, loanId };
+}
+
+export interface ReadCouncilLoanScheduleParams extends SimulateReadOptions {
+  call: CouncilLoanCall;
+  accessManagerId: string;
+  registryId: string;
   caller: string;
-  loanId: number;
-  newRateBps: number;
-  newMaturity: number;
-  rpcUrl: string;
-  networkPassphrase: string;
 }
 
-/**
- * Builds, simulates, and assembles the `execute(target, "rollover", args,
- * caller)` transaction — unsigned XDR ready for `signTransaction`. The
- * simulation is the pre-submit verify step (mirrors `buildDrawLoanEnvelope`).
- */
-export async function buildRolloverEnvelope({
-  executorId,
-  targetId,
-  caller,
-  loanId,
-  newRateBps,
-  newMaturity,
-  rpcUrl,
-  networkPassphrase,
-}: BuildRolloverEnvelopeParams): Promise<string> {
-  if (!executorId) {
-    throw new Error("buildRolloverEnvelope: executorId must not be empty");
-  }
-  if (!targetId) {
-    throw new Error("buildRolloverEnvelope: targetId must not be empty");
-  }
-  if (!caller) {
-    throw new Error("buildRolloverEnvelope: caller must not be empty");
-  }
-
-  const contract = new Contract(executorId);
-  const server = new SorobanRpc.Server(rpcUrl, {
-    allowHttp: rpcUrl.startsWith("http://"),
+export function readCouncilLoanSchedule({
+  call,
+  registryId,
+  ...rest
+}: ReadCouncilLoanScheduleParams): Promise<OperationSchedule> {
+  return readOperationSchedule({
+    ...rest,
+    target: registryId,
+    fn: call.fn,
+    args: encodeCouncilLoanArgs(call),
   });
-
-  const sourceAccount = await server.getAccount(caller);
-
-  const op = contract.call(
-    "execute",
-    new Address(targetId).toScVal(),
-    xdr.ScVal.scvSymbol("rollover"),
-    xdr.ScVal.scvVec(encodeRolloverArgs(loanId, newRateBps, newMaturity)),
-    new Address(caller).toScVal(),
-  );
-
-  const tx = new TransactionBuilder(sourceAccount, {
-    fee: BASE_FEE,
-    networkPassphrase,
-  })
-    .addOperation(op)
-    .setTimeout(stellarTxValiditySeconds())
-    .build();
-
-  const simResult = await server.simulateTransaction(tx);
-
-  if (SorobanRpc.Api.isSimulationError(simResult)) {
-    throw new Error(`rollover simulation error: ${simResult.error}`);
-  }
-
-  const assembled = assembleWithFeeMargin(tx, simResult).build();
-  return assembled.toXDR();
-}
-
-/**
- * Signs and submits the trustee-wallet-signed `rollover` end-to-end: build
- * envelope (incl. the verifying `simulateTransaction`) → sign → submit → poll to
- * a terminal status. Mirrors `drawLoan`. Any wallet-reject or simulate/send/poll
- * failure rejects this promise.
- */
-export async function rollover({
-  executorId,
-  targetId,
-  caller,
-  loanId,
-  newRateBps,
-  newMaturity,
-  rpcUrl,
-  networkPassphrase,
-  signTransaction,
-  onStageChange,
-}: RolloverParams): Promise<RolloverResult> {
-  onStageChange?.("awaiting-signature");
-
-  const assembledXdr = await buildRolloverEnvelope({
-    executorId,
-    targetId,
-    caller,
-    loanId,
-    newRateBps,
-    newMaturity,
-    rpcUrl,
-    networkPassphrase,
-  });
-
-  const { signedTxXdr } = await signTransaction(assembledXdr, {
-    networkPassphrase,
-    address: caller,
-  });
-
-  onStageChange?.("submitting");
-
-  const server = new SorobanRpc.Server(rpcUrl, {
-    allowHttp: rpcUrl.startsWith("http://"),
-  });
-  const signedTx = TransactionBuilder.fromXDR(signedTxXdr, networkPassphrase);
-
-  const sendResult = await server.sendTransaction(signedTx as Transaction);
-
-  if (sendResult.status === "ERROR") {
-    throw new Error(
-      `rollover: sendTransaction failed: status=ERROR hash=${sendResult.hash}`,
-    );
-  }
-
-  onStageChange?.("confirming");
-
-  const finalResult = await server.pollTransaction(sendResult.hash);
-
-  if (finalResult.status !== SorobanRpc.Api.GetTransactionStatus.SUCCESS) {
-    throw new Error(
-      `rollover: transaction ${sendResult.hash} failed with status ${finalResult.status}`,
-    );
-  }
-
-  return { hash: sendResult.hash };
 }
 
 // ── Update lifecycle (issue #872) ─────────────────────────────────────────────

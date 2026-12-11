@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import React from "react";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useRollover } from "./useRollover";
+import { useRollover, useRolloverCouncil } from "./useRollover";
 
 const hoisted = vi.hoisted(() => ({ env: {} as Record<string, unknown> }));
 const rolloverMock = vi.fn();
@@ -20,7 +20,7 @@ let stellarWalletState = {
 };
 
 vi.mock("@pipeline/wallet-connect", () => ({
-  rollover: (...args: unknown[]) => rolloverMock(...args),
+  relayCouncilLoan: (...args: unknown[]) => rolloverMock(...args),
   rolloverEvmLoan: (...args: unknown[]) => rolloverEvmMock(...args),
   useStellarWallet: () => stellarWalletState,
   useEvmWallet: () => evmWalletState,
@@ -47,6 +47,21 @@ vi.mock("@/lib/env", () => ({
   },
 }));
 
+const council = vi.hoisted(() => ({
+  view: {
+    action: "schedule" as string | null,
+    waitingReason: null,
+    readyAt: 0,
+    remainingSec: 0,
+    loaded: true,
+  },
+}));
+
+vi.mock("@/api/useCouncilLoan", () => ({
+  COUNCIL_LOAN_KEY: "council-loan",
+  useCouncilLoan: () => council.view,
+}));
+
 function makeWrapper() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -64,6 +79,7 @@ const INPUT = {
   newRateBps: 1450,
   newMaturity: 1_790_000_000,
   chainId: STELLAR_CHAIN,
+  mode: "schedule" as const,
 };
 const EVM_INPUT = { ...INPUT, chainId: EVM_CHAIN };
 
@@ -84,7 +100,7 @@ afterEach(() => {
 });
 
 describe("useRollover", () => {
-  it("threads env + wallet through to rollover on the happy path", async () => {
+  it("schedules rollover through the AccessManager from the connected wallet", async () => {
     rolloverMock.mockResolvedValueOnce({ hash: "0xabc" });
 
     const { result } = renderHook(() => useRollover(), {
@@ -99,12 +115,16 @@ describe("useRollover", () => {
     expect(hash).toBe("0xabc");
     expect(rolloverMock).toHaveBeenCalledTimes(1);
     expect(rolloverMock.mock.calls[0]?.[0]).toMatchObject({
-      executorId: ENV_CONFIGURED.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
-      targetId: ENV_CONFIGURED.STELLAR_LOAN_REGISTRY_ID,
+      mode: "schedule",
+      accessManagerId: ENV_CONFIGURED.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
+      registryId: ENV_CONFIGURED.STELLAR_LOAN_REGISTRY_ID,
       caller: stellarWalletState.address,
-      loanId: 4488,
-      newRateBps: 1450,
-      newMaturity: 1_790_000_000,
+      call: {
+        fn: "rollover",
+        loanId: 4488,
+        newRateBps: 1450,
+        newMaturity: 1_790_000_000,
+      },
     });
   });
 
@@ -159,6 +179,73 @@ describe("useRollover", () => {
     });
 
     await waitFor(() => expect(result.current.stage).toBe("confirming"));
+  });
+});
+
+describe("useRolloverCouncil", () => {
+  const TERMS = { newRateBps: 1450, newMaturity: 1_790_000_000 };
+  const KEY = `pipeline.rollover-schedule:${STELLAR_CHAIN}:4488:${stellarWalletState.address}`;
+
+  beforeEach(() => {
+    localStorage.clear();
+    council.view = { ...council.view, action: "schedule", readyAt: 0 };
+  });
+
+  it("finds a scheduled rollover again after a reload and executes it", async () => {
+    rolloverMock.mockResolvedValue({ hash: "0xabc" });
+    council.view = { ...council.view, loaded: false };
+    const first = renderHook(() => useRolloverCouncil(STELLAR_CHAIN, 4488), {
+      wrapper: makeWrapper(),
+    });
+    await act(() => first.result.current.submit(TERMS));
+    expect(rolloverMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ mode: "schedule" }),
+    );
+    first.unmount();
+
+    council.view = {
+      ...council.view,
+      action: "execute-scheduled",
+      readyAt: 2_000_000_000,
+      loaded: true,
+    };
+    const second = renderHook(() => useRolloverCouncil(STELLAR_CHAIN, 4488), {
+      wrapper: makeWrapper(),
+    });
+    expect(second.result.current.scheduled).toMatchObject({
+      ...TERMS,
+      readyAt: 2_000_000_000,
+    });
+    act(() => second.result.current.execute());
+    await waitFor(() =>
+      expect(rolloverMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          mode: "execute",
+          call: { fn: "rollover", loanId: 4488, ...TERMS },
+        }),
+      ),
+    );
+    await waitFor(() => expect(localStorage.getItem(KEY)).toBeNull());
+  });
+
+  it("forgets the terms once the chain holds no schedule for them", async () => {
+    localStorage.setItem(KEY, JSON.stringify(TERMS));
+    council.view = { ...council.view, readyAt: 0, loaded: true };
+    const { result } = renderHook(
+      () => useRolloverCouncil(STELLAR_CHAIN, 4488),
+      { wrapper: makeWrapper() },
+    );
+    await waitFor(() => expect(localStorage.getItem(KEY)).toBeNull());
+    expect(result.current.scheduled).toBeNull();
+  });
+
+  it("hides the rollover from a wallet without the Risk Council role", () => {
+    council.view = { ...council.view, action: "no-role" };
+    const { result } = renderHook(
+      () => useRolloverCouncil(STELLAR_CHAIN, 4488),
+      { wrapper: makeWrapper() },
+    );
+    expect(result.current.hidden).toBe(true);
   });
 });
 

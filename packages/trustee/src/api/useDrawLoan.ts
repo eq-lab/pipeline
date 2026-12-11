@@ -1,14 +1,16 @@
-// spec: docs/frontend/trustee-flows.md#chain-first-approve-ordering-831
+// spec: docs/frontend/trustee-flows.md#risk-council-draw-and-rollover-2713
 import { useState, useCallback } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   drawEvmLoan,
-  drawLoan,
+  relayCouncilLoan,
   useEvmWallet,
   useStellarWallet,
   type DrawLoanArgs,
   type DrawLoanStage,
+  type RelayMode,
 } from "@pipeline/wallet-connect";
+import { COUNCIL_LOAN_KEY } from "@/api/useCouncilLoan";
 import { ENV } from "@/lib/env";
 import { pickChainWallet } from "@/lib/chainWallet";
 import { evmLoanRegistryConfig, evmPreflight } from "@/lib/evmPreflight";
@@ -19,6 +21,7 @@ export type { DrawLoanStage };
 export interface UseDrawLoanInput {
   args: DrawLoanArgs;
   chainId: number | null | undefined;
+  mode: RelayMode;
 }
 
 export interface DrawLoanOutcome {
@@ -33,6 +36,7 @@ export interface UseDrawLoanResult {
   error: Error | null;
   stage: DrawLoanStage | null;
   mintedLoanId: number | null;
+  mode: RelayMode | null;
   reset: () => void;
 }
 
@@ -40,9 +44,10 @@ export function useDrawLoan(): UseDrawLoanResult {
   const stellar = useStellarWallet();
   const evm = useEvmWallet();
   const [stage, setStage] = useState<DrawLoanStage | null>(null);
+  const queryClient = useQueryClient();
 
   const mutation = useMutation<DrawLoanOutcome, Error, UseDrawLoanInput>({
-    mutationFn: async ({ args, chainId }) => {
+    mutationFn: async ({ args, chainId, mode }) => {
       setStage(null);
       const wallet = pickChainWallet(chainId, stellar, evm);
 
@@ -81,17 +86,20 @@ export function useDrawLoan(): UseDrawLoanResult {
         throw new Error("Stellar wallet not connected.");
       }
 
-      return drawLoan({
-        executorId: ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
-        targetId: ENV.STELLAR_LOAN_REGISTRY_ID,
+      return relayCouncilLoan({
+        mode,
+        call: { fn: "draw_loan", args },
+        accessManagerId: ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
+        registryId: ENV.STELLAR_LOAN_REGISTRY_ID,
         caller: stellar.address,
-        args,
         rpcUrl: ENV.STELLAR_RPC_URL,
         networkPassphrase: ENV.STELLAR_NETWORK_PASSPHRASE,
         signTransaction: stellar.signTransaction,
         onStageChange: setStage,
       });
     },
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: [COUNCIL_LOAN_KEY] }),
   });
 
   const reset = useCallback(() => {
@@ -106,6 +114,7 @@ export function useDrawLoan(): UseDrawLoanResult {
     error: mutation.error,
     stage,
     mintedLoanId: mutation.data?.loanId ?? null,
+    mode: mutation.variables?.mode ?? null,
     reset,
   };
 }

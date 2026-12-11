@@ -1,11 +1,9 @@
 // spec: docs/frontend/trustee-flows.md#chain-first-approve-ordering-831
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
-  drawLoan,
-  buildDrawLoanEnvelope,
+  relayCouncilLoan,
   encodeDrawLoanArgs,
   encodeRolloverArgs,
-  buildRolloverEnvelope,
   encodeUpdateMutableArgs,
   buildUpdateMutableEnvelope,
   encodeRepaymentData,
@@ -330,89 +328,14 @@ describe("encodeDrawLoanArgs", () => {
   });
 });
 
-// ── buildDrawLoanEnvelope ──────────────────────────────────────────────────────
-
-describe("buildDrawLoanEnvelope", () => {
-  function args(overrides: Record<string, unknown> = {}) {
+describe("relayCouncilLoan", () => {
+  function params(overrides: Record<string, unknown> = {}) {
     return {
-      executorId: EXECUTOR_ID,
-      targetId: TARGET_ID,
+      mode: "schedule" as const,
+      call: { fn: "draw_loan" as const, args: DRAW_LOAN_ARGS },
+      accessManagerId: EXECUTOR_ID,
+      registryId: TARGET_ID,
       caller: CALLER,
-      args: DRAW_LOAN_ARGS,
-      rpcUrl: RPC_URL,
-      networkPassphrase: PASSPHRASE,
-      ...overrides,
-    };
-  }
-
-  it("calls execute with (target, draw_loan symbol, args vec, caller)", async () => {
-    await buildDrawLoanEnvelope(args());
-
-    expect(mockContractCall).toHaveBeenCalledWith(
-      "execute",
-      { t: "address", v: TARGET_ID },
-      { t: "symbol", v: "draw_loan" },
-      expect.objectContaining({ t: "vec" }),
-      { t: "address", v: CALLER },
-    );
-  });
-
-  it("returns the assembled XDR on a successful simulation", async () => {
-    const result = await buildDrawLoanEnvelope(args());
-    expect(result).toBe("assembled-xdr");
-  });
-
-  it("throws a simulation error without assembling", async () => {
-    mockIsSimulationError.mockReturnValue(true);
-    mockSimulateTransaction.mockResolvedValue({ error: "bad encoding" });
-
-    await expect(buildDrawLoanEnvelope(args())).rejects.toThrow(
-      "drawLoan simulation error",
-    );
-    expect(mockAssembleTransaction).not.toHaveBeenCalled();
-  });
-
-  it("throws on an invalid borrower_ref without any RPC call", async () => {
-    await expect(
-      buildDrawLoanEnvelope(
-        args({ args: withEconomics({ borrower_ref: "abc" }) }),
-      ),
-    ).rejects.toThrow(/invalid draw_loan input economics.borrower_ref/);
-    expect(mockGetAccount).not.toHaveBeenCalled();
-    expect(mockSimulateTransaction).not.toHaveBeenCalled();
-  });
-
-  it("throws for an empty executorId without calling the RPC", async () => {
-    await expect(
-      buildDrawLoanEnvelope(args({ executorId: "" })),
-    ).rejects.toThrow("executorId must not be empty");
-    expect(mockGetAccount).not.toHaveBeenCalled();
-  });
-
-  it("throws for an empty targetId without calling the RPC", async () => {
-    await expect(buildDrawLoanEnvelope(args({ targetId: "" }))).rejects.toThrow(
-      "targetId must not be empty",
-    );
-    expect(mockGetAccount).not.toHaveBeenCalled();
-  });
-
-  it("throws for an empty caller without calling the RPC", async () => {
-    await expect(buildDrawLoanEnvelope(args({ caller: "" }))).rejects.toThrow(
-      "caller must not be empty",
-    );
-    expect(mockGetAccount).not.toHaveBeenCalled();
-  });
-});
-
-// ── drawLoan orchestration ─────────────────────────────────────────────────────
-
-describe("drawLoan", () => {
-  function baseParams(overrides: Record<string, unknown> = {}) {
-    return {
-      executorId: EXECUTOR_ID,
-      targetId: TARGET_ID,
-      caller: CALLER,
-      args: DRAW_LOAN_ARGS,
       rpcUrl: RPC_URL,
       networkPassphrase: PASSPHRASE,
       signTransaction: vi.fn().mockResolvedValue({ signedTxXdr: "signed-xdr" }),
@@ -420,100 +343,81 @@ describe("drawLoan", () => {
     };
   }
 
-  it("happy path: build -> sign -> send -> poll, returns the hash", async () => {
-    const signTransaction = vi
-      .fn()
-      .mockResolvedValue({ signedTxXdr: "signed-xdr" });
-
-    const result = await drawLoan(baseParams({ signTransaction }));
-
-    // No returnValue / meta on this mock → loanId not recoverable (null), but
-    // the mint still succeeds and returns the hash.
-    expect(result).toEqual({ hash: "tx-hash", loanId: null });
-    expect(signTransaction).toHaveBeenCalledWith("assembled-xdr", {
-      networkPassphrase: PASSPHRASE,
-      address: CALLER,
-    });
-    expect(mockSendTransaction).toHaveBeenCalledWith("signed-tx");
-    expect(mockPollTransaction).toHaveBeenCalledWith("tx-hash");
-  });
-
-  it("extracts the drawn loan id from the transaction return value (#876)", async () => {
+  it("schedules draw_loan on the AccessManager with no loan id", async () => {
     mockPollTransaction.mockResolvedValue({
       status: "SUCCESS",
-      returnValue: { __native: 42n },
+      returnValue: { __native: 7n },
     });
-
-    const result = await drawLoan(baseParams());
-
-    expect(result).toEqual({ hash: "tx-hash", loanId: 42 });
+    const result = await relayCouncilLoan(params());
+    expect(mockContractCall).toHaveBeenCalledWith(
+      "schedule",
+      { t: "address", v: TARGET_ID },
+      { t: "symbol", v: "draw_loan" },
+      { t: "vec", v: encodeDrawLoanArgs(DRAW_LOAN_ARGS) },
+      { t: "u64", v: 0n },
+      { t: "address", v: CALLER },
+    );
+    expect(result).toEqual({ hash: "tx-hash", loanId: null });
   });
 
   it.each([
-    [0n, 0],
+    [42n, 42],
     [-1n, null],
     [2n ** 32n, null],
   ])(
-    "loan id %s from the return value -> %s (#1896)",
+    "execute of draw_loan reads loan id %s from the return value -> %s",
     async (raw, expected) => {
       mockPollTransaction.mockResolvedValue({
         status: "SUCCESS",
         returnValue: { __native: raw },
       });
-
-      const result = await drawLoan(baseParams());
-
+      const result = await relayCouncilLoan(params({ mode: "execute" }));
+      expect(mockContractCall).toHaveBeenCalledWith(
+        "execute",
+        { t: "address", v: TARGET_ID },
+        { t: "symbol", v: "draw_loan" },
+        expect.objectContaining({ t: "vec" }),
+        { t: "address", v: CALLER },
+      );
       expect(result).toEqual({ hash: "tx-hash", loanId: expected });
     },
   );
 
-  it("fires stage callbacks in order: awaiting-signature -> submitting -> confirming", async () => {
-    const stages: string[] = [];
-    await drawLoan(
-      baseParams({ onStageChange: (s: string) => stages.push(s) }),
+  it("schedules rollover with its encoded args", async () => {
+    await relayCouncilLoan(
+      params({
+        call: {
+          fn: "rollover",
+          loanId: 4488,
+          newRateBps: 1450,
+          newMaturity: 1_790_000_000,
+        },
+      }),
     );
-
-    expect(stages).toEqual(["awaiting-signature", "submitting", "confirming"]);
+    expect(mockContractCall).toHaveBeenCalledWith(
+      "schedule",
+      { t: "address", v: TARGET_ID },
+      { t: "symbol", v: "rollover" },
+      { t: "vec", v: encodeRolloverArgs(4488, 1450, 1_790_000_000) },
+      { t: "u64", v: 0n },
+      { t: "address", v: CALLER },
+    );
   });
 
-  it("requests no signature when the simulation fails", async () => {
-    mockIsSimulationError.mockReturnValue(true);
-    mockSimulateTransaction.mockResolvedValue({ error: "bad encoding" });
+  it("requests no signature on an invalid draw_loan input", async () => {
     const signTransaction = vi.fn();
-
-    await expect(drawLoan(baseParams({ signTransaction }))).rejects.toThrow(
-      "drawLoan simulation error",
-    );
+    await expect(
+      relayCouncilLoan(
+        params({
+          signTransaction,
+          call: {
+            fn: "draw_loan",
+            args: withEconomics({ borrower_ref: "abc" }),
+          },
+        }),
+      ),
+    ).rejects.toThrow(/invalid draw_loan input economics.borrower_ref/);
     expect(signTransaction).not.toHaveBeenCalled();
-    expect(mockSendTransaction).not.toHaveBeenCalled();
-  });
-
-  it("throws when sendTransaction reports status ERROR, without polling", async () => {
-    mockSendTransaction.mockResolvedValue({ status: "ERROR", hash: "tx-hash" });
-
-    await expect(drawLoan(baseParams())).rejects.toThrow(
-      "sendTransaction failed: status=ERROR",
-    );
-    expect(mockPollTransaction).not.toHaveBeenCalled();
-  });
-
-  it("throws when the poll result is not SUCCESS", async () => {
-    mockPollTransaction.mockResolvedValue({ status: "FAILED" });
-
-    await expect(drawLoan(baseParams())).rejects.toThrow(
-      "failed with status FAILED",
-    );
-  });
-
-  it("propagates a wallet-rejected signTransaction without sending", async () => {
-    const signTransaction = vi
-      .fn()
-      .mockRejectedValue(new Error("User declined access"));
-
-    await expect(drawLoan(baseParams({ signTransaction }))).rejects.toThrow(
-      "User declined access",
-    );
-    expect(mockSendTransaction).not.toHaveBeenCalled();
   });
 });
 
@@ -527,49 +431,6 @@ describe("encodeRolloverArgs", () => {
     // Rate scaled ×100 to the on-chain unit (1450 bps → 145000).
     expect(args[1]).toEqual({ t: "u32", v: 145_000 });
     expect(args[2]).toEqual({ t: "u64", v: 1_790_000_000n });
-  });
-});
-
-describe("buildRolloverEnvelope", () => {
-  function args(overrides: Record<string, unknown> = {}) {
-    return {
-      executorId: EXECUTOR_ID,
-      targetId: TARGET_ID,
-      caller: CALLER,
-      loanId: 4488,
-      newRateBps: 1450,
-      newMaturity: 1_790_000_000,
-      rpcUrl: RPC_URL,
-      networkPassphrase: PASSPHRASE,
-      ...overrides,
-    };
-  }
-
-  it("calls execute with (target, rollover symbol, args vec, caller)", async () => {
-    await buildRolloverEnvelope(args());
-    expect(mockContractCall).toHaveBeenCalledWith(
-      "execute",
-      { t: "address", v: TARGET_ID },
-      { t: "symbol", v: "rollover" },
-      expect.objectContaining({ t: "vec" }),
-      { t: "address", v: CALLER },
-    );
-  });
-
-  it("throws a simulation error without assembling", async () => {
-    mockIsSimulationError.mockReturnValue(true);
-    mockSimulateTransaction.mockResolvedValue({ error: "bad encoding" });
-    await expect(buildRolloverEnvelope(args())).rejects.toThrow(
-      "rollover simulation error",
-    );
-    expect(mockAssembleTransaction).not.toHaveBeenCalled();
-  });
-
-  it("throws for an empty executorId without calling the RPC", async () => {
-    await expect(
-      buildRolloverEnvelope(args({ executorId: "" })),
-    ).rejects.toThrow("executorId must not be empty");
-    expect(mockGetAccount).not.toHaveBeenCalled();
   });
 });
 
