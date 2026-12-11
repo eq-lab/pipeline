@@ -206,11 +206,52 @@ function signedBy(body: string, ts: unknown, sig: unknown): boolean {
   }
 }
 
-/** Fordefi create (`POST`) and get (`GET /{id}`) transaction: bearer and request signature checked, idempotent by `x-idempotence-id`, scripted failures by amount. */
+const fordefiUsers = new Map<string, string>();
+const trusteeMembers = new Set<string>();
+
+/** The journeys' hand on the stand-in, as an admin would act in the console (Fordefi has no such API): `POST /fordefi/e2e/members` `{ email, groups }` makes the email an active person in exactly those user groups. */
+function fordefiMembers(method: string, path: string, body: string): Reply {
+  const fail = (status: number, detail: string) => ({ ...json({ detail }), status });
+  if (method !== "POST" || path !== "/fordefi/e2e/members") return fail(404, "not found");
+  let m: { email?: unknown; groups?: unknown };
+  try {
+    m = JSON.parse(body);
+  } catch {
+    return fail(400, "body is not JSON");
+  }
+  const { group } = FORDEFI.trustee;
+  if (typeof m.email !== "string" || !m.email || !Array.isArray(m.groups) || m.groups.some((g) => g !== group)) return fail(400, `{ email, groups } with groups among ${group}`);
+  const id = fordefiUsers.get(m.email) ?? randomUUID();
+  fordefiUsers.set(m.email, id);
+  trusteeMembers[m.groups.includes(group) ? "add" : "delete"](id);
+  return json({ email: m.email, groups: m.groups });
+}
+
+/** `GET /api/v1/users`, `/vault-groups` and `/vaults`, everything on page 1, in the live shapes: the trustee vault's group is permitted to the `pipeline-trustee` user group only. */
+function fordefiDirectory(path: string): Reply | undefined {
+  const t = FORDEFI.trustee;
+  const page = (key: string, items: unknown[]) => json({ [key]: items, total: items.length, page: 1, size: items.length });
+  if (path.endsWith("/users")) {
+    return page(
+      "users",
+      [...fordefiUsers].map(([email, id]) => ({ id, user_type: "person", state: "active", email, user_groups: trusteeMembers.has(id) ? [{ id: t.groupId, name: t.group }] : [] })),
+    );
+  }
+  if (path.endsWith("/vault-groups")) {
+    return page("vault_groups", [{ id: t.vaultGroupId, name: t.group, permissions: { access_permissions: { access_type: "permitted", user_groups: [{ id: t.groupId, name: t.group }], users: [] } } }]);
+  }
+  if (path.endsWith("/vaults")) return page("vaults", [{ id: t.vaultId, vault_groups: [{ id: t.vaultGroupId, name: t.group }] }]);
+  return undefined;
+}
+
+/** Fordefi create (`POST`) and get (`GET /{id}`) transaction: bearer and request signature checked, idempotent by `x-idempotence-id`, scripted failures by amount. Also the users and vault directory and the e2e members route. */
 export async function fordefi(method: string, path: string, headers: IncomingHttpHeaders, body: string, move: (s: FordefiSend) => Promise<string> = moveOnChain): Promise<Reply | undefined> {
-  if (!path.startsWith(`/fordefi${TRANSACTIONS}`)) return undefined;
+  if (path.startsWith("/fordefi/e2e/")) return fordefiMembers(method, path, body);
+  if (!path.startsWith("/fordefi/api/v1/")) return undefined;
   const fail = (status: number, detail: string) => ({ ...json({ title: "Request failed", detail }), status });
   if (headers.authorization !== `Bearer ${FORDEFI.token}`) return fail(401, "invalid API user token");
+  const directory = method === "GET" ? fordefiDirectory(path) : undefined;
+  if (directory) return directory;
   const get = /^\/fordefi\/api\/v1\/transactions\/([0-9a-f-]{36})$/.exec(path);
   if (method === "GET" && get) {
     const tx = fordefiTxs.get(get[1]);

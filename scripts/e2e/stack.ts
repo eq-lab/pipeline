@@ -516,7 +516,7 @@ export async function up(tag: string, reclaim: boolean, chains: readonly Chain[]
   fs.writeFileSync(join(dir, "env.json"), JSON.stringify(envJson(env, mainnet), null, 2), { mode: 0o600 });
   const vite = Object.entries(env).filter(([k]) => k.startsWith("VITE_"));
   const wallet = Object.entries(env).filter(([k]) => k === "E2E_WALLET_SECRET" || k === "E2E_EVM_WALLET_KEY");
-  // The console's test wallet signs as the stack's `trustee` key, the operator run.ts puts in auth_users.
+  // The console's test wallet signs actions as the stack's `trustee` key (the contract roles); sign-in is by email (#2710).
   const operator = stellar ? [["E2E_WALLET_SECRET", stackKey(tag, "trustee").secret()]] : [];
   const envFiles = { frontend: [...vite, ...wallet], trustee: [...vite, ...operator] };
   for (const [app, vars] of Object.entries(envFiles)) fs.writeFileSync(join(dir, `.env.e2e-${app}`), vars.map(([k, v]) => `${k}=${v}`).join("\n") + "\n", { mode: 0o600 });

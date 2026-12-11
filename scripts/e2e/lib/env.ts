@@ -93,7 +93,20 @@ export function generateEnv({ ports: p, jwt, stellar, evm, network, intercepta, 
   const db = `postgres://pipeline:pipeline@localhost:${p.postgres}/${E2E_DATABASE}`;
   const net = network ?? localStellar(p);
   const chains = [...(stellar ? [net.id] : []), ...(evm ? [EVM_CHAIN_ID] : [])];
-  const fordefi: Record<string, string> = realFordefi ?? (evm || stellar?.accounts.usdcIssuer ? { FORDEFI_API_USER_TOKEN: FORDEFI.token, FORDEFI_API_SIGNING_KEY: FORDEFI.signingPem, FORDEFI_BASE_URL: `${fakes}/fordefi` } : {});
+  // `trustee` comes only from an email session plus Fordefi (#2650): through the trustee vault's vault group on the local Stellar chain, else through the user group.
+  const t = FORDEFI.trustee;
+  const trusteeVaults = stellar?.accounts.usdcIssuer ? { [net.id]: { vault_id: t.vaultId, vault_address: t.vault.publicKey() } } : {};
+  const fordefi: Record<string, string> =
+    realFordefi ??
+    (evm || stellar?.accounts.usdcIssuer
+      ? {
+          FORDEFI_API_USER_TOKEN: FORDEFI.token,
+          FORDEFI_API_SIGNING_KEY: FORDEFI.signingPem,
+          FORDEFI_BASE_URL: `${fakes}/fordefi`,
+          FORDEFI_ROLES: JSON.stringify({ trustee: { group: t.group, app_roles: ["trustee"], vaults: trusteeVaults } }),
+          FORDEFI_ROLE_SYNC_INTERVAL_SECS: "5",
+        }
+      : {});
   return {
     ...fordefi,
     DATABASE_URL: db,
