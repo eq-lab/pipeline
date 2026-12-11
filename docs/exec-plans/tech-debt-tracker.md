@@ -30,11 +30,11 @@ line, whichever section it lands in.
 - **Impact:** Each listed call costs one `get_schedule` read per page; past 100 unconsumed schedules on a chain the oldest drop out.
 - **Suggested fix:** Read the AccessManager schedule index planned in epic #1920 instead.
 
-### TD-210: The unrestricted role-vault warning is logged on every email request
+### TD-210: The unrestricted and unlisted role-vault warnings are logged on every email request
 
 - **Date:** 2026-12-10
-- **Location:** `packages/api/src/fordefi_roles.rs` (`fresh_access`) — Issue #2648.
-- **Gap:** While a role vault sits in a Fordefi vault group open to everyone, the API logs the warning each time it resolves an email session's roles, not once per sync.
+- **Location:** `packages/api/src/fordefi_roles.rs` (`fresh_access`) — Issues #2648, #2662.
+- **Gap:** While a role vault sits in a Fordefi vault group open to everyone, or in no listed vault group (#2662), the API logs the warning each time it resolves an email session's roles, not once per sync.
 - **Impact:** Log noise while the misconfiguration lasts (the trustee app polls `/v1/auth/me` every minute per user); no effect on grants, which fail closed.
 - **Suggested fix:** Rate-limit the warning per vault, or have the worker read the role vault ids and warn once per sync.
 

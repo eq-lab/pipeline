@@ -129,6 +129,15 @@ pub async fn fresh_access(
             "a role vault is in a Fordefi vault group open to everyone; it grants no role"
         );
     }
+    let listed = memberships::fresh_listed(pool, &ids, age).await?;
+    for (role, vault) in role_vaults.iter().filter(|(_, v)| !listed.contains(v)) {
+        tracing::warn!(
+            role,
+            vault,
+            "a role vault is in no listed Fordefi vault group of a fresh sync \
+             (not in a vault group, not visible to the API user, or no fresh sync); it grants no role"
+        );
+    }
     Ok(Access {
         groups: memberships::fresh_groups(pool, account_id, age).await?,
         vaults: memberships::fresh_vaults(pool, account_id, age)

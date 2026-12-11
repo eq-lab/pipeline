@@ -8,7 +8,9 @@ use pipeline_api::auth::JwtKeys;
 use pipeline_api::fordefi_roles::{resolve_email_roles, Access, FordefiRoles};
 use pipeline_api::AppState;
 use serde_json::json;
-use shared::fordefi::memberships::{replace, Membership, Snapshot, UnrestrictedVault, VaultAccess};
+use shared::fordefi::memberships::{
+    fresh_listed, replace, Membership, Snapshot, UnrestrictedVault, VaultAccess,
+};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -84,6 +86,7 @@ fn snap(memberships: &[Membership], vault_access: &[VaultAccess]) -> Snapshot {
         memberships: memberships.to_vec(),
         vault_access: vault_access.to_vec(),
         unrestricted: vec![],
+        listed: vec!["v".into()],
     }
 }
 
@@ -137,6 +140,12 @@ async fn sync_matches_verified_accounts_and_stale_rows_grant_nothing() {
     );
     assert_eq!(replace(&pool, &rows).await.unwrap(), (0, 1));
     assert_eq!(roles(trustee).await.unwrap(), ["trustee"]);
+    assert_eq!(
+        fresh_listed(&pool, &["v".into(), "unlisted".into()], 900)
+            .await
+            .unwrap(),
+        ["v"]
+    );
     let open = Snapshot {
         unrestricted: vec![UnrestrictedVault {
             vault_id: "v".into(),
