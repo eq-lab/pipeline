@@ -16,8 +16,11 @@ credential *of* an account, not an identity in its own right, and one human may
 hold both credentials on one account. Every issued token carries `account_id`,
 and **authorization keys off that claim** — never off the wallet pair.
 
-Roles remain manually assigned in `auth_users`. Nothing self-serve can grant a
-role, so registering an account confers no privilege beyond starting KYB.
+A wallet token's roles are manually assigned in `auth_users`. An email token's
+roles come only from Fordefi vault-group permissions, resolved on every request
+(see [api-authorization-fordefi-roles.md](./api-authorization-fordefi-roles.md)).
+Nothing self-serve can grant a role, so registering an account confers no
+privilege beyond starting KYB.
 
 ## Behavior
 
@@ -184,4 +187,5 @@ on-chain. Lifecycle, target chain, payload and the `submitted_loans` table are i
   `JWT_ES256_PUBLIC_KEY_PEM`) are unset, the auth endpoints are unavailable and
   every protected endpoint rejects with `401`; the rest of the API is unaffected.
 - **Short lifetime.** Tokens expire 24h after issuance with no refresh or revocation
-  list: a *role* change waits for login; *suspension* and *reset* bite immediately (TD-80).
+  list: a wallet *role* change waits for login; *suspension* and *reset* bite immediately
+  (TD-80). An email session's roles follow Fordefi within one sync interval.

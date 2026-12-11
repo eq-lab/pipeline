@@ -1,5 +1,7 @@
 // Fordefi MPC adapter for `CustodyTransfer`: ERC-20 (EVM) transfers and Stellar raw USDC payment XDR, polled by id.
 // spec: docs/references/backend.md#custody-transfers-fordefi
+pub mod memberships;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -10,6 +12,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::{RequestBuilder, StatusCode};
 use ring::rand::SystemRandom;
 use ring::signature::{EcdsaKeyPair, ECDSA_P256_SHA256_ASN1_SIGNING};
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use stellar_xdr::curr::{
@@ -26,6 +29,10 @@ use crate::custody::{
 };
 
 const TRANSACTIONS: &str = "/api/v1/transactions";
+const USERS: &str = "/api/v1/users";
+const VAULT_GROUPS: &str = "/api/v1/vault-groups";
+const VAULTS: &str = "/api/v1/vaults";
+const PAGE_SIZE: usize = 100;
 /// Stellar inclusion fee bid: 0.001 XLM (mainnet rejected the 100-stroop base fee, #2464).
 pub const STELLAR_FEE_STROOPS: u32 = 10_000;
 /// Stellar transaction validity window, as in Fordefi's raw-transaction example.
@@ -408,12 +415,12 @@ impl FordefiClient {
     /// Runs `request` with retries. With `create = Some(id)`, any result after which the
     /// transaction may exist (timeout, dropped connection, 5xx, 409, unreadable 2xx) is
     /// `Ambiguous` at once and is not re-sent; only refused connections and 429 are retried.
-    async fn call(
+    async fn call<T: DeserializeOwned>(
         &self,
         what: &str,
         create: Option<Uuid>,
         request: impl Fn() -> Result<RequestBuilder>,
-    ) -> Result<Transaction, CustodyError> {
+    ) -> Result<T, CustodyError> {
         let s = &self.settings;
         let ambiguous = |error: anyhow::Error| match create {
             Some(idempotence_id) => {
@@ -505,7 +512,7 @@ impl CustodyTransfer for FordefiClient {
     async fn send_transfer(&self, transfer: &Transfer) -> Result<String, CustodyError> {
         let body = self.body(transfer).await?.to_string();
         let id = idempotence_id(&transfer.idempotency_key);
-        let tx = self
+        let tx: Transaction = self
             .call("create transaction", Some(id), || {
                 self.signed_post(&body, id)
             })
@@ -517,7 +524,7 @@ impl CustodyTransfer for FordefiClient {
         let id = Uuid::parse_str(transfer_id)
             .map_err(|_| rejected(format!("{transfer_id} is not a Fordefi transaction id")))?;
         let url = format!("{}{TRANSACTIONS}/{id}", self.settings.base_url);
-        let tx = self
+        let tx: Transaction = self
             .call("get transaction", None, || {
                 Ok(self
                     .http
@@ -526,5 +533,128 @@ impl CustodyTransfer for FordefiClient {
             })
             .await?;
         status(tx).map_err(CustodyError::Unavailable)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FordefiUser {
+    pub id: String,
+    pub user_type: String,
+    pub state: String,
+    pub email: Option<String>,
+    #[serde(default)]
+    pub user_groups: Vec<FordefiUserGroup>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FordefiUserGroup {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FordefiRef {
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FordefiVaultGroup {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    pub permissions: VaultGroupPermissions,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct VaultGroupPermissions {
+    pub access_permissions: AccessPermissions,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AccessPermissions {
+    pub access_type: String,
+    #[serde(default)]
+    pub user_groups: Vec<FordefiRef>,
+    #[serde(default)]
+    pub users: Vec<FordefiRef>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FordefiVault {
+    pub id: String,
+    #[serde(default)]
+    pub vault_groups: Vec<FordefiRef>,
+}
+
+#[derive(Deserialize)]
+struct Page {
+    total: usize,
+}
+
+impl FordefiClient {
+    pub async fn list_users(&self) -> Result<Vec<FordefiUser>> {
+        self.list(USERS, "", "users").await
+    }
+
+    pub async fn list_vault_groups(&self) -> Result<Vec<FordefiVaultGroup>> {
+        self.list(VAULT_GROUPS, "", "vault_groups").await
+    }
+
+    pub async fn list_vaults(&self, groups: &[FordefiVaultGroup]) -> Result<Vec<FordefiVault>> {
+        let mut all: Vec<FordefiVault> = Vec::new();
+        for g in groups {
+            let id = Uuid::parse_str(&g.id).context("Fordefi vault group id is not a UUID")?;
+            for v in self
+                .list::<FordefiVault>(VAULTS, &format!("vault_group_ids={id}&"), "vaults")
+                .await?
+            {
+                if !all.iter().any(|a| a.id == v.id) {
+                    all.push(v);
+                }
+            }
+        }
+        Ok(all)
+    }
+
+    async fn list<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &str,
+        key: &str,
+    ) -> Result<Vec<T>> {
+        let mut all = Vec::new();
+        let mut page = 1;
+        loop {
+            let url = format!(
+                "{}{path}?{query}page={page}&size={PAGE_SIZE}",
+                self.settings.base_url
+            );
+            let body: Value = self
+                .call(path, None, || {
+                    Ok(self
+                        .http
+                        .get(&url)
+                        .bearer_auth(&self.settings.api_user_token))
+                })
+                .await?;
+            let shape = || format!("unexpected Fordefi {path} page {page} shape");
+            let got: Page = serde_json::from_value(body.clone()).with_context(shape)?;
+            let items: Vec<T> =
+                serde_json::from_value(body.get(key).cloned().unwrap_or(Value::Null))
+                    .with_context(shape)?;
+            let empty = items.is_empty();
+            all.extend(items);
+            if all.len() >= got.total {
+                return Ok(all);
+            }
+            if empty {
+                bail!(
+                    "Fordefi {path} ended at {} of {} items",
+                    all.len(),
+                    got.total
+                );
+            }
+            page += 1;
+        }
     }
 }
