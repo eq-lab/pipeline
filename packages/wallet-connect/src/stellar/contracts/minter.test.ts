@@ -25,6 +25,7 @@ import {
   type RecordWireInStage,
   type RepayStage,
 } from "./minter";
+import { setStellarTxValiditySeconds } from "../txValidity";
 
 const {
   mockContractCall,
@@ -36,6 +37,7 @@ const {
   mockIsSimulationError,
   mockAssembleTransaction,
   mockFromXDR,
+  mockSetTimeout,
 } = vi.hoisted(() => {
   const mockBuild = vi
     .fn()
@@ -56,6 +58,7 @@ const {
     mockAssembleTransaction: vi.fn().mockReturnValue({ build: mockBuild }),
     mockFromXDR: vi.fn().mockReturnValue("signed-tx"),
     mockAddOperation,
+    mockSetTimeout,
   };
 });
 
@@ -89,9 +92,12 @@ vi.mock("@stellar/stellar-sdk", () => {
     ) {}
     addOperation(op: unknown) {
       return {
-        setTimeout: () => ({
-          build: () => ({ toXDR: () => "assembled-xdr", _op: op }),
-        }),
+        setTimeout: (seconds: number) => {
+          mockSetTimeout(seconds);
+          return {
+            build: () => ({ toXDR: () => "assembled-xdr", _op: op }),
+          };
+        },
       };
     }
     static fromXDR(...args: unknown[]) {
@@ -270,6 +276,24 @@ describe("buildRecordWireInEnvelope", () => {
     expect(callArgs).toHaveLength(5);
     expect(callArgs[0]).toEqual({ t: "address", v: CALLER });
     expect(mockGetAccount).toHaveBeenCalledWith(CALLER);
+  });
+
+  it("sets the configured validity window, 72 h by default (#2609)", async () => {
+    const params = {
+      ...ARGS,
+      minterId: MINTER_ID,
+      rpcUrl: RPC_URL,
+      networkPassphrase: PASSPHRASE,
+    };
+    await buildRecordWireInEnvelope(params);
+    expect(mockSetTimeout).toHaveBeenLastCalledWith(259_200);
+    setStellarTxValiditySeconds("7200");
+    try {
+      await buildRecordWireInEnvelope(params);
+      expect(mockSetTimeout).toHaveBeenLastCalledWith(7200);
+    } finally {
+      setStellarTxValiditySeconds("");
+    }
   });
 
   it("propagates the contract text on a simulation error", async () => {
