@@ -1,7 +1,7 @@
 // spec: docs/frontend/trustee-flows.md#repayment-recovery-1711
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { InlineError } from "@pipeline/ui";
+import { Button, InlineError } from "@pipeline/ui";
 import { useAuditLog } from "@/api/useAuditLog";
 import { useMinterPoolState } from "@/api/useConversions";
 import { useLoanBook, type LoanBookEntry } from "@/api/useLoanBook";
@@ -24,8 +24,10 @@ import { CardTitle } from "@/components/detail/DetailCard";
 import {
   BRAND,
   CARD_CLASS,
+  DETAIL_SECONDARY_BUTTON_CLASS,
   INK_MUTED,
   cardStyle,
+  detailSecondaryButtonStyle,
 } from "@/components/detail/detailTokens";
 import { SentForApproval } from "@/components/SentForApproval";
 import { riskCouncilRoleLine } from "@/lib/accessManagerAction";
@@ -42,6 +44,7 @@ import {
   misSplitRows,
   NO_COUNCIL_ROLE,
   originalValueDate,
+  READING_BANK_CASH,
   RECOVERY_STATUSES,
   recoveryCardState,
   recoveryErrorCopy,
@@ -207,7 +210,6 @@ function RecoveryCardBody({
     access.data?.schedule ?? undefined,
   );
   const pool = useMinterPoolState(state === "eligible");
-  const poolFailed = pool.error != null && pool.data === undefined;
   const reverse = useReverseRepay(chainId);
   const reverseSent = useLatestAction(reverse.sentAction);
   useRefreshWhenDone(reverseSent);
@@ -260,6 +262,12 @@ function RecoveryCardBody({
           sent: reverseSent,
           chainId,
         });
+  // The pool error replaces only the bank-cash wait: any earlier block reason
+  // (no role, an in-flight reversal, a scheduled ready time) still shows.
+  const poolFailed =
+    reverseReason === READING_BANK_CASH &&
+    pool.error != null &&
+    pool.data === undefined;
   const correctedReason = correctedBlockedReason({
     reversed: reversedRow !== null,
     cashReporterVault,
@@ -368,19 +376,25 @@ function RecoveryCardBody({
                   <>
                     <ErrorLine
                       testId="repayment-recovery-pool-error"
-                      message={toUserError(
-                        pool.error,
-                        "Failed to read the Minter's booked bank cash.",
-                      ).message}
+                      message={
+                        toUserError(
+                          pool.error,
+                          "Failed to read the Minter's booked bank cash.",
+                        ).message
+                      }
                       details={pool.error.message}
                     />
-                    <button
-                      type="button"
+                    <Button
+                      variant="secondary"
+                      size="m"
                       data-testid="repayment-recovery-pool-retry"
+                      disabled={pool.isFetching}
                       onClick={() => void pool.refetch()}
+                      className={`w-fit ${DETAIL_SECONDARY_BUTTON_CLASS}`}
+                      style={detailSecondaryButtonStyle()}
                     >
                       Retry
-                    </button>
+                    </Button>
                   </>
                 )}
                 {reverseReason && !poolFailed && (
