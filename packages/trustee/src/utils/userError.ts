@@ -6,6 +6,7 @@
  * spec: docs/frontend/error-handling.md
  */
 import { ApiError } from "@/api/client";
+
 export interface UserFacingError {
   /** Short human copy. Safe to render inline — never raw. */
   message: string;
@@ -140,7 +141,6 @@ export function toUserError(
     return { message: guardCopy, details, isSpecific: true };
   }
 
-  // Matched by name, not `instanceof`: many tests mock `useTrusteeActions` without the class.
   if (err instanceof Error && err.name === "NotReadyError") {
     const readyAt = (err as Error & { readyAt: number }).readyAt;
     return {

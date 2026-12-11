@@ -252,6 +252,12 @@ The trustee app has no wallet since #2620, so there is no wallet-rejection branc
      for this environment.");
    - `/not supported via backend/i` ("Not supported via backend: the trustee app sends Stellar
      actions only.", an EVM target).
+   - **Risk Council delay not passed (#2682)** — `sendCouncilCall` throws `NotReadyError` when an
+     execute is attempted before the AccessManager delay ends. It is matched by `err.name ===
+     "NotReadyError"` (not `instanceof`, because many tests mock `@/api/useTrusteeActions` without
+     the class) and its `readyAt` (Unix seconds) is rendered in the browser's local time:
+     "The Risk Council delay has not passed yet. Execute becomes available at <local time>."
+     Origination Approve and the rollover dialog show this instead of their generic fallbacks.
 2. **Soroban contract error** — `parseSorobanContractErrorCode` matches `Error(Contract, #N)`
    (first occurrence wins). The lookup table is currently **empty** for the trustee — unlike the
    LP's confirmed `#3`/`#11`/`#13` codes, no trustee-side contract-error code has been confirmed
