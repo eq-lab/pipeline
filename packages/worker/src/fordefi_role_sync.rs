@@ -2,7 +2,7 @@
 // spec: docs/product-specs/api-authorization-fordefi-roles.md
 use std::time::Duration;
 
-use shared::fordefi::memberships::{memberships, replace, vault_access, Snapshot};
+use shared::fordefi::memberships::{listed_vaults, memberships, replace, vault_access, Snapshot};
 use shared::fordefi::{FordefiClient, FordefiSettings};
 use sqlx::PgPool;
 
@@ -27,6 +27,7 @@ pub async fn sync_once(client: &FordefiClient, pool: &PgPool) -> anyhow::Result<
         memberships: memberships(&users),
         vault_access,
         unrestricted,
+        listed: listed_vaults(&groups, &vaults),
     };
     Ok(replace(pool, &snapshot).await?)
 }

@@ -37,9 +37,11 @@ unchanged.
    `access_type: "permitted"` and lists the user in `users` or one of the user's
    groups in `user_groups`. A vault in any group whose `access_type` is not
    `permitted` (`all`: everyone) is recorded as **unrestricted** and grants no
-   one. In one transaction the worker replaces every row of
-   `fordefi_group_memberships`, `fordefi_vault_access` and
-   `fordefi_unrestricted_vaults`, stamped `synced_at = now()`. A failed or
+   one. Every vault in at least one listed vault group is recorded as
+   **listed** (#2662). In one transaction the worker replaces every row of
+   `fordefi_group_memberships`, `fordefi_vault_access`,
+   `fordefi_unrestricted_vaults` and `fordefi_listed_vaults`, stamped
+   `synced_at = now()`. A failed or
    partial read (any page missing, a shape that does not decode) writes
    nothing, so the previous rows age out.
 2. **Resolve (API).** For an **email-login token** (`chain_id` is `null`) the
@@ -49,7 +51,11 @@ unchanged.
    mapped through `FORDEFI_ROLES`: a role with `vaults` is held when the account
    has access to one of them; a role without `vaults` when the account is in its
    `group`. A role vault listed as unrestricted grants nothing, and the API logs
-   a warning naming the role, the vault and the vault group. A trustee action on
+   a warning naming the role, the vault and the vault group. A role vault with
+   no fresh listed row (not in any listed vault group, a vault listing without
+   `vault_groups[]`, a vault the API user cannot see, or no fresh sync) grants
+   nothing either, and the API logs a warning naming the role and the vault
+   (#2662). A trustee action on
    a chain needs access to the role's vault **on that chain**, and
    `GET /v1/trustee/vaults` lists only those vaults. Wallet tokens keep their
    `auth_users` roles except `trustee`, which the extractor drops.
@@ -106,6 +112,9 @@ Each table is the result of the last successful sync.
   unrestricted vault.
 - `fordefi_unrestricted_vaults` (same migration): `vault_id`, `vault_group_id`,
   `vault_group_name`, `synced_at`; primary key `(vault_id, vault_group_id)`.
+- `fordefi_listed_vaults` (`20261215000001_fordefi_listed_vaults.sql`):
+  `vault_id` (primary key), `synced_at`; the vaults in at least one listed
+  vault group.
 
 ## App role → pages and actions
 

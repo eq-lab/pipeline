@@ -34,6 +34,8 @@ pub struct Snapshot {
     pub memberships: Vec<Membership>,
     pub vault_access: Vec<VaultAccess>,
     pub unrestricted: Vec<UnrestrictedVault>,
+    /// Vaults in at least one listed vault group; a role vault outside it grants no one.
+    pub listed: Vec<String>,
 }
 
 fn people(users: &[FordefiUser]) -> impl Iterator<Item = (&FordefiUser, String)> {
@@ -99,6 +101,18 @@ pub fn vault_access(
     (access, open)
 }
 
+pub fn listed_vaults(groups: &[FordefiVaultGroup], vaults: &[FordefiVault]) -> Vec<String> {
+    vaults
+        .iter()
+        .filter(|v| {
+            v.vault_groups
+                .iter()
+                .any(|r| groups.iter().any(|g| g.id == r.id))
+        })
+        .map(|v| v.id.clone())
+        .collect()
+}
+
 pub async fn replace(pool: &PgPool, s: &Snapshot) -> Result<(u64, u64), sqlx::Error> {
     fn col<T>(rows: &[T], f: fn(&T) -> &String) -> Vec<String> {
         rows.iter().map(f).cloned().collect()
@@ -108,6 +122,7 @@ pub async fn replace(pool: &PgPool, s: &Snapshot) -> Result<(u64, u64), sqlx::Er
         "fordefi_group_memberships",
         "fordefi_vault_access",
         "fordefi_unrestricted_vaults",
+        "fordefi_listed_vaults",
     ] {
         sqlx::query(&format!("DELETE FROM {table}"))
             .execute(&mut *tx)
@@ -156,6 +171,13 @@ pub async fn replace(pool: &PgPool, s: &Snapshot) -> Result<(u64, u64), sqlx::Er
     .bind(col(rows, |u| &u.vault_group_name))
     .execute(&mut *tx)
     .await?;
+    sqlx::query(
+        "INSERT INTO fordefi_listed_vaults (vault_id, synced_at) \
+         SELECT v, now() FROM UNNEST($1::text[]) AS v ON CONFLICT DO NOTHING",
+    )
+    .bind(&s.listed)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok((groups, vaults))
 }
@@ -199,6 +221,20 @@ pub async fn fresh_unrestricted(
     sqlx::query_as(&format!(
         "SELECT vault_id, vault_group_name FROM fordefi_unrestricted_vaults \
          WHERE vault_id = ANY($1) AND {FRESH}"
+    ))
+    .bind(vault_ids)
+    .bind(f64::from(max_age_secs))
+    .fetch_all(pool)
+    .await
+}
+
+pub async fn fresh_listed(
+    pool: &PgPool,
+    vault_ids: &[String],
+    max_age_secs: u32,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(&format!(
+        "SELECT vault_id FROM fordefi_listed_vaults WHERE vault_id = ANY($1) AND {FRESH}"
     ))
     .bind(vault_ids)
     .bind(f64::from(max_age_secs))

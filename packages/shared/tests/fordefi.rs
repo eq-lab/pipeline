@@ -688,9 +688,11 @@ async fn vault_access_follows_the_live_vault_group_shapes_and_fails_closed() {
             "users": [{ "id": "direct", "user_type": "person", "name": "D", "state": "active", "role": "trader", "activated_at": "x" }] } } },
         { "id": "vg-default", "name": "Default", "permissions": { "access_permissions": { "access_type": "all" } } },
         { "id": "vg-shared", "name": "shared", "permissions": { "access_permissions": { "access_type": "permitted" } } } ] });
-    let vaults = json!({ "total": 2, "page": 1, "size": 100, "vaults": [
+    let vaults = json!({ "total": 4, "page": 1, "size": 100, "vaults": [
         { "id": "v-trustee", "vault_group": { "id": "vg-trustee" }, "vault_groups": [{ "id": "vg-trustee", "name": "trustee" }, { "id": "vg-shared", "name": "shared" }] },
-        { "id": "v-open", "vault_groups": [{ "id": "vg-trustee" }, { "id": "vg-default" }] } ] });
+        { "id": "v-open", "vault_groups": [{ "id": "vg-trustee" }, { "id": "vg-default" }] },
+        { "id": "v-unlisted-group", "vault_groups": [{ "id": "vg-hidden" }] },
+        { "id": "v-no-groups" } ] });
     for (path, body) in [
         ("/api/v1/users", users),
         ("/api/v1/vault-groups", vault_groups),
@@ -704,11 +706,16 @@ async fn vault_access_follows_the_live_vault_group_shapes_and_fails_closed() {
             .await;
     }
     let c = client(&server.url(), &pem);
-    let (access, open) = vault_access(
-        &c.list_users().await.unwrap(),
-        &c.list_vault_groups().await.unwrap(),
-        &c.list_vaults().await.unwrap(),
+    let (groups, listed) = (
+        c.list_vault_groups().await.unwrap(),
+        c.list_vaults().await.unwrap(),
     );
+    assert_eq!(
+        shared::fordefi::memberships::listed_vaults(&groups, &listed),
+        ["v-trustee", "v-open"],
+        "a vault in no listed vault group is not listed"
+    );
+    let (access, open) = vault_access(&c.list_users().await.unwrap(), &groups, &listed);
     let mut got: Vec<_> = access
         .iter()
         .map(|a| (a.vault_id.as_str(), a.fordefi_user_id.as_str()))
