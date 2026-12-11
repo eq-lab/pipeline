@@ -464,7 +464,11 @@ async fn queues_per_vault_serialize_the_cash_book_and_rebuild_only_terminal_acti
 
     for not_rebuildable in [&first, &expense, &third] {
         let (v, a) = (&not_rebuildable.vault_id, &not_rebuildable.vault_address);
-        assert!(repo.rebuild(not_rebuildable.id, v, a).await.unwrap().is_none());
+        assert!(repo
+            .rebuild(not_rebuildable.id, v, a)
+            .await
+            .unwrap()
+            .is_none());
     }
     let (new_vault, new_address) = ("remapped-vault", "GREMAPPED");
     let rebuilt = repo
