@@ -3046,7 +3046,7 @@ button shape, a different Figma component — corrected).
 `components/TrusteeShell.tsx`, `components/SignInOverlay.tsx`,
 `components/SignInCard.tsx`, `routes/__root.tsx`.
 Issues: #791 (flow), #793/#794/#795 (modal hardening), #921/#988/#1009 → **#1008** (gating
-architecture). Backend contract: `docs/product-specs/api-authorization.md` /
+architecture), **#2710** (email sign-in, roles from the API, wallet on demand). Backend contract: `docs/product-specs/api-authorization.md` /
 `packages/api/src/routes/auth.rs`.
 
 ### Render-level auth gate (#1008, #1749)
@@ -3059,7 +3059,7 @@ address bar stays where the user is, no history entries are added, and the conte
 session status. The one exception is the explicit **Sign out** click in the sidebar Account menu:
 its handler issues a single `navigate({ to: "/", replace: true })` (so Back never returns to a
 protected URL) and then calls `signOut()`. `signOut()` itself clears the session and disconnects
-wallets and never navigates, so the unauthorized "Try a different wallet" reset stays URL-neutral.
+wallets and never navigates, so the No access card's Sign out stays URL-neutral.
 There is no `/sign-in` route.
 
 The root route has a `notFoundComponent` that renders `<Navigate to="/" replace />`, so any
@@ -3096,10 +3096,11 @@ navigation on auth changes there is nothing to overlap. The router upgrade (>= 1
 
 ### Sign-in flow (#791, hardened #793/#794/#795)
 
-`TrusteeSessionProvider` orchestrates; `SignInCard` is the UI (idle / "Connecting…" /
-unauthorized-error states).
+**Superseded by [Email sign-in](#email-sign-in-2710).** The wallet challenge flow below is kept
+for history only: since #2710 no wallet signs anyone in, and a wallet-signed API token never
+carries `trustee` (#2650), so it gets `403` on every trustee endpoint.
 
-1. `signIn()` sets `status = "connecting"` and **always opens the wallet-connect modal** — sign-in
+1. (History.) `signIn()` set `status = "connecting"` and **always opened the wallet-connect modal** — sign-in
    must be driven by the user's deliberate chain pick, never ambient wallet state (#795: wagmi
    auto-reconnects a persisted EVM session on page load, which used to hijack sign-in and skip the
    modal, so Freighter/Soroban was never offered). The picked chain (`onWalletSelect`) becomes the
@@ -3149,9 +3150,49 @@ unauthorized-error states).
    "verification failed"; the `400 unknown chain_id` case maps to the same network-not-supported
    message as step 2.
 
-`signOut()` clears the stored token and disconnects both wallets and does not navigate; the
-sidebar Sign out click first replaces the URL with `/`. There is no server logout endpoint (bearer-token transport, per the #791 Decision Log) — sign-out is
-purely client-side.
+### Email sign-in (#2710)
+
+`TrusteeSessionProvider` signs a person in with their Pipeline account; `SignInCard` is the UI.
+There is no wallet prompt at sign-in.
+
+1. `signIn(email, password)` sets `status = "connecting"` and posts `POST /v1/auth/login`. On
+   success the token is stored (`setSession`: `address` holds the lowercased email, `chainId` the
+   deployment's `ENV.STELLAR_CHAIN_ID`, so per-network pages default to Stellar as before) and
+   `status` flips to `authenticated`, with no navigation. Failures render inline as
+   `unauthorized`: `401` "Incorrect email or password.", `403 account_suspended`, `429` "Too many
+   sign-in attempts", anything else "Could not reach the sign-in service".
+2. `403 email_not_verified` (signed up, never entered the emailed code) returns
+   `"verify-email"`: the card asks for the code the signup mail carried and `verifyEmail(email,
+   code)` posts `POST /v1/auth/verify-otp`, which issues the token the same way (`401` "The code
+   is wrong or has expired."). There is no resend in this app: `resend-otp` needs a captcha the
+   trustee app does not load. New accounts are created in the LP app's signup.
+3. **Roles.** While authenticated the provider reads `GET /v1/auth/me` at once and every 60 s;
+   `roles` are the roles in force (Fordefi-derived for an email session,
+   [api-authorization-fordefi-roles.md](../product-specs/api-authorization-fordefi-roles.md)).
+   `TrusteeShell` renders the app only when `roles` include `trustee`; while they load it renders
+   the empty overlay; a signed-in user without it sees the **No access** card (their email, "no
+   Pipeline role", Sign out), not an error. A failed read keeps the session and shows "Checking
+   your access" until the next read succeeds; a `401` (token revoked, password reset) ends the
+   session. Losing the Fordefi permission moves an open dashboard to No access within a minute
+   plus the sync interval.
+
+`signOut()` clears the stored token and disconnects any connected wallet and does not navigate;
+the sidebar Sign out click first replaces the URL with `/`. There is no server logout endpoint
+(bearer-token transport, per the #791 Decision Log); sign-out is purely client-side.
+
+### Wallet on demand
+
+The connected wallet is not tied to the session: it only signs actions, which are still built in
+the browser and signed in the extension (`packages/wallet-connect`, unchanged). The sidebar account
+chip shows the connected wallet, or a **Connect wallet** link that opens the connect modal.
+When an action runs with no wallet connected, its hook throws `… wallet not connected.` as before;
+`ConnectWalletOnDemand` (mounted in `main.tsx`, inside `ConnectModalProvider`) watches the React
+Query mutation cache and opens the connect modal on that error (`isWalletNotConnectedError` in
+`utils/userError.ts`); after connecting, the user runs the action again and signs it. Panels whose
+buttons stay disabled until a wallet is connected ("Connect your trustee wallet to …") rely on the
+sidebar link. Rejecting a signature in the extension leaves the action available (the existing
+"You cancelled the transaction in your wallet." copy). The connect modal offers every wallet,
+including ones that cannot sign messages (`signMessageOnly` is no longer set).
 
 ### Session store (`sessionStore.ts`)
 
@@ -3192,25 +3233,28 @@ trace: `docs/exec-plans/completed/issue-786-trustee-app-shell.md` "Decisions" + 
   Overview, LP Counterparties, Risk Council and Audit Log never have a badge.
   On the active item (surface background) the badge switches to the brand token with on-dark
   text so the count stays readable; inactive items keep the translucent badge.
-- **Account chip**, pinned to the bottom: avatar circle, truncated address, "Trustee · connected"
-  subtitle, and a `⋯` affordance opening a small popover menu with "Sign out" (decision #786-4),
-  wired to `useTrusteeSession().signOut`. Renders nothing when `address` is undefined (never the
-  string `"undefined"`).
+- **Account chip**, pinned to the bottom: avatar circle, the signed-in email, a subtitle with the
+  connected wallet ("Wallet G…ABCD") or a **Connect wallet** link ([Wallet on
+  demand](#wallet-on-demand)), and a `⋯` affordance opening a small popover menu with "Sign out"
+  (decision #786-4), wired to `useTrusteeSession().signOut`. Renders nothing when `address` is
+  undefined (never the string `"undefined"`).
 - Desktop-only for this issue (decision #786-5) — no mobile drawer/collapse; responsive behavior
   is tracked in `docs/exec-plans/tech-debt-tracker.md`.
 - Two dividers (`rgba(235,233,230,0.25)`, documented one-off — no theme token, same precedent as
   `SignInCard.tsx`): after Overview, and before the Risk Council / Audit Log group.
-- **Network switcher (#1032):** a static current-network label sits next to "Trustee ·
-  connected"; the `⋯` popover gains switch-network rows above "Sign out" when
+- **Network switcher (#1032):** a static current-network label sits next to the wallet
+  subtitle; the `⋯` popover gains switch-network rows above "Sign out" when
   `VITE_NETWORK_LINKS` supplies sibling deployments. Full behavior:
   [`wallet-flows.md#network-switcher-cross-deployment-links`](./wallet-flows.md#network-switcher-cross-deployment-links).
 
 ### Sign-in card (Figma node `4174:33891`, frame `4174-31660` "Unauthenticated Overlay")
 
-`SignInCard` renders the "Connect Wallet" prompt inside `SignInOverlay`. "Connect Wallet" wires to
-the sign-in flow above; the `unauthorized` status (backend `401` — address not on the allow-list)
-renders inline as an error state on the card. There is no client-side on-chain role check —
-authorization is entirely server-side.
+`SignInCard` renders the email sign-in form inside `SignInOverlay`: Email and Password fields and
+a "Sign in" button, or the "Verification code" field and "Verify and sign in" for an unverified
+email ([Email sign-in](#email-sign-in-2710)); the `unauthorized` status renders inline as an
+error state on the card. `NoAccessCard` reuses the same card (`SessionCard`) for a signed-in
+user without the `trustee` role. Roles come from the API; the per-action on-chain role checks
+(`can_call` and the like) are unchanged and use the connected wallet.
 
 Figma → token mapping: card white surface, border matches `--color-pipeline-line`, `rounded-[24px]`
 (no existing radius token is 24px — `--radius-pipeline-card-lg` is 16px — a documented one-off),
@@ -3219,7 +3263,7 @@ no shared token, scoped to this card only). Icon badge: navy circle `size-[56px]
 (a perfect circle at this size), `--color-pipeline-brand` fill (exact token match), centered white
 `LockIcon`. Heading Besley display serif `36px/46px` ink; subtext body `16px/22px` ink-muted.
 Actions: full-width black pill button (`--color-pipeline-cta` fill, `--radius-pipeline-pill`
-radius, 48px tall) labelled "Connect Wallet"; the `!` override on its className overrides the
+radius, 48px tall) labelled "Sign in"; the `!` override on its className overrides the
 `Button` component's built-in radius/`min-w-12` (Tailwind v4 equal-specificity hazard, #357 — the
 same pattern `Button` itself uses for its `compact` size override); caption footer ink-muted,
 centered.
@@ -3299,17 +3343,11 @@ Management, Risk Council, Audit Log. This replaced the #777 scaffold's `TRUSTEE_
 
 ### Auth endpoint wrappers (`api/auth.ts`)
 
-Typed wrappers over `GET /v1/auth/challenge` / `POST /v1/auth/verify` (#791). Contract source of
-truth: `packages/api/src/routes/auth/wallet.rs` and `docs/product-specs/api-authorization.md`.
-Both calls **require a configured `chain_id`** (#1559): `getAuthChallenge(address, chainId)` and
-`VerifyRequest.chainId: number` (no optional form, so no caller can omit it, #1568); the value is
-the deployment's `ENV.EVM_CHAIN_ID` / `ENV.STELLAR_CHAIN_ID` for the picked chain. A missing id is
-a `400 chain_id is required`; an id not in the API's `CHAINS` is a `400 unknown chain_id: <id>
-(configured: …)`. A `401` from `challenge` means the address is not on the server allow-list —
-the sign-in flow renders it as "not authorized" (see
-[Sign-in card](#sign-in-card-figma-node-417433891-frame-4174-31660-unauthenticated-overlay));
-a `401` from `verify` means an unknown address, no outstanding challenge, or a bad signature
-(usually an expired or already-consumed nonce).
+Typed wrappers over the email endpoints (#2710): `postEmailLogin(email, password)` →
+`POST /v1/auth/login`, `postVerifyOtp(email, code)` → `POST /v1/auth/verify-otp` (both map
+`{ token, expires_in }` to `{ token, expiresIn }`), and `getAuthRoles()` → `GET /v1/auth/me`'s
+`roles`. Contract source of truth: `packages/api/src/routes/auth/` and
+`docs/product-specs/api-authorization.md`. The wallet challenge wrappers are gone (#2710).
 
 ## Stellar transaction validity window
 

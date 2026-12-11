@@ -8,13 +8,18 @@ let mockStatus:
   | "connecting"
   | "authenticated"
   | "unauthorized" = "unauthenticated";
+let mockRoles: string[] | undefined = ["trustee"];
 
 vi.mock("@/auth/TrusteeSessionProvider", () => ({
+  TRUSTEE_ROLE: "trustee",
   useTrusteeSession: () => ({
     status: mockStatus,
-    address: undefined,
+    address: "ops@example.com",
     error: undefined,
+    roles: mockRoles,
+    rolesUnavailable: false,
     signIn: vi.fn(),
+    verifyEmail: vi.fn(),
     signOut: vi.fn(),
   }),
 }));
@@ -29,6 +34,7 @@ vi.mock("@/components/TrusteeSidebar", () => ({
 
 beforeEach(() => {
   mockStatus = "unauthenticated";
+  mockRoles = ["trustee"];
 });
 
 describe("TrusteeShell auth gate", () => {
@@ -55,5 +61,21 @@ describe("TrusteeShell auth gate", () => {
     expect(screen.getByTestId("outlet")).toBeInTheDocument();
     expect(screen.getByTestId("sidebar")).toBeInTheDocument();
     expect(screen.queryByTestId("sign-in-overlay")).not.toBeInTheDocument();
+  });
+
+  it("shows a no-access card (not an error, no route content) for a signed-in user without the trustee role", () => {
+    mockStatus = "authenticated";
+    mockRoles = ["originator"];
+    render(<TrusteeShell />);
+    expect(screen.getByTestId("no-access-card")).toHaveTextContent("No access");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("outlet")).not.toBeInTheDocument();
+  });
+
+  it("shows nothing but the overlay while the roles load", () => {
+    mockStatus = "authenticated";
+    mockRoles = undefined;
+    render(<TrusteeShell />);
+    expect(screen.getByTestId("sign-in-overlay")).toBeEmptyDOMElement();
   });
 });

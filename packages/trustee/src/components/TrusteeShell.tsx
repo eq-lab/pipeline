@@ -2,14 +2,22 @@
 import { Outlet } from "@tanstack/react-router";
 import { TrusteeSidebar } from "@/components/TrusteeSidebar";
 import { SignInOverlay } from "@/components/SignInOverlay";
-import { useTrusteeSession } from "@/auth/TrusteeSessionProvider";
+import { NoAccessCard } from "@/components/SignInCard";
+import { TRUSTEE_ROLE, useTrusteeSession } from "@/auth/TrusteeSessionProvider";
 
 export function TrusteeShell() {
-  const { status } = useTrusteeSession();
-  const isAuthenticated = status === "authenticated";
+  const { status, roles, rolesUnavailable } = useTrusteeSession();
 
-  if (!isAuthenticated) {
+  if (status !== "authenticated") {
     return <SignInOverlay />;
+  }
+
+  if (!roles?.includes(TRUSTEE_ROLE)) {
+    return (
+      <SignInOverlay>
+        {roles || rolesUnavailable ? <NoAccessCard /> : null}
+      </SignInOverlay>
+    );
   }
 
   return (
