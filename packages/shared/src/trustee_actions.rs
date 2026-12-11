@@ -531,13 +531,19 @@ impl TrusteeActionRepo {
 
     /// Queues a new action from a `rebuild_needed` one's stored params, linked by `rebuild_of`;
     /// returns the existing rebuild when there is one, `None` when `id` is not `rebuild_needed`.
-    pub async fn rebuild(&self, id: Uuid) -> Result<Option<TrusteeAction>, sqlx::Error> {
+    /// The rebuild goes to the given (currently configured) vault, not the stored one.
+    pub async fn rebuild(
+        &self,
+        id: Uuid,
+        vault_id: &str,
+        vault_address: &str,
+    ) -> Result<Option<TrusteeAction>, sqlx::Error> {
         sqlx::query(
             "WITH a AS (
                  INSERT INTO trustee_actions
                      (id, chain_id, type, params, role, vault_id, vault_address, created_by,
                       idempotency_key, rebuild_of)
-                 SELECT $1, chain_id, type, params, role, vault_id, vault_address, created_by,
+                 SELECT $1, chain_id, type, params, role, $3, $4, created_by,
                         'rebuild:' || id, id
                  FROM trustee_actions WHERE id = $2 AND status = 'rebuild_needed'
                  ON CONFLICT DO NOTHING
@@ -547,6 +553,8 @@ impl TrusteeActionRepo {
         )
         .bind(Uuid::new_v4())
         .bind(id)
+        .bind(vault_id)
+        .bind(vault_address)
         .execute(&self.pool)
         .await?;
         sqlx::query_as(&format!(

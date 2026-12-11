@@ -562,11 +562,15 @@ async fn trustee_actions_check_the_current_role_queue_per_vault_and_rebuild() {
         async move { call(&app, Method::POST, &uri, &token, None).await }
     };
     assert_eq!(rebuild_as(&trustee_token).await.0, StatusCode::CONFLICT);
-    sqlx::query("UPDATE trustee_actions SET status = 'rebuild_needed' WHERE id = $1")
-        .bind(Uuid::parse_str(first["id"].as_str().unwrap()).unwrap())
-        .execute(&pool)
-        .await
-        .unwrap();
+    // The stored vault stands for the one FORDEFI_ROLES mapped when the action failed.
+    sqlx::query(
+        "UPDATE trustee_actions SET status = 'rebuild_needed', vault_id = 'old-vault',
+             vault_address = 'GOLDVAULT' WHERE id = $1",
+    )
+    .bind(Uuid::parse_str(first["id"].as_str().unwrap()).unwrap())
+    .execute(&pool)
+    .await
+    .unwrap();
     assert_eq!(rebuild_as(&originator_token).await.0, StatusCode::NOT_FOUND);
     let (s, rebuilt) = rebuild_as(&trustee_token).await;
     assert_eq!(s, StatusCode::ACCEPTED, "{rebuilt}");
@@ -574,9 +578,18 @@ async fn trustee_actions_check_the_current_role_queue_per_vault_and_rebuild() {
         (
             &rebuilt["status"],
             &rebuilt["rebuild_of"],
-            &rebuilt["params"]
+            &rebuilt["params"],
+            &rebuilt["vault_id"],
+            &rebuilt["vault_address"]
         ),
-        (&json!("queued"), &first["id"], &first["params"])
+        (
+            &json!("queued"),
+            &first["id"],
+            &first["params"],
+            &json!(vault_id.to_string()),
+            &json!(address.as_str())
+        ),
+        "the rebuild goes to the role's vault in the current FORDEFI_ROLES"
     );
     assert_eq!(rebuild_as(&trustee_token).await.1["id"], rebuilt["id"]);
 
