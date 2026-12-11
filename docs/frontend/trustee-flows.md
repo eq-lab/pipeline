@@ -3331,8 +3331,8 @@ Every wallet-signed Stellar write (AccessManager relay, LoanRegistry, Minter, Se
 with `setTimeout(stellarTxValiditySeconds())`, so a custodial wallet (Fordefi) whose policy quorum takes
 hours or days can still return a signature before `maxTime`. The window is
 `VITE_STELLAR_TX_VALIDITY_SECONDS` (seconds, default 259200 = 72 h); an unset or invalid value (not a
-positive integer) falls back to the default and never fails startup. The resource fee is the simulated
-`minResourceFee` plus a 20 % margin, because contract state may grow while the app waits. Read-only
+positive integer) falls back to the default and never fails startup. The resource fee (`resourceFee` in the
+transaction's Soroban data) is the simulated value plus a 20 % margin, because contract state may grow while the app waits. Read-only
 simulations keep their 30 s. The LP app uses its own `WALLET_TX_TIMEOUT_SECONDS`.
 
 Accepted limitations:
