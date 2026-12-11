@@ -3157,7 +3157,10 @@ There is no wallet prompt at sign-in.
 
 1. `signIn(email, password)` sets `status = "connecting"` and posts `POST /v1/auth/login`. On
    success the token is stored (`setSession`: `address` holds the lowercased email, `chainId` the
-   deployment's `ENV.STELLAR_CHAIN_ID`, so per-network pages default to Stellar as before) and
+   deployment's `ENV.STELLAR_CHAIN_ID`, so the per-network pages (Risk Council hub, capital
+   allocation, withdrawal queue, cash pages) always read Stellar; before #2710 an EVM wallet
+   sign-in put them on `ENV.EVM_CHAIN_ID`, which is no longer reachable from the session, see
+   #2711) and
    `status` flips to `authenticated`, with no navigation. Failures render inline as
    `unauthorized`: `401` "Incorrect email or password.", `403 account_suspended`, `429` "Too many
    sign-in attempts", anything else "Could not reach the sign-in service".
