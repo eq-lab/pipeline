@@ -331,11 +331,12 @@ active-tab values and returns `StakeFlowState`. The component reads **only** fro
 
 ## Single connected wallet
 
-Issue #1512 (epic #1494), LP app only — `@pipeline/wallet-connect` (Trustee app) is unchanged.
+Issue #1512 (epic #1494), LP app only. The trustee app has no wallet since #2620, and
+`@pipeline/wallet-connect` no longer ships a connect modal or wallet providers.
 
 - **One wallet at a time.** While an EVM or Stellar wallet is connected, no connect entry point for
   the other chain is offered: every connect CTA keys on the active `kind`'s wallet, and
-  `ConnectModalProvider.open()` is a no-op while `useWalletPresence().isAnyConnected`; a call made while `isConnectionPending` waits for the state to settle and opens only if nothing connected (#1809). The LP `useConnectModal()` also exposes `onCancel(listener)` (#1901), fired when the modal or the terms gate is dismissed without a wallet row picked (never for a selection), mirroring `@pipeline/wallet-connect`. Nothing is
+  `ConnectModalProvider.open()` is a no-op while `useWalletPresence().isAnyConnected`; a call made while `isConnectionPending` waits for the state to settle and opens only if nothing connected (#1809). The LP `useConnectModal()` also exposes `onCancel(listener)` (#1901), fired when the modal or the terms gate is dismissed without a wallet row picked (never for a selection). Nothing is
   auto-disconnected on connect; the LP disconnects, then connects again (the connect modal keeps its
   Ethereum / Stellar tabs for that choice).
 - **`kind` is derived**, never stored: see [`hooks.md`](./hooks.md) (`useWalletView`). The
@@ -522,6 +523,13 @@ at the first failure, surfacing it on the hook's `error`.
 
 ### Trustee EVM contract client
 
+**Not used by the trustee app since #2620.** The trustee app sends no wallet transactions: every
+write is a backend trustee action and EVM targets fail with "Not supported via backend". The trustee
+app and the e2e scripts still import the EVM read helpers and encoders below (`readEvmContract`,
+`scanEvmLogs`, the `readEvm*` views); the write helpers (`sendEvmContractCall`, the `*EvmLoan` /
+`relayEvm*` bindings) have no caller and are kept until they are pruned. The text below records
+what they do.
+
 `@pipeline/wallet-connect` carries a plain-async EVM write client (`src/evm/contracts/write.ts`, #1942), the EVM counterpart of the Stellar `relay`. It has no React and runs on the memoised wagmi `Config` from `initEvmWalletConnect()`; the LP hooks above keep their own pipeline and are not migrated. Reusers: the Trustee Risk Council (#1942), the Risk Council hub and pages and the repayment-recovery step 1 (#1943: `riskCouncil.ts`, the recovery part of `minter.ts`, `logs.ts`), the EVM draw (#1573: `loanRegistry.ts`), the lifecycle writes, repay and Disburse (#1574: `loanRegistry.ts`, `minter.ts`, `dealTokenFactory.ts`), and Register debt token (#1892: `dealTokenFactory.ts`: `relayEvmRegisterDeal`, `encodeEvmRegisterDealCalldata`, `evmRegisterDealSelector`, `evmRegisterDealErrorAbi`).
 
 - `readEvmContract({ abi, address, functionName, args })` is `readContract` on that config.
@@ -581,7 +589,7 @@ the output is `n * r / 1e18`. The schema and console snippets live in
 
 ### Wallet namespace labels
 
-One helper, `namespaceLabel(kind, chainId?)` in `@pipeline/wallet-connect` (`namespaceLabel.ts`), names the two wallet namespaces everywhere in user-facing copy (#1675, closes TD-102): `evm` is the EVM chain's name (`Ethereum` without a chain id, otherwise `evmChainInfo(chainId).name`, e.g. `Hoodi`) and `stellar`/`soroban` is `Stellar`; "Soroban" and "EVM" are never shown as labels. Consumers: both `ConnectWalletModal` tab sets and `AccountWalletCard`.
+One helper, `namespaceLabel(kind, chainId?)` in `@pipeline/wallet-connect` (`namespaceLabel.ts`), names the two wallet namespaces everywhere in user-facing copy (#1675, closes TD-102): `evm` is the EVM chain's name (`Ethereum` without a chain id, otherwise `evmChainInfo(chainId).name`, e.g. `Hoodi`) and `stellar`/`soroban` is `Stellar`; "Soroban" and "EVM" are never shown as labels. Consumers: the LP `ConnectWalletModal` tabs and `AccountWalletCard`.
 
 ### Chain registry
 
@@ -613,7 +621,7 @@ lockstep. The chain is selected by `VITE_EVM_CHAIN_ID` / `WalletConnectConfig.ev
 
 Applies in the EVM view only (`useActiveChain().kind === "evm"`) with a connected EVM wallet whose
 chain id differs from `ENV.EVM_CHAIN_ID`. The wallet's chain is read through
-`useAccount().chainId` in both `useEvmWallet` copies (`useChainId()` returns the configured chain,
+`useAccount().chainId` in the LP `useEvmWallet` (`useChainId()` returns the configured chain,
 never the wallet's, so it could not detect a mismatch). `pipeline.mock.wallet.chainId` overrides it.
 `useEvmNetworkGuard()` (`wallet/evm/useEvmNetworkGuard.ts`) exposes `{ expectedChain,
 currentChainId, isWrongNetwork, switchNetwork, isSwitching, switchError }`.

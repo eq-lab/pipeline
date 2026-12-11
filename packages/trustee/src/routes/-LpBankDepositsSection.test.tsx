@@ -36,23 +36,12 @@ vi.mock("@/api/useLp", () => ({ useLp: vi.fn(), fetchLp: vi.fn() }));
 vi.mock("@/auth/sessionStore", () => ({ useSessionState: vi.fn() }));
 vi.mock("@/api/useRecordWireIn", () => ({ useRecordWireIn: vi.fn() }));
 vi.mock("@pipeline/wallet-connect", () => ({
-  useStellarWallet: vi.fn(),
   readPlusdAuthorization: vi.fn(),
 }));
 vi.mock("@/api/useEscrowedWires", () => ({
   ensureMinterPlusdId: vi.fn(),
 }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
-const roleMock = vi.hoisted(() => ({
-  reason: null as string | null,
-  calls: [] as { fn: string; enabled: boolean }[],
-}));
-vi.mock("@/api/useCashReporterAccess", () => ({
-  useCashReporterAccess: (fn: string, enabled: boolean) => {
-    roleMock.calls.push({ fn, enabled });
-    return { reason: enabled ? roleMock.reason : null };
-  },
-}));
 
 const showToast = vi.fn();
 vi.mock("@/components/ToastProvider", () => ({
@@ -90,10 +79,7 @@ import {
 import { fetchLp, useLp } from "@/api/useLp";
 import { useSessionState } from "@/auth/sessionStore";
 import { useRecordWireIn } from "@/api/useRecordWireIn";
-import {
-  readPlusdAuthorization,
-  useStellarWallet,
-} from "@pipeline/wallet-connect";
+import { readPlusdAuthorization } from "@pipeline/wallet-connect";
 import { ensureMinterPlusdId } from "@/api/useEscrowedWires";
 import { LpBankDepositsSection } from "./-LpBankDepositsSection";
 import { MINT_PENDING_WINDOW_MS } from "./-useLpBankDeposits";
@@ -105,7 +91,6 @@ const mockFetchLp = vi.mocked(fetchLp);
 const mockSession = vi.mocked(useSessionState);
 const lpRefetch = vi.fn();
 const mockMint = vi.mocked(useRecordWireIn);
-const mockWallet = vi.mocked(useStellarWallet);
 const mockAuth = vi.mocked(readPlusdAuthorization);
 const mockPlusdId = vi.mocked(ensureMinterPlusdId);
 const mutateAsync = vi.fn();
@@ -208,25 +193,14 @@ async function confirmMint() {
   });
 }
 
-function minter(
-  overrides: { error?: Error | null; stage?: string | null } = {},
-) {
+function minter(overrides: { error?: Error | null } = {}) {
   mockMint.mockReturnValue({
     mutateAsync: mintAsync,
     reset: mintReset,
     isPending: false,
     isSuccess: false,
     error: overrides.error ?? null,
-    stage: overrides.stage ?? null,
   } as unknown as ReturnType<typeof useRecordWireIn>);
-}
-
-function wallet(isConnected = true) {
-  mockWallet.mockReturnValue({
-    address: isConnected ? "GTRUSTEEWALLET" : "",
-    isConnected,
-    signTransaction: vi.fn(),
-  } as unknown as ReturnType<typeof useStellarWallet>);
 }
 
 function renderSection() {
@@ -238,15 +212,12 @@ beforeEach(() => {
   mockRecord.mockReset();
   mockLp.mockReset();
   mockMint.mockReset();
-  mockWallet.mockReset();
   mockFetchLp.mockReset();
   mockSession.mockReset();
   mockAuth.mockReset();
   mockAuth.mockResolvedValue("authorized");
   mockPlusdId.mockReset();
   mockPlusdId.mockResolvedValue("CPLUSD");
-  roleMock.reason = null;
-  roleMock.calls = [];
   lpRefetch.mockReset();
   session(undefined);
   mutateAsync.mockReset();
@@ -264,7 +235,6 @@ beforeEach(() => {
   recorder();
   lp();
   minter();
-  wallet();
 });
 
 describe("LpBankDepositsSection — list", () => {
@@ -916,43 +886,6 @@ describe("LpBankDepositsSection — mint PLUSD", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("disables the action with a reason when the wallet is disconnected", () => {
-    wallet(false);
-    list({ data: { deposits: [DEPOSIT] } });
-    renderSection();
-
-    const button = screen.getByRole("button", { name: "Mint PLUSD" });
-    expect(button).toBeDisabled();
-    expect(screen.getAllByRole("row")[1]).toHaveTextContent(
-      "Connect your trustee wallet to mint PLUSD.",
-    );
-  });
-
-  it.each([
-    "Only the Cash reporter can book incoming wires.",
-    "Checking this wallet's Cash reporter role…",
-    "Could not verify this wallet's Cash reporter role.",
-  ])("disables the action with the role reason: %s", (reason) => {
-    roleMock.reason = reason;
-    list({ data: { deposits: [DEPOSIT] } });
-    renderSection();
-
-    expect(screen.getByRole("button", { name: "Mint PLUSD" })).toBeDisabled();
-    expect(screen.getAllByRole("row")[1]).toHaveTextContent(reason);
-    expect(roleMock.calls.at(-1)).toEqual({
-      fn: "record_wire_in",
-      enabled: true,
-    });
-  });
-
-  it("does not run the role read on an EVM session", () => {
-    session(560048);
-    list({ data: { deposits: [DEPOSIT] } });
-    renderSection();
-
-    expect(roleMock.calls.every((c) => c.enabled === false)).toBe(true);
-  });
-
   it("disables the action when the minter id is unset", () => {
     envMock.STELLAR_YIELD_MINTER_ID = "";
     list({ data: { deposits: [DEPOSIT] } });
@@ -1060,8 +993,7 @@ describe("LpBankDepositsSection — mint PLUSD", () => {
     );
   });
 
-  it("shows the stage label while a mint is in flight", async () => {
-    minter({ stage: "awaiting-signature" });
+  it("shows the submitting label while a mint is in flight", async () => {
     let resolveMint: (value: unknown) => void = () => {};
     mintAsync.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -1076,7 +1008,7 @@ describe("LpBankDepositsSection — mint PLUSD", () => {
 
     await waitFor(() =>
       expect(screen.getByTestId("lp-mint-confirm-submit")).toHaveTextContent(
-        "Awaiting signature…",
+        "Submitting…",
       ),
     );
     expect(screen.getByTestId("lp-mint-confirm-submit")).toBeDisabled();

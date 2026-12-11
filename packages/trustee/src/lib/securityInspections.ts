@@ -10,23 +10,13 @@ import { amErrorCode } from "./accessManagerAction";
 import { valueDateSeconds } from "./wireOut";
 import { toUserError, type UserFacingError } from "@/utils/userError";
 
-export const ENTER_NO_ROLE = "This wallet is not allowed to enter inspections.";
-export const APPROVE_NO_ROLE =
-  "This wallet is not allowed to approve inspections.";
-export const ENTERED_BY_THIS_WALLET =
-  "Entered by this wallet. A second operator approves it.";
-export const CONNECT_TO_ENTER =
-  "Connect a Stellar wallet to enter an inspection.";
-export const CONNECT_TO_APPROVE = "Connect a Stellar wallet to approve.";
 export const REGISTRY_PAUSED_INSPECTIONS =
-  "The SecurityRegistry is paused. Inspections can't be entered or approved until it resumes.";
+  "The SecurityRegistry is paused. Inspections can't be entered until it resumes.";
 export const NO_PANEL =
   "No inspectors are on the panel. The Risk Council sets the panel.";
 export const NO_PANEL_CARD = "No inspectors are on the panel.";
 export const ENTER_HELP =
-  "An entered inspection counts for nothing until a second operator approves it.";
-export const APPROVE_EFFECT =
-  "Approving computes the variances against the document quantity, the lot's latest inspection and the reference grade. The record is flagged when a variance is above the loan's tolerance; only the Risk Council clears a flag.";
+  "An entered inspection applies at once. The record is flagged when a variance is above the loan's tolerance; only the Risk Council clears a flag.";
 export const COUNTED_QTY_NOTE =
   "Counted quantity is the smaller of the document quantity and the latest approved inspection.";
 
@@ -46,18 +36,6 @@ export function inspectableRecord(record: LoanSecurityRecord): boolean {
     INSPECTABLE_PROTECTIONS.includes(record.protection ?? "") &&
     INSPECTABLE_STATUSES.includes(record.status ?? "")
   );
-}
-
-export function canOfferApprove(
-  row: {
-    awaitingApproval: boolean;
-    enteredBy: string | null;
-    inspectionId: number | null;
-  },
-  wallet: string | null | undefined,
-): boolean {
-  if (!row.awaitingApproval || row.inspectionId == null) return false;
-  return row.enteredBy == null || row.enteredBy !== wallet;
 }
 
 export interface InspectionSeed {
@@ -228,7 +206,6 @@ export function inspectionErrorCopy(
   fallback: string,
 ): UserFacingError {
   const mapped = toUserError(err, fallback);
-  if (/^You cancelled the transaction/.test(mapped.message)) return mapped;
   const code = amErrorCode(mapped.details);
   const name = code == null ? undefined : SECURITY_REGISTRY_ERROR_NAMES[code];
   if (code == null || name == null) return mapped;

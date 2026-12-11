@@ -5,6 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { postSumsubWebhook } from "../fakes";
 import { PORTS, SPACES } from "./env";
+import { FORDEFI } from "./fordefi";
 import { STELLAR_CHAIN_ID } from "./guard";
 import type { Recorded } from "./journey";
 import { passcodeFor } from "../passcode";
@@ -128,6 +129,19 @@ export async function signupLp(tag: string, wallet: LinkWallet, recorded: Record
   return token;
 }
 
+/** A trustee session: a fresh email account put in the Fordefi stand-in's trustee group, once the role sync grants `trustee` (wallet logins never get it, #2650). */
+export async function trusteeSession(tag: string): Promise<string> {
+  const email = `operator-${Date.now()}-${randomBytes(4).toString("hex")}@example.com`;
+  const password = `E2e-${randomBytes(8).toString("hex")}!1`;
+  ok(await http("POST", "/v1/auth/signup", { body: { email, password, captcha_token: "e2e" } }), "trustee signup");
+  const code = await until("the trustee's signup passcode in logs/api.log", async () => passcodeFor(tag, email), 30_000);
+  const { token } = ok(await http("POST", "/v1/auth/verify-otp", { body: { email, code } }), "trustee verify-otp");
+  const members = await fetch(`http://localhost:${PORTS.fakes}/fordefi/e2e/members`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, groups: [FORDEFI.roles.trustee.group] }) });
+  if (!members.ok) throw new Error(`Fordefi stand-in members: HTTP ${members.status} ${await members.text()}`);
+  await until("the role sync to grant the trustee role", async () => ((ok(await http("GET", "/v1/auth/me", { token }), "auth me").roles as string[]).includes("trustee") || undefined), 60_000);
+  return token;
+}
+
 async function signIn(kp: Keypair): Promise<string> {
   const { message } = ok(await http("GET", `/v1/auth/challenge?${CHAIN}&address=${kp.publicKey()}`), "operator challenge");
   const body = { chain_id: Number(STELLAR_CHAIN_ID), address: kp.publicKey(), signature: signMessage(kp, message) };
@@ -147,8 +161,11 @@ async function operators(tag: string, trustee: Keypair, originator: Keypair, rec
       `WITH a AS (INSERT INTO accounts (id) SELECT gen_random_uuid() WHERE NOT EXISTS (SELECT 1 FROM auth_users WHERE chain_id=${STELLAR_CHAIN_ID} AND address='${address}') RETURNING id)
        INSERT INTO auth_users (chain_id, address, roles, account_id) SELECT ${STELLAR_CHAIN_ID}, '${address}', '${roles}', id FROM a;`,
     );
-  const tokens: [string, string] = [await signIn(trustee), await signIn(originator)];
-  recorded["world.operators"] = { rows: rows.length, trusteeLogin: true };
+  // The trustee wallet's row still says `trustee`; its challenge token must not carry it.
+  const walletRoles = ok(await http("GET", "/v1/auth/me", { token: await signIn(trustee) }), "trustee wallet me").roles as string[];
+  const tokens: [string, string] = [await trusteeSession(tag), await signIn(originator)];
+  const emailRoles = ok(await http("GET", "/v1/auth/me", { token: tokens[0] }), "trustee email me").roles as string[];
+  recorded["world.operators"] = { rows: rows.length, walletRoles, emailRoles };
   return tokens;
 }
 

@@ -109,21 +109,6 @@ vi.mock("@/api/useUpdateLifecycle", () => ({
   useLoanMutableState: () => mockMutableState,
 }));
 
-const { mockRecoveryCard } = vi.hoisted(() => ({
-  mockRecoveryCard: {
-    state: "hidden" as string,
-    onchainStatus: "Performing" as string | null,
-    blockedReason: null as string | null,
-  },
-}));
-vi.mock("./-useRepaymentRecoveryDialog", () => ({
-  useRecoveryCard: () => mockRecoveryCard,
-}));
-vi.mock("./-RepaymentRecoveryDialog", () => ({
-  RepaymentRecoveryDialog: ({ open }: { open: boolean }) =>
-    open ? <div data-testid="recovery-dialog-stub" /> : null,
-}));
-
 vi.mock("./-RegisterDebtTokenAction", () => ({
   RegisterDebtTokenAction: (props: {
     chainId: number;
@@ -149,6 +134,10 @@ vi.mock("./-DisburseAction", () => ({
   ),
 }));
 
+vi.mock("./-RepaymentRecoveryCard", () => ({
+  RepaymentRecoveryCard: () => null,
+}));
+
 vi.mock("./-SecurityActionsCard", () => ({
   SecurityActionsCard: (props: {
     chainId: number;
@@ -164,14 +153,13 @@ vi.mock("./-SecurityActionsCard", () => ({
   ),
 }));
 
-vi.mock("@/api/useSecurityMarks", () => ({
-  securityMarksConfigured: () => false,
-  checkCoverageConfigured: () => false,
-  useSecurityRegistryAccess: () => ({ data: undefined }),
+// The session holds the Risk Council vault (rollover is its call, #2669).
+vi.mock("@/api/useTrusteeActions", () => ({
+  useHoldsTrusteeRole: () => true,
 }));
 
-vi.mock("@pipeline/wallet-connect", () => ({
-  useStellarWallet: () => ({ address: null, isConnected: false }),
+vi.mock("@/api/useSecurityMarks", () => ({
+  securityMarksConfigured: () => false,
 }));
 
 import { Route } from "./loans.$id";
@@ -1142,18 +1130,16 @@ describe("Loan detail route — Update lifecycle (#872)", () => {
 
   it("surfaces the friendly update-lifecycle mutation error inside the modal, raw text only in errorDetails (#1037)", async () => {
     const user = userEvent.setup();
-    mockUpdateLifecycle.error = new Error("Stellar wallet not connected.");
+    mockUpdateLifecycle.error = new Error("Stellar RPC exploded.");
     mockUseLoanDetail.mockReturnValue(makeResult());
     renderRoute();
     fireEvent.click(screen.getByTestId("loan-detail-action-Update lifecycle"));
     const alert = screen.getByTestId("update-lifecycle-error");
-    expect(alert).toHaveTextContent(
-      "Connect your trustee wallet to approve on-chain.",
-    );
+    expect(alert).toHaveTextContent("Failed to update the lifecycle.");
 
     await user.click(screen.getByTestId("inline-error-view-details"));
     expect(screen.getByTestId("error-details-raw")).toHaveTextContent(
-      "Stellar wallet not connected.",
+      "Stellar RPC exploded.",
     );
   });
 
@@ -1309,63 +1295,6 @@ describe("Loan detail route — Escalate to Risk Council (#782)", () => {
     expect(
       screen.queryByTestId("update-lifecycle-dialog"),
     ).not.toBeInTheDocument();
-  });
-});
-
-describe("Loan detail route — Repayment recovery card (#1711)", () => {
-  beforeEach(() => {
-    mockRecoveryCard.state = "hidden";
-    mockRecoveryCard.blockedReason = null;
-  });
-
-  it("is hidden for a healthy loan", () => {
-    mockUseLoanDetail.mockReturnValue(makeResult());
-    renderRoute();
-    expect(
-      screen.queryByTestId("loan-detail-repayment-recovery"),
-    ).not.toBeInTheDocument();
-  });
-
-  it("shows for an eligible loan and opens the dialog", () => {
-    mockRecoveryCard.state = "eligible";
-    mockUseLoanDetail.mockReturnValue(makeResult());
-    renderRoute();
-    expect(screen.getByText("Repayment recovery")).toBeInTheDocument();
-    expect(
-      screen.queryByTestId("recovery-dialog-stub"),
-    ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("loan-detail-open-recovery"));
-    expect(screen.getByTestId("recovery-dialog-stub")).toBeInTheDocument();
-  });
-
-  it("shows in the awaiting-corrected-repayment state", () => {
-    mockRecoveryCard.state = "awaiting-corrected-repayment";
-    mockUseLoanDetail.mockReturnValue(makeResult());
-    renderRoute();
-    expect(
-      screen.getByTestId("loan-detail-repayment-recovery"),
-    ).toHaveAttribute("data-state", "awaiting-corrected-repayment");
-    expect(screen.getByTestId("loan-detail-open-recovery")).toBeEnabled();
-  });
-
-  it("is disabled with the Stellar-only reason on an unknown EVM chain", () => {
-    mockRecoveryCard.state = "blocked-evm";
-    mockRecoveryCard.blockedReason = "On-chain actions run on Stellar only.";
-    mockUseLoanDetail.mockReturnValue(makeResult());
-    renderRoute();
-    expect(screen.getByTestId("loan-detail-open-recovery")).toBeDisabled();
-    expect(
-      screen.getByTestId("loan-detail-repayment-recovery-blocked"),
-    ).toHaveTextContent("Stellar only");
-  });
-
-  it("renders in the watchlist layout too", () => {
-    mockRecoveryCard.state = "eligible";
-    mockUseLoanDetail.mockReturnValue(makeResult({ variant: "watchlist" }));
-    renderRoute();
-    expect(
-      screen.getByTestId("loan-detail-repayment-recovery"),
-    ).toBeInTheDocument();
   });
 });
 

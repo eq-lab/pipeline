@@ -21,7 +21,6 @@ import {
   todayUtcDateInput,
 } from "@/lib/wireOut";
 import { useLpReviewDialog } from "./-useLpReviewDialog";
-import { escrowStageLabel } from "./-escrowed-wires";
 import {
   settleValidation,
   useWireOutsSection,
@@ -272,13 +271,9 @@ function WireOutTableRow({
   section: Section;
 }) {
   const pending = row.status === "Pending";
-  const settleReason = pending
-    ? section.actionReason(row, "settle_wire_out")
-    : null;
-  const cancelReason = pending
-    ? section.actionReason(row, "cancel_wire_out")
-    : null;
-  const reason = settleReason ?? cancelReason;
+  const settleReason = pending ? section.actionReason(row) : null;
+  const cancelReason = settleReason;
+  const reason = settleReason;
   const bankOpen =
     row.bankAccountState === "served" && section.isBankAccountOpen(row.id);
   return (
@@ -605,9 +600,7 @@ function SettleWireOutDialog({
             disabled={invalid !== null || state.submitting}
             onClick={() => void section.confirmSettle()}
           >
-            {state.submitting
-              ? escrowStageLabel(section.settleStage, "Checking…")
-              : "Settle wire-out"}
+            {state.submitting ? "Checking…" : "Settle wire-out"}
           </Button>
         </div>
       </div>
@@ -700,9 +693,7 @@ function CancelWireOutDialog({
             disabled={state.phase !== "authorized" || state.submitting}
             onClick={() => void section.confirmCancel()}
           >
-            {state.submitting
-              ? escrowStageLabel(section.cancelStage, "Checking…")
-              : "Cancel wire-out"}
+            {state.submitting ? "Checking…" : "Cancel wire-out"}
           </Button>
         </div>
       </div>

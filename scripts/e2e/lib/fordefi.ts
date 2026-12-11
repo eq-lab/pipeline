@@ -26,4 +26,12 @@ export const FORDEFI = {
   stellarFlaggedWallet: Keypair.fromRawEd25519Seed(seed("stellar-flagged")),
   /** Scripted failures by the transfer amount in base units, on either chain. */
   failures: { policyBlocked: 1_001_000_000n, serverError: 1_002_000_000n, aborted: 1_003_000_000n },
+  /** Trustee-action role vaults on the Stellar chain, each with the user group FORDEFI_ROLES names. */
+  roles: { trustee: roleVault("trustee", 1), cash_reporter: roleVault("cash_reporter", 2), risk_council: roleVault("risk_council", 3), security_agent: roleVault("security_agent", 4) },
+  /** How long a role-vault transaction waits for its group's quorum before the stand-in submits it; E2E_FORDEFI_QUORUM_MS overrides. */
+  quorumMs: 10_000,
 } as const;
+
+function roleVault(role: string, n: number) {
+  return { vaultId: `e2e00000-0000-4000-8000-${String(n).padStart(12, "0")}`, group: `pipeline-${role.replace("_", "-")}`, vault: Keypair.fromRawEd25519Seed(seed(`stellar-${role}-vault`)) };
+}

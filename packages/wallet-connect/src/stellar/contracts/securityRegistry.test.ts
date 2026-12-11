@@ -1,6 +1,6 @@
 // spec: docs/frontend/trustee-flows.md#risk-council-security-actions
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { scValToNative, StrKey } from "@stellar/stellar-sdk";
+import { scValToNative, StrKey, xdr } from "@stellar/stellar-sdk";
 
 const { mockRelay, mockReadOperationSchedule, mockSimulateRead } = vi.hoisted(
   () => ({
@@ -30,6 +30,7 @@ import {
   readSecurityRegistrySchedule,
   relaySecurityRegistry,
   securityReasonHash,
+  securityTermsShapeFromWasm,
   type SecurityTermsInput,
 } from "./securityRegistry";
 
@@ -62,21 +63,32 @@ beforeEach(() => {
 });
 
 describe("encodeSecurityRegistryArgs set_terms", () => {
-  it("rejects the EVM-only terms fields", () => {
-    expect(() =>
-      encodeSecurityRegistryArgs({
-        fn: "set_terms",
-        loanId: 9,
-        terms: { ...TERMS, defaultRatioBps: 9000 },
-      }),
-    ).toThrow("defaultRatioBps (EVM only)");
-    expect(() =>
-      encodeSecurityRegistryArgs({
-        fn: "set_terms",
-        loanId: 9,
-        terms: { ...TERMS, originatorFeeRate: 10000 },
-      }),
-    ).toThrow("originatorFeeRate (EVM only)");
+  it("encodes the 15-field Terms when both extras are given, and only then", () => {
+    const full = { ...TERMS, defaultRatioBps: 9000, originatorFeeRate: 10000 };
+    const args = encodeSecurityRegistryArgs({
+      fn: "set_terms",
+      loanId: 9,
+      terms: full,
+    });
+    const keys = args[1]!.map()!.map((e) => e.key().sym().toString());
+    expect(keys).toHaveLength(15);
+    expect(keys).toEqual([...keys].sort());
+    const native = scValToNative(args[1]!) as Record<string, unknown>;
+    expect(native).toMatchObject({
+      default_breach_at: 0n,
+      margin_call_at: 0n,
+      default_ratio_bps: 9000,
+      originator_fee_rate: 10000,
+    });
+    for (const terms of [
+      { ...TERMS, defaultRatioBps: 9000 },
+      { ...TERMS, originatorFeeRate: 10000 },
+      { ...full, defaultRatioBps: 7999 },
+    ]) {
+      expect(() =>
+        encodeSecurityRegistryArgs({ fn: "set_terms", loanId: 9, terms }),
+      ).toThrow(/encodeSecurityRegistryArgs/);
+    }
   });
 
   it("encodes loan id and a sorted 12-field Terms map", () => {
@@ -506,5 +518,78 @@ describe("encodeNewInspection", () => {
       "scvU32",
     ]);
     expect(() => encodeApproveInspectionArgs(G1, -1)).toThrow(/inspectionId/);
+  });
+});
+
+function leb128(n: number): number[] {
+  const out: number[] = [];
+  do {
+    out.push((n & 0x7f) | (n >= 0x80 ? 0x80 : 0));
+    n >>= 7;
+  } while (n > 0);
+  return out;
+}
+
+function wasmWithTerms(fields: string[]): Buffer {
+  const entry = xdr.ScSpecEntry.scSpecEntryUdtStructV0(
+    new xdr.ScSpecUdtStructV0({
+      doc: "",
+      lib: "",
+      name: "Terms",
+      fields: fields.map(
+        (name) =>
+          new xdr.ScSpecUdtStructFieldV0({
+            doc: "",
+            name,
+            type: xdr.ScSpecTypeDef.scSpecTypeU32(),
+          }),
+      ),
+    }),
+  ).toXDR();
+  const name = Buffer.from("contractspecv0");
+  const body = Buffer.concat([Buffer.from([name.length]), name, entry]);
+  return Buffer.concat([
+    Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 0, ...leb128(body.length)]),
+    body,
+  ]);
+}
+
+describe("securityTermsShapeFromWasm", () => {
+  const short = [
+    "advance_ratio_bps",
+    "attestation_interval",
+    "cure_period",
+    "default_rate",
+    "grace_period",
+    "grade_tolerance_bps",
+    "inspection_interval",
+    "margin_call_at",
+    "margin_call_ratio_bps",
+    "payment_term",
+    "price_stale_after",
+    "tolerance_bps",
+  ];
+  const extras = [
+    "default_breach_at",
+    "default_ratio_bps",
+    "originator_fee_rate",
+  ];
+
+  it("tells the 15-field registry from the 12-field one", () => {
+    expect(securityTermsShapeFromWasm(wasmWithTerms(short))).toBe("terms12");
+    expect(
+      securityTermsShapeFromWasm(wasmWithTerms([...short, ...extras])),
+    ).toBe("terms15");
+  });
+
+  it("refuses any other Terms", () => {
+    expect(() =>
+      securityTermsShapeFromWasm(wasmWithTerms([...short, extras[0]!])),
+    ).toThrow(/Unrecognised SecurityRegistry build/);
+    expect(() =>
+      securityTermsShapeFromWasm(
+        wasmWithTerms([...short.slice(1), ...extras, "x"]),
+      ),
+    ).toThrow(/Unrecognised SecurityRegistry build/);
   });
 });

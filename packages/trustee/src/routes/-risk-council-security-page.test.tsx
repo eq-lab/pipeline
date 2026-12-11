@@ -91,11 +91,6 @@ vi.mock("@/lib/env", async (importOriginal) => {
 
 const HASH = "cd".repeat(32);
 vi.mock("@pipeline/wallet-connect", () => ({
-  useStellarWallet: () => ({ address: walletState.address }),
-  useEvmWallet: () => ({
-    address: walletState.evmAddress,
-    isConnected: walletState.evmAddress !== undefined,
-  }),
   FLAG_OUTCOMES: ["Accepted", "TopUpRequired", "Escalated"],
   SECURITY_PAYMENT_TERMS: ["Lc", "Dp", "Da", "OpenAccount"],
   securityReasonHash: vi.fn(async () => "cd".repeat(32)),
@@ -112,10 +107,12 @@ vi.mock("@/api/useRiskCouncil", async () => {
     PendingArgsMismatchError: actual.PendingArgsMismatchError,
     PendingTargetMismatchError: actual.PendingTargetMismatchError,
     RegistryPausedError: actual.RegistryPausedError,
-    useEvmSecurityTermsShape: vi.fn(),
+    useSecurityTermsShape: vi.fn(),
     useRiskCouncilAccess: vi.fn(),
+    useCouncilVault: () => walletState.evmAddress ?? walletState.address,
     useRiskCouncilLoanState: vi.fn(),
     useRiskCouncilRelay: vi.fn(),
+    useScheduledCouncilOps: () => [],
     usePendingOperationExecute: vi.fn(),
   };
 });
@@ -124,7 +121,7 @@ import { useLoanBook } from "@/api/useLoanBook";
 import { useLoanSecurity } from "@/api/useLoanSecurity";
 import {
   NoLongerScheduledError,
-  useEvmSecurityTermsShape,
+  useSecurityTermsShape,
   usePendingOperationExecute,
   useRiskCouncilAccess,
   useRiskCouncilLoanState,
@@ -134,7 +131,7 @@ import { Route } from "./risk-council.security.$id";
 
 const mockLoanBook = vi.mocked(useLoanBook);
 const mockSecurity = vi.mocked(useLoanSecurity);
-const mockTermsShape = vi.mocked(useEvmSecurityTermsShape);
+const mockTermsShape = vi.mocked(useSecurityTermsShape);
 const mockAccess = vi.mocked(useRiskCouncilAccess);
 const mockLoanState = vi.mocked(useRiskCouncilLoanState);
 const mockRelay = vi.mocked(useRiskCouncilRelay);
@@ -239,7 +236,7 @@ beforeEach(() => {
   pendingExecute = pendingExecuteResult();
   walletState.address = SCHEDULER;
   walletState.evmAddress = undefined;
-  mockTermsShape.mockReturnValue({ data: undefined } as never);
+  mockTermsShape.mockReturnValue({ data: "terms12" } as never);
   _resetRiskCouncilOpsForTests();
 });
 
@@ -462,6 +459,7 @@ describe("Security page — flagged records", () => {
       call: {
         fn: "resolve_flag",
         recordId: 2,
+        inspectionId: 8,
         outcome: "TopUpRequired",
         reasonHash: HASH,
       },
@@ -767,21 +765,6 @@ describe("Security page — scheduled operations", () => {
       calldata: null,
       targetKind: "security_registry",
     });
-  });
-
-  it("shows the other-wallet copy and disables Execute for another wallet", () => {
-    walletState.address = "GOTHERWALLETADDRESS1234567890XYZ";
-    setup(DELAYED, served(READY_SET_TERMS));
-    renderRoute();
-    expect(screen.getByTestId(`${PENDING}-${ID_READY}-button`)).toBeDisabled();
-    expect(
-      screen.getByTestId(`${PENDING}-${ID_READY}-notice`),
-    ).toHaveTextContent(
-      "Only the scheduling wallet (GSCHED…ABCD) can execute this.",
-    );
-    expect(
-      screen.getByTestId(`${PENDING}-${ID_READY}-caller`),
-    ).not.toHaveTextContent("this wallet");
   });
 
   it("blocks Execute while the registry is paused", () => {
@@ -1158,15 +1141,27 @@ describe("Security page — EVM loan", () => {
     expect(terms).toHaveTextContent("Originator fee rate1%");
   });
 
-  it("keeps the Stellar form at 10 inputs", () => {
+  it("sends both fields from a 15-field Stellar registry too", () => {
     chain = STELLAR;
-    setup(IMMEDIATE);
+    setup(IMMEDIATE, evmServed());
     const { container } = renderRoute();
     expect(
       container.querySelectorAll(
         'input[data-testid^="risk-council-security-terms-"]',
       ),
-    ).toHaveLength(10);
+    ).toHaveLength(12);
+    fireEvent.click(screen.getByTestId("risk-council-security-terms-button"));
+    expect(relay.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        call: expect.objectContaining({
+          terms: expect.objectContaining({
+            defaultRatioBps: 9000,
+            originatorFeeRate: 10000,
+          }),
+        }),
+        chainId: STELLAR,
+      }),
+    );
   });
 
   it("enables Set terms per access and sends both EVM fields", () => {
@@ -1231,18 +1226,6 @@ describe("Security page — EVM loan", () => {
       calldata: EVM_CALLDATA,
       targetKind: "security_registry",
     });
-  });
-
-  it("shows the other-wallet copy for another wallet", () => {
-    walletState.evmAddress = "0x0000000000000000000000000000000000000001";
-    setup(DELAYED, evmServed(evmPendingOp()), EVM);
-    renderRoute();
-    expect(
-      screen.getByTestId(`${PENDING}-${EVM_OPERATION_ID}-button`),
-    ).toBeDisabled();
-    expect(
-      screen.getByTestId(`${PENDING}-${EVM_OPERATION_ID}-notice`),
-    ).toHaveTextContent("Only the scheduling wallet");
   });
 
   it("still asks for confirmation before executing a release", () => {

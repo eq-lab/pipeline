@@ -2,7 +2,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { InlineError } from "@pipeline/ui";
-import { useChainWallet } from "@/lib/chainWallet";
+import { useCouncilVault } from "@/api/useRiskCouncil";
+import { fordefiLink } from "@/api/useTrusteeActions";
 import {
   callerText,
   pendingActionLabel,
@@ -19,7 +20,14 @@ import {
   type PendingOpItem,
   type PendingOwner,
 } from "./-risk-council-pending";
-import type { ActionView, LabelValue, PageState } from "./-risk-council-shared";
+import { formatReadyAt } from "@/lib/accessManagerAction";
+import { truncateAddress } from "@/lib/truncateAddress";
+import type {
+  ActionView,
+  LabelValue,
+  PageState,
+  ScheduledRow,
+} from "./-risk-council-shared";
 
 export const LINE_COLOR = "rgba(56, 55, 53, 0.18)";
 export const INK = "#262524";
@@ -320,6 +328,54 @@ function ConfirmDialog({
   );
 }
 
+function ScheduledRows({
+  prefix,
+  rows,
+}: {
+  prefix: string;
+  rows: ScheduledRow[];
+}) {
+  const vault = useCouncilVault(rows[0]?.chainId);
+  return (
+    <>
+      {rows.map((row) => (
+        <div
+          key={row.key}
+          data-testid={`${prefix}-scheduled`}
+          className="flex flex-col gap-[6px]"
+        >
+          <Muted>
+            Scheduled
+            {vault ? ` by ${truncateAddress(vault)}` : ""} · executable from{" "}
+            {formatReadyAt(row.readyAt)} (
+            {new Date(row.readyAt * 1000).toLocaleString()})
+            {row.remainingSec > 0
+              ? ` · ${Math.floor(row.remainingSec / 3600)}h ${Math.floor((row.remainingSec % 3600) / 60)}m ${row.remainingSec % 60}s left`
+              : ""}
+          </Muted>
+          {pendingArgRows({ call: row.call, rawArgs: null }, row.chainId).map(
+            (r) => (
+              <Muted key={r.label}>
+                {r.label}: {r.value}
+              </Muted>
+            ),
+          )}
+          <button
+            type="button"
+            data-testid={`${prefix}-scheduled-execute`}
+            onClick={row.run}
+            disabled={row.disabled}
+            className="flex h-[48px] items-center justify-center rounded-[4px] px-[28px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-70"
+            style={{ backgroundColor: BRAND }}
+          >
+            Execute
+          </button>
+        </div>
+      ))}
+    </>
+  );
+}
+
 export function ActionControls({
   prefix,
   view,
@@ -352,9 +408,7 @@ export function ActionControls({
         {view.buttonLabel}
       </button>
       {view.notice && <Muted testId={`${prefix}-notice`}>{view.notice}</Muted>}
-      {view.stageText && (
-        <Muted testId={`${prefix}-stage`}>{view.stageText}</Muted>
-      )}
+      <ScheduledRows prefix={prefix} rows={view.scheduled ?? []} />
       {view.error && (
         <div data-testid={`${prefix}-error`}>
           <InlineError
@@ -366,6 +420,23 @@ export function ActionControls({
       )}
       {view.hash && (
         <Muted testId={`${prefix}-hash`}>Submitted · {view.hash}</Muted>
+      )}
+      {view.sentAction && (
+        <Muted testId={`${prefix}-sent`}>
+          Sent for approval in Fordefi.{" "}
+          <a
+            className="underline"
+            href={fordefiLink(view.sentAction)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open Fordefi
+          </a>{" "}
+          ·{" "}
+          <Link className="underline" to="/actions">
+            My actions
+          </Link>
+        </Muted>
       )}
       {confirmOpen && confirmText && (
         <ConfirmDialog
@@ -513,7 +584,7 @@ export function PendingOperationItem({
   locked?: boolean;
   onBusyChange?: (key: string, busy: boolean) => void;
 }) {
-  const { address } = useChainWallet(chainId);
+  const address = useCouncilVault(chainId);
   const rows = pendingArgRows(item, chainId);
   const owned =
     pendingOwner(item.fn) === owner &&

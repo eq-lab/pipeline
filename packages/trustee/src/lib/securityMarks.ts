@@ -1,17 +1,9 @@
 // spec: docs/frontend/trustee-flows.md#security-marks-1859
-import { isSecurityBenchmark, type CanCall } from "@pipeline/wallet-connect";
+import { isSecurityBenchmark } from "@pipeline/wallet-connect";
 import { amErrorCode } from "./accessManagerAction";
 import { valueDateSeconds } from "./wireOut";
 import { toUserError, type UserFacingError } from "@/utils/userError";
 
-export const REVALUE_NO_ROLE =
-  "This wallet is not allowed to set a price mark.";
-export const CONSENT_NO_ROLE =
-  "This wallet is not allowed to record an extension consent.";
-export const CHECK_COVERAGE_CONNECT_WALLET =
-  "Connect a Stellar wallet to check coverage.";
-export const CHECK_COVERAGE_HELP =
-  "Asks the registry to re-evaluate this loan's coverage and open or cure a margin call. Any connected wallet can run it.";
 export const CONSENT_HELP =
   "Records the buyers' consent to a maturity extension on-chain. The extension itself is a separate Risk Council action.";
 export const EVIDENCE_HELP =
@@ -47,13 +39,6 @@ export function markDueReasonsText(reasons: unknown): string {
 
 export function formatMoveBps(bps: unknown): string {
   return typeof bps === "number" && Number.isFinite(bps) ? `${bps} bps` : "—";
-}
-
-export type AccessState = "checking" | "ok" | "no-role";
-
-export function accessState(access: CanCall | undefined): AccessState {
-  if (access == null) return "checking";
-  return access.immediate ? "ok" : "no-role";
 }
 
 export interface RevalueSeed {
@@ -151,7 +136,6 @@ export function securityMarksErrorCopy(
   fallback: string,
 ): UserFacingError {
   const mapped = toUserError(err, fallback);
-  if (/^You cancelled the transaction/.test(mapped.message)) return mapped;
   const code = amErrorCode(mapped.details);
   const copy = code == null ? undefined : SECURITY_MARKS_ERROR_COPY[code];
   return copy == null

@@ -40,10 +40,11 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
   };
 });
 vi.mock("@/auth/sessionStore", () => ({ useSessionState: vi.fn() }));
-vi.mock("@pipeline/wallet-connect", () => ({ useStellarWallet: vi.fn() }));
 vi.mock("@/api/useRecordIncome", () => ({ useRecordIncome: vi.fn() }));
-vi.mock("@/api/useCashReporterAccess", () => ({
-  useCashReporterAccess: vi.fn(),
+vi.mock("@/components/SentForApproval", () => ({
+  SentForApproval: ({ what }: { what: string }) => (
+    <p>{what} sent for approval.</p>
+  ),
 }));
 vi.mock("@/lib/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/env")>();
@@ -54,9 +55,7 @@ import { useRampEvents } from "@/api/useRampEvents";
 import { useReviewRampEvent } from "@/api/useReviewRampEvent";
 import { useWithdrawalQueue } from "@/api/useWithdrawalQueue";
 import { useSessionState } from "@/auth/sessionStore";
-import { useStellarWallet } from "@pipeline/wallet-connect";
 import { useRecordIncome } from "@/api/useRecordIncome";
-import { useCashReporterAccess } from "@/api/useCashReporterAccess";
 import { Route } from "./cash-management";
 
 const mockUseRampEvents = vi.mocked(useRampEvents);
@@ -64,9 +63,7 @@ const mockUseReviewRampEvent = vi.mocked(useReviewRampEvent);
 const mockUseWithdrawalQueue = vi.mocked(useWithdrawalQueue);
 const mockReview = vi.fn();
 const mockSession = vi.mocked(useSessionState);
-const mockWallet = vi.mocked(useStellarWallet);
 const mockUseRecordIncome = vi.mocked(useRecordIncome);
-const mockUseRole = vi.mocked(useCashReporterAccess);
 const incomeAsync = vi.fn();
 
 const routeSearch: { tab?: string } = {};
@@ -123,7 +120,6 @@ function incomeHook(overrides: Record<string, unknown> = {}) {
     isPending: false,
     isSuccess: false,
     error: null,
-    stage: null,
     ...overrides,
   } as unknown as ReturnType<typeof useRecordIncome>);
 }
@@ -150,17 +146,9 @@ beforeEach(() => {
     chainId: 99_000_001,
     error: undefined,
   });
-  mockWallet.mockReturnValue({
-    address: "GTRUSTEE",
-    isConnected: true,
-    signTransaction: vi.fn(),
-  } as unknown as ReturnType<typeof useStellarWallet>);
   incomeAsync.mockReset();
-  incomeAsync.mockResolvedValue({ hash: "income-tx-hash" });
+  incomeAsync.mockResolvedValue({ hash: "", action: { id: "a1" } });
   incomeHook();
-  mockUseRole.mockReturnValue({
-    reason: null,
-  } as unknown as ReturnType<typeof useCashReporterAccess>);
   mockUseWithdrawalQueue.mockReset();
   mockUseWithdrawalQueue.mockReturnValue({
     chainId: 99_000_001,
@@ -523,7 +511,6 @@ describe("Cash Management route — Bank income tab", () => {
     ).toHaveTextContent(
       "Booking bank income on Hoodi is not available in the Trustee app yet.",
     );
-    expect(mockUseRole).toHaveBeenCalledWith("record_income", false);
   });
 
   it("shows the validation messages and refuses a future value date", async () => {
@@ -553,18 +540,6 @@ describe("Cash Management route — Bank income tab", () => {
     expect(incomeAsync).not.toHaveBeenCalled();
   });
 
-  it("disables submit with the role reason for a wallet without the role", async () => {
-    mockUseRole.mockReturnValue({
-      reason: "Only the Cash reporter can book bank income.",
-    } as unknown as ReturnType<typeof useCashReporterAccess>);
-    renderRoute();
-    await openDialog();
-    expect(
-      screen.getByTestId("cash-management-income-blocked"),
-    ).toHaveTextContent("Only the Cash reporter can book bank income.");
-    expect(screen.getByTestId("cash-management-income-submit")).toBeDisabled();
-  });
-
   it("shows the reference copy when the reference is already booked", async () => {
     incomeHook({
       error: new Error(
@@ -589,8 +564,8 @@ describe("Cash Management route — Bank income tab", () => {
       reference: "BANK-REF-1",
     });
     const success = await screen.findByTestId("cash-management-income-success");
-    expect(success).toHaveTextContent("Booked $1,250.50 income");
-    expect(success).toHaveTextContent("income-tx-hash");
+    expect(success).toHaveTextContent("Income of $1,250.50");
+    expect(success).toHaveTextContent("sent for approval");
     expect(
       within(success).getByRole("link", { name: "Audit Log" }),
     ).toBeInTheDocument();

@@ -3,7 +3,6 @@ import { describe, it, expect } from "vitest";
 import type { LoanSecurityRecord } from "@/api/useLoanSecurity";
 import {
   SECURITY_REGISTRY_ERROR_NAMES,
-  canOfferApprove,
   emptyInspectionForm,
   inspectableRecord,
   inspectionErrorCopy,
@@ -56,26 +55,6 @@ describe("inspectableRecord", () => {
     expect(inspectableRecord(rec({ protection: "CashCover" }))).toBe(false);
     expect(inspectableRecord(rec({ status: "Released" }))).toBe(false);
     expect(inspectableRecord({})).toBe(false);
-  });
-});
-
-describe("canOfferApprove", () => {
-  const row = {
-    awaitingApproval: true,
-    enteredBy: A,
-    inspectionId: 4 as number | null,
-  };
-
-  it("hides the button for the entering wallet only", () => {
-    expect(canOfferApprove(row, A)).toBe(false);
-    expect(canOfferApprove(row, B)).toBe(true);
-    expect(canOfferApprove(row, null)).toBe(true);
-  });
-
-  it("offers it when entered_by is not served, and never for settled rows", () => {
-    expect(canOfferApprove({ ...row, enteredBy: null }, A)).toBe(true);
-    expect(canOfferApprove({ ...row, awaitingApproval: false }, B)).toBe(false);
-    expect(canOfferApprove({ ...row, inspectionId: null }, B)).toBe(false);
   });
 });
 
@@ -232,10 +211,7 @@ describe("inspectionErrorCopy", () => {
     expect(copy(999).details).toContain("#999");
   });
 
-  it("passes a wallet rejection through and pins all 32 names", () => {
-    expect(
-      inspectionErrorCopy(new Error("User rejected the request"), "x").message,
-    ).toMatch(/cancelled/);
+  it("pins all 32 names", () => {
     expect(Object.keys(SECURITY_REGISTRY_ERROR_NAMES)).toHaveLength(32);
     expect(SECURITY_REGISTRY_ERROR_NAMES["31"]).toBe("SameOperator");
   });

@@ -34,13 +34,11 @@ vi.mock("@/api/useConversions", () => ({
   useMinterRamps: vi.fn(),
   useMinterPoolState: vi.fn(),
   useMinterPaused: vi.fn(),
-  useConversionAccess: vi.fn(),
   useOpenRamp: vi.fn(),
   useCloseRamp: vi.fn(),
   useRecordExpense: vi.fn(),
 }));
 vi.mock("@pipeline/wallet-connect", () => ({
-  useStellarWallet: vi.fn(),
   readWireInRefHashSeen: vi.fn(),
   wireInReturnRefHash: vi.fn(),
   parseUsdDollarsToI128: (value: string) => {
@@ -73,7 +71,6 @@ import {
   fetchMinterPaused,
   fetchMinterRamp,
   useCloseRamp,
-  useConversionAccess,
   useMinterPaused,
   useMinterPoolState,
   useMinterRamps,
@@ -82,7 +79,6 @@ import {
 } from "@/api/useConversions";
 import {
   readWireInRefHashSeen,
-  useStellarWallet,
   wireInReturnRefHash,
 } from "@pipeline/wallet-connect";
 import { ConversionsSection } from "./-ConversionsSection";
@@ -92,7 +88,6 @@ const REF_HASH = "cd".repeat(32);
 const openAsync = vi.fn();
 const closeAsync = vi.fn();
 const expenseAsync = vi.fn();
-let openStage: string | null = null;
 
 function ramp(over: Partial<CashBookRamp> = {}): CashBookRamp {
   return {
@@ -137,19 +132,17 @@ function chainRamp(over: Record<string, unknown> = {}) {
   };
 }
 
-function mutation(fn: typeof openAsync, stage: string | null = null) {
+function mutation(fn: typeof openAsync) {
   return {
     mutateAsync: fn,
     isPending: false,
     error: null,
-    stage,
     reset: vi.fn(),
   } as never;
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  openStage = null;
   vi.mocked(useSessionState).mockReturnValue({
     chainId: 99_000_001,
   } as unknown as ReturnType<typeof useSessionState>);
@@ -176,15 +169,6 @@ beforeEach(() => {
     isPending: false,
     isError: false,
   } as unknown as ReturnType<typeof useMinterPaused>);
-  vi.mocked(useConversionAccess).mockReturnValue({
-    data: { immediate: true, delay: 0 },
-    isPending: false,
-    isError: false,
-  } as unknown as ReturnType<typeof useConversionAccess>);
-  vi.mocked(useStellarWallet).mockReturnValue({
-    isConnected: true,
-    address: "GTRUSTEE",
-  } as unknown as ReturnType<typeof useStellarWallet>);
   vi.mocked(readWireInRefHashSeen).mockResolvedValue(false);
   vi.mocked(wireInReturnRefHash).mockResolvedValue(REF_HASH);
   vi.mocked(fetchMinterPaused).mockResolvedValue(false);
@@ -192,9 +176,7 @@ beforeEach(() => {
   openAsync.mockResolvedValue({ hash: "HOPEN" });
   closeAsync.mockResolvedValue({ hash: "HCLOSE" });
   expenseAsync.mockResolvedValue({ hash: "HEXP" });
-  vi.mocked(useOpenRamp).mockImplementation(() =>
-    mutation(openAsync, openStage),
-  );
+  vi.mocked(useOpenRamp).mockImplementation(() => mutation(openAsync));
   vi.mocked(useCloseRamp).mockReturnValue(mutation(closeAsync));
   vi.mocked(useRecordExpense).mockReturnValue(mutation(expenseAsync));
 });
@@ -275,25 +257,6 @@ describe("table", () => {
 });
 
 describe("reasons", () => {
-  it("shows the role reason on all three actions", () => {
-    vi.mocked(useConversionAccess).mockReturnValue({
-      data: { immediate: false, delay: 0 },
-      isPending: false,
-      isError: false,
-    } as unknown as ReturnType<typeof useConversionAccess>);
-    render(<ConversionsSection />);
-    expect(screen.getByTestId("conversion-open")).toBeDisabled();
-    expect(screen.getByTestId("conversion-open-reason")).toHaveTextContent(
-      "Only the Trustee role can open conversions.",
-    );
-    expect(screen.getByTestId("expense-open-reason")).toHaveTextContent(
-      "Only the Trustee role can record bank charges.",
-    );
-    expect(screen.getByTestId("ramp-row-0-reason")).toHaveTextContent(
-      "Only the Trustee role can close conversions.",
-    );
-  });
-
   it("shows the minter mismatch and disables everything", () => {
     setBook([ramp()], "COTHER");
     render(<ConversionsSection />);
@@ -354,15 +317,14 @@ describe("open dialog", () => {
       refHash: REF_HASH,
     });
     expect(screen.getByTestId("conversion-result")).toHaveTextContent(
-      "Conversion opened on-chain (USDC → USD, 10). Transaction HOPEN.",
+      "Conversion (USDC → USD, 10) sent for approval.",
     );
     expect(
       screen.queryByTestId("conversion-open-dialog"),
     ).not.toBeInTheDocument();
   });
 
-  it("shows the stage label and blocks Escape and backdrop while pending", async () => {
-    openStage = "awaiting-signature";
+  it("blocks Escape and backdrop while pending", async () => {
     openAsync.mockReturnValue(new Promise(() => {}));
     render(<ConversionsSection />);
     fireEvent.click(screen.getByTestId("conversion-open"));
@@ -372,7 +334,7 @@ describe("open dialog", () => {
     fireEvent.click(screen.getByTestId("conversion-open-confirm"));
     await waitFor(() =>
       expect(screen.getByTestId("conversion-open-confirm")).toHaveTextContent(
-        "Awaiting signature…",
+        "Checking…",
       ),
     );
     fireEvent.keyDown(document, { key: "Escape" });
@@ -432,7 +394,7 @@ describe("close dialog", () => {
     fireEvent.click(screen.getByTestId("conversion-close-confirm"));
     await waitFor(() =>
       expect(screen.getByTestId("conversion-result")).toHaveTextContent(
-        "Conversion #0 closed on-chain.",
+        "Closing conversion #0 (received 0) sent for approval.",
       ),
     );
     expect(closeAsync).toHaveBeenCalledWith({
@@ -477,7 +439,9 @@ describe("expense dialog", () => {
     );
     fireEvent.click(screen.getByTestId("expense-confirm"));
     const result = await screen.findByTestId("conversion-result");
-    expect(result).toHaveTextContent("Bank charge of 5.25 booked on-chain");
+    expect(result).toHaveTextContent(
+      "Bank charge of 5.25, value date 2026-11-09, sent for approval",
+    );
     expect(
       within(result).getByTestId("conversion-result-audit-link"),
     ).toHaveAttribute("href", "/audit-log");

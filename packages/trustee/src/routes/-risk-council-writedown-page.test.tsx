@@ -78,11 +78,6 @@ const walletState = vi.hoisted(() => ({
 vi.mock("@pipeline/wallet-connect", () => ({
   FLAG_OUTCOMES: ["Accepted", "TopUpRequired", "Escalated"],
   SECURITY_PAYMENT_TERMS: ["Lc", "Dp", "Da", "OpenAccount"],
-  useStellarWallet: () => ({ address: walletState.address }),
-  useEvmWallet: () => ({
-    address: walletState.evmAddress,
-    isConnected: walletState.evmAddress !== undefined,
-  }),
 }));
 
 vi.mock("@/api/useLoanBook", () => ({ useLoanBook: vi.fn() }));
@@ -96,8 +91,10 @@ vi.mock("@/api/useRiskCouncil", async () => {
     PendingTargetMismatchError: actual.PendingTargetMismatchError,
     RegistryPausedError: actual.RegistryPausedError,
     useRiskCouncilAccess: vi.fn(),
+    useCouncilVault: () => walletState.evmAddress ?? walletState.address,
     useRiskCouncilLoanState: vi.fn(),
     useRiskCouncilRelay: vi.fn(),
+    useScheduledCouncilOps: () => [],
     usePendingOperationExecute: vi.fn(),
   };
 });
@@ -227,6 +224,7 @@ describe("Default resolution — write down", () => {
     expect(button).toHaveTextContent("Schedule write-down");
     fireEvent.click(button);
     expect(relay.mutateAsync).toHaveBeenCalledWith({
+      loanId: 4471,
       mode: "schedule",
       call: { fn: "write_down", loanId: 4471, amount: "18400000000000" },
       chainId: STELLAR,
@@ -245,6 +243,7 @@ describe("Default resolution — write down", () => {
     expect(button).toHaveTextContent("Execute write-down");
     fireEvent.click(button);
     expect(relay.mutateAsync).toHaveBeenCalledWith({
+      loanId: 4471,
       mode: "execute",
       call: { fn: "write_down", loanId: 4471, amount: "5000000000" },
       chainId: STELLAR,
@@ -264,6 +263,7 @@ describe("Default resolution — close", () => {
     );
     fireEvent.click(screen.getByTestId("risk-council-writedown-close-button"));
     expect(relay.mutateAsync).toHaveBeenCalledWith({
+      loanId: 4471,
       mode: "schedule",
       call: { fn: "close_defaulted", loanId: 4471, reason: "OtherWriteDown" },
       chainId: STELLAR,
@@ -316,6 +316,7 @@ describe("Default resolution — cure", () => {
     ).toHaveTextContent("The loan returns to WatchList. The pocket stays open");
     fireEvent.click(screen.getByTestId("risk-council-writedown-cure-button"));
     expect(relay.mutateAsync).toHaveBeenCalledWith({
+      loanId: 4471,
       mode: "schedule",
       call: { fn: "cure", loanId: 4471 },
       chainId: STELLAR,
@@ -477,7 +478,7 @@ describe("Default resolution — scheduled operations", () => {
       ],
       [
         REVERSE,
-        "Open loan · Repayment recovery",
+        "Open loan",
         `/loans/4471?chain=${STELLAR}`,
       ],
     ];
@@ -515,16 +516,6 @@ describe("Default resolution — scheduled operations", () => {
       calldata: null,
       targetKind: "loan_registry",
     });
-  });
-
-  it("shows the other-wallet copy for another wallet", () => {
-    walletState.address = "GOTHERWALLETADDRESS1234567890XYZ";
-    setup({ pending: [WRITE_DOWN] });
-    renderRoute();
-    expect(screen.getByTestId(`${id(WRITE_DOWN)}-button`)).toBeDisabled();
-    expect(screen.getByTestId(`${id(WRITE_DOWN)}-notice`)).toHaveTextContent(
-      "Only the scheduling wallet",
-    );
   });
 
   it("disables ready owned rows of a loan that is not in Default and leaves link rows alone", () => {
@@ -602,6 +593,7 @@ describe("Default resolution — EVM loan", () => {
       screen.getByTestId("risk-council-writedown-writedown-button"),
     );
     expect(relay.mutateAsync).toHaveBeenCalledWith({
+      loanId: 4471,
       mode: "schedule",
       call: { fn: "write_down", loanId: 4471, amount: "1840000000000" },
       chainId: EVM,
@@ -618,6 +610,7 @@ describe("Default resolution — EVM loan", () => {
       screen.getByTestId("risk-council-writedown-writedown-button"),
     );
     expect(relay.mutateAsync).toHaveBeenCalledWith({
+      loanId: 4471,
       mode: "execute",
       call: { fn: "write_down", loanId: 4471, amount: "1000000001" },
       chainId: EVM,
@@ -646,6 +639,7 @@ describe("Default resolution — EVM loan", () => {
     );
     fireEvent.click(screen.getByTestId("risk-council-writedown-close-button"));
     expect(relay.mutateAsync).toHaveBeenCalledWith({
+      loanId: 4471,
       mode: "schedule",
       call: { fn: "close_defaulted", loanId: 4471, reason: "OtherWriteDown" },
       chainId: EVM,
@@ -658,6 +652,7 @@ describe("Default resolution — EVM loan", () => {
     renderRoute();
     fireEvent.click(screen.getByTestId("risk-council-writedown-cure-button"));
     expect(relay.mutateAsync).toHaveBeenCalledWith({
+      loanId: 4471,
       mode: "schedule",
       call: { fn: "cure", loanId: 4471 },
       chainId: EVM,

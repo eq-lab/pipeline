@@ -5,6 +5,7 @@ import {
   useRiskCouncilAccess,
   useRiskCouncilLoanState,
   useRiskCouncilRelay,
+  useScheduledCouncilOps,
   type CouncilCall,
   type RiskCouncilLoanState,
 } from "@/api/useRiskCouncil";
@@ -16,14 +17,20 @@ import {
   riskCouncilErrorCopy,
   riskCouncilRoleLine,
   securityRegistryErrorCopy,
-  stageLabel,
   type AccessAction,
 } from "@/lib/accessManagerAction";
+import type { TrusteeAction } from "@/api/useTrusteeActions";
 import { findLoanEntry } from "@/lib/loanRoute";
-import { councilTarget, useScheduledOp } from "@/lib/riskCouncilOps";
+import {
+  councilCallMatchKey,
+  councilTarget,
+  riskCouncilCallKey,
+  useScheduledOp,
+} from "@/lib/riskCouncilOps";
 import { isStellarTarget, riskCouncilChainReason } from "@/lib/targetChains";
 import { toUserError, type UserFacingError } from "@/utils/userError";
 import { formatChainAmount } from "./-repayment-recovery";
+import type { PendingOpItem } from "./-risk-council-pending";
 
 export interface LabelValue {
   label: string;
@@ -50,11 +57,22 @@ export interface ActionView {
   disabled: boolean;
   notice: string | null;
   pending: boolean;
-  stageText: string;
   error: UserFacingError | null;
   hash: string | null;
+  sentAction?: TrusteeAction | null;
   noLongerScheduled: string | null;
   chip: string | null;
+  scheduled?: ScheduledRow[];
+  run: () => void;
+}
+
+export interface ScheduledRow {
+  key: string;
+  call: CouncilCall;
+  chainId: number;
+  readyAt: number;
+  remainingSec: number;
+  disabled: boolean;
   run: () => void;
 }
 
@@ -184,6 +202,20 @@ function chipFor(
   }
 }
 
+// True when the page's indexer «Scheduled operations» card already lists `call`.
+export function inPendingCard(
+  pending: readonly PendingOpItem[],
+  call: CouncilCall,
+): boolean {
+  const key = councilCallMatchKey(call);
+  return pending.some(
+    (p) =>
+      p.call != null &&
+      p.call.fn !== "reverse_repay" &&
+      councilCallMatchKey(p.call) === key,
+  );
+}
+
 export function useRiskCouncilActionView({
   chainId,
   call,
@@ -193,6 +225,8 @@ export function useRiskCouncilActionView({
   enabled,
   executeGate,
   loanId,
+  recordIds,
+  pending = [],
   onExecuted,
 }: {
   chainId: number;
@@ -203,13 +237,52 @@ export function useRiskCouncilActionView({
   enabled: boolean;
   executeGate?: string | null;
   loanId?: number;
+  recordIds?: readonly number[];
+  // Ops the page's indexer «Scheduled operations» card already lists.
+  pending?: readonly PendingOpItem[];
   onExecuted?: () => void;
 }): ActionView {
   const blockedReason = riskCouncilChainReason(chainId);
   const access = useRiskCouncilAccess(chainId, call, fn);
-  const relay = useRiskCouncilRelay();
+  const relay = useRiskCouncilRelay(chainId);
   const op = useScheduledOp(chainId, call);
   const [lastMode, setLastMode] = useState<"schedule" | "execute">("execute");
+  const currentKey = call === null ? null : riskCouncilCallKey(call);
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  const listed = useScheduledCouncilOps(
+    chainId,
+    fn,
+    loanId ?? null,
+    recordIds,
+  )
+    .filter((s) => riskCouncilCallKey(s.call) !== currentKey)
+    .filter((s) => !inPendingCard(pending, s.call));
+  const waiting = listed.some((s) => now < s.readyAt);
+  useEffect(() => {
+    if (!waiting) return;
+    setNow(Date.now() / 1000);
+    const id = setInterval(() => setNow(Date.now() / 1000), 1000);
+    return () => clearInterval(id);
+  }, [waiting]);
+  const scheduled = listed.map((s) => ({
+    ...s,
+    key: riskCouncilCallKey(s.call),
+    chainId,
+    remainingSec: Math.max(0, Math.ceil(s.readyAt - now)),
+    disabled:
+      blockedReason != null ||
+      executeGate != null ||
+      now < s.readyAt ||
+      relay.isPending ||
+      relay.sentInFlight === true,
+    run: () => {
+      setLastMode("execute");
+      relay
+        .mutateAsync({ mode: "execute", call: s.call, chainId, loanId })
+        .then(() => onExecuted?.())
+        .catch(() => {});
+    },
+  }));
 
   const canCall = access.data?.canCall;
   const delayedWithoutCall =
@@ -226,13 +299,21 @@ export function useRiskCouncilActionView({
         : null;
 
   const gate = mode === "execute" ? (executeGate ?? null) : null;
+  const callLoanId =
+    call != null && "loanId" in call ? call.loanId : (loanId ?? null);
+  const sent =
+    relay.sentInFlight === true ||
+    (relay.activeActions ?? []).some(
+      (a) => a.type === fn && a.params.loan_id === callLoanId,
+    );
   const disabled =
     blockedReason != null ||
     !enabled ||
     mode === null ||
     call === null ||
     gate !== null ||
-    relay.isPending;
+    relay.isPending ||
+    sent;
 
   const buttonLabel =
     action === "execute-now"
@@ -269,11 +350,12 @@ export function useRiskCouncilActionView({
     disabled,
     notice: blockedReason ?? gate,
     pending: relay.isPending,
-    stageText: relay.isPending ? stageLabel(relay.stage, "Working…") : "",
     error: relayError ?? accessError,
-    hash: relay.hash,
+    hash: null,
+    sentAction: relay.sentAction,
     noLongerScheduled: noLonger ? NO_LONGER_SCHEDULED : null,
     chip: chipFor(action, canCall?.delay),
+    scheduled,
     run: () => {
       if (mode === null || call === null) return;
       setLastMode(mode);

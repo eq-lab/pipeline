@@ -44,6 +44,7 @@ const NAV_ICONS: Record<string, ComponentType<SVGProps<SVGSVGElement>>> = {
   "/cash-management": CashManagementIcon,
   "/lp-counterparties": LpCounterpartiesIcon,
   "/risk-council": RiskCouncilIcon,
+  "/actions": AuditLogIcon,
   "/audit-log": AuditLogIcon,
 };
 

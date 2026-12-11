@@ -8,6 +8,11 @@ import {
   useLoanMutableState,
   useUpdateLifecycle,
 } from "@/api/useUpdateLifecycle";
+import {
+  useHoldsTrusteeRole,
+  type TrusteeAction,
+} from "@/api/useTrusteeActions";
+import { SentForApproval } from "@/components/SentForApproval";
 import { DocumentIcon } from "@/components/DocumentIcon";
 import { DetailHero } from "@/components/detail/DetailHero";
 import { CardTitle } from "@/components/detail/DetailCard";
@@ -33,6 +38,7 @@ import {
   type DocumentDisplay,
 } from "./-useLoanDetail";
 import {
+  type OtherActions,
   type RolloverCard as RolloverCardData,
   type SummaryTile,
   type TileTone,
@@ -44,13 +50,9 @@ import { SecurityActionsCard } from "./-SecurityActionsCard";
 import { toUserError } from "@/utils/userError";
 import { InlineError } from "@pipeline/ui";
 import { parseLoanRouteSearch } from "@/lib/loanRoute";
-import { RepaymentRecoveryDialog } from "./-RepaymentRecoveryDialog";
 import { RegisterDebtTokenAction } from "./-RegisterDebtTokenAction";
 import { DisburseAction } from "./-DisburseAction";
-import {
-  useRecoveryCard,
-  type RecoveryCardView,
-} from "./-useRepaymentRecoveryDialog";
+import { RepaymentRecoveryCard } from "./-RepaymentRecoveryCard";
 
 const ON_CHAIN_ACTIONS: ReadonlySet<string> = new Set([
   "Update lifecycle",
@@ -604,56 +606,6 @@ function OtherActionsCard({
           {otherActions.note}
         </p>
       )}
-    </div>
-  );
-}
-
-// ── Repayment recovery (#1711) ────────────────────────────────────────────────
-
-function RepaymentRecoveryCard({
-  card,
-  onOpen,
-}: {
-  card: RecoveryCardView;
-  onOpen: () => void;
-}) {
-  if (card.state === "hidden") return null;
-  const blocked = card.state === "blocked-evm";
-  return (
-    <div
-      className={`${CARD_CLASS} gap-[16px] p-[26px]`}
-      style={cardStyle()}
-      data-testid="loan-detail-repayment-recovery"
-      data-state={card.state}
-    >
-      <CardTitle>Repayment recovery</CardTitle>
-      <p
-        className="font-[family-name:var(--font-body)] text-[13px] leading-[18.2px]"
-        style={{ color: INK_MUTED }}
-      >
-        {card.state === "awaiting-corrected-repayment"
-          ? "A repayment was reversed. Record the corrected repayment."
-          : "The offtaker is fully paid but senior principal is still outstanding. Reverse the mis-split repayment and record it again."}
-      </p>
-      {blocked && card.blockedReason && (
-        <p
-          data-testid="loan-detail-repayment-recovery-blocked"
-          className="font-[family-name:var(--font-body)] text-[13px] leading-[18.2px]"
-          style={{ color: INK_MUTED }}
-        >
-          {card.blockedReason}
-        </p>
-      )}
-      <button
-        type="button"
-        data-testid="loan-detail-open-recovery"
-        disabled={blocked}
-        onClick={onOpen}
-        className="inline-flex h-[40px] w-fit items-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50"
-        style={{ backgroundColor: BRAND }}
-      >
-        Open recovery
-      </button>
     </div>
   );
 }
@@ -1267,14 +1219,24 @@ function LoanDetail() {
   const [rolloverOpen, setRolloverOpen] = useState(false);
   const updateLifecycle = useUpdateLifecycle();
   const [updateOpen, setUpdateOpen] = useState(false);
+  const [sentAction, setSentAction] = useState<{
+    action: TrusteeAction;
+    what: string;
+  } | null>(null);
   const mutableState = useLoanMutableState(chain, Number(id), updateOpen);
-  const recoveryCard = useRecoveryCard(chain, id);
-  const [recoveryOpen, setRecoveryOpen] = useState(false);
+  // rollover is a Risk Council call (#2669): only its members see Roll over.
+  const canRollover =
+    useHoldsTrusteeRole("risk_council", chain) !== false;
+  const visibleActions = (o: OtherActions): OtherActions =>
+    canRollover
+      ? o
+      : { ...o, actions: o.actions.filter((a) => a !== "Roll over") };
 
   const onOtherAction = (label: string) => {
     if (detail.onChainBlockedReason !== null && ON_CHAIN_ACTIONS.has(label)) {
       return;
     }
+    if (label === "Roll over" && !canRollover) return;
     if (label === "Update lifecycle") {
       updateLifecycle.reset();
       setUpdateOpen(true);
@@ -1373,10 +1335,7 @@ function LoanDetail() {
             blockedReason={detail.onChainBlockedReason}
             onAction={onOtherAction}
           />
-          <RepaymentRecoveryCard
-            card={recoveryCard}
-            onOpen={() => setRecoveryOpen(true)}
-          />
+          <RepaymentRecoveryCard chainId={chain} loanId={id} />
         </>
       ) : detail.variant === "matured" ? (
         <>
@@ -1388,7 +1347,7 @@ function LoanDetail() {
           <SummaryTiles tiles={detail.tiles} />
           <div className="flex w-full flex-col gap-[16px] lg:flex-row">
             <SecurityCard card={detail.security} loanId={id} chain={chain} />
-            {detail.rollover && (
+            {detail.rollover && canRollover && (
               <MaturedRolloverCard
                 rollover={detail.rollover}
                 maturityDate={detail.maturityDate}
@@ -1422,7 +1381,7 @@ function LoanDetail() {
           />
           <DocumentsCard documents={detail.documents} />
           <OtherActionsCard
-            otherActions={detail.otherActions}
+            otherActions={visibleActions(detail.otherActions)}
             blockedReason={detail.onChainBlockedReason}
             onAction={onOtherAction}
           />
@@ -1448,7 +1407,20 @@ function LoanDetail() {
                   newMaturity,
                   chainId: chain,
                 })
-                .then(() => setRolloverOpen(false))
+                .then((r) => {
+                  setRolloverOpen(false);
+                  setSentAction(
+                    r.action
+                      ? {
+                          action: r.action,
+                          what:
+                            r.action.params.mode === "execute"
+                              ? "Rollover execution"
+                              : "Rollover scheduling (run Roll over again after the delay to execute)",
+                        }
+                      : null,
+                  );
+                })
                 .catch(() => {});
             }}
           />
@@ -1497,10 +1469,7 @@ function LoanDetail() {
             blockedReason={detail.onChainBlockedReason}
             onAction={onOtherAction}
           />
-          <RepaymentRecoveryCard
-            card={recoveryCard}
-            onOpen={() => setRecoveryOpen(true)}
-          />
+          <RepaymentRecoveryCard chainId={chain} loanId={id} />
           <DisbursementConfirmDialog
             open={confirmOpen}
             loanName={detail.hero.title}
@@ -1524,13 +1493,9 @@ function LoanDetail() {
         </>
       )}
 
-      <RepaymentRecoveryDialog
-        open={recoveryOpen}
-        chainId={chain}
-        loanId={id}
-        loanName={detail.hero.title}
-        onchainStatus={recoveryCard.onchainStatus}
-        onClose={() => setRecoveryOpen(false)}
+      <SentForApproval
+        action={sentAction?.action}
+        what={sentAction?.what ?? ""}
       />
 
       {/* Update-lifecycle modal (#872) — opened by the "Update lifecycle" action
@@ -1554,7 +1519,14 @@ function LoanDetail() {
         onConfirm={(input) => {
           void updateLifecycle
             .mutateAsync({ loanId: Number(id), ...input, chainId: chain })
-            .then(() => setUpdateOpen(false))
+            .then((r) => {
+              setUpdateOpen(false);
+              setSentAction(
+                r.action
+                  ? { action: r.action, what: "Lifecycle update" }
+                  : null,
+              );
+            })
             .catch(() => {});
         }}
       />

@@ -15,7 +15,6 @@ import type { Epoch } from "@/api/useLoanFinancials";
 import { useLoanWaterfall } from "@/api/useLoanWaterfall";
 import type { RepaymentInput } from "@/api/useRecordPayment";
 import { findLoanEntry } from "@/lib/loanRoute";
-import { useCashReporterAccess } from "@/api/useCashReporterAccess";
 import { chainAmountDecimals, loanActionChainReason } from "@/lib/targetChains";
 import {
   formatBpsRate,
@@ -236,7 +235,6 @@ export interface RecordCouponView {
    */
   recordPaymentInput: RepaymentInput | null;
   onChainBlockedReason: string | null;
-  roleBlockedReason: string | null;
 }
 
 // ── Hook ──────────────────────────────────────────────────────────────────────
@@ -278,14 +276,6 @@ export function useRecordCoupon(
   const onChainBlockedReason = entry
     ? loanActionChainReason(entry.chain_id)
     : null;
-
-  const roleAccess = useCashReporterAccess(
-    "repay",
-    entry != null && onChainBlockedReason === null,
-    chainId,
-  );
-  const roleBlockedReason =
-    entry != null && onChainBlockedReason === null ? roleAccess.reason : null;
 
   const state: RecordCouponView["state"] = loanBook.isLoading
     ? "loading"
@@ -453,12 +443,9 @@ export function useRecordCoupon(
     coversPrincipal,
     principalInAmount: usdFull(seniorPrincipalReturnedUsd),
     recordPaymentInput:
-      onChainBlockedReason === null &&
-      roleBlockedReason === null &&
-      amountSettled
+      onChainBlockedReason === null && amountSettled
         ? buildRepaymentInput(amountBaseUnits, waterfall.data)
         : null,
     onChainBlockedReason,
-    roleBlockedReason,
   };
 }

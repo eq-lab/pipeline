@@ -1,5 +1,7 @@
 // Fordefi MPC adapter for `CustodyTransfer`: ERC-20 (EVM) transfers and Stellar raw USDC payment XDR, polled by id.
 // spec: docs/references/backend.md#custody-transfers-fordefi
+pub mod memberships;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -10,6 +12,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::{RequestBuilder, StatusCode};
 use ring::rand::SystemRandom;
 use ring::signature::{EcdsaKeyPair, ECDSA_P256_SHA256_ASN1_SIGNING};
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use stellar_xdr::curr::{
@@ -22,10 +25,15 @@ use uuid::Uuid;
 
 use crate::chains::{validate_evm_address, validate_stellar_account, ChainKind};
 use crate::custody::{
-    idempotence_id, CustodyError, CustodyTransfer, StellarSequence, Transfer, TransferStatus,
+    idempotence_id, CustodyError, CustodyRawTransaction, CustodyTransfer, RawStellarTx,
+    RawTxStatus, StellarSequence, Transfer, TransferStatus,
 };
 
 const TRANSACTIONS: &str = "/api/v1/transactions";
+const USERS: &str = "/api/v1/users";
+const VAULT_GROUPS: &str = "/api/v1/vault-groups";
+const VAULTS: &str = "/api/v1/vaults";
+const PAGE_SIZE: usize = 100;
 /// Stellar inclusion fee bid: 0.001 XLM (mainnet rejected the 100-stroop base fee, #2464).
 pub const STELLAR_FEE_STROOPS: u32 = 10_000;
 /// Stellar transaction validity window, as in Fordefi's raw-transaction example.
@@ -408,12 +416,12 @@ impl FordefiClient {
     /// Runs `request` with retries. With `create = Some(id)`, any result after which the
     /// transaction may exist (timeout, dropped connection, 5xx, 409, unreadable 2xx) is
     /// `Ambiguous` at once and is not re-sent; only refused connections and 429 are retried.
-    async fn call(
+    async fn call<T: DeserializeOwned>(
         &self,
         what: &str,
         create: Option<Uuid>,
         request: impl Fn() -> Result<RequestBuilder>,
-    ) -> Result<Transaction, CustodyError> {
+    ) -> Result<T, CustodyError> {
         let s = &self.settings;
         let ambiguous = |error: anyhow::Error| match create {
             Some(idempotence_id) => {
@@ -498,14 +506,10 @@ impl FordefiClient {
             tokio::time::sleep(retry_after.unwrap_or(s.backoff * 2u32.pow(attempt - 1))).await;
         }
     }
-}
 
-#[async_trait]
-impl CustodyTransfer for FordefiClient {
-    async fn send_transfer(&self, transfer: &Transfer) -> Result<String, CustodyError> {
-        let body = self.body(transfer).await?.to_string();
-        let id = idempotence_id(&transfer.idempotency_key);
-        let tx = self
+    async fn create(&self, body: &Value, id: Uuid) -> Result<String, CustodyError> {
+        let body = body.to_string();
+        let tx: Transaction = self
             .call("create transaction", Some(id), || {
                 self.signed_post(&body, id)
             })
@@ -513,18 +517,187 @@ impl CustodyTransfer for FordefiClient {
         Ok(tx.id)
     }
 
-    async fn get_transfer(&self, transfer_id: &str) -> Result<TransferStatus, CustodyError> {
+    async fn get(&self, transfer_id: &str) -> Result<Transaction, CustodyError> {
         let id = Uuid::parse_str(transfer_id)
             .map_err(|_| rejected(format!("{transfer_id} is not a Fordefi transaction id")))?;
         let url = format!("{}{TRANSACTIONS}/{id}", self.settings.base_url);
-        let tx = self
-            .call("get transaction", None, || {
-                Ok(self
-                    .http
-                    .get(&url)
-                    .bearer_auth(&self.settings.api_user_token))
-            })
-            .await?;
-        status(tx).map_err(CustodyError::Unavailable)
+        self.call("get transaction", None, || {
+            Ok(self
+                .http
+                .get(&url)
+                .bearer_auth(&self.settings.api_user_token))
+        })
+        .await
+    }
+}
+
+#[async_trait]
+impl CustodyTransfer for FordefiClient {
+    async fn send_transfer(&self, transfer: &Transfer) -> Result<String, CustodyError> {
+        let body = self.body(transfer).await?;
+        self.create(&body, idempotence_id(&transfer.idempotency_key))
+            .await
+    }
+
+    async fn get_transfer(&self, transfer_id: &str) -> Result<TransferStatus, CustodyError> {
+        status(self.get(transfer_id).await?).map_err(CustodyError::Unavailable)
+    }
+}
+
+fn raw_status(tx: Transaction) -> Result<RawTxStatus> {
+    Ok(match tx.state.as_str() {
+        "waiting_for_approval"
+        | "approved"
+        | "waiting_for_signing_trigger"
+        | "finalized_for_signing"
+        | "pending_signature" => RawTxStatus::WaitingApproval,
+        "signed" => RawTxStatus::Signed,
+        "aborted" => RawTxStatus::Rejected {
+            reason: tx.error.unwrap_or(tx.state),
+        },
+        _ => match status(tx)? {
+            TransferStatus::Pending => RawTxStatus::Submitted,
+            TransferStatus::Completed { tx_hash } => RawTxStatus::Done { tx_hash },
+            TransferStatus::Failed { reason } => RawTxStatus::Failed { reason },
+        },
+    })
+}
+
+#[async_trait]
+impl CustodyRawTransaction for FordefiClient {
+    async fn send_stellar_raw(&self, tx: &RawStellarTx) -> Result<String, CustodyError> {
+        Uuid::parse_str(&tx.vault_id)
+            .map_err(|_| rejected(format!("{} is not a Fordefi vault id", tx.vault_id)))?;
+        if !tx.network.starts_with("stellar_") {
+            return Err(rejected(format!(
+                "{} is not a Fordefi Stellar chain",
+                tx.network
+            )));
+        }
+        let body = json!({
+            "vault_id": tx.vault_id,
+            "signer_type": "api_signer",
+            "type": "stellar_transaction",
+            "details": {
+                "type": "stellar_raw_transaction",
+                "chain": tx.network,
+                "push_mode": "auto",
+                "xdr_data": tx.xdr,
+            },
+            "note": tx.note,
+        });
+        self.create(&body, tx.idempotence_id).await
+    }
+
+    async fn get_raw(&self, id: &str) -> Result<RawTxStatus, CustodyError> {
+        raw_status(self.get(id).await?).map_err(CustodyError::Unavailable)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FordefiUser {
+    pub id: String,
+    pub user_type: String,
+    pub state: String,
+    pub email: Option<String>,
+    /// Membership lives on the user side: Fordefi's group items carry no member list.
+    /// The live API omits the key for a user in no group.
+    #[serde(default)]
+    pub user_groups: Vec<FordefiUserGroup>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FordefiUserGroup {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FordefiRef {
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FordefiVaultGroup {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    pub permissions: VaultGroupPermissions,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct VaultGroupPermissions {
+    pub access_permissions: AccessPermissions,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AccessPermissions {
+    pub access_type: String,
+    #[serde(default)]
+    pub user_groups: Vec<FordefiRef>,
+    #[serde(default)]
+    pub users: Vec<FordefiRef>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FordefiVault {
+    pub id: String,
+    #[serde(default)]
+    pub vault_groups: Vec<FordefiRef>,
+}
+
+#[derive(Deserialize)]
+struct Page {
+    total: usize,
+}
+
+impl FordefiClient {
+    pub async fn list_users(&self) -> Result<Vec<FordefiUser>> {
+        self.list(USERS, "users").await
+    }
+
+    pub async fn list_vault_groups(&self) -> Result<Vec<FordefiVaultGroup>> {
+        self.list(VAULT_GROUPS, "vault_groups").await
+    }
+
+    pub async fn list_vaults(&self) -> Result<Vec<FordefiVault>> {
+        self.list(VAULTS, "vaults").await
+    }
+
+    async fn list<T: DeserializeOwned>(&self, path: &str, key: &str) -> Result<Vec<T>> {
+        let mut all = Vec::new();
+        let mut page = 1;
+        loop {
+            let url = format!(
+                "{}{path}?page={page}&size={PAGE_SIZE}",
+                self.settings.base_url
+            );
+            let body: Value = self
+                .call(path, None, || {
+                    Ok(self
+                        .http
+                        .get(&url)
+                        .bearer_auth(&self.settings.api_user_token))
+                })
+                .await?;
+            let shape = || format!("unexpected Fordefi {path} page {page} shape");
+            let got: Page = serde_json::from_value(body.clone()).with_context(shape)?;
+            let items: Vec<T> =
+                serde_json::from_value(body.get(key).cloned().unwrap_or(Value::Null))
+                    .with_context(shape)?;
+            let empty = items.is_empty();
+            all.extend(items);
+            if all.len() >= got.total {
+                return Ok(all);
+            }
+            if empty {
+                bail!(
+                    "Fordefi {path} ended at {} of {} items",
+                    all.len(),
+                    got.total
+                );
+            }
+            page += 1;
+        }
     }
 }

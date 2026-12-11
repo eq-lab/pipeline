@@ -688,6 +688,9 @@ describe("reverseRepayRefHash", () => {
         .update("pipeline:reverse_repay:CMINT:7:0")
         .digest("hex"),
     );
+    expect(hash).toBe(
+      "3984e47ab728617c1a46b2d9f6c63198aa1d34a85e3c2b6ebd482d3cc9a30607",
+    );
   });
 
   it("is deterministic and changes with each input", async () => {

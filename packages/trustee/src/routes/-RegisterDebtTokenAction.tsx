@@ -4,9 +4,8 @@ import {
   dealTokenConfigured,
   useLoanDeal,
   useRegisterDeal,
-  useRegisterDealAccess,
 } from "@/api/useDealToken";
-import { useChainWallet } from "@/lib/chainWallet";
+import { SentForApproval } from "@/components/SentForApproval";
 import { CardTitle } from "@/components/detail/DetailCard";
 import {
   BRAND,
@@ -14,28 +13,13 @@ import {
   INK_MUTED,
   cardStyle,
 } from "@/components/detail/detailTokens";
-import {
-  DEBT_TOKEN_NO_ROLE,
-  debtTokenView,
-  registerDealAccessReason,
-  registerDealError,
-} from "@/lib/dealToken";
-import {
-  accessAction,
-  riskCouncilRoleLine,
-  stageLabel,
-} from "@/lib/accessManagerAction";
+import { debtTokenView } from "@/lib/dealToken";
+import { toUserError } from "@/utils/userError";
 
 const BUTTON_CLASS =
   "inline-flex h-[40px] w-fit items-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50";
 const NOTE_CLASS =
   "font-[family-name:var(--font-body)] text-[13px] leading-[18.2px]";
-
-const IDLE_LABEL = {
-  "execute-now": "Register debt token",
-  schedule: "Schedule registration",
-  "execute-scheduled": "Execute registration",
-} as const;
 
 export function RegisterDebtTokenAction({
   chainId,
@@ -46,14 +30,8 @@ export function RegisterDebtTokenAction({
   loanId: number | null | undefined;
   variant: "card" | "inline";
 }) {
-  const { address, isConnected } = useChainWallet(chainId);
   const deal = useLoanDeal(chainId, loanId);
   const view = debtTokenView(chainId, dealTokenConfigured(chainId), deal);
-  const access = useRegisterDealAccess(
-    chainId,
-    loanId,
-    view.kind === "unregistered",
-  );
   const register = useRegisterDeal();
 
   if (view.kind === "hidden") return null;
@@ -69,41 +47,14 @@ export function RegisterDebtTokenAction({
     ) : null;
   }
 
-  const action = accessAction(
-    access.data?.canCall,
-    access.data?.schedule ?? undefined,
-  );
-  const accessReason =
-    view.kind === "blocked"
-      ? view.reason
-      : registerDealAccessReason({
-          connected: isConnected && !!address,
-          access: access.data?.canCall,
-          isPending: access.isPending,
-          isError: access.isError,
-        });
-  const mode =
-    action === "schedule" ? "schedule" : ("execute" as "schedule" | "execute");
-  const roleLine =
-    view.kind === "unregistered" && accessReason === null
-      ? riskCouncilRoleLine(
-          action,
-          access.data?.canCall.delay ?? null,
-          access.data?.schedule?.readyAt ?? null,
-          DEBT_TOKEN_NO_ROLE,
-        )
-      : null;
   const disabled =
-    accessReason !== null ||
-    action === null ||
-    action === "no-role" ||
-    register.isPending ||
-    loanId == null;
-  const idle =
-    IDLE_LABEL[
-      action === "no-role" || action === null ? "execute-now" : action
-    ];
-  const error = register.error ? registerDealError(mode, register.error) : null;
+    view.kind === "blocked" || register.isPending || loanId == null;
+  const error = register.error
+    ? toUserError(
+        register.error,
+        "Could not register the debt token. Please try again.",
+      )
+    : null;
 
   const body = (
     <>
@@ -111,13 +62,13 @@ export function RegisterDebtTokenAction({
         This loan has no debt token yet. Registering it creates the on-chain
         token for the loan.
       </p>
-      {(accessReason ?? roleLine) && (
+      {view.kind === "blocked" && (
         <p
           data-testid="register-debt-token-note"
           className={NOTE_CLASS}
           style={{ color: INK_MUTED }}
         >
-          {accessReason ?? roleLine}
+          {view.reason}
         </p>
       )}
       {view.kind === "unregistered" && (
@@ -128,16 +79,18 @@ export function RegisterDebtTokenAction({
           onClick={() => {
             if (loanId == null) return;
             register.reset();
-            void register
-              .mutateAsync({ mode, loanId, chainId })
-              .catch(() => {});
+            void register.mutateAsync({ loanId, chainId }).catch(() => {});
           }}
           className={BUTTON_CLASS}
           style={{ backgroundColor: BRAND }}
         >
-          {stageLabel(register.stage, idle)}
+          {register.isPending ? "Sending…" : "Register debt token"}
         </button>
       )}
+      <SentForApproval
+        action={register.data?.action}
+        what="Debt token registration"
+      />
       {error && (
         <div data-testid="register-debt-token-error">
           <InlineError

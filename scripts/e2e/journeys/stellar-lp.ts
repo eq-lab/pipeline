@@ -218,9 +218,9 @@ journey.checks = [
     const green = kyc.sumsub_kyc_status === 2 && kyc.sumsub_review_status === 2 && kyc.sumsub_aml_status === 2;
     return verdict(lp.emailVerified && lp.linkedAddress === lp.address && green && kyc.whitelisted, `linked ${lp.linkedAddress} for ${lp.address}; kyc ${JSON.stringify(kyc)}`);
   }),
-  check("stellar.lp.operators", "Trustee, originator and team rows in auth_users; the trustee signs in by wallet challenge", (r) => {
+  check("stellar.lp.operators", "Trustee, originator and team rows in auth_users; the trustee wallet's challenge token carries no trustee role, the trustee signs in by email with the Fordefi trustee group", (r) => {
     const o = need(r, "world.operators");
-    return verdict(o.rows === 3 && o.trusteeLogin, JSON.stringify(o));
+    return verdict(o.rows === 3 && Array.isArray(o.walletRoles) && !o.walletRoles.includes("trustee") && o.emailRoles?.includes("trustee"), JSON.stringify(o));
   }),
   check("stellar.lp.deposit-voucher", "Deposit request → the API serves a voucher for it with a deadline within 24 h", (r) => {
     const d = need(r, "lp.deposit");

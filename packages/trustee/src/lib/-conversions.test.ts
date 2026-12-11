@@ -2,7 +2,6 @@
 import { describe, it, expect } from "vitest";
 import {
   closeFormError,
-  conversionAccessReason,
   conversionErrorCopy,
   expenseFormError,
   openFormError,
@@ -22,49 +21,6 @@ const RAMP = {
   closedAt: 0,
   received: "0",
 };
-
-describe("conversionAccessReason", () => {
-  const base = { access: undefined, isPending: false, isError: false };
-
-  it("is null for an immediate grant", () => {
-    expect(
-      conversionAccessReason("open_ramp", {
-        ...base,
-        access: { immediate: true, delay: 0 },
-      }),
-    ).toBeNull();
-  });
-
-  it("covers pending, error, delay and no role for each fn", () => {
-    expect(
-      conversionAccessReason("open_ramp", { ...base, isPending: true }),
-    ).toBe("Checking this wallet's Trustee role…");
-    expect(
-      conversionAccessReason("open_ramp", { ...base, isError: true }),
-    ).toBe("Could not verify this wallet's Trustee role.");
-    expect(conversionAccessReason("close_ramp", base)).toBe(
-      "Could not verify this wallet's Trustee role.",
-    );
-    const noRole = { immediate: false, delay: 0 };
-    expect(
-      conversionAccessReason("open_ramp", { ...base, access: noRole }),
-    ).toBe("Only the Trustee role can open conversions.");
-    expect(
-      conversionAccessReason("close_ramp", { ...base, access: noRole }),
-    ).toBe("Only the Trustee role can close conversions.");
-    expect(
-      conversionAccessReason("record_expense", { ...base, access: noRole }),
-    ).toBe("Only the Trustee role can record bank charges.");
-    expect(
-      conversionAccessReason("open_ramp", {
-        ...base,
-        access: { immediate: false, delay: 7200 },
-      }),
-    ).toBe(
-      "This wallet holds the Trustee role with a 2 h delay; the app does not schedule cash-book bookings.",
-    );
-  });
-});
 
 describe("rampRowState and labels", () => {
   it("maps chain reads to states", () => {
@@ -210,13 +166,6 @@ describe("form validators", () => {
 describe("conversionErrorCopy", () => {
   const sim = (code: number) =>
     `simulation error: HostError: Error(Contract, #${code})`;
-
-  it("keeps the wallet rejection copy", () => {
-    expect(
-      conversionErrorCopy("open_ramp", new Error("User rejected the request"))
-        .message,
-    ).toBe("You cancelled the transaction in your wallet.");
-  });
 
   it.each([
     [

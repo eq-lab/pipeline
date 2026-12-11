@@ -1,7 +1,6 @@
 // spec: docs/frontend/trustee-flows.md#cash-management--bank-wire-outs
 import {
   parseUsdDollarsToI128,
-  type CanCall,
   type WireOutRecord,
 } from "@pipeline/wallet-connect";
 import type { WireOutFn } from "@/api/useWireOuts";
@@ -31,27 +30,6 @@ export type WireOutChainState =
   | "settled-pending-index"
   | "cancelled-pending-index"
   | "mismatch";
-
-export interface WireOutAccessInput {
-  access: CanCall | undefined;
-  isPending: boolean;
-  isError: boolean;
-}
-
-export function wireOutAccessReason(
-  fn: WireOutFn,
-  { access, isPending, isError }: WireOutAccessInput,
-): string | null {
-  if (access?.immediate) return null;
-  if (isPending) return "Checking this wallet's Trustee role…";
-  if (isError || !access) return "Could not verify this wallet's Trustee role.";
-  if (access.delay > 0) {
-    return `This wallet holds the Trustee role with a ${access.delay / 3600} h delay; the app does not schedule wire-out settlements.`;
-  }
-  return fn === "settle_wire_out"
-    ? "Only the Trustee role can settle bank wire-outs."
-    : "Only the Trustee role can cancel bank wire-outs.";
-}
 
 export interface WireOutChainRead {
   data: WireOutRecord | undefined;
@@ -173,11 +151,7 @@ export function wireOutErrorCopy(fn: WireOutFn, err: unknown): UserFacingError {
       ? "Could not settle this wire-out. Please try again."
       : "Could not cancel this wire-out. Please try again.";
   const mapped = toUserError(err, fallback);
-  const isRejection = /^You cancelled the transaction/.test(mapped.message);
-  if (
-    isRejection ||
-    (mapped.isSpecific && !/simulation error/i.test(mapped.details))
-  ) {
+  if (mapped.isSpecific && !/simulation error/i.test(mapped.details)) {
     return mapped;
   }
   const code = parseSorobanContractErrorCode(mapped.details);

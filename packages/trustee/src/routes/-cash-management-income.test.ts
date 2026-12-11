@@ -1,11 +1,7 @@
 // spec: docs/frontend/trustee-flows.md#cash-reporter-bookings
 import { describe, it, expect } from "vitest";
 import { dateInputToValueDate } from "@/utils/formatDate";
-import {
-  incomeError,
-  incomeStageLabel,
-  incomeValidationError,
-} from "./-cash-management-income";
+import { incomeError, incomeValidationError } from "./-cash-management-income";
 
 const TODAY = "2026-11-09";
 const VALID = {
@@ -56,14 +52,5 @@ describe("incomeError", () => {
 
   it("returns null without an error", () => {
     expect(incomeError(null)).toBeNull();
-  });
-});
-
-describe("incomeStageLabel", () => {
-  it("labels each stage and defaults to Book income", () => {
-    expect(incomeStageLabel("awaiting-signature")).toBe("Awaiting signature…");
-    expect(incomeStageLabel("submitting")).toBe("Submitting…");
-    expect(incomeStageLabel("confirming")).toBe("Confirming…");
-    expect(incomeStageLabel(null)).toBe("Book income");
   });
 });

@@ -543,10 +543,6 @@
     "header": 26,
     "nodeIds": 0
   },
-  "packages/trustee/src/api/-auth.test.ts": {
-    "header": 6,
-    "nodeIds": 0
-  },
   "packages/trustee/src/api/-client.test.ts": {
     "header": 12,
     "nodeIds": 0

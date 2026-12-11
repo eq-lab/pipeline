@@ -1,5 +1,5 @@
 // spec: docs/frontend/trustee-flows.md#disburse-1898
-import type { CanCall, LoanDisbursementState } from "@pipeline/wallet-connect";
+import type { LoanDisbursementState } from "@pipeline/wallet-connect";
 import {
   REUSED_BANK_REFERENCE_COPY,
   WIRE_OUT_REFERENCE_MAX,
@@ -19,9 +19,6 @@ import {
 
 export const DISBURSE_NOT_CONFIGURED =
   "Disbursement isn't configured for this environment.";
-export const DISBURSE_CONNECT_WALLET =
-  "Connect your trustee wallet to disburse this loan.";
-export const DISBURSE_NO_ROLE = "Only the Trustee role can disburse a loan.";
 export const DEBT_NOT_REGISTERED = "Register this loan's debt token first.";
 export const MINTER_PAUSED =
   "The minter is paused. Loans cannot be disbursed until it is unpaused.";
@@ -45,12 +42,10 @@ export interface DebtTrustlineRead {
 export interface DisburseViewInput {
   chainId: number | null | undefined;
   configured: boolean;
-  connected: boolean;
   loan: DisburseQuery<LoanDisbursementState>;
   deal: DisburseQuery<{ debt: string } | null>;
   trustline: DisburseQuery<DebtTrustlineRead> | null;
   paused: DisburseQuery<boolean>;
-  access: DisburseQuery<CanCall>;
 }
 
 export type DisburseView =
@@ -84,7 +79,7 @@ export function disburseView(input: DisburseViewInput): DisburseView {
   if (input.loan.isPending || !input.loan.data) return { kind: "hidden" };
   if (!loanAcceptsDisbursement(input.loan.data)) return { kind: "hidden" };
 
-  const { deal, trustline, paused, access } = input;
+  const { deal, trustline, paused } = input;
   if (deal.isError) return blocked("Could not read this loan's debt token.");
   if (deal.isPending || deal.data === undefined) {
     return blocked("Checking the debt token…");
@@ -110,20 +105,7 @@ export function disburseView(input: DisburseViewInput): DisburseView {
   }
   if (paused.data) return blocked(MINTER_PAUSED);
 
-  if (!input.connected) return blocked(DISBURSE_CONNECT_WALLET);
-  if (access.isError) {
-    return blocked("Could not verify this wallet's Trustee role.");
-  }
-  if (access.isPending || !access.data) {
-    return blocked("Checking this wallet's Trustee role…");
-  }
-  if (access.data.immediate) return { kind: "ready" };
-  if (access.data.delay > 0) {
-    return blocked(
-      `This wallet holds the Trustee role with a ${access.data.delay / 3600} h delay; the app does not schedule disbursements.`,
-    );
-  }
-  return blocked(DISBURSE_NO_ROLE);
+  return { kind: "ready" };
 }
 
 export interface DisburseFormInput {
@@ -180,11 +162,7 @@ export function disburseErrorCopy(
     err,
     "Could not disburse this loan. Please try again.",
   );
-  const isRejection = /^You cancelled the transaction/.test(mapped.message);
-  if (
-    isRejection ||
-    (mapped.isSpecific && !/simulation error/i.test(mapped.details))
-  ) {
+  if (mapped.isSpecific && !/simulation error/i.test(mapped.details)) {
     return mapped;
   }
   const code = parseSorobanContractErrorCode(mapped.details);

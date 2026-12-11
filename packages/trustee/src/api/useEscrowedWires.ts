@@ -1,5 +1,4 @@
 // spec: docs/frontend/trustee-flows.md#cash-management--escrowed-wires
-import { useCallback, useState } from "react";
 import {
   useMutation,
   useQueries,
@@ -8,17 +7,12 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import {
-  assignWireIn,
-  readCanCall,
   readMinterPlusdId,
   readMinterWireIn,
-  returnWireIn,
-  useStellarWallet,
-  type CanCall,
   type MinterWireIn,
-  type RelayStage,
 } from "@pipeline/wallet-connect";
 import { ENV } from "@/lib/env";
+import { sendForApproval, type SentOrHash } from "./useTrusteeActions";
 
 export type WireEscrowFn = "assign_wire_in" | "return_wire_in";
 
@@ -85,26 +79,6 @@ export function useMinterPlusdId(enabled = true) {
   });
 }
 
-export function useWireEscrowAccess(fn: WireEscrowFn, enabled: boolean) {
-  const { address } = useStellarWallet();
-  return useQuery<CanCall, Error>({
-    queryKey: ["wire-escrow-access", address, fn],
-    enabled: enabled && !!address && configured(),
-    staleTime: 30_000,
-    retry: false,
-    queryFn: () => {
-      if (!configured()) throw new Error(NOT_CONFIGURED);
-      return readCanCall({
-        accessManagerId: ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
-        caller: address!,
-        target: ENV.STELLAR_YIELD_MINTER_ID,
-        fn,
-        ...rpc(),
-      });
-    },
-  });
-}
-
 export interface AssignWireInput {
   id: number;
   receiver: string;
@@ -116,39 +90,21 @@ export interface ReturnWireInput {
 }
 
 export interface UseWireEscrowMutationResult<I> {
-  mutateAsync: (input: I) => Promise<{ hash: string }>;
+  mutateAsync: (input: I) => Promise<SentOrHash>;
   isPending: boolean;
   error: Error | null;
-  stage: RelayStage | null;
   reset: () => void;
 }
 
 function useWireEscrowMutation<I extends { id: number }>(
-  run: (
-    input: I,
-    ctx: {
-      caller: string;
-      signTransaction: Parameters<typeof assignWireIn>[0]["signTransaction"];
-      onStageChange: (stage: RelayStage) => void;
-    },
-  ) => Promise<{ hash: string }>,
+  asAction: (input: I) => [WireEscrowFn, Record<string, unknown>],
 ): UseWireEscrowMutationResult<I> {
-  const { address, isConnected, signTransaction } = useStellarWallet();
-  const [stage, setStage] = useState<RelayStage | null>(null);
   const queryClient = useQueryClient();
 
-  const mutation = useMutation<{ hash: string }, Error, I>({
+  const mutation = useMutation<SentOrHash, Error, I>({
     mutationFn: async (input) => {
-      setStage(null);
       if (!configured()) throw new Error(NOT_CONFIGURED);
-      if (!isConnected || !address) {
-        throw new Error("Stellar wallet not connected.");
-      }
-      return run(input, {
-        caller: address,
-        signTransaction,
-        onStageChange: setStage,
-      });
+      return sendForApproval(...asAction(input));
     },
     onSuccess: (_result, { id }) => {
       void queryClient.invalidateQueries({ queryKey: ["cash-book"] });
@@ -158,48 +114,24 @@ function useWireEscrowMutation<I extends { id: number }>(
     },
   });
 
-  const reset = useCallback(() => {
-    setStage(null);
-    mutation.reset();
-  }, [mutation]);
-
   return {
     mutateAsync: mutation.mutateAsync,
     isPending: mutation.isPending,
     error: mutation.error,
-    stage,
-    reset,
+    reset: mutation.reset,
   };
 }
 
 export function useAssignWireIn(): UseWireEscrowMutationResult<AssignWireInput> {
-  return useWireEscrowMutation<AssignWireInput>(
-    ({ id, receiver }, { caller, signTransaction, onStageChange }) =>
-      assignWireIn({
-        accessManagerId: ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
-        minterId: ENV.STELLAR_YIELD_MINTER_ID,
-        caller,
-        id,
-        receiver,
-        signTransaction,
-        onStageChange,
-        ...rpc(),
-      }),
-  );
+  return useWireEscrowMutation<AssignWireInput>(({ id, receiver }) => [
+    "assign_wire_in",
+    { id, receiver },
+  ]);
 }
 
 export function useReturnWireIn(): UseWireEscrowMutationResult<ReturnWireInput> {
-  return useWireEscrowMutation<ReturnWireInput>(
-    ({ id, refHash }, { caller, signTransaction, onStageChange }) =>
-      returnWireIn({
-        accessManagerId: ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
-        minterId: ENV.STELLAR_YIELD_MINTER_ID,
-        caller,
-        id,
-        refHash,
-        signTransaction,
-        onStageChange,
-        ...rpc(),
-      }),
-  );
+  return useWireEscrowMutation<ReturnWireInput>(({ id, refHash }) => [
+    "return_wire_in",
+    { id, ref_hash: refHash },
+  ]);
 }

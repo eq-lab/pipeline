@@ -1,5 +1,4 @@
 // spec: docs/frontend/trustee-flows.md#cash-management--conversions-and-bank-charges
-import { useCallback, useState } from "react";
 import {
   useMutation,
   useQueries,
@@ -7,21 +6,15 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import {
-  closeRamp,
-  openRamp,
-  readCanCall,
   readMinterPaused,
   readMinterPoolState,
   readMinterRamp,
-  recordExpense,
-  useStellarWallet,
-  type CanCall,
   type MinterPoolState,
   type MinterRamp,
   type RampDirection,
-  type RelayStage,
 } from "@pipeline/wallet-connect";
 import { ENV } from "@/lib/env";
+import { sendForApproval, type SentOrHash } from "./useTrusteeActions";
 
 export type ConversionFn = "open_ramp" | "close_ramp" | "record_expense";
 
@@ -98,26 +91,6 @@ export function useMinterPaused(enabled: boolean) {
   });
 }
 
-export function useConversionAccess(fn: ConversionFn, enabled: boolean) {
-  const { address } = useStellarWallet();
-  return useQuery<CanCall, Error>({
-    queryKey: ["conversion-access", address, fn],
-    enabled: enabled && !!address && configured(),
-    staleTime: 30_000,
-    retry: false,
-    queryFn: () => {
-      if (!configured()) throw new Error(NOT_CONFIGURED);
-      return readCanCall({
-        accessManagerId: ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
-        caller: address!,
-        target: ENV.STELLAR_YIELD_MINTER_ID,
-        fn,
-        ...rpc(),
-      });
-    },
-  });
-}
-
 export interface OpenRampInput {
   direction: RampDirection;
   amountRaw: string;
@@ -137,39 +110,22 @@ export interface RecordExpenseInput {
 }
 
 export interface UseConversionMutationResult<I> {
-  mutateAsync: (input: I) => Promise<{ hash: string }>;
+  mutateAsync: (input: I) => Promise<SentOrHash>;
   isPending: boolean;
   error: Error | null;
-  stage: RelayStage | null;
   reset: () => void;
 }
 
-interface RunContext {
-  caller: string;
-  signTransaction: Parameters<typeof openRamp>[0]["signTransaction"];
-  onStageChange: (stage: RelayStage) => void;
-}
-
 function useConversionMutation<I>(
-  run: (input: I, ctx: RunContext) => Promise<{ hash: string }>,
   rampId: (input: I) => number | null,
+  asAction: (input: I) => [ConversionFn, Record<string, unknown>],
 ): UseConversionMutationResult<I> {
-  const { address, isConnected, signTransaction } = useStellarWallet();
-  const [stage, setStage] = useState<RelayStage | null>(null);
   const queryClient = useQueryClient();
 
-  const mutation = useMutation<{ hash: string }, Error, I>({
+  const mutation = useMutation<SentOrHash, Error, I>({
     mutationFn: async (input) => {
-      setStage(null);
       if (!configured()) throw new Error(NOT_CONFIGURED);
-      if (!isConnected || !address) {
-        throw new Error("Stellar wallet not connected.");
-      }
-      return run(input, {
-        caller: address,
-        signTransaction,
-        onStageChange: setStage,
-      });
+      return sendForApproval(...asAction(input));
     },
     onSuccess: (_result, input) => {
       void queryClient.invalidateQueries({ queryKey: ["cash-book"] });
@@ -185,79 +141,40 @@ function useConversionMutation<I>(
     },
   });
 
-  const reset = useCallback(() => {
-    setStage(null);
-    mutation.reset();
-  }, [mutation]);
-
   return {
     mutateAsync: mutation.mutateAsync,
     isPending: mutation.isPending,
     error: mutation.error,
-    stage,
-    reset,
+    reset: mutation.reset,
   };
 }
 
 export function useOpenRamp(): UseConversionMutationResult<OpenRampInput> {
   return useConversionMutation<OpenRampInput>(
-    (
-      { direction, amountRaw, refHash },
-      { caller, signTransaction, onStageChange },
-    ) =>
-      openRamp({
-        accessManagerId: ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
-        minterId: ENV.STELLAR_YIELD_MINTER_ID,
-        caller,
-        direction,
-        amountRaw,
-        refHash,
-        signTransaction,
-        onStageChange,
-        ...rpc(),
-      }),
     () => null,
+    ({ direction, amountRaw, refHash }) => [
+      "open_ramp",
+      { direction, amount: amountRaw, ref_hash: refHash },
+    ],
   );
 }
 
 export function useCloseRamp(): UseConversionMutationResult<CloseRampInput> {
   return useConversionMutation<CloseRampInput>(
-    (
-      { id, receivedRaw, refHash },
-      { caller, signTransaction, onStageChange },
-    ) =>
-      closeRamp({
-        accessManagerId: ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
-        minterId: ENV.STELLAR_YIELD_MINTER_ID,
-        caller,
-        id,
-        receivedRaw,
-        refHash,
-        signTransaction,
-        onStageChange,
-        ...rpc(),
-      }),
     ({ id }) => id,
+    ({ id, receivedRaw, refHash }) => [
+      "close_ramp",
+      { id, received: receivedRaw, ref_hash: refHash },
+    ],
   );
 }
 
 export function useRecordExpense(): UseConversionMutationResult<RecordExpenseInput> {
   return useConversionMutation<RecordExpenseInput>(
-    (
-      { deltaRaw, valueDate, refHash },
-      { caller, signTransaction, onStageChange },
-    ) =>
-      recordExpense({
-        accessManagerId: ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
-        minterId: ENV.STELLAR_YIELD_MINTER_ID,
-        caller,
-        deltaRaw,
-        valueDate,
-        refHash,
-        signTransaction,
-        onStageChange,
-        ...rpc(),
-      }),
     () => null,
+    ({ deltaRaw, valueDate, refHash }) => [
+      "record_expense",
+      { delta: deltaRaw, value_date: valueDate, ref_hash: refHash },
+    ],
   );
 }

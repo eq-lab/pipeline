@@ -14,7 +14,17 @@
  */
 import { useState } from "react";
 import { useReviewSubmission } from "@/api/useReviewSubmission";
-import { useDrawLoan, type DrawLoanStage } from "@/api/useDrawLoan";
+import {
+  useDrawLoan,
+  useDrawSchedule,
+  type DrawPhase,
+} from "@/api/useDrawLoan";
+import {
+  DEAD_STATUSES,
+  useHoldsTrusteeRole,
+  useLatestAction,
+  type TrusteeAction,
+} from "@/api/useTrusteeActions";
 import { drawChainReason } from "@/lib/targetChains";
 import { useLoanSubmissions } from "@/api/useLoanSubmissions";
 import { drawLoanBlockedReason, readyDrawLoanArgs } from "@/lib/drawLoanArgs";
@@ -85,78 +95,17 @@ export interface UseOriginationReviewResult {
    * idempotency marker).
    */
   mintedLoanId: number | null;
+  sentAction: TrusteeAction | null;
+  /** The draw's schedule state, from the API and the chain; `null` if not scheduled. */
+  drawPhase: DrawPhase | null;
+  executeDisabled: boolean;
+  executeBlockedReason: string | null;
+  executeDraw: () => void;
+  executeError: string | null;
 }
 
-/**
- * Maps a thrown `useDrawLoan` (on-chain mint) error to user-facing copy.
- * Uses substring heuristics on the error message since wallet kits/Soroban
- * RPC don't expose a stable typed error taxonomy for "user rejected" vs.
- * other failures. Kept local rather than folded into the shared
- * `toUserError` table (#1037) — every branch here carries Approve-specific
- * wording ("the loan", "Click Approve again") that would be wrong on the
- * other four on-chain hooks sharing `toUserError`'s generic copy.
- * spec: docs/frontend/error-handling.md
- */
-function mapMintError(error: Error): UserFacingError {
-  const details = error.message;
-
-  if (/simulation error/i.test(details)) {
-    return {
-      message:
-        "Could not verify the loan on-chain. No signature was requested — safe to retry.",
-      details,
-      isSpecific: true,
-    };
-  }
-  if (/reject|cancel|declin|denied|dismiss/i.test(details)) {
-    return {
-      message: "Signature cancelled. Click Approve again to retry.",
-      details,
-      isSpecific: true,
-    };
-  }
-  if (/invalid draw_loan input/i.test(details)) {
-    return {
-      message:
-        "This submission's on-chain inputs are incomplete. No signature was requested.",
-      details,
-      isSpecific: true,
-    };
-  }
-  if (/not configured/i.test(details)) {
-    return {
-      message: "On-chain minting isn't configured for this environment.",
-      details,
-      isSpecific: true,
-    };
-  }
-  if (/not connected/i.test(details)) {
-    return {
-      message: "Connect your trustee wallet to approve on-chain.",
-      details,
-      isSpecific: true,
-    };
-  }
-  return {
-    message: "The on-chain transaction failed. Please try again.",
-    details,
-    isSpecific: false,
-  };
-}
-
-/** Progress copy for each `useDrawLoan` stage, shown on the Approve button. */
-function mintStageLabel(stage: DrawLoanStage | null): string {
-  switch (stage) {
-    case "awaiting-signature":
-      return "Waiting for wallet signature…";
-    case "submitting":
-      return "Submitting on-chain…";
-    case "confirming":
-      return "Confirming…";
-    default:
-      return "Registering on-chain…";
-  }
-}
+export const NOT_COUNCIL_MEMBER =
+  "Only Risk Council members can approve: the loan is drawn through the Risk Council.";
 
 export function useOriginationReview(id: string): UseOriginationReviewResult {
   const reviewMutation = useReviewSubmission();
@@ -175,15 +124,41 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
     !!submission &&
     submission.status === "InReview" &&
     submission.loan_id != null;
-  const reviewOnly = drawLoanMutation.isSuccess || alreadyDrawn;
-  const approveReviewOnlyNotice = reviewOnly
-    ? "Already on-chain — confirm to record the review."
+  const sentAction = drawLoanMutation.data?.action ?? null;
+  // A schedule that died in Fordefi no longer blocks a new Approve.
+  const sentLatest = useLatestAction(sentAction);
+  const sentLive =
+    sentLatest != null && !DEAD_STATUSES.includes(sentLatest.status);
+  // draw_loan is a Risk Council call (#2669): only its members may approve and draw.
+  const councilMember = useHoldsTrusteeRole(
+    "risk_council",
+    submission?.target_chain_id,
+  );
+  const approveReviewOnlyNotice = alreadyDrawn
+    ? "Already on-chain — confirm to record the review (off-chain, no transaction)."
     : null;
+  const schedule = useDrawSchedule(
+    submission?.target_chain_id,
+    submission?.draw_loan?.metadata_uri,
+  );
+  const phase = alreadyDrawn ? null : schedule.phase;
+  const executeBlockedReason =
+    councilMember === false ? NOT_COUNCIL_MEMBER : null;
+  // The schedule is read from the API and the chain, so it survives a reload.
   const approveBlockedReason =
-    !submission || reviewOnly
+    !submission || alreadyDrawn
       ? null
-      : (drawChainReason(submission.target_chain_id) ??
-        drawLoanBlockedReason(submission.draw_loan));
+      : schedule.executed
+        ? "The draw is executed on chain — waiting for the loan to be linked."
+        : phase || sentLive
+        ?"The draw is already scheduled — use Execute below."
+        : schedule.readError
+          ? // A done schedule exists but its ready time is unreadable: a new
+            // Approve would only fail the same way, so show why instead.
+            `The draw is already scheduled, but its ready time could not be read: ${schedule.readError.message}`
+          : (drawChainReason(submission.target_chain_id) ??
+          (councilMember === false ? NOT_COUNCIL_MEMBER : null) ??
+          drawLoanBlockedReason(submission.draw_loan));
 
   // Fires the review call and, on success, closes the approve dialog (issue
   // #838) — the footer then flips to the Approved banner via the existing
@@ -202,7 +177,7 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
     if (submission.status === "Approved") return;
 
     // Idempotency guard — spec: docs/frontend/trustee-flows.md#chain-first-approve-ordering-831.
-    if (reviewOnly) {
+    if (alreadyDrawn) {
       fireApprovalReview();
       return;
     }
@@ -210,18 +185,10 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
 
     const args = readyDrawLoanArgs(submission.draw_loan);
     if (!args) return;
-    void (async () => {
-      try {
-        await drawLoanMutation.mutateAsync({
-          args,
-          chainId: submission.target_chain_id,
-        });
-      } catch {
-        // Mint failed / wallet rejected — stay InReview, no review call.
-        return;
-      }
-      fireApprovalReview();
-    })();
+    drawLoanMutation
+      .mutateAsync({ args, chainId: submission.target_chain_id })
+      .then(() => setApproveOpen(false))
+      .catch(() => {});
   }
 
   function openApprove() {
@@ -282,23 +249,17 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
   // #831 Open Question 4) — not a plain `toUserError` review-mapping case,
   // since retrying would attempt a second on-chain mint.
   const mappedError: UserFacingError | null = drawLoanMutation.error
-    ? mapMintError(drawLoanMutation.error)
+    ? toUserError(
+        drawLoanMutation.error,
+        "The on-chain transaction failed. Please try again.",
+      )
     : reviewMutation.error
-      ? drawLoanMutation.isSuccess
-        ? {
-            message:
-              "The loan was drawn on-chain, but marking it Approved failed. Click Approve again — it only records the review and does not draw the loan again.",
-            details: reviewMutation.error.message || "unknown error",
-            isSpecific: true,
-          }
-        : toUserError(reviewMutation.error)
+      ? toUserError(reviewMutation.error)
       : null;
 
   const mintingLabel = drawLoanMutation.isPending
-    ? mintStageLabel(drawLoanMutation.stage)
-    : drawLoanMutation.isSuccess && reviewMutation.isPending
-      ? "Finalizing approval…"
-      : null;
+    ? "Sending for approval…"
+    : null;
 
   return {
     approve,
@@ -320,5 +281,14 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
     rejectOpen,
     requestChangesOpen,
     mintedLoanId: drawLoanMutation.mintedLoanId,
+    sentAction,
+    drawPhase: phase,
+    executeDisabled:
+      phase?.kind !== "ready" ||
+      executeBlockedReason !== null ||
+      schedule.executing,
+    executeBlockedReason,
+    executeDraw: schedule.execute,
+    executeError: schedule.executeError?.message ?? null,
   };
 }

@@ -3,8 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { SignInOverlay } from "./SignInOverlay";
 
-const mockSignIn = vi.fn();
-const mockSignOut = vi.fn();
+const mockSignInWithEmail = vi.fn();
 
 let mockSessionState: {
   status: "unauthenticated" | "connecting" | "authenticated" | "unauthorized";
@@ -15,18 +14,12 @@ let mockSessionState: {
 vi.mock("@/auth/TrusteeSessionProvider", () => ({
   useTrusteeSession: () => ({
     ...mockSessionState,
-    signIn: mockSignIn,
-    signOut: mockSignOut,
+    signInWithEmail: mockSignInWithEmail,
   }),
 }));
 
-function renderOverlay() {
-  return render(<SignInOverlay />);
-}
-
 beforeEach(() => {
-  mockSignIn.mockClear();
-  mockSignOut.mockClear();
+  mockSignInWithEmail.mockClear();
   mockSessionState = {
     status: "unauthenticated",
     address: undefined,
@@ -35,88 +28,38 @@ beforeEach(() => {
 });
 
 describe("Trustee sign-in overlay", () => {
-  it("renders without throwing", () => {
-    expect(() => renderOverlay()).not.toThrow();
-  });
+  it("offers email sign-in only, with no wallet button", () => {
+    render(<SignInOverlay />);
 
-  it("shows the sign-in heading and subtext", () => {
-    renderOverlay();
-    expect(
-      screen.getByRole("heading", { name: "Sign in to access Pipeline" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Connect your wallet to unlock the dashboard, metrics, and deal activity.",
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("shows the Connect Wallet button and footer caption", () => {
-    renderOverlay();
-    expect(
-      screen.getByRole("button", { name: "Connect Wallet" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("No account? Contact your administrator."),
-    ).toBeInTheDocument();
-  });
-
-  it("renders the sign-in card and overlay test hooks", () => {
-    renderOverlay();
     expect(screen.getByTestId("sign-in-overlay")).toBeInTheDocument();
-    expect(screen.getByTestId("sign-in-card")).toBeInTheDocument();
+    expect(screen.getByTestId("email-sign-in")).toBeInTheDocument();
+    expect(screen.queryByText(/wallet/i)).not.toBeInTheDocument();
   });
 
-  it("clicking Connect Wallet invokes useTrusteeSession().signIn()", () => {
-    renderOverlay();
+  it("submits the entered credentials", () => {
+    render(<SignInOverlay />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Connect Wallet" }));
+    fireEvent.change(screen.getByPlaceholderText("Email"), {
+      target: { value: "a@b.io" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Password"), {
+      target: { value: "pw" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with email" }));
 
-    expect(mockSignIn).toHaveBeenCalledTimes(1);
+    expect(mockSignInWithEmail).toHaveBeenCalledWith("a@b.io", "pw");
   });
 
-  it("shows a busy state while status is 'connecting'", () => {
-    mockSessionState = {
-      status: "connecting",
-      address: undefined,
-      error: undefined,
-    };
-    renderOverlay();
-
-    const button = screen.getByRole("button", { name: "Connecting…" });
-    expect(button).toBeDisabled();
-  });
-
-  it("renders the 'not authorized' error state on status 'unauthorized'", () => {
+  it("renders the error on status 'unauthorized'", () => {
     mockSessionState = {
       status: "unauthorized",
       address: undefined,
-      error:
-        "This wallet is not authorized to sign in. Contact your administrator.",
+      error: "Incorrect email or password.",
     };
-    renderOverlay();
+    render(<SignInOverlay />);
 
     expect(screen.getByTestId("sign-in-error")).toHaveTextContent(
-      "This wallet is not authorized to sign in. Contact your administrator.",
+      "Incorrect email or password.",
     );
-    expect(
-      screen.getByRole("button", { name: "Try a different wallet" }),
-    ).toBeInTheDocument();
-  });
-
-  it("clicking the retry action on the unauthorized state calls signOut()", () => {
-    mockSessionState = {
-      status: "unauthorized",
-      address: undefined,
-      error:
-        "This wallet is not authorized to sign in. Contact your administrator.",
-    };
-    renderOverlay();
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Try a different wallet" }),
-    );
-
-    expect(mockSignOut).toHaveBeenCalledTimes(1);
   });
 });

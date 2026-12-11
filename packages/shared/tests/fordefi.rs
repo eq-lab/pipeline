@@ -15,7 +15,8 @@ use ring::signature::{
 use serde_json::{json, Value};
 use shared::chains::ChainKind;
 use shared::custody::{
-    idempotence_id, CustodyError, CustodyTransfer, StellarSequence, Transfer, TransferStatus,
+    idempotence_id, CustodyError, CustodyRawTransaction, CustodyTransfer, RawStellarTx,
+    RawTxStatus, StellarSequence, Transfer, TransferStatus,
 };
 use shared::fordefi::{FordefiClient, FordefiSettings, STELLAR_FEE_STROOPS};
 use stellar_xdr::curr::{
@@ -277,6 +278,90 @@ async fn stellar_sends_a_raw_usdc_payment_xdr_from_the_vault() {
 }
 
 #[tokio::test]
+async fn raw_stellar_transaction_from_a_role_vault_and_its_stages() {
+    let mut server = mockito::Server::new_async().await;
+    let (pem, public) = pem_key();
+    let role_vault = Uuid::new_v4().to_string();
+    let id = idempotence_id("trustee-action:1");
+    let create = server
+        .mock("POST", "/api/v1/transactions")
+        .match_header("x-idempotence-id", id.to_string().as_str())
+        .match_body(Matcher::Json(json!({
+            "vault_id": role_vault,
+            "signer_type": "api_signer",
+            "type": "stellar_transaction",
+            "note": "Pipeline update_mutable",
+            "details": {
+                "type": "stellar_raw_transaction",
+                "chain": "stellar_testnet",
+                "push_mode": "auto",
+                "xdr_data": "AAAA",
+            },
+        })))
+        .match_request(signature_is_valid(Arc::new(public)))
+        .with_body(fixture("synthetic-aborted.json"))
+        .expect(1)
+        .create_async()
+        .await;
+    let c = client(&server.url(), &pem);
+    let tx = RawStellarTx {
+        vault_id: role_vault,
+        network: "stellar_testnet".into(),
+        xdr: "AAAA".into(),
+        note: "Pipeline update_mutable".into(),
+        idempotence_id: id,
+    };
+    assert_eq!(c.send_stellar_raw(&tx).await.unwrap(), STELLAR_TX);
+    create.assert_async().await;
+
+    let path = format!("/api/v1/transactions/{STELLAR_TX}");
+    for (state, want) in [
+        ("waiting_for_approval", RawTxStatus::WaitingApproval),
+        ("signed", RawTxStatus::Signed),
+        ("pushed_to_blockchain", RawTxStatus::Submitted),
+        (
+            "aborted",
+            RawTxStatus::Rejected {
+                reason: "Transaction was blocked by policy".into(),
+            },
+        ),
+        (
+            "error_pushing_to_blockchain",
+            RawTxStatus::Failed {
+                reason: "error_pushing_to_blockchain: Transaction was blocked by policy".into(),
+            },
+        ),
+    ] {
+        let m = server
+            .mock("GET", path.as_str())
+            .with_body(
+                json!({ "id": STELLAR_TX, "state": state, "error": "Transaction was blocked by policy" })
+                    .to_string(),
+            )
+            .create_async()
+            .await;
+        assert_eq!(c.get_raw(STELLAR_TX).await.unwrap(), want, "{state}");
+        m.remove_async().await;
+    }
+    let m = server
+        .mock("GET", path.as_str())
+        .with_body(fixture("synthetic-stellar-completed.json"))
+        .create_async()
+        .await;
+    assert!(
+        matches!(c.get_raw(STELLAR_TX).await.unwrap(), RawTxStatus::Done { tx_hash } if tx_hash.len() == 64)
+    );
+    m.remove_async().await;
+
+    let mut evm = tx.clone();
+    evm.network = "evm_ethereum_hoodi".into();
+    assert!(matches!(
+        c.send_stellar_raw(&evm).await,
+        Err(CustodyError::Rejected(_))
+    ));
+}
+
+#[tokio::test]
 async fn policy_refusal_is_definitive_and_not_retried() {
     let mut server = mockito::Server::new_async().await;
     let (pem, _) = pem_key();
@@ -489,4 +574,192 @@ fn every_served_chain_needs_complete_config() {
         ("CHAIN_2_FORDEFI_CHAIN", "stellar_testnet"),
     ];
     assert!(parse(&stellar_only, &wrong_address).is_err());
+}
+
+#[tokio::test]
+async fn users_and_groups_are_read_across_pages() {
+    let mut server = mockito::Server::new_async().await;
+    let (pem, _) = pem_key();
+    let page = |n: &str| {
+        Matcher::AllOf(vec![
+            Matcher::UrlEncoded("page".into(), n.into()),
+            Matcher::UrlEncoded("size".into(), "100".into()),
+        ])
+    };
+    let user = |id: &str| json!({ "id": id, "user_type": "person", "state": "active", "email": format!("{id}@x.io"), "user_groups": [{ "id": "g1", "name": "pipeline-trustee", "users_count": 2 }] });
+    let mut mocks = vec![];
+    for (n, body) in [
+        (
+            "1",
+            json!({ "total": 3, "page": 1, "size": 100, "users": [user("u1"), user("u2")] }),
+        ),
+        (
+            "2",
+            json!({ "total": 3, "page": 2, "size": 100, "users": [user("u3")] }),
+        ),
+    ] {
+        mocks.push(
+            server
+                .mock("GET", "/api/v1/users")
+                .match_query(page(n))
+                .match_header("authorization", format!("Bearer {TOKEN}").as_str())
+                .with_body(body.to_string())
+                .expect(1)
+                .create_async()
+                .await,
+        );
+    }
+    let c = client(&server.url(), &pem);
+    let users = c.list_users().await.unwrap();
+    let ids: Vec<_> = users.iter().map(|u| u.id.as_str()).collect();
+    assert_eq!(ids, ["u1", "u2", "u3"]);
+    assert_eq!(users[0].user_groups[0].id, "g1");
+    for m in mocks {
+        m.assert_async().await;
+    }
+}
+
+#[tokio::test]
+async fn a_user_without_user_groups_decodes_with_no_memberships() {
+    use shared::fordefi::memberships::memberships;
+    let mut server = mockito::Server::new_async().await;
+    let (pem, _) = pem_key();
+    let grouped = json!({ "id": "u1", "user_type": "person", "state": "active", "email": "u1@x.io", "user_groups": [{ "id": "g1", "name": "pipeline-trustee", "users_count": 1 }] });
+    let bare = json!({ "id": "u2", "user_type": "person", "state": "active", "email": "u2@x.io" });
+    let _m = server
+        .mock("GET", "/api/v1/users")
+        .match_query(Matcher::Any)
+        .with_body(
+            json!({ "total": 2, "page": 1, "size": 100, "users": [grouped, bare] }).to_string(),
+        )
+        .create_async()
+        .await;
+    let users = client(&server.url(), &pem).list_users().await.unwrap();
+    let got = memberships(&users);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].fordefi_user_id, "u1");
+}
+
+#[tokio::test]
+async fn a_short_or_misshapen_listing_is_an_error_not_an_empty_one() {
+    let mut server = mockito::Server::new_async().await;
+    let (pem, _) = pem_key();
+    server
+        .mock("GET", "/api/v1/users")
+        .match_query(Matcher::Any)
+        .with_body(json!({ "total": 5, "users": [] }).to_string())
+        .create_async()
+        .await;
+    let c = client(&server.url(), &pem);
+    assert!(c.list_users().await.is_err());
+}
+
+#[tokio::test]
+async fn a_misshapen_user_listing_error_does_not_carry_the_emails() {
+    let mut server = mockito::Server::new_async().await;
+    let (pem, _) = pem_key();
+    server
+        .mock("GET", "/api/v1/users")
+        .match_query(Matcher::Any)
+        .with_body(
+            json!({ "total": 1, "members": [{ "id": "u1", "email": "alice@example.com" }] })
+                .to_string(),
+        )
+        .create_async()
+        .await;
+    let err = client(&server.url(), &pem).list_users().await.unwrap_err();
+    assert!(!format!("{err:#}").contains("alice@example.com"), "{err:#}");
+}
+
+#[tokio::test]
+async fn vault_access_follows_the_live_vault_group_shapes_and_fails_closed() {
+    use shared::fordefi::memberships::vault_access;
+    let mut server = mockito::Server::new_async().await;
+    let (pem, _) = pem_key();
+    let user = |id: &str, groups: serde_json::Value| json!({ "id": id, "user_type": "person", "state": "active", "email": format!("{id}@x.io"), "user_groups": groups });
+    let ug = |id: &str| json!([{ "id": id, "name": id, "users_count": 1 }]);
+    let users = json!({ "total": 4, "page": 1, "size": 100, "users": [
+        user("in-group", ug("ug-trustee")), user("direct", json!([])),
+        user("other", ug("ug-other")), user("in-open", ug("ug-trustee")) ] });
+    let vault_groups = json!({ "total": 3, "page": 1, "size": 100, "vault_groups": [
+        { "id": "vg-trustee", "name": "trustee", "vaults_count": { "count": 1, "has_more": false }, "state": "active",
+          "permissions": { "access_permissions": { "access_type": "permitted",
+            "user_groups": [{ "id": "ug-trustee", "name": "pipeline-trustee", "users_count": 2, "admins_count": 0, "state": "active" }],
+            "users": [{ "id": "direct", "user_type": "person", "name": "D", "state": "active", "role": "trader", "activated_at": "x" }] } } },
+        { "id": "vg-default", "name": "Default", "permissions": { "access_permissions": { "access_type": "all" } } },
+        { "id": "vg-shared", "name": "shared", "permissions": { "access_permissions": { "access_type": "permitted" } } } ] });
+    let vaults = json!({ "total": 4, "page": 1, "size": 100, "vaults": [
+        { "id": "v-trustee", "vault_group": { "id": "vg-trustee" }, "vault_groups": [{ "id": "vg-trustee", "name": "trustee" }, { "id": "vg-shared", "name": "shared" }] },
+        { "id": "v-open", "vault_groups": [{ "id": "vg-trustee" }, { "id": "vg-default" }] },
+        { "id": "v-unlisted-group", "vault_groups": [{ "id": "vg-hidden" }] },
+        { "id": "v-no-groups" } ] });
+    for (path, body) in [
+        ("/api/v1/users", users),
+        ("/api/v1/vault-groups", vault_groups),
+        ("/api/v1/vaults", vaults),
+    ] {
+        server
+            .mock("GET", path)
+            .match_query(Matcher::Any)
+            .with_body(body.to_string())
+            .create_async()
+            .await;
+    }
+    let c = client(&server.url(), &pem);
+    let (groups, listed) = (
+        c.list_vault_groups().await.unwrap(),
+        c.list_vaults().await.unwrap(),
+    );
+    assert_eq!(
+        shared::fordefi::memberships::listed_vaults(&groups, &listed),
+        ["v-trustee", "v-open"],
+        "a vault in no listed vault group is not listed"
+    );
+    let (access, open) = vault_access(&c.list_users().await.unwrap(), &groups, &listed);
+    let mut got: Vec<_> = access
+        .iter()
+        .map(|a| (a.vault_id.as_str(), a.fordefi_user_id.as_str()))
+        .collect();
+    got.sort_unstable();
+    assert_eq!(
+        got,
+        [
+            ("v-trustee", "direct"),
+            ("v-trustee", "in-group"),
+            ("v-trustee", "in-open")
+        ]
+    );
+    assert_eq!(
+        open.iter()
+            .map(|o| (o.vault_id.as_str(), o.vault_group_name.as_str()))
+            .collect::<Vec<_>>(),
+        [("v-open", "Default")]
+    );
+}
+
+#[test]
+fn memberships_keep_active_people_with_an_email_lowercased() {
+    use shared::fordefi::memberships::memberships;
+    use shared::fordefi::{FordefiUser, FordefiUserGroup};
+    let user = |id: &str, kind: &str, state: &str, email: Option<&str>| FordefiUser {
+        id: id.into(),
+        user_type: kind.into(),
+        state: state.into(),
+        email: email.map(Into::into),
+        user_groups: vec![FordefiUserGroup {
+            id: "g1".into(),
+            name: "pipeline-trustee".into(),
+        }],
+    };
+    let users = [
+        user("u1", "person", "active", Some(" Alice@Example.COM ")),
+        user("u2", "api_user", "active", Some("bot@example.com")),
+        user("u3", "person", "disabled", Some("gone@example.com")),
+        user("u4", "person", "active", None),
+    ];
+    let got = memberships(&users);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].email, "alice@example.com");
+    assert_eq!(got[0].fordefi_user_id, "u1");
+    assert_eq!(got[0].group_name, "pipeline-trustee");
 }

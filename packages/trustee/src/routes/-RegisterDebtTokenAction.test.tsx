@@ -1,18 +1,10 @@
 // spec: docs/frontend/trustee-flows.md#register-debt-token-1766
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import type { CanCall, OperationSchedule } from "@pipeline/wallet-connect";
 
 const mocks = vi.hoisted(() => ({
   deal: {
     data: null as { debt: string } | null | undefined,
-    isPending: false,
-    isError: false,
-  },
-  access: {
-    data: undefined as
-      | { canCall: CanCall; schedule: OperationSchedule | null }
-      | undefined,
     isPending: false,
     isError: false,
   },
@@ -21,22 +13,17 @@ const mocks = vi.hoisted(() => ({
     reset: vi.fn(),
     isPending: false,
     error: null as Error | null,
-    stage: null as string | null,
+    data: undefined,
   },
   configured: true,
-  wallet: { address: "GTRUSTEE" as string | null, isConnected: true },
 }));
 
 vi.mock("@/lib/env", () => ({
   ENV: { STELLAR_CHAIN_ID: 99_000_001, EVM_CHAIN_ID: 560_048 },
 }));
-vi.mock("@/lib/chainWallet", () => ({
-  useChainWallet: () => mocks.wallet,
-}));
 vi.mock("@/api/useDealToken", () => ({
   dealTokenConfigured: () => mocks.configured,
   useLoanDeal: () => mocks.deal,
-  useRegisterDealAccess: () => mocks.access,
   useRegisterDeal: () => mocks.register,
 }));
 
@@ -45,29 +32,16 @@ import { RegisterDebtTokenAction } from "./-RegisterDebtTokenAction";
 const STELLAR = 99_000_001;
 const EVM = 560_048;
 
-function setAccess(
-  canCall: CanCall,
-  schedule: OperationSchedule | null = null,
-) {
-  mocks.access.data = { canCall, schedule };
-}
-
 beforeEach(() => {
   mocks.deal.data = null;
   mocks.deal.isPending = false;
   mocks.deal.isError = false;
-  mocks.access.data = undefined;
-  mocks.access.isPending = false;
-  mocks.access.isError = false;
   mocks.register.mutateAsync.mockReset();
-  mocks.register.mutateAsync.mockResolvedValue({ hash: "h" });
+  mocks.register.mutateAsync.mockResolvedValue({ hash: "" });
   mocks.register.reset.mockReset();
   mocks.register.isPending = false;
   mocks.register.error = null;
-  mocks.register.stage = null;
   mocks.configured = true;
-  mocks.wallet.address = "GTRUSTEE";
-  mocks.wallet.isConnected = true;
 });
 
 function renderAction(
@@ -84,8 +58,7 @@ function renderAction(
 }
 
 describe("RegisterDebtTokenAction", () => {
-  it("signs execute with one click for an immediate role", async () => {
-    setAccess({ immediate: true, delay: 0 });
+  it("sends the registration for approval with one click", async () => {
     renderAction();
     const button = screen.getByTestId("register-debt-token-button");
     expect(button).toHaveTextContent("Register debt token");
@@ -93,124 +66,19 @@ describe("RegisterDebtTokenAction", () => {
     fireEvent.click(button);
     await waitFor(() =>
       expect(mocks.register.mutateAsync).toHaveBeenCalledWith({
-        mode: "execute",
         loanId: 7,
         chainId: STELLAR,
       }),
     );
   });
 
-  it("schedules, then executes, for a delayed role", () => {
-    setAccess(
-      { immediate: false, delay: 3600 },
-      { operationId: "a", readyAt: 0 },
-    );
-    const { unmount } = renderAction();
-    expect(screen.getByTestId("register-debt-token-button")).toHaveTextContent(
-      "Schedule registration",
-    );
-    fireEvent.click(screen.getByTestId("register-debt-token-button"));
-    expect(mocks.register.mutateAsync).toHaveBeenCalledWith(
-      expect.objectContaining({ mode: "schedule" }),
-    );
-    unmount();
-
-    setAccess(
-      { immediate: false, delay: 3600 },
-      { operationId: "a", readyAt: 1_800_000_000 },
-    );
-    renderAction();
-    expect(screen.getByTestId("register-debt-token-button")).toHaveTextContent(
-      "Execute registration",
-    );
-    expect(screen.getByTestId("register-debt-token-note")).toHaveTextContent(
-      /Scheduled\. Executable from/,
-    );
-  });
-
-  it("disables the action for a wallet without the role", () => {
-    setAccess({ immediate: false, delay: 0 });
-    renderAction();
-    expect(screen.getByTestId("register-debt-token-button")).toBeDisabled();
-    expect(screen.getByTestId("register-debt-token-note")).toHaveTextContent(
-      "Only the Trustee role can register",
-    );
-  });
-
-  it("disables the action while the wallet is not connected", () => {
-    mocks.wallet.address = null;
-    mocks.wallet.isConnected = false;
-    renderAction();
-    expect(screen.getByTestId("register-debt-token-button")).toBeDisabled();
-    expect(screen.getByTestId("register-debt-token-note")).toHaveTextContent(
-      "Connect your trustee wallet",
-    );
-  });
-
-  it("shows the stage label while signing", () => {
-    setAccess({ immediate: true, delay: 0 });
-    mocks.register.isPending = true;
-    mocks.register.stage = "awaiting-signature";
-    renderAction();
-    const button = screen.getByTestId("register-debt-token-button");
-    expect(button).toBeDisabled();
-    expect(button).toHaveTextContent("Waiting for wallet signature…");
-  });
-
-  it("maps a contract error to the specific copy", () => {
-    setAccess({ immediate: true, delay: 0 });
+  it("shows the backend error on a failed send", () => {
     mocks.register.error = new Error(
-      "execute simulation error: Error(Contract, #3)",
+      "Not supported via backend: the trustee app sends Stellar actions only.",
     );
-    renderAction();
+    renderAction({ chainId: EVM });
     expect(screen.getByTestId("register-debt-token-error")).toHaveTextContent(
-      /already registered/,
-    );
-  });
-
-  it("registers an EVM loan through execute for an immediate role", async () => {
-    setAccess({ immediate: true, delay: 0 });
-    renderAction({ chainId: EVM });
-    const button = screen.getByTestId("register-debt-token-button");
-    expect(button).toHaveTextContent("Register debt token");
-    expect(button).toBeEnabled();
-    fireEvent.click(button);
-    await waitFor(() =>
-      expect(mocks.register.mutateAsync).toHaveBeenCalledWith({
-        mode: "execute",
-        loanId: 7,
-        chainId: 560_048,
-      }),
-    );
-  });
-
-  it("schedules, then executes, an EVM loan for a delayed role", () => {
-    setAccess(
-      { immediate: false, delay: 3600 },
-      { operationId: "a", readyAt: 0 },
-    );
-    const { unmount } = renderAction({ chainId: EVM });
-    expect(screen.getByTestId("register-debt-token-button")).toHaveTextContent(
-      "Schedule registration",
-    );
-    unmount();
-    setAccess(
-      { immediate: false, delay: 3600 },
-      { operationId: "a", readyAt: 1_800_000_000 },
-    );
-    renderAction({ chainId: EVM });
-    expect(screen.getByTestId("register-debt-token-button")).toHaveTextContent(
-      "Execute registration",
-    );
-  });
-
-  it("asks for the wallet on an EVM loan when disconnected", () => {
-    mocks.wallet.address = null;
-    mocks.wallet.isConnected = false;
-    renderAction({ chainId: EVM });
-    expect(screen.getByTestId("register-debt-token-button")).toBeDisabled();
-    expect(screen.getByTestId("register-debt-token-note")).toHaveTextContent(
-      "Connect your trustee wallet",
+      /Not supported via backend/,
     );
   });
 
@@ -257,15 +125,5 @@ describe("RegisterDebtTokenAction", () => {
       screen.getByTestId("register-debt-token-registered"),
     ).toHaveTextContent("Debt token registered · CDEBTADDRESS");
     expect(screen.queryByTestId("register-debt-token-button")).toBeNull();
-  });
-
-  it("inline variant shows the EVM debt address verbatim", () => {
-    mocks.deal.data = { debt: "0x00000000000000000000000000000000000000D1" };
-    renderAction({ chainId: EVM, variant: "inline" });
-    expect(
-      screen.getByTestId("register-debt-token-registered"),
-    ).toHaveTextContent(
-      "Debt token registered · 0x00000000000000000000000000000000000000D1",
-    );
   });
 });

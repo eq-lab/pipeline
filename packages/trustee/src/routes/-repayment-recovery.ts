@@ -1,28 +1,26 @@
 // spec: docs/frontend/trustee-flows.md#repayment-recovery-1711
-import type { MinterRepayment, RepaymentInput } from "@pipeline/wallet-connect";
-import {
-  RECOVERY_STATUSES,
-  type RecoveryRow,
-} from "@/api/useRepaymentRecovery";
+import type { RepaymentInput } from "@pipeline/wallet-connect";
 import type { AuditLogItem } from "@/api/useAuditLog";
-import type { WaterfallResponse } from "@/api/useLoanWaterfall";
+import type { RecoveryRow } from "@/api/useRepaymentRecovery";
+import type { TrusteeAction } from "@/api/useTrusteeActions";
 import { chainAmountDecimals } from "@/lib/targetChains";
 import { sacBaseUnitsToUsdDecimal } from "@/utils/stellarSacUnits";
 import {
   accessAction,
   amErrorCode,
   evmErrorName,
-  formatDelayHours,
   formatReadyAt,
   LOAN_REGISTRY_PAUSED_COPY,
-  stageLabel,
   type AccessAction,
 } from "@/lib/accessManagerAction";
-import { buildRepaymentInput } from "./-record-repayment";
 
-export type ReverseAction = AccessAction;
 export const reverseAction = accessAction;
-export { formatDelayHours, formatReadyAt, stageLabel };
+
+export const RECOVERY_STATUSES: ReadonlySet<string> = new Set([
+  "Performing",
+  "WatchList",
+  "Default",
+]);
 
 export type RecoveryCardState =
   | "hidden"
@@ -30,152 +28,148 @@ export type RecoveryCardState =
   | "awaiting-corrected-repayment"
   | "blocked-evm";
 
-export interface LabelValue {
-  label: string;
-  value: string;
-}
-
-export interface CandidateRow {
-  repaymentId: number;
-  suspect: boolean;
-  fields: LabelValue[];
-}
-
 const ZERO_SERVED = /^0+(?:\.0*)?$/;
 const POSITIVE_SERVED = /^\d*\.?\d*[1-9]\d*\.?\d*$/;
+const IN_FLIGHT = [
+  "queued",
+  "creating",
+  "waiting_approval",
+  "signed",
+  "submitted",
+];
 
-export function isRecoveryEligible({
-  offtakerOutstanding,
-  seniorOutstanding,
-  onchainStatus,
-}: {
-  offtakerOutstanding: string | null | undefined;
-  seniorOutstanding: string | null | undefined;
-  onchainStatus: string | null | undefined;
-}): boolean {
-  return (
-    onchainStatus != null &&
-    RECOVERY_STATUSES.has(onchainStatus) &&
-    offtakerOutstanding != null &&
-    ZERO_SERVED.test(offtakerOutstanding.trim()) &&
-    seniorOutstanding != null &&
-    POSITIVE_SERVED.test(seniorOutstanding.trim())
-  );
-}
-
-export function recoveryCardState({
-  eligible,
-  onchainStatus,
-  latestReversed,
-  evmBlocked,
-}: {
-  eligible: boolean;
-  onchainStatus: string | null | undefined;
-  latestReversed: boolean;
-  evmBlocked: boolean;
-}): RecoveryCardState {
-  if (onchainStatus == null || !RECOVERY_STATUSES.has(onchainStatus)) {
-    return "hidden";
-  }
-  if (evmBlocked) return eligible ? "blocked-evm" : "hidden";
-  if (latestReversed) return "awaiting-corrected-repayment";
-  return eligible ? "eligible" : "hidden";
-}
-
-export function formatChainAmount(raw: string, chainId: number): string {
-  const decimal = sacBaseUnitsToUsdDecimal(raw, chainAmountDecimals(chainId));
-  if (decimal == null) return "—";
-  const [whole = "0", frac = ""] = decimal.split(".");
-  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  const trimmed = frac.replace(/0+$/, "").padEnd(2, "0");
-  return `$${grouped}.${trimmed}`;
-}
-
-function isSuspect(repayment: RepaymentInput): boolean {
-  return (
-    repayment.senior_principal_repaid === "0" &&
-    repayment.equity_distributed !== "0"
-  );
-}
-
-export function candidateRows(
-  rows: ReadonlyArray<RecoveryRow>,
-  chainId: number,
-): CandidateRow[] {
-  const money = (raw: string) => formatChainAmount(raw, chainId);
-  const mapped = rows
-    .filter((row) => !row.reversed)
-    .map<CandidateRow>((row) => ({
-      repaymentId: row.repaymentId,
-      suspect: isSuspect(row.repayment),
-      fields: [
-        {
-          label: "Offtaker received",
-          value: money(row.repayment.offtaker_received),
-        },
-        {
-          label: "Senior principal repaid",
-          value: money(row.repayment.senior_principal_repaid),
-        },
-        {
-          label: "Senior interest",
-          value: money(row.repayment.senior_interest),
-        },
-        {
-          label: "Equity distributed",
-          value: money(row.repayment.equity_distributed),
-        },
-        { label: "Management fee", value: money(row.repayment.mgmt_fee) },
-        { label: "Performance fee", value: money(row.repayment.perf_fee) },
-        { label: "OET allocation", value: money(row.repayment.oet_alloc) },
-      ],
-    }));
-  return [
-    ...mapped.filter((r) => r.suspect),
-    ...mapped.filter((r) => !r.suspect),
-  ];
-}
-
-export function preselectedRepaymentId(
-  rows: ReadonlyArray<CandidateRow>,
-): number | null {
-  return rows.find((row) => row.suspect)?.repaymentId ?? null;
-}
-
-export function defaultSelection(
-  rows: ReadonlyArray<RecoveryRow>,
-  chainId: number,
-): number | null {
-  const last = rows.at(-1);
-  if (last?.reversed) return last.repaymentId;
-  return preselectedRepaymentId(candidateRows(rows, chainId));
-}
+export const NO_COUNCIL_ROLE = "Only the Risk Council can reverse a repayment.";
+export const NO_CASH_REPORTER_ROLE =
+  "Only the Cash reporter can record the corrected repayment.";
+export const REVERSE_FIRST = "Reverse the repayment first.";
 
 export function hasServedPositive(value: string | null | undefined): boolean {
   return value != null && POSITIVE_SERVED.test(value.trim());
 }
 
-export function reversalEffects(
-  minter: MinterRepayment,
-  chainId: number,
-): LabelValue[] {
-  const money = (raw: string) => formatChainAmount(raw, chainId);
-  const effects: LabelValue[] = [
-    { label: "Cash removed from bank", value: money(minter.cash) },
-    { label: "Capital wallet fee shares burned", value: minter.feeShares },
-  ];
-  if (minter.carvedOut) {
-    effects.push({
-      label: "Pocket unrelease: principal / interest",
-      value: `${money(minter.principal)} / ${money(minter.interestMinted)}`,
-    });
-  } else {
-    effects.push({
-      label: "Interest absorbed from the vault",
-      value: money(minter.interestMinted),
-    });
+export function loanSymptoms(
+  offtakerOutstanding: string | null | undefined,
+  seniorOutstanding: string | null | undefined,
+): boolean {
+  return (
+    offtakerOutstanding != null &&
+    ZERO_SERVED.test(offtakerOutstanding.trim()) &&
+    hasServedPositive(seniorOutstanding)
+  );
+}
+
+export function misSplitRows(rows: ReadonlyArray<RecoveryRow>): RecoveryRow[] {
+  return rows.filter(
+    (r) =>
+      !r.reversed &&
+      r.repayment.senior_principal_repaid === "0" &&
+      r.repayment.equity_distributed !== "0",
+  );
+}
+
+export function recoveryCardState({
+  onchainStatus,
+  stellar,
+  symptoms,
+  rows,
+}: {
+  onchainStatus: string | null | undefined;
+  stellar: boolean;
+  symptoms: boolean;
+  rows: ReadonlyArray<RecoveryRow>;
+}): RecoveryCardState {
+  if (onchainStatus == null || !RECOVERY_STATUSES.has(onchainStatus)) {
+    return "hidden";
   }
-  return effects;
+  if (!stellar) return symptoms ? "blocked-evm" : "hidden";
+  if (rows.at(-1)?.reversed) return "awaiting-corrected-repayment";
+  return symptoms && misSplitRows(rows).length > 0 ? "eligible" : "hidden";
+}
+
+export function isInFlight(action: TrusteeAction | null): boolean {
+  return action != null && IN_FLIGHT.includes(action.status);
+}
+
+export function actionErrorCopy(
+  action: TrusteeAction | null,
+  what: string,
+): string | null {
+  const reason = action?.error ?? "no reason given";
+  switch (action?.status) {
+    case "rebuild_needed":
+      return `${what} needs a rebuild (${reason}). Rebuild it from My actions.`;
+    case "failed":
+    case "rejected":
+    case "expired":
+      return `${what} ${action.status}: ${reason}.`;
+    default:
+      return null;
+  }
+}
+
+export const READING_BANK_CASH = "Reading the Minter's booked bank cash…";
+
+export function reverseBlockedReason({
+  councilVault,
+  action,
+  readyAt,
+  nowSec,
+  cash,
+  bankCash,
+  sent,
+  chainId,
+}: {
+  councilVault: string | undefined;
+  action: AccessAction | null;
+  readyAt: number;
+  nowSec: number;
+  cash: string;
+  bankCash: string | null | undefined;
+  sent: TrusteeAction | null;
+  chainId: number;
+}): string | null {
+  if (!councilVault || action === "no-role") return NO_COUNCIL_ROLE;
+  if (action === null) return "Checking the Risk Council vault's permissions…";
+  if (isInFlight(sent)) return "The reversal is waiting for Fordefi approval.";
+  if (action === "schedule") return null;
+  if (action === "execute-scheduled" && readyAt > nowSec) {
+    return `Scheduled. Executable from ${formatReadyAt(readyAt)}.`;
+  }
+  if (bankCash == null) return READING_BANK_CASH;
+  if (BigInt(bankCash) < BigInt(cash)) {
+    return `The Minter's booked bank cash (${formatChainAmount(bankCash, chainId)}) is below this repayment's cash (${formatChainAmount(cash, chainId)}). Book the incoming wires first.`;
+  }
+  return null;
+}
+
+export function correctedBlockedReason({
+  reversed,
+  cashReporterVault,
+  valueDate,
+  indexed,
+  corrected,
+  splitError,
+  sent,
+}: {
+  reversed: boolean;
+  cashReporterVault: string | undefined;
+  valueDate: number | null;
+  indexed: boolean;
+  corrected: RepaymentInput | null;
+  splitError: string | null;
+  sent: TrusteeAction | null;
+}): string | null {
+  if (!reversed) return REVERSE_FIRST;
+  if (!cashReporterVault) return NO_CASH_REPORTER_ROLE;
+  if (valueDate === null) {
+    return "The original value date was not found in the audit log, so the corrected repayment cannot be recorded here.";
+  }
+  if (!indexed) return "Waiting for the backend to index the reversal.";
+  if (corrected === null) return splitError ?? "Computing the corrected split.";
+  if (isInFlight(sent) || sent?.status === "done") {
+    return "The corrected repayment is sent. Close the loan from Record Repayment once its checklist is green.";
+  }
+  return null;
 }
 
 export function originalValueDate(
@@ -191,16 +185,17 @@ export function originalValueDate(
       i.scope.loan_id === loanId &&
       Number(i.details.repayment_id) === repaymentId,
   );
-  if (item == null) return null;
-  const valueDate = Number(item.details.value_date);
+  const valueDate = Number(item?.details.value_date);
   return Number.isInteger(valueDate) && valueDate > 0 ? valueDate : null;
 }
 
-export function correctedRepaymentInput(
-  original: RepaymentInput,
-  waterfall: WaterfallResponse | undefined,
-): RepaymentInput | null {
-  return buildRepaymentInput(original.offtaker_received, waterfall);
+export function formatChainAmount(raw: string, chainId: number): string {
+  const decimal = sacBaseUnitsToUsdDecimal(raw, chainAmountDecimals(chainId));
+  if (decimal == null) return "—";
+  const [whole = "0", frac = ""] = decimal.split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const trimmed = frac.replace(/0+$/, "").padEnd(2, "0");
+  return `$${grouped}.${trimmed}`;
 }
 
 const RECOVERY_ERROR_COPY: Record<string, string> = {
@@ -236,27 +231,4 @@ const EVM_RECOVERY_ERROR_COPY: Record<string, string> = {
 export function evmRecoveryErrorCopy(details: string): string | null {
   const name = evmErrorName(details);
   return name == null ? null : (EVM_RECOVERY_ERROR_COPY[name] ?? null);
-}
-
-export function formatValueDate(valueDateSeconds: number): string {
-  return new Date(valueDateSeconds * 1000).toISOString().slice(0, 10);
-}
-
-export function roleLine(
-  action: ReverseAction | null,
-  delaySeconds: number | null,
-  readyAt: number | null,
-): string {
-  switch (action) {
-    case "execute-now":
-      return "Risk Council: this reversal executes at once, with one signature.";
-    case "schedule":
-      return `Risk Council: this deployment applies a ${formatDelayHours(delaySeconds ?? 0)} delay. Schedule the reversal, then execute it after the ready time.`;
-    case "execute-scheduled":
-      return `Scheduled. Executable from ${formatReadyAt(readyAt ?? 0)}.`;
-    case "no-role":
-      return "Only the Risk Council can reverse a repayment.";
-    default:
-      return "Checking this wallet's permissions…";
-  }
 }

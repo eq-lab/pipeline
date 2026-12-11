@@ -15,7 +15,6 @@ const { mockNavigate, mockRecord } = vi.hoisted(() => ({
     isPending: false,
     isSuccess: false,
     error: null as Error | null,
-    stage: null as string | null,
   },
 }));
 
@@ -63,25 +62,6 @@ vi.mock("@/api/useLoanWaterfall", () => ({ useLoanWaterfall: vi.fn() }));
 // `useRecordPayment` pulls in @pipeline/wallet-connect + react-query — mock it.
 vi.mock("@/api/useRecordPayment", () => ({
   useRecordPayment: () => mockRecord,
-}));
-
-const { mockRole } = vi.hoisted(() => ({
-  mockRole: {
-    reason: null as string | null,
-    lastEnabled: false,
-    lastChain: undefined as number | null | undefined,
-  },
-}));
-vi.mock("@/api/useCashReporterAccess", () => ({
-  useCashReporterAccess: (
-    _fn: string,
-    enabled: boolean,
-    chainId?: number | null,
-  ) => {
-    mockRole.lastEnabled = enabled;
-    mockRole.lastChain = chainId;
-    return { reason: enabled ? mockRole.reason : null };
-  },
 }));
 
 import { useLoanBook } from "@/api/useLoanBook";
@@ -220,8 +200,6 @@ beforeEach(() => {
   mockRecord.reset = vi.fn();
   mockRecord.isPending = false;
   mockRecord.error = null;
-  mockRecord.stage = null;
-  mockRole.reason = null;
 });
 
 describe("Record Coupon route — ready state", () => {
@@ -242,27 +220,6 @@ describe("Record Coupon route — ready state", () => {
     mockWaterfall(undefined);
     renderRoute();
     expect(screen.getByTestId("record-coupon-submit")).toBeDisabled();
-  });
-
-  it("disables the submit and shows the Cash reporter reason for a wallet without the role", async () => {
-    mockRole.reason = "Only the Cash reporter can book repayments.";
-    mockWaterfall(WATERFALL_INTEREST_ONLY);
-    renderRoute();
-    fireEvent.change(screen.getByTestId("record-coupon-amount"), {
-      target: { value: "45000" },
-    });
-    expect(screen.getByTestId("record-coupon-role-blocked")).toHaveTextContent(
-      "Only the Cash reporter can book repayments.",
-    );
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    expect(screen.getByTestId("record-coupon-submit")).toBeDisabled();
-  });
-
-  it("shows no role reason for a Cash reporter wallet", () => {
-    renderRoute();
-    expect(
-      screen.queryByTestId("record-coupon-role-blocked"),
-    ).not.toBeInTheDocument();
   });
 
   function renderOnChain(chain: number) {
@@ -287,29 +244,18 @@ describe("Record Coupon route — ready state", () => {
     }
   }
 
-  it("opens the EVM loan: no chain block, the role read is enabled for that chain", () => {
-    mockRole.reason = "Only the Cash reporter can book repayments.";
+  it("opens the EVM loan: no chain block", () => {
     renderOnChain(560048);
     expect(
       screen.queryByTestId("record-coupon-onchain-blocked"),
     ).not.toBeInTheDocument();
-    expect(screen.getByTestId("record-coupon-role-blocked")).toHaveTextContent(
-      "Only the Cash reporter can book repayments.",
-    );
-    expect(mockRole.lastEnabled).toBe(true);
-    expect(mockRole.lastChain).toBe(560048);
   });
 
-  it("shows only the Stellar-only reason on an unknown chain and never reads the role", () => {
-    mockRole.reason = "Only the Cash reporter can book repayments.";
+  it("shows the Stellar-only reason on an unknown chain", () => {
     renderOnChain(1234);
     expect(
       screen.getByTestId("record-coupon-onchain-blocked"),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByTestId("record-coupon-role-blocked"),
-    ).not.toBeInTheDocument();
-    expect(mockRole.lastEnabled).toBe(false);
   });
 
   it("records on an EVM loan from the 6-dp served waterfall and passes the chain id", async () => {

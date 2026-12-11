@@ -80,6 +80,25 @@ export function riskCouncilCallKey(call: CouncilCall): string {
   return JSON.stringify(stableJson(call));
 }
 
+function matchJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(matchJson);
+  if (value !== null && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return Object.keys(record)
+      .filter((key) => record[key] !== undefined)
+      .sort()
+      .map((key) => [key, matchJson(record[key])]);
+  }
+  return typeof value === "number" ? String(value) : value;
+}
+
+// Matches one call across sources: the indexer decoder keeps u64 fields as
+// strings and omits absent fields, trustee-action params carry numbers and
+// undefined optionals.
+export function councilCallMatchKey(call: CouncilCall): string {
+  return JSON.stringify(matchJson(call));
+}
+
 function opKey(chainId: number, call: CouncilCall): string {
   return `${chainId}:${riskCouncilCallKey(call)}`;
 }

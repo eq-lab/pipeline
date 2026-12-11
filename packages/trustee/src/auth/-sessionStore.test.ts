@@ -17,8 +17,9 @@ import {
 
 const SAMPLE = {
   token: "jwt-token",
-  address: "0xabc0000000000000000000000000000000000a",
+  address: "a@b.io",
   chainId: 560048,
+  kind: "email" as const,
 };
 
 beforeEach(() => {
@@ -106,6 +107,25 @@ describe("sessionStore — expiry", () => {
     // exercises the same guard hydration relies on.
     expect(getSessionToken()).toBeUndefined();
     expect(getSessionState().status).toBe("unauthenticated");
+  });
+});
+
+describe("sessionStore — legacy wallet session", () => {
+  it("hydration drops a stored session that is not an email session", async () => {
+    window.sessionStorage.setItem(
+      "pipeline.trustee.session",
+      JSON.stringify({
+        token: "old",
+        address: "0xabc",
+        chainId: 1,
+        expiresAt: Date.now() + 60_000,
+      }),
+    );
+    vi.resetModules();
+    const fresh = await import("./sessionStore");
+
+    expect(fresh.getSessionToken()).toBeUndefined();
+    expect(fresh.getSessionState().status).toBe("unauthenticated");
   });
 });
 

@@ -22,6 +22,7 @@ import {
   PendingArgsMismatchError,
   PendingTargetMismatchError,
   RegistryPausedError,
+  useCouncilVault,
   usePendingOperationExecute,
   type CouncilCall,
 } from "@/api/useRiskCouncil";
@@ -33,7 +34,6 @@ import {
   REGISTRY_PAUSED_COPY,
   riskCouncilErrorCopy,
   securityRegistryErrorCopy,
-  stageLabel,
 } from "@/lib/accessManagerAction";
 import {
   councilTarget,
@@ -45,7 +45,6 @@ import {
   type ExecutedOperation,
   type ScheduledOp,
 } from "@/lib/riskCouncilOps";
-import { useChainWallet } from "@/lib/chainWallet";
 import {
   isStellarTarget,
   riskCouncilChainReason,
@@ -161,6 +160,13 @@ const TERMS_KEYS = [
   "tolerance_bps",
 ] as const;
 
+const TERMS15_KEYS = [
+  ...TERMS_KEYS,
+  "default_breach_at",
+  "default_ratio_bps",
+  "originator_fee_rate",
+] as const;
+
 const EVM_TERMS_KEYS = [
   "advanceRatioBps",
   "marginCallRatioBps",
@@ -254,13 +260,8 @@ function decodeTerms(
     return null;
   }
   const terms = value as Record<string, unknown>;
-  const keys = Object.keys(terms);
-  if (
-    keys.length !== TERMS_KEYS.length ||
-    !TERMS_KEYS.every((key) => key in terms)
-  ) {
-    return null;
-  }
+  const full = hasExactKeys(terms, TERMS15_KEYS);
+  if (!full && !hasExactKeys(terms, TERMS_KEYS)) return null;
   const paymentTerm = variantOf<SecurityPaymentTerm>(
     terms.payment_term,
     SECURITY_PAYMENT_TERMS,
@@ -271,6 +272,7 @@ function decodeTerms(
     terms.grade_tolerance_bps,
     terms.margin_call_ratio_bps,
     terms.tolerance_bps,
+    ...(full ? [terms.default_ratio_bps, terms.originator_fee_rate] : []),
   ];
   const u64s = [
     terms.attestation_interval,
@@ -283,7 +285,8 @@ function decodeTerms(
     paymentTerm === null ||
     !u32s.every(isU32) ||
     !u64s.every(isU64) ||
-    terms.margin_call_at !== "0"
+    terms.margin_call_at !== "0" ||
+    (full && terms.default_breach_at !== "0")
   ) {
     return null;
   }
@@ -299,6 +302,12 @@ function decodeTerms(
     inspectionInterval: terms.inspection_interval as string,
     toleranceBps: terms.tolerance_bps as number,
     gradeToleranceBps: terms.grade_tolerance_bps as number,
+    ...(full
+      ? {
+          defaultRatioBps: terms.default_ratio_bps as number,
+          originatorFeeRate: terms.originator_fee_rate as number,
+        }
+      : {}),
   };
 }
 
@@ -315,16 +324,20 @@ export function decodeSecurityCall(
         : null;
     }
     case "resolve_flag": {
-      const outcome = variantOf<FlagOutcome>(args[1], FLAG_OUTCOMES);
-      return args.length === 3 &&
+      // 4 args = (record_id, inspection_id, outcome, reason_hash) of the chain 99000002 registry.
+      const four = args.length === 4;
+      const outcome = variantOf<FlagOutcome>(args[four ? 2 : 1], FLAG_OUTCOMES);
+      const reasonHash = args[four ? 3 : 2];
+      return (args.length === 3 || (four && isU32(args[1]))) &&
         isU32(args[0]) &&
         outcome !== null &&
-        isHash(args[2])
+        isHash(reasonHash)
         ? {
             fn: "resolve_flag",
             recordId: args[0],
+            ...(four ? { inspectionId: args[1] as number } : {}),
             outcome,
-            reasonHash: args[2],
+            reasonHash,
           }
         : null;
     }
@@ -924,11 +937,13 @@ const CLOSURE_LABELS: Record<RiskCouncilClosureReason, string> = {
 };
 
 export function pendingArgRows(
-  item: PendingOpItem,
+  item: Pick<PendingOpItem, "call" | "rawArgs">,
   chainId: number,
 ): LabelValue[] {
   const call = item.call;
   switch (call?.fn) {
+    case "set_inspectors":
+      return [{ label: "Inspectors", value: call.inspectors.join(", ") }];
     case "set_default":
     case "cure":
       return [];
@@ -1036,8 +1051,8 @@ export function usePendingOperationView({
   executeGate: string | null;
   expectedTarget: string;
 }): ActionView {
-  const { address } = useChainWallet(chainId);
-  const execute = usePendingOperationExecute();
+  const execute = usePendingOperationExecute(chainId);
+  const address = useCouncilVault(chainId);
 
   const blocked = riskCouncilChainReason(chainId);
   const isCaller =
@@ -1056,6 +1071,13 @@ export function usePendingOperationView({
         ? pendingTargetMismatch(truncateAddress(item.target), contract)
         : null) ??
       gate);
+
+  const sent =
+    execute.sentInFlight === true ||
+    execute.sentConfirmed === true ||
+    (execute.activeActions ?? []).some(
+      (a) => a.type === item.fn && a.params.loan_id === item.loanId,
+    );
 
   const error = execute.error;
   let userError: UserFacingError | null = null;
@@ -1098,12 +1120,13 @@ export function usePendingOperationView({
       !isCaller ||
       wrongTarget ||
       gate != null ||
-      execute.isPending,
+      execute.isPending ||
+      sent,
     notice,
     pending: execute.isPending,
-    stageText: execute.isPending ? stageLabel(execute.stage, "Working…") : "",
     error: userError,
-    hash: execute.hash ?? item.executed?.hash ?? null,
+    hash: item.executed?.hash ?? null,
+    sentAction: execute.sentAction,
     noLongerScheduled:
       error instanceof NoLongerScheduledError ? NO_LONGER_SCHEDULED : null,
     chip: null,

@@ -16,6 +16,7 @@ export interface StoredSession {
   chainId: number;
   /** Epoch milliseconds when the token expires. */
   expiresAt: number;
+  kind: "email";
 }
 
 export type SessionStatus =
@@ -54,7 +55,8 @@ function readStorage(): StoredSession | undefined {
       typeof parsed.token !== "string" ||
       typeof parsed.address !== "string" ||
       typeof parsed.chainId !== "number" ||
-      typeof parsed.expiresAt !== "number"
+      typeof parsed.expiresAt !== "number" ||
+      parsed.kind !== "email"
     ) {
       return undefined;
     }

@@ -17,7 +17,6 @@ import type { Epoch } from "@/api/useLoanFinancials";
 import { useLoanWaterfall } from "@/api/useLoanWaterfall";
 import type { RepaymentInput } from "@/api/useRecordPayment";
 import { findLoanEntry } from "@/lib/loanRoute";
-import { useCashReporterAccess } from "@/api/useCashReporterAccess";
 import { chainAmountDecimals, loanActionChainReason } from "@/lib/targetChains";
 import { formatFullUsd, formatUsdInputValue } from "@/utils/formatUsd";
 import {
@@ -205,7 +204,6 @@ export interface RecordRepaymentView {
    */
   recordPaymentInput: RepaymentInput | null;
   onChainBlockedReason: string | null;
-  roleBlockedReason: string | null;
   /**
    * `true` when the financials' `offtaker_outstanding` is `0` — the offtaker
    * owes nothing, so there is nothing left to record (#1090). The page renders
@@ -286,14 +284,6 @@ export function useRecordRepayment(
   const onChainBlockedReason = entry
     ? loanActionChainReason(entry.chain_id)
     : null;
-
-  const roleAccess = useCashReporterAccess(
-    "repay",
-    entry != null && onChainBlockedReason === null,
-    chainId,
-  );
-  const roleBlockedReason =
-    entry != null && onChainBlockedReason === null ? roleAccess.reason : null;
 
   const state: RecordRepaymentView["state"] = loanBook.isLoading
     ? "loading"
@@ -461,13 +451,10 @@ export function useRecordRepayment(
     },
     summaryText,
     recordPaymentInput:
-      onChainBlockedReason === null &&
-      roleBlockedReason === null &&
-      amountSettled
+      onChainBlockedReason === null && amountSettled
         ? recordPaymentInput
         : null,
     onChainBlockedReason,
-    roleBlockedReason,
     offtakerFullyPaid,
     seniorStillOutstanding:
       offtakerFullyPaid &&

@@ -1,6 +1,11 @@
-import { Button } from "@pipeline/ui";
+import { useState } from "react";
+import { Button, TextField } from "@pipeline/ui";
 import { LockIcon } from "@/components/LockIcon";
 import { useTrusteeSession } from "@/auth/TrusteeSessionProvider";
+import { ENV } from "@/lib/env";
+
+const CAPTION_CLASSNAME =
+  "w-full text-center font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)] leading-[var(--text-pipeline-caption--line-height)] text-[color:var(--color-pipeline-ink-muted)]";
 
 /**
  * SignInCard — the "Login Prompt" card from the Trustee sign-in overlay.
@@ -9,9 +14,11 @@ import { useTrusteeSession } from "@/auth/TrusteeSessionProvider";
  * (Figma → token mapping), docs/frontend/trustee-flows.md#sign-in-flow-791-hardened-793794795.
  */
 export function SignInCard() {
-  const { status, error, signIn, signOut } = useTrusteeSession();
+  const { status, error, signInWithEmail } = useTrusteeSession();
   const isConnecting = status === "connecting";
   const isUnauthorized = status === "unauthorized";
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
 
   return (
     <div
@@ -37,7 +44,7 @@ export function SignInCard() {
             Sign in to access Pipeline
           </h1>
           <p className="w-full font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-body)] leading-[var(--text-pipeline-body--line-height)] text-[color:var(--color-pipeline-ink-muted)]">
-            Connect your wallet to unlock the dashboard, metrics, and deal
+            Sign in with your email to unlock the dashboard, metrics, and deal
             activity.
           </p>
         </div>
@@ -53,24 +60,51 @@ export function SignInCard() {
         </div>
       ) : null}
 
-      <div className="flex w-full flex-col items-start gap-3">
-        <Button
-          variant="primary-dark"
-          // spec: docs/frontend/trustee-flows.md#sign-in-card-figma-node-417433891-frame-4174-31660-unauthenticated-overlay.
-          className="!w-full !min-w-0 !rounded-[var(--radius-pipeline-pill)]"
+      <form
+        className="flex w-full flex-col items-start gap-3"
+        data-testid="email-sign-in"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void signInWithEmail(email, password);
+        }}
+      >
+        <TextField
+          type="email"
+          placeholder="Email"
+          autoComplete="username"
+          value={email}
+          onChange={setEmail}
           disabled={isConnecting}
-          onClick={isUnauthorized ? signOut : signIn}
+        />
+        <TextField
+          type="password"
+          placeholder="Password"
+          autoComplete="current-password"
+          value={password}
+          onChange={setPassword}
+          disabled={isConnecting}
+        />
+        <Button
+          type="submit"
+          variant="primary-dark"
+          className="!w-full !min-w-0 !rounded-[var(--radius-pipeline-pill)]"
+          disabled={isConnecting || !email || !password}
         >
-          {isConnecting
-            ? "Connecting…"
-            : isUnauthorized
-              ? "Try a different wallet"
-              : "Connect Wallet"}
+          Sign in with email
         </Button>
-        <p className="w-full text-center font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)] leading-[var(--text-pipeline-caption--line-height)] text-[color:var(--color-pipeline-ink-muted)]">
-          No account? Contact your administrator.
-        </p>
-      </div>
+        {ENV.SIGNUP_URL ? (
+          <p className={CAPTION_CLASSNAME}>
+            No account?{" "}
+            <a className="underline" href={ENV.SIGNUP_URL}>
+              Sign up and verify your email
+            </a>
+          </p>
+        ) : (
+          <p className={CAPTION_CLASSNAME}>
+            No account? Contact your administrator.
+          </p>
+        )}
+      </form>
     </div>
   );
 }

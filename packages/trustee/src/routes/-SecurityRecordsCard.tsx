@@ -1,12 +1,7 @@
 // spec: docs/frontend/trustee-flows.md#security-records-card
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { useStellarWallet } from "@pipeline/wallet-connect";
-import {
-  checkCoverageConfigured,
-  securityMarksConfigured,
-  useSecurityRegistryAccess,
-} from "@/api/useSecurityMarks";
+import { securityMarksConfigured } from "@/api/useSecurityMarks";
 import { AddressText } from "@/components/detail/AddressText";
 import { CardTitle } from "@/components/detail/DetailCard";
 import { KeyValueRow } from "@/components/detail/KeyValueRow";
@@ -22,29 +17,14 @@ import {
   detailSecondaryButtonStyle,
 } from "@/components/detail/detailTokens";
 import {
-  REVALUE_NO_ROLE,
-  accessState,
-  type AccessState,
-} from "@/lib/securityMarks";
-import {
-  APPROVE_NO_ROLE,
-  CONNECT_TO_APPROVE,
-  CONNECT_TO_ENTER,
-  ENTERED_BY_THIS_WALLET,
-  ENTER_NO_ROLE,
   NO_PANEL,
   NO_PANEL_CARD,
   REGISTRY_PAUSED_INSPECTIONS,
-  canOfferApprove,
 } from "@/lib/securityInspections";
 import {
   DEFAULT_TARGET_CHAIN_ID,
   stellarOnlyActionReason,
 } from "@/lib/targetChains";
-import {
-  ApproveInspectionDialog,
-  type InspectionApproved,
-} from "./-ApproveInspectionDialog";
 import { InspectionDialog, type InspectionEntered } from "./-InspectionDialog";
 import { RevalueDialog, type RevalueResult } from "./-RevalueDialog";
 import {
@@ -71,7 +51,6 @@ const HEADERS = [
   "Variance grade",
   "Flag",
   "Resolution",
-  "",
 ];
 
 const CELL = "px-[10px] py-[10px] align-top whitespace-nowrap";
@@ -95,67 +74,7 @@ function ApprovedCell({
   return <Actor actor={approved} />;
 }
 
-interface ApproveControl {
-  wallet: string | null;
-  ready: boolean;
-  note: string | null;
-  onApprove: (row: SecurityInspectionRow) => void;
-}
-
-function ApproveCell({
-  row,
-  approve,
-}: {
-  row: SecurityInspectionRow;
-  approve: ApproveControl | null;
-}) {
-  if (approve == null) return null;
-  if (canOfferApprove(row, approve.wallet)) {
-    return (
-      <div className="flex flex-col gap-[4px]">
-        <button
-          type="button"
-          data-testid="loan-detail-approve-inspection"
-          data-inspection-id={row.id}
-          disabled={!approve.ready}
-          onClick={() => approve.onApprove(row)}
-          className="inline-flex h-[32px] w-fit items-center rounded-[4px] px-[12px] font-[family-name:var(--font-body)] text-[14px] text-white disabled:cursor-not-allowed disabled:opacity-50"
-          style={{ backgroundColor: BRAND }}
-        >
-          Approve
-        </button>
-        {approve.note && (
-          <span
-            data-testid="loan-detail-inspection-note"
-            className="text-[12px] leading-[16.8px] whitespace-normal"
-            style={{ color: INK_MUTED }}
-          >
-            {approve.note}
-          </span>
-        )}
-      </div>
-    );
-  }
-  if (row.awaitingApproval && row.enteredBy === approve.wallet) {
-    return (
-      <span
-        className="text-[12px] leading-[16.8px] whitespace-normal"
-        style={{ color: INK_MUTED }}
-      >
-        {ENTERED_BY_THIS_WALLET}
-      </span>
-    );
-  }
-  return null;
-}
-
-function InspectionsTable({
-  rows,
-  approve,
-}: {
-  rows: SecurityInspectionRow[];
-  approve: ApproveControl | null;
-}) {
+function InspectionsTable({ rows }: { rows: SecurityInspectionRow[] }) {
   if (rows.length === 0) {
     return (
       <p
@@ -230,9 +149,6 @@ function InspectionsTable({
                 )}
               </td>
               <td className={CELL}>{row.resolution}</td>
-              <td className={CELL}>
-                <ApproveCell row={row} approve={approve} />
-              </td>
             </tr>
           ))}
         </tbody>
@@ -240,8 +156,6 @@ function InspectionsTable({
     </div>
   );
 }
-
-const REVALUE_CONNECT_WALLET = "Connect a Stellar wallet to set a price mark.";
 
 interface EnterControl {
   ready: boolean;
@@ -253,20 +167,16 @@ function RecordBlock({
   record,
   loanId,
   chain,
-  revalueNote,
   revalueReady,
   onRevalue,
   enter,
-  approve,
 }: {
   record: SecurityRecordView;
   loanId: string;
   chain: number;
-  revalueNote: string | null;
   revalueReady: boolean | null;
   onRevalue: (record: SecurityRecordView) => void;
   enter: EnterControl | null;
-  approve: ApproveControl | null;
 }) {
   const lastIndex = record.rows.length - 1;
   const trailing = record.openFlag != null || record.attestedBy != null;
@@ -353,15 +263,6 @@ function RecordBlock({
           >
             Set price
           </button>
-          {revalueNote && (
-            <span
-              data-testid="loan-detail-revalue-note"
-              className="font-[family-name:var(--font-body)] text-[13px] leading-[18.2px]"
-              style={{ color: INK_MUTED }}
-            >
-              {revalueNote}
-            </span>
-          )}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-[12px]">
@@ -395,17 +296,9 @@ function RecordBlock({
           </>
         )}
       </div>
-      <InspectionsTable rows={record.inspections} approve={approve} />
+      <InspectionsTable rows={record.inspections} />
     </div>
   );
-}
-
-function revalueNoteFor(
-  connected: boolean,
-  access: AccessState,
-): string | null {
-  if (!connected) return REVALUE_CONNECT_WALLET;
-  return access === "no-role" ? REVALUE_NO_ROLE : null;
 }
 
 function PanelBlock({ panel }: { panel: string[] | null }) {
@@ -452,27 +345,11 @@ function PanelBlock({ panel }: { panel: string[] | null }) {
   );
 }
 
-function inspectionNote(
-  connected: boolean,
-  state: AccessState,
-  paused: boolean,
-  noWallet: string,
-  noRole: string,
-): string | null {
-  if (paused) return REGISTRY_PAUSED_INSPECTIONS;
-  if (!connected) return noWallet;
-  return state === "no-role" ? noRole : null;
-}
-
-type InspectionResultLine =
-  | ({ kind: "entered" } & InspectionEntered)
-  | ({ kind: "approved" } & InspectionApproved);
-
 function InspectionResult({
   result,
   onDismiss,
 }: {
-  result: InspectionResultLine;
+  result: InspectionEntered;
   onDismiss: () => void;
 }) {
   return (
@@ -481,9 +358,7 @@ function InspectionResult({
       className="font-[family-name:var(--font-body)] text-[13px] leading-[18.2px] break-all"
       style={{ color: INK }}
     >
-      {result.kind === "entered"
-        ? `${result.inspectionId == null ? "Inspection" : `Inspection #${result.inspectionId}`} entered on record #${result.recordId}. Transaction ${result.hash}. It counts once a second operator approves it.`
-        : `Inspection #${result.inspectionId} approved. Transaction ${result.hash}. Variances and any flag show once indexed.`}{" "}
+      {`Inspection for record #${result.recordId} sent for approval. Variances and any flag show once it is on chain and indexed.`}{" "}
       <button type="button" className="underline" onClick={onDismiss}>
         Dismiss
       </button>
@@ -500,61 +375,25 @@ export function SecurityRecordsCard({
   chainId: number | null | undefined;
   loanId: string;
 }) {
-  const { address, isConnected } = useStellarWallet();
-  const stellar = stellarOnlyActionReason(chainId) === null;
-  const available = stellar && securityMarksConfigured();
+  const available =
+    stellarOnlyActionReason(chainId) === null && securityMarksConfigured();
   const panelReady = (view.panel?.length ?? 0) > 0;
-  const inspectionsAvailable =
-    stellar && checkCoverageConfigured() && securityMarksConfigured();
-  const connected = isConnected && !!address;
-  const access = useSecurityRegistryAccess("revalue", available);
-  const enterAccess = useSecurityRegistryAccess(
-    "record_inspection",
-    inspectionsAvailable,
-  );
-  const approveAccess = useSecurityRegistryAccess(
-    "approve_inspection",
-    inspectionsAvailable,
-  );
-  const state = accessState(access.data);
-  const enterState = accessState(enterAccess.data);
-  const approveState = accessState(approveAccess.data);
   const [editing, setEditing] = useState<SecurityRecordView | null>(null);
   const [entering, setEntering] = useState<SecurityRecordView | null>(null);
-  const [approving, setApproving] = useState<SecurityInspectionRow | null>(
-    null,
-  );
   const [result, setResult] = useState<RevalueResult | null>(null);
   const [inspectionResult, setInspectionResult] =
-    useState<InspectionResultLine | null>(null);
+    useState<InspectionEntered | null>(null);
   if (view.state === "hidden") return null;
   const chain = chainId ?? DEFAULT_TARGET_CHAIN_ID;
-  const enter: EnterControl | null = inspectionsAvailable
+  const enter: EnterControl | null = available
     ? {
-        ready: connected && enterState === "ok" && !view.paused && panelReady,
-        note:
-          inspectionNote(
-            connected,
-            enterState,
-            view.paused,
-            CONNECT_TO_ENTER,
-            ENTER_NO_ROLE,
-          ) ?? (panelReady ? null : NO_PANEL),
+        ready: !view.paused && panelReady,
+        note: view.paused
+          ? REGISTRY_PAUSED_INSPECTIONS
+          : panelReady
+            ? null
+            : NO_PANEL,
         onEnter: setEntering,
-      }
-    : null;
-  const approve: ApproveControl | null = inspectionsAvailable
-    ? {
-        wallet: connected ? address! : null,
-        ready: connected && approveState === "ok" && !view.paused,
-        note: inspectionNote(
-          connected,
-          approveState,
-          view.paused,
-          CONNECT_TO_APPROVE,
-          APPROVE_NO_ROLE,
-        ),
-        onApprove: setApproving,
       }
     : null;
   return (
@@ -570,8 +409,8 @@ export function SecurityRecordsCard({
           className="font-[family-name:var(--font-body)] text-[13px] leading-[18.2px] break-all"
           style={{ color: INK }}
         >
-          Price set for record #{result.recordId}. Transaction {result.hash}.
-          The records update once indexed.{" "}
+          Price for record #{result.recordId} sent for approval. The records
+          update once it is on chain and indexed.{" "}
           <button
             type="button"
             className="underline"
@@ -603,11 +442,9 @@ export function SecurityRecordsCard({
             record={record}
             loanId={loanId}
             chain={chain}
-            revalueNote={revalueNoteFor(connected, state)}
-            revalueReady={available ? connected && state === "ok" : null}
+            revalueReady={available ? true : null}
             onRevalue={setEditing}
             enter={enter}
-            approve={approve}
           />
         ))
       )}
@@ -630,20 +467,8 @@ export function SecurityRecordsCard({
           panel={view.panel}
           onClose={() => setEntering(null)}
           onDone={(done) => {
-            setInspectionResult({ kind: "entered", ...done });
+            setInspectionResult(done);
             setEntering(null);
-          }}
-        />
-      )}
-      {approving && (
-        <ApproveInspectionDialog
-          chainId={chainId}
-          row={approving}
-          tolerances={view.tolerances}
-          onClose={() => setApproving(null)}
-          onDone={(done) => {
-            setInspectionResult({ kind: "approved", ...done });
-            setApproving(null);
           }}
         />
       )}

@@ -1,5 +1,5 @@
 // spec: docs/frontend/trustee-flows.md#cash-management--escrowed-wires
-import type { CanCall, MinterWireIn } from "@pipeline/wallet-connect";
+import type { MinterWireIn } from "@pipeline/wallet-connect";
 import { ApiError } from "@/api/client";
 import type { WireEscrowFn } from "@/api/useEscrowedWires";
 import {
@@ -15,27 +15,6 @@ export type OnChainRowState =
   | "assigned-pending-index"
   | "returned-pending-index"
   | "mismatch";
-
-export interface AccessReasonInput {
-  access: CanCall | undefined;
-  isPending: boolean;
-  isError: boolean;
-}
-
-export function escrowAccessReason(
-  fn: WireEscrowFn,
-  { access, isPending, isError }: AccessReasonInput,
-): string | null {
-  if (access?.immediate) return null;
-  if (isPending) return "Checking this wallet's Trustee role…";
-  if (isError || !access) return "Could not verify this wallet's Trustee role.";
-  if (access.delay > 0) {
-    return `This wallet holds the Trustee role with a ${access.delay / 3600} h delay; the app does not schedule wire assignments.`;
-  }
-  return fn === "assign_wire_in"
-    ? "Only the Trustee role can assign escrowed wires."
-    : "Only the Trustee role can return escrowed wires.";
-}
 
 export interface ChainRead {
   data: MinterWireIn | undefined;
@@ -115,11 +94,7 @@ export function wireEscrowErrorCopy(
       ? "Could not assign this wire. Please try again."
       : "Could not return this wire. Please try again.";
   const mapped = toUserError(err, fallback);
-  const isRejection = /^You cancelled the transaction/.test(mapped.message);
-  if (
-    isRejection ||
-    (mapped.isSpecific && !/simulation error/i.test(mapped.details))
-  ) {
+  if (mapped.isSpecific && !/simulation error/i.test(mapped.details)) {
     return mapped;
   }
   const code = parseSorobanContractErrorCode(mapped.details);

@@ -78,11 +78,6 @@ const walletState = vi.hoisted(() => ({
 vi.mock("@pipeline/wallet-connect", () => ({
   FLAG_OUTCOMES: ["Accepted", "TopUpRequired", "Escalated"],
   SECURITY_PAYMENT_TERMS: ["Lc", "Dp", "Da", "OpenAccount"],
-  useStellarWallet: () => ({ address: walletState.address }),
-  useEvmWallet: () => ({
-    address: walletState.evmAddress,
-    isConnected: walletState.evmAddress !== undefined,
-  }),
 }));
 vi.mock("@/api/useLoanBook", () => ({ useLoanBook: vi.fn() }));
 vi.mock("@/api/useLoanSecurity", () => ({ useLoanSecurity: vi.fn() }));
@@ -96,8 +91,10 @@ vi.mock("@/api/useRiskCouncil", async () => {
     PendingTargetMismatchError: actual.PendingTargetMismatchError,
     RegistryPausedError: actual.RegistryPausedError,
     useRiskCouncilAccess: vi.fn(),
+    useCouncilVault: () => walletState.evmAddress ?? walletState.address,
     useRiskCouncilLoanState: vi.fn(),
     useRiskCouncilRelay: vi.fn(),
+    useScheduledCouncilOps: () => [],
     usePendingOperationExecute: vi.fn(),
   };
 });
@@ -318,6 +315,7 @@ describe("Escalate to Default — role-driven action", () => {
     );
     fireEvent.click(within(dialog).getByTestId(/confirm$/));
     expect(relay.mutateAsync).toHaveBeenCalledWith({
+      loanId: 4471,
       mode: "schedule",
       call: { fn: "set_default", loanId: 4471 },
       chainId: STELLAR,
@@ -369,21 +367,11 @@ describe("Escalate to Default — role-driven action", () => {
     expect(relay.mutateAsync).not.toHaveBeenCalled();
   });
 
-  it("renders the stage text while pending and the hash after success", () => {
-    relay = relayResult({ isPending: true, stage: "awaiting-signature" });
-    setup({ access: IMMEDIATE });
-    const { unmount } = renderRoute();
-    expect(screen.getByTestId("risk-council-escalate-stage")).toHaveTextContent(
-      "Waiting for wallet signature…",
-    );
-    expect(screen.getByTestId("risk-council-escalate-button")).toBeDisabled();
-    unmount();
-    relay = relayResult({ hash: "ABC123" });
+  it("disables the button while pending", () => {
+    relay = relayResult({ isPending: true });
     setup({ access: IMMEDIATE });
     renderRoute();
-    expect(screen.getByTestId("risk-council-escalate-hash")).toHaveTextContent(
-      "ABC123",
-    );
+    expect(screen.getByTestId("risk-council-escalate-button")).toBeDisabled();
   });
 
   it("maps AM #7 to its copy", async () => {
@@ -538,7 +526,7 @@ describe("Escalate to Default — scheduled operations", () => {
       ],
       [
         REVERSE,
-        "Open loan · Repayment recovery",
+        "Open loan",
         `/loans/4471?chain=${STELLAR}`,
       ],
     ];
@@ -589,16 +577,6 @@ describe("Escalate to Default — scheduled operations", () => {
     setup({ pending: [{ ...SET_DEFAULT, state: "waiting" }] });
     renderRoute();
     expect(screen.getByTestId(`${id(SET_DEFAULT)}-button`)).toBeDisabled();
-  });
-
-  it("shows the other-wallet copy for another wallet", () => {
-    walletState.address = "GOTHERWALLETADDRESS1234567890XYZ";
-    setup({ pending: [SET_DEFAULT] });
-    renderRoute();
-    expect(screen.getByTestId(`${id(SET_DEFAULT)}-button`)).toBeDisabled();
-    expect(screen.getByTestId(`${id(SET_DEFAULT)}-notice`)).toHaveTextContent(
-      "Only the scheduling wallet",
-    );
   });
 
   it("blocks an owned ready row when the loan is already in Default", () => {
@@ -682,6 +660,7 @@ describe("Escalate to Default — EVM loan", () => {
     expect(relay.mutateAsync).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getByRole("dialog")).getByTestId(/confirm$/));
     expect(relay.mutateAsync).toHaveBeenCalledWith({
+      loanId: 4471,
       mode: "execute",
       call: { fn: "set_default", loanId: 4471 },
       chainId: EVM,

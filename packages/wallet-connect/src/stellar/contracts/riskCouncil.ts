@@ -1,5 +1,5 @@
 // spec: docs/frontend/trustee-flows.md#risk-council-actions
-import { xdr, nativeToScVal } from "@stellar/stellar-sdk";
+import { xdr, nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
 import {
   readOperationSchedule,
   relay,
@@ -9,7 +9,7 @@ import {
 } from "./accessManager";
 import { hexToBytes32ScVal } from "./minter";
 import { sha256Hex } from "./hash";
-import { operationArgsXdr } from "./scheduledOperation";
+import { decodeOperationArgs, operationArgsXdr } from "./scheduledOperation";
 import { enumTag } from "./enumTag";
 import { simulateRead, type SimulateReadOptions } from "./simulateRead";
 
@@ -100,6 +100,43 @@ export function encodeRiskCouncilArgs(call: RiskCouncilCall): xdr.ScVal[] {
 
 export function riskCouncilArgsXdr(call: RiskCouncilCall): string {
   return operationArgsXdr(encodeRiskCouncilArgs(call));
+}
+
+export function decodeRiskCouncilCall(
+  fn: string,
+  argsXdr: string,
+): RiskCouncilCall {
+  const [id, a, b] = decodeOperationArgs(argsXdr).map((v) => scValToNative(v));
+  const loanId = Number(id);
+  const calls: Record<string, () => RiskCouncilCall> = {
+    set_default: () => ({ fn: "set_default", loanId }),
+    cure: () => ({ fn: "cure", loanId }),
+    amend_economics: () => ({
+      fn: "amend_economics",
+      loanId,
+      rateBps: Number(a) / RATE_SCALE,
+      maturity: Number(b),
+    }),
+    adjust_interest: () => ({
+      fn: "adjust_interest",
+      loanId,
+      delta: String(a),
+      reasonHash: Array.from(b as Uint8Array, (x) =>
+        x.toString(16).padStart(2, "0"),
+      ).join(""),
+    }),
+    write_down: () => ({ fn: "write_down", loanId, amount: String(a) }),
+    close_defaulted: () => ({
+      fn: "close_defaulted",
+      loanId,
+      reason: (a as RiskCouncilClosureReason[])[0]!,
+    }),
+  };
+  const call = calls[fn]?.();
+  if (call == null || riskCouncilArgsXdr(call) !== argsXdr) {
+    throw new Error(`decodeRiskCouncilCall: args do not match ${fn}`);
+  }
+  return call;
 }
 
 export interface RiskCouncilRelayParams extends Omit<

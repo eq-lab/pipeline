@@ -13,7 +13,7 @@ Shortcuts, structural gaps, and deferred cleanup. Log here, don't fix inline.
 - **Suggested fix:** approach when we address it
 ```
 
-**Next free number: TD-207.**
+**Next free number: TD-212.**
 
 The whole file is one `TD-<N>` sequence: a new entry takes the next free number and bumps this
 line, whichever section it lands in.
@@ -21,6 +21,47 @@ line, whichever section it lands in.
 ---
 
 ## Known Gaps
+
+### TD-211: Risk Council scheduled rows come from trustee actions, not the chain's schedule index
+
+- **Date:** 2026-12-10
+- **Location:** `packages/api/src/routes/trustee_actions.rs` (`scheduled`), `packages/trustee/src/api/useRiskCouncil.ts` (`useScheduledCouncilOps`) — Issue #2674.
+- **Gap:** `GET /v1/trustee/actions/scheduled` serves at most 100 done schedules not consumed by a later done execute with the same params; cancelled or expired schedules stay listed (the app drops them after reading `get_schedule = 0`), and an execute whose params JSON differs from the schedule's consumes nothing.
+- **Impact:** Each listed call costs one `get_schedule` read per page; past 100 unconsumed schedules on a chain the oldest drop out.
+- **Suggested fix:** Read the AccessManager schedule index planned in epic #1920 instead.
+
+### TD-210: The unrestricted and unlisted role-vault warnings are logged on every email request
+
+- **Date:** 2026-12-10
+- **Location:** `packages/api/src/fordefi_roles.rs` (`fresh_access`) — Issues #2648, #2662.
+- **Gap:** While a role vault sits in a Fordefi vault group open to everyone, or in no listed vault group (#2662), the API logs the warning each time it resolves an email session's roles, not once per sync.
+- **Impact:** Log noise while the misconfiguration lasts (the trustee app polls `/v1/auth/me` every minute per user); no effect on grants, which fail closed.
+- **Suggested fix:** Rate-limit the warning per vault, or have the worker read the role vault ids and warn once per sync.
+
+### TD-209: A sent draw_loan action is guarded against a second draw only in page state
+
+- **Date:** 2026-12-09
+- **Location:** `packages/trustee/src/routes/-useOriginationReview.ts` — Issue #2616.
+- **Resolved (#2616 review):** `POST /v1/trustee/actions` refuses a `draw_loan` with `409` while another `draw_loan` of the same `metadata_uri` on the chain is not `failed`/`rejected`/`expired` (a `rebuild_needed` one counts until it has a rebuild); the caller's idempotent retry still returns its action. Showing the existing action on the origination page after a reload is not done: Approve shows the 409 message. The original entry follows.
+- **Gap:** After an email trustee sends a `draw_loan` action, Approve is blocked only while the page keeps the mutation result. After a reload, and until the indexer links the drawn loan to the submission, Approve can queue a second `draw_loan` for the same submission. The API does not check for an open or done draw of the same `metadata_uri`.
+- **Impact:** Fordefi approvers see two draw requests for one submission; approving both mints two loans.
+- **Suggested fix:** in `POST /v1/trustee/actions`, refuse a `draw_loan` while another `draw_loan` with the same `metadata_uri` is not `failed`/`rejected`/`rebuild_needed` (409), and show the existing action on the origination page.
+
+### TD-208: Trustee action failures are classified by words in Fordefi's error text
+
+- **Date:** 2026-12-09
+- **Location:** `packages/worker/src/trustee_actions.rs` (`state_moved`, `EXPIRY_GRACE_SECS` 5 min) — Issue #2614.
+- **Gap:** `rebuild_needed` versus `failed` is decided by result-code words (`txBAD_SEQ`, `txTOO_LATE`, `txSOROBAN_INVALID`, footprint, resource, archived entry) and the absence of `Error(Contract, …)` in Fordefi's free-text error, not by the transaction result XDR. The cash-book type list is duplicated between the migration's partial index and future action types, and counts every `close_ramp`, not only one with a loss.
+- **Impact:** A moved-state failure Fordefi words differently ends `failed` (the trustee resubmits by hand instead of one click); a `close_ramp` without loss waits for the cash book needlessly.
+- **Suggested fix:** read the result XDR by `tx_hash` from the Stellar RPC and classify on the result code; decide the loss from the ramp amount at submit when cash-book types become actions.
+
+### TD-207: Trustee action thresholds and margins are constants; Fordefi outages re-queue every tick
+
+- **Date:** 2026-12-09
+- **Location:** `packages/worker/src/trustee_actions.rs` (`STALE_CREATING_SECS` 15 min, resource margin 20 %, fee margin 50 %) — Issue #2613.
+- **Gap:** The stale-`creating` threshold and the simulation margins are not configurable. While Fordefi is unreachable, a `queued` action goes `queued → creating → queued` on every tick, adding two history rows each time. An expired action's Fordefi transaction is not cancelled in Fordefi.
+- **Impact:** History noise during an outage; an expired transaction stays visible to approvers in Fordefi (approving it fails on chain).
+- **Suggested fix:** env-configurable values; a `next_attempt_at` backoff as in deposit routing; abort the Fordefi transaction when an action expires.
 
 ### TD-206: Deposit routing thresholds are constants and `unknown` rows need a manual fix
 

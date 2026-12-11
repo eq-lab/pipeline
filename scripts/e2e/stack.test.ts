@@ -18,6 +18,9 @@ import { stackKey, stackStellarEnv } from "./lib/stellar";
 import { acquireStackLock, deployEnv, down, EVM_ROLES, parseArgs, patchChainValues, startService, up, viteArgs } from "./stack";
 import { createServer } from "node:net";
 import { once } from "node:events";
+import { setTimeout as sleep } from "node:timers/promises";
+import { Account, Asset, Contract, TransactionBuilder } from "@stellar/stellar-sdk";
+import { STANDALONE_PASSPHRASE } from "./lib/guard";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, "../..");
@@ -151,6 +154,15 @@ describe("generated env", () => {
     assert.equal(generated.CHAIN_31337_DEPOSIT_ROUTING_ASSET, E);
     assert.equal(generated.CHAIN_99000001_DEPOSIT_ROUTING_ASSET, `USDC:${G}`);
     assert.deepEqual([generated.VITE_EVM_CLEAN_WALLET_ADDRESS, generated.VITE_STELLAR_CLEAN_WALLET_ID], [E, G]);
+  });
+
+  // Wallet tokens never carry `trustee` (#2650), so an EVM-only stack's trustee needs the stand-in's groups too.
+  it("maps the stand-in's groups to trustee on either chain, with role vaults on Stellar only", () => {
+    const roles = (env: Record<string, string>) => JSON.parse(env.FORDEFI_ROLES ?? "{}").trustee;
+    assert.deepEqual(roles(generated).vaults["99000001"].vault_id, FORDEFI.roles.trustee.vaultId);
+    const evmOnly = generateEnv({ ...envInput, stellar: undefined });
+    assert.deepEqual(roles(evmOnly), { group: FORDEFI.roles.trustee.group, app_roles: ["trustee"], vaults: {} });
+    assert.equal(evmOnly.FORDEFI_ROLE_SYNC_INTERVAL_SECS, "5");
   });
 
   // The stand-in cannot move mainnet USDC: a Stellar stack without the local USDC issuer (stellar-mainnet) takes the real Fordefi and routing env as given, never the stand-in's.
@@ -602,6 +614,47 @@ describe("fakes", () => {
       assert.equal((await parsed(poll(aborted.id))).state, "pushed_to_blockchain");
       assert.equal((await parsed(poll(aborted.id))).state, "aborted");
       assert.equal(moves.length, n);
+    });
+
+    it("holds a role-vault Soroban call for the quorum, then submits it signed by that vault; a rejection before stops it", async () => {
+      const r = FORDEFI.roles.trustee;
+      const call = new Contract(Asset.native().contractId(STANDALONE_PASSPHRASE)).call("decimals");
+      const xdr = new TransactionBuilder(new Account(r.vault.publicKey(), "1"), { fee: "100", networkPassphrase: STANDALONE_PASSPHRASE }).addOperation(call).setTimeout(60).build().toXDR();
+      const body = JSON.stringify({ vault_id: r.vaultId, signer_type: "api_signer", type: "stellar_transaction", details: { type: "stellar_raw_transaction", chain: FORDEFI.stellar.chain, push_mode: "auto", xdr_data: xdr } });
+      const send = () => parsed(fordefi("POST", "/fordefi/api/v1/transactions", headers(body), body, move, 50));
+      const n = moves.length;
+      const [landing, rejected] = [await send(), await send()];
+      assert.deepEqual([landing.state, (await parsed(poll(landing.id))).state], ["waiting_for_approval", "waiting_for_approval"]);
+      assert.equal((await fordefi("POST", `/fordefi/e2e/transactions/${rejected.id}/reject`, {}, ""))?.status, 200);
+      await sleep(200);
+      assert.equal((await parsed(poll(landing.id))).state, "completed");
+      assert.equal((await parsed(poll(rejected.id))).state, "aborted");
+      assert.equal(moves.length, n + 1);
+      const last = moves.at(-1);
+      assert.ok(last?.chain === "stellar" && last.signer === r.vault);
+    });
+
+    it("serves users and user groups as the members route sets them", async () => {
+      const dir = (p: string) => parsed(fordefi("GET", `/fordefi/api/v1/${p}`, { authorization: `Bearer ${FORDEFI.token}` }, ""));
+      const members = (groups: string[]) => fordefi("POST", "/fordefi/e2e/members", {}, JSON.stringify({ email: "t@example.com", groups }));
+      const user = async () => (await dir("users")).users.find((u: { email: string }) => u.email === "t@example.com");
+      const trusteeGroup = async () => (await dir("user-groups")).user_groups.find((g: { name: string }) => g.name === FORDEFI.roles.trustee.group);
+      assert.equal((await members(["pipeline-unknown"]))?.status, 400);
+      await members([FORDEFI.roles.trustee.group]);
+      const u = await user();
+      const g = await trusteeGroup();
+      assert.deepEqual([u.user_type, u.state, u.user_groups.map((x: { id: string; name: string }) => [x.id, x.name])], ["person", "active", [[g.id, g.name]]]);
+      assert.equal(g.users_count, 1);
+      assert.equal("users" in g, false);
+      const vg = (await dir("vault-groups")).vault_groups.find((x: { name: string }) => x.name === g.name);
+      assert.deepEqual(vg.permissions.access_permissions.user_groups.map((x: { id: string }) => x.id), [g.id]);
+      const vault = (await dir("vaults")).vaults.find((x: { id: string }) => x.id === FORDEFI.roles.trustee.vaultId);
+      assert.deepEqual(vault.vault_groups.map((x: { id: string }) => x.id), [vg.id]);
+      const open = (await dir("vault-groups")).vault_groups.find((x: { name: string }) => x.name === "Default");
+      assert.equal(open.permissions.access_permissions.access_type, "all");
+      await members([]);
+      assert.deepEqual((await user()).user_groups, []);
+      assert.equal((await trusteeGroup()).users_count, 0);
     });
   });
 });

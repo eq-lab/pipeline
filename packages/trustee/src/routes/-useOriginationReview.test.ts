@@ -1,7 +1,10 @@
 // spec: docs/frontend/trustee-flows.md#chain-first-approve-ordering-831
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
-import { useOriginationReview } from "./-useOriginationReview";
+import {
+  NOT_COUNCIL_MEMBER,
+  useOriginationReview,
+} from "./-useOriginationReview";
 import { ApiError, ApiUnauthorizedError } from "@/api/client";
 import type { SubmissionView } from "@/api/useLoanSubmissions";
 
@@ -38,9 +41,23 @@ vi.mock("@/api/useDrawLoan", () => ({
     isSuccess: mockDrawLoanState.isSuccess,
     error: mockDrawLoanState.error,
     stage: mockDrawLoanState.stage,
+    data: mockDrawLoanData,
     reset: mockDrawLoanReset,
   }),
+  useDrawSchedule: () => ({
+    phase: mockDrawPhase,
+    executed: mockDrawExecuted,
+    execute: mockExecuteDraw,
+    executing: false,
+    executeError: null,
+    readError: mockDrawReadError,
+  }),
 }));
+let mockDrawLoanData: unknown;
+let mockDrawReadError: Error | null = null;
+let mockDrawPhase: unknown = null;
+let mockDrawExecuted = false;
+const mockExecuteDraw = vi.fn();
 
 // ── Mock @/api/useLoanSubmissions ──────────────────────────────────────────────
 
@@ -53,6 +70,23 @@ vi.mock("@/api/useLoanSubmissions", () => ({
     error: null,
     refetch: vi.fn(),
   }),
+}));
+
+// ── Mock @/api/useTrusteeActions (Risk Council membership, #2669) ──────────────
+
+let mockCouncilMember: boolean | null;
+
+let mockLatestStatus: string | null = null;
+
+vi.mock("@/api/useTrusteeActions", () => ({
+  DEAD_STATUSES: ["failed", "rejected", "expired"],
+  useHoldsTrusteeRole: () => mockCouncilMember,
+  useLatestAction: (sent: { status: string } | null) =>
+    sent == null
+      ? null
+      : mockLatestStatus == null
+        ? sent
+        : { ...sent, status: mockLatestStatus },
 }));
 
 // ── Fixtures ───────────────────────────────────────────────────────────────────
@@ -136,39 +170,39 @@ beforeEach(() => {
     error: null,
     stage: null,
   };
+  mockDrawLoanData = undefined;
+  mockDrawPhase = null;
+  mockDrawExecuted = false;
+  mockDrawReadError = null;
   mockSubmissions = [makeSubmission()];
+  mockCouncilMember = null;
+  mockLatestStatus = null;
 });
 
 describe("useOriginationReview", () => {
   // ── Chain-first ordering (issue #831) ───────────────────────────────────────
 
-  it("approve() calls drawLoan.mutateAsync BEFORE reviewSubmission.mutate, in order", async () => {
-    const callOrder: string[] = [];
-    mockMutateAsync.mockImplementation(async () => {
-      callOrder.push("drawLoan");
-      return { hash: "tx-hash" };
-    });
-    mockMutate.mockImplementation(() => {
-      callOrder.push("review");
+  it("approve() sends the draw for approval and records no review", async () => {
+    mockMutateAsync.mockResolvedValue({
+      hash: "",
+      loanId: null,
+      action: { id: "a1" },
     });
 
     const { result } = renderHook(() => useOriginationReview("7"));
+    act(() => result.current.openApprove());
     await act(async () => {
       result.current.approve();
-      // Flush the microtask queue so the async approve() body settles.
       await Promise.resolve();
       await Promise.resolve();
     });
 
-    expect(callOrder).toEqual(["drawLoan", "review"]);
     expect(mockMutateAsync).toHaveBeenCalledWith({
       args: READY_ARGS,
       chainId: undefined,
     });
-    expect(mockMutate).toHaveBeenCalledWith(
-      { id: 7, decision: "Approved" },
-      expect.objectContaining({ onSuccess: expect.any(Function) }),
-    );
+    expect(mockMutate).not.toHaveBeenCalled();
+    expect(result.current.approveOpen).toBe(false);
   });
 
   it("a rejected/failed mint does NOT call review, and the submission stays actionable", async () => {
@@ -185,6 +219,120 @@ describe("useOriginationReview", () => {
     expect(mockMutate).not.toHaveBeenCalled();
   });
 
+  it("a draw sent to Fordefi records no review and blocks a second draw", async () => {
+    const action = { id: "a1", status: "queued" };
+    mockMutateAsync.mockResolvedValue({ hash: "", loanId: null, action });
+
+    const { result, rerender } = renderHook(() => useOriginationReview("7"));
+    await act(async () => {
+      result.current.approve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockMutate).not.toHaveBeenCalled();
+
+    mockDrawLoanState = { ...mockDrawLoanState, isSuccess: true };
+    mockDrawLoanData = { hash: "", loanId: null, action };
+    rerender();
+    expect(result.current.approveReviewOnlyNotice).toBeNull();
+    expect(result.current.approveBlockedReason).not.toBeNull();
+    act(() => result.current.approve());
+    expect(mockMutate).not.toHaveBeenCalled();
+    expect(mockMutateAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("a schedule rejected in Fordefi no longer blocks a new Approve (#2695)", () => {
+    mockDrawLoanState = { ...mockDrawLoanState, isSuccess: true };
+    mockDrawLoanData = {
+      hash: "",
+      loanId: null,
+      action: { id: "a1", status: "queued" },
+    };
+    const { result, rerender } = renderHook(() => useOriginationReview("7"));
+    expect(result.current.approveBlockedReason).not.toBeNull();
+
+    mockLatestStatus = "rejected";
+    rerender();
+    expect(result.current.approveBlockedReason).toBeNull();
+  });
+
+  it("a scheduled draw read from the API blocks Approve and enables Execute only when ready, for any council member (#2695)", () => {
+    mockCouncilMember = true;
+    mockDrawPhase = { kind: "scheduled", readyAt: 2e9, remainingSec: 60 };
+    const { result, rerender } = renderHook(() => useOriginationReview("7"));
+    expect(result.current.approveBlockedReason).not.toBeNull();
+    expect(result.current.executeDisabled).toBe(true);
+
+    mockDrawPhase = { kind: "ready", remainingSec: 0 };
+    rerender();
+    expect(result.current.executeDisabled).toBe(false);
+    act(() => result.current.executeDraw());
+    expect(mockExecuteDraw).toHaveBeenCalledTimes(1);
+
+    mockCouncilMember = false;
+    rerender();
+    expect(result.current.executeDisabled).toBe(true);
+  });
+
+  it("an executed draw not yet linked to a loan blocks a second draw (#2699)", async () => {
+    mockCouncilMember = true;
+    mockDrawExecuted = true;
+    const { result } = renderHook(() => useOriginationReview("7"));
+    expect(result.current.drawPhase).toBeNull();
+    expect(result.current.approveBlockedReason).not.toBeNull();
+    await act(async () => {
+      result.current.openApprove();
+      result.current.approve();
+      await Promise.resolve();
+    });
+    expect(result.current.approveOpen).toBe(false);
+    expect(mockMutateAsync).not.toHaveBeenCalled();
+    expect(mockMutate).not.toHaveBeenCalled();
+  });
+
+  it("a done schedule whose ready time cannot be read blocks Approve with the read error (#2700)", async () => {
+    mockCouncilMember = true;
+    mockDrawReadError = new Error("rpc down");
+    const { result } = renderHook(() => useOriginationReview("7"));
+    expect(result.current.drawPhase).toBeNull();
+    expect(result.current.approveBlockedReason).toContain("rpc down");
+    await act(async () => {
+      result.current.openApprove();
+      result.current.approve();
+      await Promise.resolve();
+    });
+    expect(result.current.approveOpen).toBe(false);
+    expect(mockMutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("an on-chain draw offers only the off-chain review record, whatever the schedule says (#2695)", () => {
+    mockDrawPhase = { kind: "ready", remainingSec: 0 };
+    mockSubmissions = [makeSubmission({ loan_id: "5" })];
+    const { result } = renderHook(() => useOriginationReview("7"));
+    expect(result.current.drawPhase).toBeNull();
+    expect(result.current.approveBlockedReason).toBeNull();
+    expect(result.current.approveReviewOnlyNotice).toContain("off-chain");
+  });
+
+  it("a user without the Risk Council vault cannot draw; a member can (#2669)", () => {
+    mockCouncilMember = false;
+    const { result, rerender } = renderHook(() => useOriginationReview("7"));
+    expect(result.current.approveBlockedReason).toBe(NOT_COUNCIL_MEMBER);
+    act(() => result.current.approve());
+    expect(mockMutateAsync).not.toHaveBeenCalled();
+
+    mockCouncilMember = true;
+    rerender();
+    expect(result.current.approveBlockedReason).toBeNull();
+  });
+
+  it("an already-drawn loan's review is not gated on Risk Council membership", () => {
+    mockCouncilMember = false;
+    mockSubmissions = [makeSubmission({ draw_loan: null, loan_id: "9" })];
+    const { result } = renderHook(() => useOriginationReview("7"));
+    expect(result.current.approveBlockedReason).toBeNull();
+  });
+
   it("skips the mint entirely for an already-Approved submission (no-double-mint guard)", async () => {
     mockSubmissions = [makeSubmission({ status: "Approved" })];
 
@@ -196,28 +344,6 @@ describe("useOriginationReview", () => {
 
     expect(mockMutateAsync).not.toHaveBeenCalled();
     expect(mockMutate).not.toHaveBeenCalled();
-  });
-
-  it("re-clicking Approve after a mint-succeeded/review-failed retry skips the mint and only re-fires review (idempotency guard)", async () => {
-    // Simulates the state after a first Approve click: the mint already
-    // succeeded (useDrawLoan's mutation is `isSuccess`), but the review call
-    // failed and left the submission InReview.
-    mockDrawLoanState = {
-      isPending: false,
-      isSuccess: true,
-      error: null,
-      stage: null,
-    };
-    mockReviewState = { isPending: false, error: new Error("boom") };
-
-    const { result } = renderHook(() => useOriginationReview("7"));
-    act(() => result.current.approve());
-
-    expect(mockMutateAsync).not.toHaveBeenCalled();
-    expect(mockMutate).toHaveBeenCalledWith(
-      { id: 7, decision: "Approved" },
-      expect.objectContaining({ onSuccess: expect.any(Function) }),
-    );
   });
 
   it("retry after mint success still sends the review once draw_loan is nulled by the refetch", () => {
@@ -302,108 +428,29 @@ describe("useOriginationReview", () => {
     expect(result.current.isPending).toBe(true);
   });
 
-  it.each([
-    ["awaiting-signature", "Waiting for wallet signature…"],
-    ["submitting", "Submitting on-chain…"],
-    ["confirming", "Confirming…"],
-  ])("mintingLabel for stage %s is '%s'", (stage, label) => {
+  it("mintingLabel is set while the draw is being sent and null otherwise", () => {
     mockDrawLoanState = {
       isPending: true,
       isSuccess: false,
       error: null,
-      stage,
-    };
-    const { result } = renderHook(() => useOriginationReview("7"));
-    expect(result.current.mintingLabel).toBe(label);
-  });
-
-  it("mintingLabel is 'Finalizing approval…' once the mint succeeds and review is in flight", () => {
-    mockDrawLoanState = {
-      isPending: false,
-      isSuccess: true,
-      error: null,
       stage: null,
     };
-    mockReviewState = { isPending: true, error: null };
-    const { result } = renderHook(() => useOriginationReview("7"));
-    expect(result.current.mintingLabel).toBe("Finalizing approval…");
+    const sending = renderHook(() => useOriginationReview("7"));
+    expect(sending.result.current.mintingLabel).toBe("Sending for approval…");
+    mockDrawLoanState = { ...mockDrawLoanState, isPending: false };
+    const idle = renderHook(() => useOriginationReview("7"));
+    expect(idle.result.current.mintingLabel).toBeNull();
   });
 
-  it("mintingLabel is null when not minting and not finalizing", () => {
-    const { result } = renderHook(() => useOriginationReview("7"));
-    expect(result.current.mintingLabel).toBeNull();
-  });
-
-  // ── Mint error mapping ───────────────────────────────────────────────────────
-
-  it("maps a simulation-error mint failure to a 'could not verify' + safe-to-retry message, raw text only in errorDetails", () => {
+  it("shows the backend refusal for an EVM draw", () => {
     mockDrawLoanState = {
       isPending: false,
       isSuccess: false,
-      error: new Error("drawLoan simulation error: bad encoding"),
+      error: new Error("Not supported via backend: Stellar actions only."),
       stage: null,
     };
     const { result } = renderHook(() => useOriginationReview("7"));
-    expect(result.current.errorMessage).toBe(
-      "Could not verify the loan on-chain. No signature was requested — safe to retry.",
-    );
-    expect(result.current.errorMessage).not.toMatch(/bad encoding/);
-    expect(result.current.errorDetails).toBe(
-      "drawLoan simulation error: bad encoding",
-    );
-  });
-
-  it("maps an invalid draw_loan input failure to the incomplete-inputs copy", () => {
-    mockDrawLoanState = {
-      isPending: false,
-      isSuccess: false,
-      error: new Error(
-        "drawLoan: invalid draw_loan input economics.borrower_ref",
-      ),
-      stage: null,
-    };
-    const { result } = renderHook(() => useOriginationReview("7"));
-    expect(result.current.errorMessage).toBe(
-      "This submission's on-chain inputs are incomplete. No signature was requested.",
-    );
-    expect(result.current.errorDetails).toContain("invalid draw_loan input");
-  });
-
-  it("maps a wallet-rejection mint failure to 'Signature cancelled'", () => {
-    mockDrawLoanState = {
-      isPending: false,
-      isSuccess: false,
-      error: new Error("User declined access"),
-      stage: null,
-    };
-    const { result } = renderHook(() => useOriginationReview("7"));
-    expect(result.current.errorMessage).toBe(
-      "Signature cancelled. Click Approve again to retry.",
-    );
-  });
-
-  it("maps an unconfigured-registry mint failure to a configuration message", () => {
-    mockDrawLoanState = {
-      isPending: false,
-      isSuccess: false,
-      error: new Error(
-        "On-chain minting is not configured for this environment.",
-      ),
-      stage: null,
-    };
-    const { result } = renderHook(() => useOriginationReview("7"));
-    expect(result.current.errorMessage).toMatch(/isn't configured/i);
-  });
-
-  it("maps a disconnected-wallet mint failure to a connect-wallet message", () => {
-    mockDrawLoanState = {
-      isPending: false,
-      isSuccess: false,
-      error: new Error("Stellar wallet not connected."),
-      stage: null,
-    };
-    const { result } = renderHook(() => useOriginationReview("7"));
-    expect(result.current.errorMessage).toMatch(/Connect your trustee wallet/);
+    expect(result.current.errorMessage).toMatch(/Not supported via backend/);
   });
 
   it("maps an unrecognized mint failure to the generic on-chain-failed message, raw text only in errorDetails (mint-default branch)", () => {
@@ -421,21 +468,6 @@ describe("useOriginationReview", () => {
     expect(result.current.errorDetails).toBe(
       "HostError: some unrecognized trap",
     );
-  });
-
-  it("maps the mint-succeeded-but-review-failed case distinctly, raw text only in errorDetails", () => {
-    mockDrawLoanState = {
-      isPending: false,
-      isSuccess: true,
-      error: null,
-      stage: null,
-    };
-    mockReviewState = { isPending: false, error: new Error("boom") };
-    const { result } = renderHook(() => useOriginationReview("7"));
-    expect(result.current.errorMessage).toMatch(/drawn on-chain/);
-    expect(result.current.errorMessage).toMatch(/does not draw the loan again/);
-    expect(result.current.errorMessage).not.toMatch(/boom/);
-    expect(result.current.errorDetails).toBe("boom");
   });
 
   // ── Unchanged Reject flow + review error mapping (issue #829) ────────────────
@@ -671,29 +703,7 @@ describe("useOriginationReview", () => {
         args: READY_ARGS,
         chainId: undefined,
       });
-      expect(mockMutate).toHaveBeenCalledWith(
-        { id: 7, decision: "Approved" },
-        expect.objectContaining({ onSuccess: expect.any(Function) }),
-      );
-    });
-
-    it("the dialog closes automatically once the review call succeeds", async () => {
-      mockMutateAsync.mockResolvedValue({ hash: "tx-hash" });
-      mockMutate.mockImplementation((_input, opts) => {
-        opts?.onSuccess?.();
-      });
-      const { result } = renderHook(() => useOriginationReview("7"));
-
-      act(() => result.current.openApprove());
-      expect(result.current.approveOpen).toBe(true);
-
-      await act(async () => {
-        result.current.approve();
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-
-      expect(result.current.approveOpen).toBe(false);
+      expect(mockMutate).not.toHaveBeenCalled();
     });
   });
 });
@@ -745,13 +755,8 @@ describe("useOriginationReview — EVM draw (#1573)", () => {
     expect(result.current.approveBlockedReason).toBeNull();
   });
 
-  it("approve() draws with the EVM chain id before reviewing", async () => {
-    const order: string[] = [];
-    mockMutateAsync.mockImplementation(async () => {
-      order.push("draw");
-      return { hash: "0xabc", loanId: 4 };
-    });
-    mockMutate.mockImplementation(() => order.push("review"));
+  it("approve() hands the EVM chain id to the draw", async () => {
+    mockMutateAsync.mockResolvedValue({ hash: "", loanId: null });
     mockSubmissions = [makeSubmission({ target_chain_id: EVM })];
     const { result } = renderHook(() => useOriginationReview("7"));
 
@@ -760,29 +765,11 @@ describe("useOriginationReview — EVM draw (#1573)", () => {
       await flush();
     });
 
-    expect(order).toEqual(["draw", "review"]);
     expect(mockMutateAsync).toHaveBeenCalledWith({
       args: READY_ARGS,
       chainId: EVM,
     });
-  });
-
-  it("a draw success followed by a review failure re-fires only the review", () => {
-    mockDrawLoanState = {
-      isPending: false,
-      isSuccess: true,
-      error: null,
-      stage: null,
-    };
-    mockReviewState = { isPending: false, error: new Error("boom") };
-    mockSubmissions = [makeSubmission({ target_chain_id: EVM })];
-    const { result } = renderHook(() => useOriginationReview("7"));
-
-    expect(result.current.errorMessage).toMatch(/drawn on-chain/);
-    act(() => result.current.approve());
-
-    expect(mockMutateAsync).not.toHaveBeenCalled();
-    expect(mockMutate).toHaveBeenCalledTimes(1);
+    expect(mockMutate).not.toHaveBeenCalled();
   });
 
   it("InReview with a loan_id is review-only", () => {
@@ -826,52 +813,6 @@ describe("useOriginationReview — EVM draw (#1573)", () => {
     expect(result.current.approveBlockedReason).toContain(
       "Data room ID missing",
     );
-  });
-
-  describe("mapMintError on EVM-shaped errors", () => {
-    function mapped(message: string) {
-      mockDrawLoanState = {
-        isPending: false,
-        isSuccess: false,
-        error: new Error(message),
-        stage: null,
-      };
-      mockSubmissions = [makeSubmission({ target_chain_id: EVM })];
-      return renderHook(() => useOriginationReview("7")).result.current;
-    }
-
-    it("simulation error: could-not-verify copy, details kept", () => {
-      const r = mapped(
-        "drawEvmLoan: simulation error: reverted with LoanRegistryInvalidTranches()",
-      );
-      expect(r.errorMessage).toMatch(/Could not verify the loan on-chain/);
-      expect(r.errorDetails).toContain("LoanRegistryInvalidTranches()");
-    });
-
-    it("wallet rejection: Signature cancelled", () => {
-      expect(mapped("User rejected the request.").errorMessage).toMatch(
-        /Signature cancelled/,
-      );
-    });
-
-    it("disconnected wallet: connect copy", () => {
-      expect(mapped("EVM wallet not connected.").errorMessage).toBe(
-        "Connect your trustee wallet to approve on-chain.",
-      );
-    });
-
-    it("invalid input: incomplete-inputs copy", () => {
-      expect(
-        mapped("drawEvmLoan: invalid draw_loan input economics.borrower_ref")
-          .errorMessage,
-      ).toMatch(/on-chain inputs are incomplete/);
-    });
-
-    it("reverted receipt: generic copy", () => {
-      expect(
-        mapped(`transaction reverted: 0x${"11".repeat(32)}`).errorMessage,
-      ).toBe("The on-chain transaction failed. Please try again.");
-    });
   });
 });
 

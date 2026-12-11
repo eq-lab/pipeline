@@ -1,30 +1,22 @@
 // spec: docs/frontend/trustee-flows.md#security-marks-1859
 import { useState, type ReactNode } from "react";
 import { Button, InlineError } from "@pipeline/ui";
-import { securityReasonHash, useStellarWallet } from "@pipeline/wallet-connect";
+import { securityReasonHash } from "@pipeline/wallet-connect";
 import {
-  checkCoverageConfigured,
   securityMarksConfigured,
   useCheckCoverage,
   useRecordExtensionConsent,
-  useSecurityRegistryAccess,
 } from "@/api/useSecurityMarks";
 import { CardTitle } from "@/components/detail/DetailCard";
 import { KeyValueRow } from "@/components/detail/KeyValueRow";
 import {
-  BRAND,
   CARD_CLASS,
   INK,
   INK_MUTED,
   cardStyle,
 } from "@/components/detail/detailTokens";
-import { stageLabel } from "@/lib/accessManagerAction";
 import {
-  CHECK_COVERAGE_CONNECT_WALLET,
-  CHECK_COVERAGE_HELP,
   CONSENT_HELP,
-  CONSENT_NO_ROLE,
-  accessState,
   consentFormError,
   newMaturitySeconds,
   securityMarksErrorCopy,
@@ -32,6 +24,7 @@ import {
 import { stellarOnlyActionReason } from "@/lib/targetChains";
 import { todayUtcDateInput } from "@/lib/wireOut";
 import { useTextHash } from "./-risk-council-shared";
+import { SecurityAgentCard } from "./-SecurityAgentCard";
 import { HINT_CLASS, INPUT_CLASS, shortHash } from "./-WireOutsSection";
 import {
   NO_CONSENTS_TEXT,
@@ -39,8 +32,6 @@ import {
   type SecurityActionsView,
 } from "./-securityActions";
 
-const BUTTON_CLASS =
-  "inline-flex h-[40px] w-fit items-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50";
 const NOTE_CLASS =
   "font-[family-name:var(--font-body)] text-[13px] leading-[18.2px]";
 const SUBTITLE_CLASS =
@@ -100,51 +91,35 @@ function CheckCoverage({
   chainId: number | null | undefined;
   loanId: number;
 }) {
-  const { address, isConnected } = useStellarWallet();
-  const coverage = useCheckCoverage();
-  const [hash, setHash] = useState<string | null>(null);
-  const connected = isConnected && !!address;
-  const error = coverage.error
+  const check = useCheckCoverage();
+  const error = check.error
     ? securityMarksErrorCopy(
-        coverage.error,
+        check.error,
         "Could not check coverage. Please try again.",
       )
     : null;
-
-  async function run() {
-    setHash(null);
-    try {
-      const done = await coverage.mutateAsync({ chainId, loanId });
-      setHash(done.hash);
-    } catch {
-      return;
-    }
-  }
-
   return (
-    <div className="flex flex-col gap-[8px]">
-      <span className={SUBTITLE_CLASS} style={{ color: INK_MUTED }}>
+    <div className="flex flex-col gap-[12px]">
+      <Button
+        type="button"
+        variant="primary-blue"
+        size="m"
+        data-testid="check-coverage-button"
+        disabled={check.isPending}
+        onClick={() =>
+          void check.mutateAsync({ chainId, loanId }).catch(() => {})
+        }
+      >
         Check coverage
-      </span>
-      <p className={NOTE_CLASS} style={{ color: INK_MUTED }}>
-        {CHECK_COVERAGE_HELP}
-      </p>
-      {!connected && (
-        <p
-          data-testid="check-coverage-connect"
-          className={NOTE_CLASS}
-          style={{ color: INK_MUTED }}
-        >
-          {CHECK_COVERAGE_CONNECT_WALLET}
-        </p>
-      )}
-      {hash && (
+      </Button>
+      {check.isSuccess && (
         <p
           data-testid="check-coverage-result"
-          className={`${NOTE_CLASS} break-all`}
+          className={NOTE_CLASS}
           style={{ color: INK }}
         >
-          Coverage checked. Transaction {hash}. The card updates once indexed.
+          Coverage check sent for approval. The card updates once it is on chain
+          and indexed.
         </p>
       )}
       {error && (
@@ -152,16 +127,6 @@ function CheckCoverage({
           <InlineError message={error.message} details={error.details} />
         </div>
       )}
-      <button
-        type="button"
-        data-testid="check-coverage-button"
-        disabled={!connected || coverage.isPending}
-        onClick={() => void run()}
-        className={BUTTON_CLASS}
-        style={{ backgroundColor: BRAND }}
-      >
-        {stageLabel(coverage.stage, "Check coverage")}
-      </button>
     </div>
   );
 }
@@ -169,25 +134,16 @@ function CheckCoverage({
 function ConsentForm({
   chainId,
   loanId,
-  available,
 }: {
   chainId: number | null | undefined;
   loanId: number;
-  available: boolean;
 }) {
-  const { address, isConnected } = useStellarWallet();
-  const access = useSecurityRegistryAccess(
-    "record_extension_consent",
-    available,
-  );
   const consent = useRecordExtensionConsent();
   const today = todayUtcDateInput();
   const [dateInput, setDateInput] = useState("");
   const [reference, setReference] = useState("");
-  const [hash, setHash] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
   const consentHash = useTextHash(reference, securityReasonHash);
-  const connected = isConnected && !!address;
-  const state = accessState(access.data);
   const formError = consentFormError({ dateInput, reference }, today);
   const pending = consent.isPending;
   const error = consent.error
@@ -196,19 +152,18 @@ function ConsentForm({
         "Could not record this consent. Please try again.",
       )
     : null;
-  const blocked = !connected || state === "no-role";
 
   async function submit() {
     if (formError !== null || consentHash === null || pending) return;
-    setHash(null);
+    setSent(false);
     try {
-      const done = await consent.mutateAsync({
+      await consent.mutateAsync({
         chainId,
         loanId,
         newMaturity: newMaturitySeconds(dateInput),
         consentHash,
       });
-      setHash(done.hash);
+      setSent(true);
       setDateInput("");
       setReference("");
     } catch {
@@ -224,15 +179,6 @@ function ConsentForm({
       <p className={NOTE_CLASS} style={{ color: INK_MUTED }}>
         {CONSENT_HELP}
       </p>
-      {state === "no-role" && connected && (
-        <p
-          data-testid="extension-consent-no-role"
-          className={NOTE_CLASS}
-          style={{ color: INK_MUTED }}
-        >
-          {CONSENT_NO_ROLE}
-        </p>
-      )}
       <Field label="New maturity (UTC)">
         <input
           type="date"
@@ -240,7 +186,7 @@ function ConsentForm({
           className={INPUT_CLASS}
           value={dateInput}
           min={today}
-          disabled={pending || blocked}
+          disabled={pending}
           onChange={(event) => setDateInput(event.target.value)}
         />
       </Field>
@@ -250,11 +196,11 @@ function ConsentForm({
           data-testid="extension-consent-reference"
           className={INPUT_CLASS}
           value={reference}
-          disabled={pending || blocked}
+          disabled={pending}
           onChange={(event) => setReference(event.target.value)}
         />
       </Field>
-      {formError && !blocked && (dateInput !== "" || reference !== "") && (
+      {formError && (dateInput !== "" || reference !== "") && (
         <p
           role="alert"
           data-testid="extension-consent-validation"
@@ -273,13 +219,14 @@ function ConsentForm({
           </span>
         </KeyValueRow>
       )}
-      {hash && (
+      {sent && (
         <p
           data-testid="extension-consent-result"
-          className={`${NOTE_CLASS} break-all`}
+          className={NOTE_CLASS}
           style={{ color: INK }}
         >
-          Consent recorded. Transaction {hash}. The list updates once indexed.
+          Consent sent for approval. The list updates once it is on chain and
+          indexed.
         </p>
       )}
       {error && (
@@ -292,12 +239,10 @@ function ConsentForm({
         variant="primary-blue"
         size="m"
         data-testid="extension-consent-submit"
-        disabled={
-          blocked || formError !== null || consentHash === null || pending
-        }
+        disabled={formError !== null || consentHash === null || pending}
         onClick={() => void submit()}
       >
-        {stageLabel(consent.stage, "Record consent")}
+        Record consent
       </Button>
     </div>
   );
@@ -313,10 +258,22 @@ export function SecurityActionsCard({
   loanId: number | null;
 }) {
   const stellar = stellarOnlyActionReason(chainId) === null;
-  if (view.state === "hidden" || !stellar || loanId === null) return null;
-  const coverage = checkCoverageConfigured();
-  const marks = securityMarksConfigured();
-  if (!coverage && !marks) return null;
+  if (!stellar || loanId === null || !securityMarksConfigured()) return null;
+  const agent = <SecurityAgentCard chainId={chainId} loanId={loanId} />;
+  if (view.state === "hidden") return agent;
+  return (
+    <>
+      {actions(view, chainId, loanId)}
+      {agent}
+    </>
+  );
+}
+
+function actions(
+  view: SecurityActionsView,
+  chainId: number | null | undefined,
+  loanId: number,
+) {
   return (
     <div
       className={`${CARD_CLASS} gap-[16px] p-[26px]`}
@@ -334,14 +291,12 @@ export function SecurityActionsCard({
           {note}
         </p>
       ))}
-      {coverage && <CheckCoverage chainId={chainId} loanId={loanId} />}
+      <CheckCoverage chainId={chainId} loanId={loanId} />
       <span className={SUBTITLE_CLASS} style={{ color: INK_MUTED }}>
         Extension consents
       </span>
       <ConsentList rows={view.consents} />
-      {marks && (
-        <ConsentForm chainId={chainId} loanId={loanId} available={marks} />
-      )}
+      <ConsentForm chainId={chainId} loanId={loanId} />
     </div>
   );
 }

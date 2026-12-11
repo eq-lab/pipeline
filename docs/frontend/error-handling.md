@@ -241,27 +241,35 @@ Now every load surface passes its own fallback string into the hook, and the map
 `toUserError` checks shapes in this order, returning on the first match (`details` is always the
 full normalized raw text — never truncated — on every branch, matched or not):
 
-1. **Wallet / user rejection** — same regex list as the LP's `toUserError` (ported verbatim) →
-   `"You cancelled the transaction in your wallet."`. Checked first because a rejection can arrive
-   wrapped inside a simulation/revert string.
-2. **Trustee preflight guard** — the on-chain hooks (`useDrawLoan`, `useRollover`,
-   `useUpdateLifecycle`, `useRecordPayment`, `useCloseLoan`, `useDisburse`) throw these BEFORE any RPC call (the EVM arm's "wallet not connected" guard comes from `evmPreflight`), and
-   the text is already a short, hook-specific, human sentence — not a diagnostic dump:
-   - `/not configured for this environment/i` → the guard's own sentence, rendered verbatim (e.g.
-     "On-chain payment recording is not configured for this environment.").
-   - `/wallet not connected/i` → `"Connect your trustee wallet to approve on-chain."`.
-3. **Soroban contract error** — `parseSorobanContractErrorCode` matches `Error(Contract, #N)`
+The trustee app has no wallet since #2620, so there is no wallet-rejection branch and no
+"wallet not connected" guard.
+
+1. **Trustee preflight guard** — the trustee hooks (`useDrawLoan`, `useRollover`,
+   `useUpdateLifecycle`, `useRecordPayment`, `useCloseLoan`, `useDisburse`, and every other
+   `sendForApproval` caller) throw these BEFORE any request, and the text is already a short,
+   hook-specific, human sentence — not a diagnostic dump. Both are rendered verbatim:
+   - `/not configured for this environment/i` (e.g. "On-chain payment recording is not configured
+     for this environment.");
+   - `/not supported via backend/i` ("Not supported via backend: the trustee app sends Stellar
+     actions only.", an EVM target).
+   - **Risk Council delay not passed (#2682)** — `sendCouncilCall` throws `NotReadyError` when an
+     execute is attempted before the AccessManager delay ends. It is matched by `err.name ===
+     "NotReadyError"` (not `instanceof`, because many tests mock `@/api/useTrusteeActions` without
+     the class) and its `readyAt` (Unix seconds) is rendered in the browser's local time:
+     "The Risk Council delay has not passed yet. Execute becomes available at <local time>."
+     Origination Approve and the rollover dialog show this instead of their generic fallbacks.
+2. **Soroban contract error** — `parseSorobanContractErrorCode` matches `Error(Contract, #N)`
    (first occurrence wins). The lookup table is currently **empty** for the trustee — unlike the
    LP's confirmed `#3`/`#11`/`#13` codes, no trustee-side contract-error code has been confirmed
    against a live contract yet. The mechanism stays wired so a confirmed code can be added later
    without a match-order change.
-4. **Simulation-error shape** — `/simulation error/i` (no specific contract code matched) →
-   `"Could not verify this action on-chain. No signature was requested — safe to retry."` All five
-   on-chain writes simulate before requesting a wallet signature, so this generic copy is accurate
-   for record-payment/close-loan/rollover/update-lifecycle. (Approve's own mint action uses more
+3. **Simulation-error shape** — `/simulation error/i` (no specific contract code matched) →
+   `"Could not verify this action on-chain. No signature was requested — safe to retry."` The
+   read-only pre-checks and the backend's build simulate before anything is signed, so this generic
+   copy stays accurate. (Approve's own mint action uses more
    specific "the loan"-scoped wording — see D3 below — so it does **not** go through this generic
    branch; `mapMintError` stays a separate, self-contained function.)
-5. **`ApiError.status`** — checked via `err instanceof ApiError`, never text matching:
+4. **`ApiError.status`** — checked via `err instanceof ApiError`, never text matching:
 
    | Status | Copy |
    |---|---|
@@ -303,10 +311,10 @@ only the raw interpolation moved out of the rendered sentence and into `details`
 | mint default | `` `The on-chain transaction failed (${raw}). Please try again.` `` | same sentence minus the parenthetical; `raw` → `details` |
 | mint-succeeded/review-failed | interpolated `reviewMutation.error.message` | same sentence minus the parenthetical; `raw` → `details` |
 
-`mapMintError` (the Approve dialog's on-chain-mint mapper) stays a small local function in
-`-useOriginationReview.ts` rather than folding into `toUserError` — every branch above carries
-Approve-specific wording ("the loan", "Click Approve again") that would be wrong generic copy for
-the other four on-chain hooks sharing `toUserError`.
+Since #2620 the "mint" rows above are history: `mapMintError` is gone with the wallet draw. The
+Approve draw posts a trustee action, and its failure goes through `toUserError` with the fallback
+"The on-chain transaction failed. Please try again."; there is no signature to cancel and no
+not-connected case.
 
 ### Waterfall preview: no details on the expected-input case (D5)
 

@@ -24,6 +24,7 @@ pub mod pnl;
 pub mod portfolio;
 pub mod ramp;
 pub mod stats;
+pub mod trustee_actions;
 pub mod vouchers;
 pub mod waterfall;
 pub mod withdrawal_queue;

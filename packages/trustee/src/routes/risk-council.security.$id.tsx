@@ -26,6 +26,7 @@ import {
   type RiskCouncilSecurityView,
   type SetTermsFormView,
 } from "./-risk-council-security";
+import type { PendingOpItem } from "./-risk-council-pending";
 import {
   ActionControls,
   BackLink,
@@ -197,17 +198,21 @@ function FlaggedRecord({
   chainId,
   loanNumber,
   executeGate,
+  pending,
 }: {
   row: FlaggedRecordRow;
   chainId: number;
   loanNumber: number | null;
   executeGate: string | null;
+  pending: PendingOpItem[];
 }) {
   const form = useResolveFlagForm({
     chainId,
     loanId: loanNumber,
     recordNumber: row.recordNumber,
+    inspectionId: row.inspectionId,
     executeGate,
+    pending,
   });
   const prefix = `risk-council-security-flag-${row.recordId}`;
   return (
@@ -295,6 +300,7 @@ function FlaggedCard({ view }: { view: RiskCouncilSecurityView }) {
             chainId={view.chainId}
             loanNumber={view.loanNumber}
             executeGate={view.executeGate}
+            pending={view.pending}
           />
         ))
       )}

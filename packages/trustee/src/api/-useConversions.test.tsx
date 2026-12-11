@@ -5,30 +5,20 @@ import { renderHook, act, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const walletMock = vi.hoisted(() => ({
-  state: {
-    address: "GCALLER" as string | undefined,
-    isConnected: true,
-    signTransaction: vi.fn(),
-  },
-  openRamp: vi.fn(),
-  closeRamp: vi.fn(),
-  recordExpense: vi.fn(),
-  readCanCall: vi.fn(),
+  send: vi.fn(),
   readMinterRamp: vi.fn(),
   readMinterPoolState: vi.fn(),
   readMinterPaused: vi.fn(),
 }));
 
 vi.mock("@pipeline/wallet-connect", () => ({
-  useStellarWallet: () => walletMock.state,
-  openRamp: (...a: unknown[]) => walletMock.openRamp(...a),
-  closeRamp: (...a: unknown[]) => walletMock.closeRamp(...a),
-  recordExpense: (...a: unknown[]) => walletMock.recordExpense(...a),
-  readCanCall: (...a: unknown[]) => walletMock.readCanCall(...a),
   readMinterRamp: (...a: unknown[]) => walletMock.readMinterRamp(...a),
   readMinterPoolState: (...a: unknown[]) =>
     walletMock.readMinterPoolState(...a),
   readMinterPaused: (...a: unknown[]) => walletMock.readMinterPaused(...a),
+}));
+vi.mock("./useTrusteeActions", () => ({
+  sendForApproval: (...a: unknown[]) => walletMock.send(...a),
 }));
 
 const envMock = vi.hoisted(() => ({
@@ -45,7 +35,6 @@ vi.mock("@/lib/env", () => ({
 
 import {
   useCloseRamp,
-  useConversionAccess,
   useMinterPaused,
   useMinterPoolState,
   useMinterRamps,
@@ -64,53 +53,17 @@ beforeEach(() => {
   client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  walletMock.state.address = "GCALLER";
-  walletMock.state.isConnected = true;
   envMock.STELLAR_YIELD_MINTER_ID = "CMINTER";
   envMock.STELLAR_LOAN_REGISTRY_EXECUTOR_ID = "CAM";
   for (const fn of [
-    walletMock.openRamp,
-    walletMock.closeRamp,
-    walletMock.recordExpense,
-    walletMock.readCanCall,
+    walletMock.send,
     walletMock.readMinterRamp,
     walletMock.readMinterPoolState,
     walletMock.readMinterPaused,
   ]) {
     fn.mockReset();
   }
-});
-
-describe("useConversionAccess", () => {
-  it.each(["open_ramp", "close_ramp", "record_expense"] as const)(
-    "reads can_call for %s on the minter under a per-wallet key",
-    async (fn) => {
-      walletMock.readCanCall.mockResolvedValue({ immediate: true, delay: 0 });
-      const { result } = renderHook(() => useConversionAccess(fn, true), {
-        wrapper,
-      });
-      await waitFor(() => expect(result.current.data?.immediate).toBe(true));
-      expect(walletMock.readCanCall).toHaveBeenCalledWith(
-        expect.objectContaining({
-          accessManagerId: "CAM",
-          caller: "GCALLER",
-          target: "CMINTER",
-          fn,
-        }),
-      );
-      expect(client.getQueryData(["conversion-access", "GCALLER", fn])).toEqual(
-        { immediate: true, delay: 0 },
-      );
-    },
-  );
-
-  it("stays disabled when unconfigured or disabled", () => {
-    envMock.STELLAR_LOAN_REGISTRY_EXECUTOR_ID = "";
-    renderHook(() => useConversionAccess("open_ramp", true), { wrapper });
-    envMock.STELLAR_LOAN_REGISTRY_EXECUTOR_ID = "CAM";
-    renderHook(() => useConversionAccess("open_ramp", false), { wrapper });
-    expect(walletMock.readCanCall).not.toHaveBeenCalled();
-  });
+  walletMock.send.mockResolvedValue({ hash: "", action: { id: "a1" } });
 });
 
 describe("chain reads", () => {
@@ -165,7 +118,7 @@ describe("chain reads", () => {
 });
 
 describe("mutations", () => {
-  it("preflight guards run before any call", async () => {
+  it("the config guard runs before any request", async () => {
     envMock.STELLAR_YIELD_MINTER_ID = "";
     const { result } = renderHook(() => useOpenRamp(), { wrapper });
     await act(async () => {
@@ -177,29 +130,10 @@ describe("mutations", () => {
         }),
       ).rejects.toThrow(/not configured for this environment/);
     });
-    envMock.STELLAR_YIELD_MINTER_ID = "CMINTER";
-    walletMock.state.isConnected = false;
-    const second = renderHook(() => useRecordExpense(), { wrapper });
-    await act(async () => {
-      await expect(
-        second.result.current.mutateAsync({
-          deltaRaw: "10",
-          valueDate: 1,
-          refHash: HASH,
-        }),
-      ).rejects.toThrow(/Stellar wallet not connected/);
-    });
-    expect(walletMock.openRamp).not.toHaveBeenCalled();
-    expect(walletMock.recordExpense).not.toHaveBeenCalled();
+    expect(walletMock.send).not.toHaveBeenCalled();
   });
 
-  it("open: relays the direction and raw amount, then invalidates the book and pool", async () => {
-    walletMock.openRamp.mockImplementation(
-      async (p: { onStageChange: (s: string) => void }) => {
-        p.onStageChange("submitting");
-        return { hash: "H" };
-      },
-    );
+  it("open: sends the direction and raw amount, then invalidates the book and pool", async () => {
     const spy = vi.spyOn(client, "invalidateQueries");
     const { result } = renderHook(() => useOpenRamp(), { wrapper });
     await act(async () => {
@@ -209,17 +143,11 @@ describe("mutations", () => {
         refHash: HASH,
       });
     });
-    expect(walletMock.openRamp).toHaveBeenCalledWith(
-      expect.objectContaining({
-        minterId: "CMINTER",
-        accessManagerId: "CAM",
-        caller: "GCALLER",
-        direction: "BankToUsdc",
-        amountRaw: "12345670",
-        refHash: HASH,
-      }),
-    );
-    expect(result.current.stage).toBe("submitting");
+    expect(walletMock.send).toHaveBeenCalledWith("open_ramp", {
+      direction: "BankToUsdc",
+      amount: "12345670",
+      ref_hash: HASH,
+    });
     expect(spy).toHaveBeenCalledWith({ queryKey: ["cash-book"] });
     expect(spy).toHaveBeenCalledWith({
       queryKey: ["minter-pool-state", "CMINTER"],
@@ -229,8 +157,7 @@ describe("mutations", () => {
     });
   });
 
-  it("close: relays id 0 with received 0 and invalidates that ramp", async () => {
-    walletMock.closeRamp.mockResolvedValue({ hash: "C" });
+  it("close: sends id 0 with received 0 and invalidates that ramp", async () => {
     const spy = vi.spyOn(client, "invalidateQueries");
     const { result } = renderHook(() => useCloseRamp(), { wrapper });
     await act(async () => {
@@ -240,14 +167,11 @@ describe("mutations", () => {
         refHash: HASH,
       });
     });
-    expect(walletMock.closeRamp).toHaveBeenCalledWith(
-      expect.objectContaining({
-        minterId: "CMINTER",
-        id: 0,
-        receivedRaw: "0",
-        caller: "GCALLER",
-      }),
-    );
+    expect(walletMock.send).toHaveBeenCalledWith("close_ramp", {
+      id: 0,
+      received: "0",
+      ref_hash: HASH,
+    });
     expect(spy).toHaveBeenCalledWith({
       queryKey: ["minter-ramp", "CMINTER", 0],
     });
@@ -256,8 +180,7 @@ describe("mutations", () => {
     });
   });
 
-  it("expense: relays the raw delta and value date", async () => {
-    walletMock.recordExpense.mockResolvedValue({ hash: "E" });
+  it("expense: sends the raw delta and value date", async () => {
     const { result } = renderHook(() => useRecordExpense(), { wrapper });
     await act(async () => {
       await result.current.mutateAsync({
@@ -266,13 +189,10 @@ describe("mutations", () => {
         refHash: HASH,
       });
     });
-    expect(walletMock.recordExpense).toHaveBeenCalledWith(
-      expect.objectContaining({
-        minterId: "CMINTER",
-        deltaRaw: "52500000",
-        valueDate: 1_700_000_000,
-        refHash: HASH,
-      }),
-    );
+    expect(walletMock.send).toHaveBeenCalledWith("record_expense", {
+      delta: "52500000",
+      value_date: 1_700_000_000,
+      ref_hash: HASH,
+    });
   });
 });
