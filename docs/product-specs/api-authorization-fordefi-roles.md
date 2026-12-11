@@ -17,9 +17,14 @@ not count for a vault role. A role without a vault (`originator`) comes from
 membership of its user group. Losing the permission revokes the role within one
 sync interval, on the same session, without signing in again.
 
-This is the backend part; the dashboard switches to email sign-in in a later
-issue. Wallet login and `auth_users` are unchanged: a wallet token keeps its
-`auth_users` roles. LP signup and login, and deposit routing, are unchanged.
+The trustee dashboard signs in by email only (#2710); a wallet there only signs
+actions. A wallet login never carries `trustee` (#2650, ported in #2710):
+`POST /v1/auth/verify` leaves it out of the token even when the `auth_users` row
+lists it, and `AuthClaims` drops it from older wallet tokens, so `trustee` comes
+only from an email session plus Fordefi. Other `auth_users` roles (`originator`)
+still work by wallet. LP signup and login, and deposit routing, are unchanged.
+`GET /v1/auth/me` returns the claims with the roles in force at that request;
+the dashboard reads its roles there.
 
 ## Behavior
 
@@ -53,7 +58,8 @@ issue. Wallet login and `auth_users` are unchanged: a wallet token keeps its
    no fresh listed row (not in any listed vault group, a vault listing without
    `vault_groups[]`, a vault the API user cannot see, or no fresh sync) grants
    nothing either, and the API logs a warning naming the role and the vault.
-   Wallet tokens keep their `auth_users` roles.
+   Wallet tokens keep their `auth_users` roles except `trustee`, which the
+   extractor drops.
 3. **Fail closed.** No row younger than the bound (worker down, Fordefi
    unreachable, credentials missing) → no Fordefi-derived roles. The API keeps
    running; the endpoints answer `403` for the role they require.

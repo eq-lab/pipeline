@@ -13,6 +13,7 @@ import {
 import { routeTree } from "./routeTree.gen";
 import { ENV } from "@/lib/env";
 import { AppErrorBoundary, AppErrorView } from "@/components/AppErrorBoundary";
+import { ConnectWalletOnDemand } from "@/components/ConnectWalletOnDemand";
 import { installGlobalErrorReporting } from "@/lib/diagnostics";
 import { loadE2EWallet } from "@/lib/e2eWallet";
 
@@ -57,7 +58,8 @@ createRoot(rootElement).render(
     <QueryClientProvider client={queryClient}>
       <EvmWalletProvider>
         <StellarWalletProvider>
-          <ConnectModalProvider signMessageOnly>
+          <ConnectModalProvider>
+            <ConnectWalletOnDemand />
             <AppErrorBoundary router={router}>
               <RouterProvider router={router} />
             </AppErrorBoundary>

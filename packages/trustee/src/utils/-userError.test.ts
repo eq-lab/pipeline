@@ -12,14 +12,33 @@ import { describe, it, expect } from "vitest";
 import { ApiError, ApiUnauthorizedError } from "@/api/client";
 import {
   isChainIdError,
+  isWalletNotConnectedError,
   mapResubmitError,
   mapWaterfallError,
   parseSorobanContractErrorCode,
   toError,
   toUserError,
 } from "./userError";
+import { EVM_WALLET_NOT_CONNECTED } from "@/lib/evmPreflight";
 
 const GENERIC_MESSAGE = "Something went wrong. Please try again.";
+
+describe("isWalletNotConnectedError (opens the connect modal, #2710)", () => {
+  it("matches both chains' preflight errors and nothing else", () => {
+    expect(
+      isWalletNotConnectedError(new Error("Stellar wallet not connected.")),
+    ).toBe(true);
+    expect(isWalletNotConnectedError(new Error(EVM_WALLET_NOT_CONNECTED))).toBe(
+      true,
+    );
+    expect(
+      isWalletNotConnectedError(new Error("User rejected the request.")),
+    ).toBe(false);
+    expect(isWalletNotConnectedError("Stellar wallet not connected.")).toBe(
+      false,
+    );
+  });
+});
 
 describe("toError", () => {
   it("passes real Errors through unchanged", () => {

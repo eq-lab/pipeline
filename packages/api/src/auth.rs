@@ -42,6 +42,13 @@ pub const ORIGINATOR_ROLE: &str = "originator";
 /// truth: route modules should import this rather than redefining their own copy.
 pub const TRUSTEE_ROLE: &str = "trustee";
 
+/// Roles a wallet login may hold: everything in `auth_users` except `trustee`,
+/// which comes only from an email session plus Fordefi groups (`FORDEFI_ROLES`).
+fn wallet_roles(mut roles: Vec<String>) -> Vec<String> {
+    roles.retain(|r| r != TRUSTEE_ROLE);
+    roles
+}
+
 /// Claims embedded in an issued JWT.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct Claims {
@@ -55,7 +62,8 @@ pub struct Claims {
     /// Authorization keys off this — see `routes::lps::lp_owner_guard`.
     #[schema(value_type = String)]
     pub account_id: Uuid,
-    /// Roles granted to the account: copied from `auth_users` for a wallet login;
+    /// Roles granted to the account: copied from `auth_users` minus `trustee` for
+    /// a wallet login;
     /// for an email login, replaced on every request by the Fordefi-derived roles.
     pub roles: Vec<String>,
     /// Expiry (Unix seconds).
@@ -149,7 +157,12 @@ impl JwtKeys {
         account_id: Uuid,
         roles: Vec<String>,
     ) -> anyhow::Result<String> {
-        self.encode(address.to_owned(), Some(chain_id), account_id, roles)
+        self.encode(
+            address.to_owned(),
+            Some(chain_id),
+            account_id,
+            wallet_roles(roles),
+        )
     }
 
     /// Issue a token for an email login. There is no address and no chain, so the
@@ -226,6 +239,9 @@ impl FromRequestParts<Arc<AppState>> for AuthClaims {
                     claims.account_id,
                 )
                 .await?;
+            } else {
+                // Wallet tokens issued before the change may still carry `trustee`.
+                claims.roles = wallet_roles(claims.roles);
             }
             Ok(AuthClaims(claims))
         }

@@ -40,17 +40,13 @@ vi.mock("@pipeline/wallet-connect", async (importOriginal) => ({
     signMessage: vi.fn(),
     disconnect: mockStellarDisconnect,
   }),
-  useConnectModal: () => ({
-    open: vi.fn(),
-    close: vi.fn(),
-    onCancel: () => () => {},
-    onWalletSelect: () => () => {},
-  }),
+  useConnectModal: () => ({ open: vi.fn() }),
 }));
 
 vi.mock("@/api/auth", () => ({
-  getAuthChallenge: vi.fn(),
-  postAuthVerify: vi.fn(),
+  postEmailLogin: vi.fn(),
+  postVerifyOtp: vi.fn(),
+  getAuthRoles: () => Promise.resolve(["trustee"]),
 }));
 
 vi.mock("@/api/useAttentionCounts", () => ({
@@ -115,7 +111,7 @@ async function signOutFromMenu() {
 }
 
 function authenticate(expiresAt = Date.now() + 60_000) {
-  setSession({ token: "t", address: "0xabc", chainId: 1, expiresAt });
+  setSession({ token: "t", address: "ops@example.com", chainId: 1, expiresAt });
 }
 
 beforeEach(() => {
@@ -204,12 +200,14 @@ describe("auth transitions on a real router", () => {
     expect(container).not.toBeEmptyDOMElement();
   });
 
-  it("unauthorized reset does not navigate", async () => {
+  it("an unauthorized sign-in does not navigate", async () => {
     const { router, navigate } = await renderApp("/loans/123");
 
     act(() => setSessionStatus("unauthorized", "Not allowed"));
-    act(() => screen.getByText("Try a different wallet").click());
 
+    expect(screen.getByTestId("sign-in-error")).toHaveTextContent(
+      "Not allowed",
+    );
     expect(navigate).not.toHaveBeenCalled();
     expect(router.state.location.pathname).toBe("/loans/123");
     expect(screen.getByTestId("sign-in-overlay")).toBeInTheDocument();

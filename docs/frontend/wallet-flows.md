@@ -520,6 +520,15 @@ at the first failure, surfacing it on the hook's `error`.
 3. **Receipt.** `isPending` runs from broadcast until the receipt is mined; `isSuccess` is true only
    for receipt status `success`.
 
+### Trustee wallet: signs actions only (#2710)
+
+In the Trustee app a wallet never signs anyone in: the session is an email login and the roles come
+from the API ([trustee-flows.md](trustee-flows.md#email-sign-in-2710)). The wallet is connected on
+demand, from the sidebar's Connect wallet link or when an action needs a signature, and it is not
+tied to the session; sign-out disconnects it. The Trustee mounts `ConnectModalProvider` without
+`signMessageOnly`, since no message is signed any more. Transaction building and signing in
+`@pipeline/wallet-connect` are unchanged ([trustee-flows.md](trustee-flows.md#wallet-on-demand)).
+
 ### Trustee EVM contract client
 
 `@pipeline/wallet-connect` carries a plain-async EVM write client (`src/evm/contracts/write.ts`, #1942), the EVM counterpart of the Stellar `relay`. It has no React and runs on the memoised wagmi `Config` from `initEvmWalletConnect()`; the LP hooks above keep their own pipeline and are not migrated. Reusers: the Trustee Risk Council (#1942), the Risk Council hub and pages and the repayment-recovery step 1 (#1943: `riskCouncil.ts`, the recovery part of `minter.ts`, `logs.ts`), the EVM draw (#1573: `loanRegistry.ts`), the lifecycle writes, repay and Disburse (#1574: `loanRegistry.ts`, `minter.ts`, `dealTokenFactory.ts`), and Register debt token (#1892: `dealTokenFactory.ts`: `relayEvmRegisterDeal`, `encodeEvmRegisterDealCalldata`, `evmRegisterDealSelector`, `evmRegisterDealErrorAbi`).

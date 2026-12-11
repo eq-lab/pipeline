@@ -16,7 +16,8 @@ credential *of* an account, not an identity in its own right, and one human may
 hold both credentials on one account. Every issued token carries `account_id`,
 and **authorization keys off that claim** — never off the wallet pair.
 
-A wallet token's roles are manually assigned in `auth_users`. An email token's
+A wallet token's roles are manually assigned in `auth_users`, except `trustee`:
+a wallet token never carries it, even when the row lists it (#2650). An email token's
 roles come only from Fordefi vault-group permissions, resolved on every request
 (see [api-authorization-fordefi-roles.md](./api-authorization-fordefi-roles.md)).
 Nothing self-serve can grant a role, so registering an account confers no
@@ -100,6 +101,7 @@ A second challenge kind proves an LP controls the wallet it names as a settlemen
 | `POST` | `/v1/auth/verify-otp` | none | Body `{ email, code }`. Returns `{ token, expires_in }`. `401` for every failure mode, with one shared message. |
 | `POST` | `/v1/auth/resend-otp` | none | Body `{ email, captcha_token }`. Always `202` — inside the 60-second cooldown the send is skipped silently. `403`/`503` per the captcha. |
 | `POST` | `/v1/auth/login` | none | Body `{ email, password }`. Returns `{ token, expires_in }`. `401` for an unknown address or a wrong password (indistinguishable, in body and in timing), `403 email_not_verified` for an unverified account, `403 account_suspended` for a suspended one, `429` past the attempt limit. |
+| `GET`  | `/v1/auth/me` | bearer | The session's claims with the roles in force now: a wallet token's `auth_users` roles minus `trustee`, or an email token's Fordefi-derived roles resolved at this request. `401`/`403 account_suspended` as for any protected endpoint. |
 | `POST` | `/v1/auth/forgot-password` | none | Body `{ email, captcha_token }`. Always `202`; a reset link is mailed only to a verified, active account, at most once per 60 seconds. `403`/`503` per the captcha, `429` past 10 requests per hour per client address. See [api-authorization-password-reset.md](./api-authorization-password-reset.md). |
 | `POST` | `/v1/auth/reset-password` | none | Body `{ token, password }`. `204` on success, with no token issued; every token the account held before is rejected from then on. `400` for a password failing the policy, `401` for every link failure, with one shared message. |
 | `POST` | `/v1/loan-book/loan?chain_id` | bearer + `originator` role | Submit a loan application (the `draw_loan` inputs, `data_room_id` optional for now; see [Loan submission](./api-authorization-loan-submission.md)). Required `chain_id` is the target chain (missing, malformed or not in `CHAINS` → `400`, checked before the token). Validated against the on-chain `draw_loan` invariants, then persisted as `InReview`. `201 { id, draw_loan }` on success (`draw_loan`: contract-ready args with `borrower_ref` and `missing_inputs`; `null` for an unconfigured target chain), `400` on validation failure, `401` without a valid token, `403` without the `originator` role. |
@@ -143,7 +145,7 @@ returning `403 Forbidden` when absent (see `routes::loan_book::submit_loan`).
 |--------|------|-------|
 | `chain_id` | `BIGINT` | part of the primary key |
 | `address` | `TEXT` | part of the primary key; EVM lowercased `0x…`, Stellar `G…` Strkey verbatim |
-| `roles` | `TEXT[]` | granted roles, copied into the JWT `roles` claim |
+| `roles` | `TEXT[]` | granted roles, copied into the JWT `roles` claim (never `trustee`, #2650) |
 | `nonce` | `TEXT` | current outstanding challenge GUID; `NULL` until first challenge and after each successful verify |
 | `account_id` | `UUID` | the account this wallet credential belongs to |
 | `created_at` / `updated_at` | `TIMESTAMPTZ` | bookkeeping |

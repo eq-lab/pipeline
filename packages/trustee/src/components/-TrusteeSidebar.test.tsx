@@ -33,9 +33,20 @@ import { TrusteeSidebar } from "./TrusteeSidebar";
 import { TRUSTEE_NAV_ITEMS } from "@/lib/nav";
 
 const mockSignOut = vi.fn();
+const mockOpenConnectModal = vi.fn();
+let mockStellarWallet: { isConnected: boolean; address?: string } = {
+  isConnected: false,
+};
+
+vi.mock("@pipeline/wallet-connect", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@pipeline/wallet-connect")>()),
+  useStellarWallet: () => mockStellarWallet,
+  useEvmWallet: () => ({ isConnected: false }),
+  useConnectModal: () => ({ open: mockOpenConnectModal }),
+}));
 
 let mockSessionState: { address: string | undefined } = {
-  address: "0x4c7f000000000000000000000000000000002a1b",
+  address: "ops@example.com",
 };
 
 vi.mock("@/auth/TrusteeSessionProvider", () => ({
@@ -118,9 +129,11 @@ function renderSidebar(initialPath = "/") {
 
 beforeEach(() => {
   mockSignOut.mockClear();
+  mockOpenConnectModal.mockClear();
+  mockStellarWallet = { isConnected: false };
   mockBadgeCounts.value = {};
   mockSessionState = {
-    address: "0x4c7f000000000000000000000000000000002a1b",
+    address: "ops@example.com",
   };
   mockNetworkSwitcherState.currentNetwork = { id: "testnet", label: "Testnet" };
   mockNetworkSwitcherState.otherNetworks = [];
@@ -254,12 +267,27 @@ describe("TrusteeSidebar", () => {
     expect(screen.queryByTestId("trustee-nav-badge")).not.toBeInTheDocument();
   });
 
-  it("renders the account chip with the truncated address and subtitle", async () => {
+  it("renders the signed-in email and a connect-wallet action while no wallet is connected", async () => {
     renderSidebar();
     expect(
       await screen.findByTestId("trustee-account-address"),
-    ).toHaveTextContent("0x4c7f…2a1b");
-    expect(screen.getByText("Trustee · connected")).toBeInTheDocument();
+    ).toHaveTextContent("ops@example.com");
+    fireEvent.click(screen.getByTestId("trustee-connect-wallet"));
+    expect(mockOpenConnectModal).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the connected wallet instead of the connect action", async () => {
+    mockStellarWallet = {
+      isConnected: true,
+      address: "GABCDEF0000000000000000000000000000000000000000000002A1B",
+    };
+    renderSidebar();
+    expect(await screen.findByTestId("trustee-wallet")).toHaveTextContent(
+      "Wallet",
+    );
+    expect(
+      screen.queryByTestId("trustee-connect-wallet"),
+    ).not.toBeInTheDocument();
   });
 
   it("renders the avatar glyph in white on the dark sidebar (#1102)", async () => {

@@ -9,7 +9,7 @@ import { PORTS } from "../lib/env";
 import { EVM_CHAIN_ID } from "../lib/guard";
 import { readJson, stackDir } from "../lib/stack";
 import { anvil, EVM_CHAIN, read, send, views } from "../lib/evm-world";
-import { http, minioPut, ok, psql, until } from "../lib/stellar-world";
+import { http, minioPut, ok, psql, trusteeSession, until } from "../lib/stellar-world";
 import { EVM_ROLES } from "../stack";
 import { minterRecoveryAbi } from "../../../packages/wallet-connect/src/evm/contracts/minter";
 import { check, need, same, units, verdict } from "./stellar-lp";
@@ -148,7 +148,7 @@ const journey: Journey = {
         if (!found?.[`${C}_INDEXER_LOAN_REGISTRY_ADDRESS`]) throw new Error(`no EVM chain in ${stackDir(tag)}/env.json: bring the stack up with --chains evm`);
         env = found;
         roles = (await anvil.request({ method: "eth_accounts" } as never)) as Address[];
-        [trusteeToken, originatorToken] = [await operator(tag, "{trustee}"), await operator(tag, "{originator}")];
+        [trusteeToken, originatorToken] = [(await trusteeSession(tag)).token, await operator(tag, "{originator}")];
       },
     },
     {
