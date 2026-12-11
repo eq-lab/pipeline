@@ -46,6 +46,7 @@ vi.mock("@/api/useDrawLoan", () => ({
   }),
   useDrawSchedule: () => ({
     phase: mockDrawPhase,
+    executed: mockDrawExecuted,
     execute: mockExecuteDraw,
     executing: false,
     executeError: null,
@@ -53,6 +54,7 @@ vi.mock("@/api/useDrawLoan", () => ({
 }));
 let mockDrawLoanData: unknown;
 let mockDrawPhase: unknown = null;
+let mockDrawExecuted = false;
 const mockExecuteDraw = vi.fn();
 
 // ── Mock @/api/useLoanSubmissions ──────────────────────────────────────────────
@@ -168,6 +170,7 @@ beforeEach(() => {
   };
   mockDrawLoanData = undefined;
   mockDrawPhase = null;
+  mockDrawExecuted = false;
   mockSubmissions = [makeSubmission()];
   mockCouncilMember = null;
   mockLatestStatus = null;
@@ -266,6 +269,22 @@ describe("useOriginationReview", () => {
     mockCouncilMember = false;
     rerender();
     expect(result.current.executeDisabled).toBe(true);
+  });
+
+  it("an executed draw not yet linked to a loan blocks a second draw (#2699)", async () => {
+    mockCouncilMember = true;
+    mockDrawExecuted = true;
+    const { result } = renderHook(() => useOriginationReview("7"));
+    expect(result.current.drawPhase).toBeNull();
+    expect(result.current.approveBlockedReason).not.toBeNull();
+    await act(async () => {
+      result.current.openApprove();
+      result.current.approve();
+      await Promise.resolve();
+    });
+    expect(result.current.approveOpen).toBe(false);
+    expect(mockMutateAsync).not.toHaveBeenCalled();
+    expect(mockMutate).not.toHaveBeenCalled();
   });
 
   it("an on-chain draw offers only the off-chain review record, whatever the schedule says (#2695)", () => {

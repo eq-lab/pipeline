@@ -117,6 +117,7 @@ describe("useDrawSchedule", () => {
     m.latestStatus = "done";
     rerender();
     expect(result.current.phase).toBeNull();
+    expect(result.current.executed).toBe(true);
   });
 
   it("ignores a schedule of another loan", async () => {

@@ -148,7 +148,9 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
   const approveBlockedReason =
     !submission || alreadyDrawn
       ? null
-      : phase || sentLive
+      : schedule.executed
+        ? "The draw is executed on chain — waiting for the loan to be linked."
+        : phase || sentLive
         ?"The draw is already scheduled — use Execute below."
         : (drawChainReason(submission.target_chain_id) ??
           (councilMember === false ? NOT_COUNCIL_MEMBER : null) ??

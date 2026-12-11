@@ -81,13 +81,12 @@ export function useDrawSchedule(
   const inFordefi =
     (active ?? []).some(mine) ||
     (sentExecute != null && !DEAD_STATUSES.includes(sentExecute.status));
+  // Executed on chain, waiting for the indexer to link the loan: no draw
+  // state (not "in Fordefi", and not "ready" — that would offer Execute again).
+  const executed = sentExecute?.status === "done";
   return {
-    // Executed on chain, waiting for the indexer to link the loan: no draw
-    // state (not "in Fordefi", and not "ready" — that would offer Execute again).
-    phase:
-      sentExecute?.status === "done"
-        ? null
-        : drawPhase(inFordefi, readyAt, now),
+    phase: executed ? null : drawPhase(inFordefi, readyAt, now),
+    executed,
     execute: () => execute.mutate(),
     executing: execute.isPending,
     executeError: execute.error,
