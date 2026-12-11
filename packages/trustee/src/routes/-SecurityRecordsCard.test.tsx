@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({
   wallet: { address: "GTRUSTEE" as string | null, isConnected: true },
   access: { data: undefined as unknown },
   enterAccess: { data: undefined as unknown },
-  approveAccess: { data: undefined as unknown },
   configured: true,
 }));
 
@@ -44,22 +43,12 @@ vi.mock("@/api/useSecurityInspections", () => ({
     error: null,
     stage: null,
   }),
-  useApproveInspection: () => ({
-    mutateAsync: vi.fn(),
-    isPending: false,
-    error: null,
-    stage: null,
-  }),
 }));
 vi.mock("@/api/useSecurityMarks", () => ({
   securityMarksConfigured: () => mocks.configured,
   checkCoverageConfigured: () => mocks.configured,
   useSecurityRegistryAccess: (fn: string) =>
-    fn === "record_inspection"
-      ? mocks.enterAccess
-      : fn === "approve_inspection"
-        ? mocks.approveAccess
-        : mocks.access,
+    fn === "record_inspection" ? mocks.enterAccess : mocks.access,
   useRevalue: () => ({
     mutateAsync: vi.fn(),
     reset: vi.fn(),
@@ -108,7 +97,6 @@ beforeEach(() => {
   mocks.wallet.isConnected = true;
   mocks.access.data = { immediate: true, delay: 0 };
   mocks.enterAccess.data = { immediate: true, delay: 0 };
-  mocks.approveAccess.data = { immediate: true, delay: 0 };
   mocks.configured = true;
 });
 
@@ -223,13 +211,12 @@ describe("SecurityRecordsCard inspections (#1857)", () => {
     expect(screen.getByTestId("inspection-dialog")).toBeInTheDocument();
   });
 
-  it("hides Enter and Approve on an EVM loan and when not configured", () => {
+  it("hides Enter on an EVM loan", () => {
     renderCard(560_048, inspectionView());
     expect(screen.queryByTestId("loan-detail-enter-inspection")).toBeNull();
-    expect(screen.queryByTestId("loan-detail-approve-inspection")).toBeNull();
   });
 
-  it("hides Enter and Approve when the environment is not configured", () => {
+  it("hides Enter when the environment is not configured", () => {
     mocks.configured = false;
     renderCard(STELLAR, inspectionView());
     expect(screen.queryByTestId("loan-detail-enter-inspection")).toBeNull();
@@ -272,23 +259,10 @@ describe("SecurityRecordsCard inspections (#1857)", () => {
     );
   });
 
-  it("hides Approve for the entering wallet and shows it for another", () => {
+  it("offers no Approve control: the contracts apply an inspection at entry", () => {
     renderCard(STELLAR, inspectionView());
-    const buttons = screen.getAllByTestId("loan-detail-approve-inspection");
-    expect(buttons).toHaveLength(1);
-    expect(buttons[0]).toHaveAttribute("data-inspection-id", "12");
-    expect(screen.getByText(/Entered by this wallet/)).toBeInTheDocument();
-    fireEvent.click(buttons[0]!);
-    expect(screen.getByTestId("approve-inspection-dialog")).toBeInTheDocument();
-  });
-
-  it("disables Approve without the role", () => {
-    mocks.approveAccess.data = { immediate: false, delay: 0 };
-    renderCard(STELLAR, inspectionView());
-    expect(screen.getByTestId("loan-detail-approve-inspection")).toBeDisabled();
-    expect(
-      screen.getByText("This wallet is not allowed to approve inspections."),
-    ).toBeInTheDocument();
+    expect(screen.queryByTestId("loan-detail-approve-inspection")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
   it("shows the panel block and its empty copy", () => {

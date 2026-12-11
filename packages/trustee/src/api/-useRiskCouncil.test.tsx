@@ -12,7 +12,7 @@ import {
   useRiskCouncilAccess,
   useRiskCouncilLoanState,
   useRiskCouncilRelay,
-  useEvmSecurityTermsShape,
+  useSecurityTermsShape,
   useSecurityInspectors,
 } from "./useRiskCouncil";
 import {
@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => ({
   executeEvmScheduledOperation: vi.fn(),
   readEvmSecurityInspectors: vi.fn(),
   readEvmSecurityTermsShape: vi.fn(),
+  readStellarSecurityTermsShape: vi.fn(),
   encodeEvmSecurityRegistryCalldata: vi.fn(),
   evmSecuritySelector: vi.fn(),
   readEvmRiskCouncilSchedule: vi.fn(),
@@ -78,6 +79,7 @@ vi.mock("@pipeline/wallet-connect", () => ({
   executeEvmScheduledOperation: mocks.executeEvmScheduledOperation,
   readEvmSecurityInspectors: mocks.readEvmSecurityInspectors,
   readEvmSecurityTermsShape: mocks.readEvmSecurityTermsShape,
+  readStellarSecurityTermsShape: mocks.readStellarSecurityTermsShape,
   encodeEvmSecurityRegistryCalldata: mocks.encodeEvmSecurityRegistryCalldata,
   evmSecuritySelector: mocks.evmSecuritySelector,
   evmSecurityTarget: (
@@ -1007,7 +1009,7 @@ describe("EVM Risk Council", () => {
       mocks.readEvmSecurityTermsShape
         .mockRejectedValueOnce(new Error("rpc timeout"))
         .mockResolvedValueOnce("terms12");
-      const { result } = renderHook(() => useEvmSecurityTermsShape(EVM), {
+      const { result } = renderHook(() => useSecurityTermsShape(EVM), {
         wrapper: makeWrapper(),
       });
       await waitFor(() => expect(result.current.data).toBe("terms12"), {
@@ -1019,7 +1021,7 @@ describe("EVM Risk Council", () => {
 
     it("reports an error after the retries are exhausted", async () => {
       mocks.readEvmSecurityTermsShape.mockRejectedValue(new Error("rpc down"));
-      const { result } = renderHook(() => useEvmSecurityTermsShape(EVM), {
+      const { result } = renderHook(() => useSecurityTermsShape(EVM), {
         wrapper: makeWrapper(),
       });
       await waitFor(() => expect(result.current.isError).toBe(true), {
@@ -1028,9 +1030,15 @@ describe("EVM Risk Council", () => {
       expect(mocks.readEvmSecurityTermsShape).toHaveBeenCalledTimes(3);
     });
 
-    it("never reads the probe on Stellar", () => {
-      renderHook(() => useEvmSecurityTermsShape(STELLAR), {
+    it("reads the Stellar registry's own spec on Stellar", async () => {
+      mocks.readStellarSecurityTermsShape.mockResolvedValue("terms15");
+      const { result } = renderHook(() => useSecurityTermsShape(STELLAR), {
         wrapper: makeWrapper(),
+      });
+      await waitFor(() => expect(result.current.data).toBe("terms15"));
+      expect(mocks.readStellarSecurityTermsShape).toHaveBeenCalledWith({
+        registryId: "CSECURITY",
+        rpcUrl: "https://soroban-testnet.stellar.org",
       });
       expect(mocks.readEvmSecurityTermsShape).not.toHaveBeenCalled();
     });
