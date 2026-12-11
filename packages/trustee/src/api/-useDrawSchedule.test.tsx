@@ -120,6 +120,16 @@ describe("useDrawSchedule", () => {
     expect(result.current.executed).toBe(true);
   });
 
+  it("surfaces a failed ready-time read as the error", async () => {
+    m.scheduledReadyAt.mockRejectedValue(new Error("rpc down"));
+    const { result } = renderHook(() => useDrawSchedule(CHAIN, URI), {
+      wrapper: makeWrapper(),
+    });
+    await waitFor(() =>
+      expect(result.current.executeError?.message).toBe("rpc down"),
+    );
+  });
+
   it("ignores a schedule of another loan", async () => {
     const { result } = renderHook(
       () => useDrawSchedule(CHAIN, "ipfs://other"),

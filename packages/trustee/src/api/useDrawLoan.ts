@@ -52,7 +52,7 @@ export function useDrawSchedule(
         Object.entries(schedule.params).filter(([k]) => k !== "mode"),
       )
     : null;
-  const { data: readyAt } = useQuery<number, Error>({
+  const { data: readyAt, error: readyError } = useQuery<number, Error>({
     queryKey: ["risk-council-schedule", "draw_loan", chainId, metadataUri],
     enabled: params !== null && chainId != null,
     refetchInterval: 15_000,
@@ -89,7 +89,9 @@ export function useDrawSchedule(
     executed,
     execute: () => execute.mutate(),
     executing: execute.isPending,
-    executeError: execute.error,
+    // A failed ready-time read surfaces here too, so the page shows why no
+    // schedule state / Execute appears instead of staying silent.
+    executeError: execute.error ?? readyError,
   };
 }
 
