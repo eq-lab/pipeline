@@ -5,6 +5,7 @@ import {
   Contract,
   StrKey,
   TransactionBuilder,
+  contract,
   nativeToScVal,
   rpc as SorobanRpc,
   scValToNative,
@@ -91,6 +92,7 @@ export type SecurityRegistryCall =
   | {
       fn: "resolve_flag";
       recordId: number;
+      inspectionId?: number;
       outcome: FlagOutcome;
       reasonHash: string;
     }
@@ -158,11 +160,9 @@ function variant(name: string): xdr.ScVal {
 }
 
 function encodeTerms(terms: SecurityTermsInput): xdr.ScVal {
-  if (terms.defaultRatioBps !== undefined) {
-    fail("defaultRatioBps (EVM only)", terms.defaultRatioBps);
-  }
-  if (terms.originatorFeeRate !== undefined) {
-    fail("originatorFeeRate (EVM only)", terms.originatorFeeRate);
+  const full = terms.defaultRatioBps !== undefined;
+  if (full !== (terms.originatorFeeRate !== undefined)) {
+    fail("terms (defaultRatioBps and originatorFeeRate go together)", full);
   }
   if (terms.marginCallRatioBps < terms.advanceRatioBps) {
     fail(
@@ -173,7 +173,7 @@ function encodeTerms(terms: SecurityTermsInput): xdr.ScVal {
   if (!SECURITY_PAYMENT_TERMS.includes(terms.paymentTerm)) {
     fail("paymentTerm", terms.paymentTerm);
   }
-  return scMap([
+  const entries: Array<[string, xdr.ScVal]> = [
     ["advance_ratio_bps", u32Arg(terms.advanceRatioBps, "advanceRatioBps")],
     [
       "attestation_interval",
@@ -198,7 +198,21 @@ function encodeTerms(terms: SecurityTermsInput): xdr.ScVal {
     ["payment_term", variant(terms.paymentTerm)],
     ["price_stale_after", u64Arg(terms.priceStaleAfter, "priceStaleAfter")],
     ["tolerance_bps", u32Arg(terms.toleranceBps, "toleranceBps")],
-  ]);
+  ];
+  if (full) {
+    if (terms.defaultRatioBps! < terms.marginCallRatioBps) {
+      fail("defaultRatioBps (below marginCallRatioBps)", terms.defaultRatioBps);
+    }
+    entries.push(
+      ["default_breach_at", u64(0n)],
+      ["default_ratio_bps", u32Arg(terms.defaultRatioBps!, "defaultRatioBps")],
+      [
+        "originator_fee_rate",
+        u32Arg(terms.originatorFeeRate!, "originatorFeeRate"),
+      ],
+    );
+  }
+  return scMap(entries);
 }
 
 export function isInspectorAddress(value: string): boolean {
@@ -241,13 +255,6 @@ export function encodeRecordInspectionArgs(
   ];
 }
 
-export function encodeApproveInspectionArgs(
-  caller: string,
-  inspectionId: number,
-): xdr.ScVal[] {
-  return [new Address(caller).toScVal(), u32Arg(inspectionId, "inspectionId")];
-}
-
 export function encodeSecurityRegistryArgs(
   call: SecurityRegistryCall,
 ): xdr.ScVal[] {
@@ -256,8 +263,12 @@ export function encodeSecurityRegistryArgs(
       return [u32Arg(call.loanId, "loanId"), encodeTerms(call.terms)];
     case "resolve_flag": {
       if (!FLAG_OUTCOMES.includes(call.outcome)) fail("outcome", call.outcome);
+      if (call.inspectionId === undefined) {
+        fail("inspectionId", call.inspectionId);
+      }
       return [
         u32Arg(call.recordId, "recordId"),
+        u32Arg(call.inspectionId, "inspectionId"),
         variant(call.outcome),
         hashArg(call.reasonHash, "reasonHash"),
       ];
@@ -371,6 +382,67 @@ export async function readSecurityInspectors({
     throw new Error("readSecurityInspectors: unexpected result");
   }
   return data.map(String);
+}
+
+export type SecurityTermsShape = "terms15" | "terms12";
+
+const TERMS12_FIELDS = [
+  "advance_ratio_bps",
+  "attestation_interval",
+  "cure_period",
+  "default_rate",
+  "grace_period",
+  "grade_tolerance_bps",
+  "inspection_interval",
+  "margin_call_at",
+  "margin_call_ratio_bps",
+  "payment_term",
+  "price_stale_after",
+  "tolerance_bps",
+];
+const TERMS15_FIELDS = [
+  ...TERMS12_FIELDS,
+  "default_breach_at",
+  "default_ratio_bps",
+  "originator_fee_rate",
+].sort();
+
+export function securityTermsShapeFromWasm(wasm: Buffer): SecurityTermsShape {
+  const entry = contract.Spec.fromWasm(wasm).findEntry("Terms");
+  const fields =
+    entry.switch() === xdr.ScSpecEntryKind.scSpecEntryUdtStructV0()
+      ? entry
+          .udtStructV0()
+          .fields()
+          .map((f) => f.name().toString())
+          .sort()
+          .join()
+      : "";
+  if (fields === TERMS15_FIELDS.join()) return "terms15";
+  if (fields === TERMS12_FIELDS.join()) return "terms12";
+  throw new Error(
+    `Unrecognised SecurityRegistry build: Terms is neither the 15- nor the 12-field shape (${fields})`,
+  );
+}
+
+export async function readStellarSecurityTermsShape({
+  registryId,
+  rpcUrl,
+}: {
+  registryId: string;
+  rpcUrl: string;
+}): Promise<SecurityTermsShape> {
+  if (!registryId) {
+    throw new Error(
+      "readStellarSecurityTermsShape: registryId must not be empty",
+    );
+  }
+  const server = new SorobanRpc.Server(rpcUrl, {
+    allowHttp: rpcUrl.startsWith("http://"),
+  });
+  return securityTermsShapeFromWasm(
+    await server.getContractWasmByContractId(registryId),
+  );
 }
 
 export interface BuildCheckCoverageEnvelopeParams {
@@ -511,16 +583,6 @@ export interface RecordInspectionParams {
   onStageChange?: (stage: RelayStage) => void;
 }
 
-export interface ApproveInspectionParams {
-  registryId: string;
-  caller: string;
-  inspectionId: number;
-  rpcUrl: string;
-  networkPassphrase: string;
-  signTransaction: SignTransaction;
-  onStageChange?: (stage: RelayStage) => void;
-}
-
 export async function recordInspection({
   recordId,
   inspection,
@@ -539,16 +601,4 @@ export async function recordInspection({
     hash,
     inspectionId: typeof native === "number" ? native : null,
   };
-}
-
-export async function approveInspection({
-  inspectionId,
-  ...rest
-}: ApproveInspectionParams): Promise<{ hash: string }> {
-  const { hash } = await submitDirect("approveInspection", {
-    ...rest,
-    fn: "approve_inspection",
-    args: encodeApproveInspectionArgs(rest.caller, inspectionId),
-  });
-  return { hash };
 }

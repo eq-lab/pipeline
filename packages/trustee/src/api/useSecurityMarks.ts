@@ -75,11 +75,7 @@ function invalidateSecurity(queryClient: QueryClient) {
 }
 
 export function useSecurityRegistryAccess(
-  fn:
-    | "revalue"
-    | "record_extension_consent"
-    | "record_inspection"
-    | "approve_inspection",
+  fn: "revalue" | "record_extension_consent" | "record_inspection",
   enabled: boolean,
 ) {
   const { address } = useStellarWallet();

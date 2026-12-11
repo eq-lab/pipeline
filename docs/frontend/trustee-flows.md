@@ -858,7 +858,7 @@ Per record (`records[]`), everything verbatim from the served value:
   (`certificate_no`), Kind, Inspected, Quantity (+ record unit), Grade (`formatDecimal7`),
   Entered (address + date), Approved (address + date; "Awaiting approval" when `approved_by` is
   null and `complete !== false`; `—` otherwise), the three variances in bps, a "Flagged" pill, the
-  resolution and an action column ([Security inspections (#1857)](#security-inspections-1857)).
+  resolution ([Security inspections (#1857)](#security-inspections-1857)); there is no action column.
 - **Latest inspection** row under Counted quantity: "{`lot.latest_quantity`} {unit} · Inspection
   #{`lot.latest_inspection_id`} · {`lot.latest_inspected_at`}", `—` when no latest inspection is
   served, with the static note "Counted quantity is the smaller of the document quantity and the
@@ -961,28 +961,29 @@ cycles. Config: `VITE_STELLAR_SECURITY_REGISTRY_ID` and `VITE_STELLAR_LOAN_REGIS
 
 #### Security inspections (#1857)
 
-The two INSPECTION_OPERATOR writes on the loan detail page, Stellar loans only: `record_inspection`
-and `approve_inspection` (four-eyes: one operator enters, a second approves). No Figma frames exist
-(no-design exception granted on the Issue): everything is built from the loan-detail primitives, the
-`-RevalueDialog.tsx` dialog shell and the `-SecurityActionsCard.tsx` form controls. The app computes
-nothing: every inspection, variance, flag and panel entry is the served value, `—` when missing.
+The INSPECTION_OPERATOR write on the loan detail page, Stellar loans only: `record_inspection`. The
+current contracts apply an inspection at entry (contracts #71 removed `approve_inspection` and the
+four-eyes step), so the page has no Approve control and no "awaiting approval" state. No Figma frames
+exist (no-design exception granted on the Issue): everything is built from the loan-detail
+primitives, the `-RevalueDialog.tsx` dialog shell and the `-SecurityActionsCard.tsx` form controls.
+The app computes nothing: every inspection, variance, flag and panel entry is the served value, `—`
+when missing.
 
-**Sources.** `pipeline-stellar-contracts@e9881ac` `contracts/security-registry/src/lib.rs`:
-`record_inspection(caller: Address, record_id: u32, inspection: NewInspection) -> u32` and
-`approve_inspection(caller: Address, inspection_id: u32)`, both `#[when_not_paused]`, guarded by
-`ensure_can_inspect` and `ensure_can_call`. Types in `types.rs` (`NewInspection`, `InspectionKind`),
-errors in `error.rs`. Roles: `deployments/justfile` `setup-access` maps both functions to
-`INSPECTION_OPERATOR` with delay 0 and at least two members; user docs
-`governance/multisig-roles.md`, `technical/smart-contracts.md`, `references/glossary.md`.
+**Sources.** `pipeline-stellar-contracts` `contracts/security-registry/src/lib.rs`:
+`record_inspection(caller: Address, record_id: u32, inspection: NewInspection) -> u32`,
+`#[when_not_paused]`, guarded by `ensure_can_inspect` and `ensure_can_call`. It computes the
+variances, flags the record when one is out of tolerance, and makes the inspection the lot's latest
+when it measures quantity and is not older than the current latest. Types in `types.rs`
+(`NewInspection`, `InspectionKind`), errors in `error.rs`. Roles: `deployments/justfile`
+`setup-access` maps the function to `INSPECTION_OPERATOR` with delay 0.
 Reads: `GET /v1/loan-book/{loan_id}/security` ([loan-security-state.md](../product-specs/loan-security-state.md)).
 Code: `wallet-connect` `stellar/contracts/securityRegistry.ts` (`encodeNewInspection`,
-`recordInspection`, `approveInspection`), `api/useSecurityInspections.ts`,
-`lib/securityInspections.ts`, `routes/-InspectionDialog.tsx`, `routes/-ApproveInspectionDialog.tsx`,
-`routes/-SecurityRecordsCard.tsx`.
+`recordInspection`), `api/useSecurityInspections.ts`, `lib/securityInspections.ts`,
+`routes/-InspectionDialog.tsx`, `routes/-SecurityRecordsCard.tsx` (#2712).
 
 **Direct call, no AccessManager relay.** The contract runs `caller.require_auth()` and then the
 AccessManager `can_call(caller, registry, fn).immediate`. The transaction therefore invokes the
-SecurityRegistry itself with the wallet as source and `caller` (the `checkCoverage` envelope
+SecurityRegistry itself with the signer as source and `caller` (the `checkCoverage` envelope
 pattern, `buildDirectEnvelope` / `submitDirect`), never `AM.execute`, which would make the
 AccessManager the invoker and fail the check. The stages are `awaiting-signature`, `submitting`,
 `confirming`; `recordInspection` also returns the new `inspection_id` read from the transaction's
@@ -992,26 +993,24 @@ AccessManager the invoker and fail the check. The stages are `awaiting-signature
 or `VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID` is unset (the executor id is only needed for the
 `can_call` read). Enter inspection is shown on a record that is `open`, has a goods protection
 (`EndorsedBl`, `WarehousePledge`, `CollateralManagement`) and a `PendingPerfection` or `Active`
-status, mirroring `ensure_can_inspect`; the contract stays the authority. Both buttons are
+status, mirroring `ensure_can_inspect`; the contract stays the authority. The button is
 disabled with a note (`loan-detail-inspection-note`) when no wallet is connected, when the served
-`paused === true`, or when `can_call` for the function is not `immediate`; Enter is also disabled
-when the served panel is empty. No copy names a role.
+`paused === true`, when `can_call` for the function is not `immediate`, or when the served panel is
+empty. No copy names a role.
 
 | Case | Copy |
 |---|---|
-| Enter, `can_call` not immediate | "This wallet is not allowed to enter inspections." |
-| Approve, `can_call` not immediate | "This wallet is not allowed to approve inspections." |
-| Row entered by the connected wallet | "Entered by this wallet. A second operator approves it." |
-| No wallet (enter / approve) | "Connect a Stellar wallet to enter an inspection." / "Connect a Stellar wallet to approve." |
-| Paused | "The SecurityRegistry is paused. Inspections can't be entered or approved until it resumes." |
+| `can_call` not immediate | "This wallet is not allowed to enter inspections." |
+| No wallet | "Connect a Stellar wallet to enter an inspection." |
+| Paused | "The SecurityRegistry is paused. Inspections can't be entered until it resumes." |
 | Empty panel | "No inspectors are on the panel. The Risk Council sets the panel." |
 
 The pause panic code is not mapped: the UI gates on the served `paused`.
 
-**Four-eyes hide rule.** Approve is offered on a row that awaits approval (`approved_by` null and
-`complete !== false`) and has a numeric `inspection_id`, unless the served `entered_by` equals the
-connected wallet (exact Strkey); then the row shows the "Entered by this wallet" note instead. When
-`entered_by` is not served, Approve is still offered and the contract decides (`SameOperator`, #31).
+**No Approve.** The Approve button, its dialog, the four-eyes hide rule and the `approve_inspection`
+call are gone. The contract has no second step: `record_inspection` applies the inspection at once.
+A flagged record is cleared only by the Risk Council's `resolve_flag`, which names the flagging
+inspection ([Security page](#risk-council-security-actions)).
 
 **Enter inspection** (`-InspectionDialog.tsx`, `inspection-dialog`). Context rows: record title,
 Commodity, Document quantity and Reference grade, verbatim. `NewInspection` fields and encoding
@@ -1032,18 +1031,12 @@ Commodity, Document quantity and Reference grade, verbatim. `NewInspection` fiel
 The contract stores `certificate_hash` as a salted sha256 of the certificate as received and
 `site_hash` as a salted sha256 of the vessel IMO or warehouse. No salting convention exists in the
 repo, so the operator computes the hash off-chain and the app never sees the file or the salt. Date
-precision is one day: two approved inspections on the same day tie and the later approval becomes
-the lot's latest (contract `>=`). Validation is input-only and shows the first failing rule in
+precision is one day: two inspections on the same day tie and the later one entered becomes the
+lot's latest (contract `>=`). Validation is input-only and shows the first failing rule in
 `inspection-validation`; errors go to `inspection-error`; the button is `inspection-confirm`
 labelled "Enter inspection" with the stage label while pending. Helper text: "An entered
-inspection counts for nothing until a second operator approves it."
-
-**Approve inspection** (`-ApproveInspectionDialog.tsx`, `approve-inspection-dialog`). Rows: kind,
-inspector, inspected date, quantity, grade, certificate no, entered by and date, and the loan's
-served `terms.tolerance_bps` / `grade_tolerance_bps` as "{n} bps". Text: "Approving computes the
-variances against the document quantity, the lot's latest inspection and the reference grade. The
-record is flagged when a variance is above the loan's tolerance; only the Risk Council clears a
-flag." Button `approve-inspection-confirm` "Approve inspection"; errors `approve-inspection-error`.
+inspection applies at once. The record is flagged when a variance is above the loan's tolerance;
+only the Risk Council clears a flag."
 
 **Errors by contract name** (`inspectionErrorCopy`). The call is direct, so `Error(Contract, #N)` is
 the SecurityRegistry's own code. The message is "{copy} ({Name})". A known code without copy reads
@@ -1073,11 +1066,10 @@ refreshed by the `inspectors_set` event and the hourly view), not the on-chain
 not be listed yet; the contract rejects an off-panel inspector with `NotInspector`.
 
 **After a write.** The result line (`loan-detail-inspection-result`) reads "Inspection #{id} entered
-on record #{r}. Transaction {hash}. It counts once a second operator approves it." ("Inspection
-entered…" when the id is not returned) or "Inspection #{id} approved. Transaction {hash}. Variances
-and any flag show once indexed." `loan-security`, `loan-book` and `audit-log` are invalidated
-immediately and at 5 s and 15 s; a new inspection and an approval's variances and flag show after one
-or two 30 s fold cycles.
+on record #{r}. Transaction {hash}. Variances and any flag show once indexed." ("Inspection
+entered…" when the id is not returned). `loan-security`, `loan-book` and `audit-log` are invalidated
+immediately and at 5 s and 15 s; a new inspection, its variances and any flag show after one or two
+30 s fold cycles.
 
 **Served fields used.** `records[].{region, site_hash, flagged_by, lot.{latest_inspection_id,
 latest_inspected_at, latest_quantity}, reference_quantity, reference_grade, protection, status,
@@ -1086,17 +1078,11 @@ certificate_no, entered_by, entered_at, approved_by, complete}`, top-level `insp
 `paused`, and `terms.{tolerance_bps, grade_tolerance_bps}`.
 
 **Scope.** Stellar only. On an EVM loan the display additions render (`/security` serves EVM) but
-Enter and Approve are hidden (`stellarOnlyActionReason`). The EVM `PipelineSecurityRecordNft` pair for
-a follow-up is `recordInspection(uint256 recordId, NewInspection newInspection) restricted returns
-(uint256)` and `approveInspection(uint256 inspectionId) restricted`, both `_requireDirectCall`
-(caller is `msg.sender`), with `NewInspection` the tuple `(address inspector, uint8 kind, uint64
-inspectedAt, uint256 quantity, uint256 grade, bytes32 siteHash, bytes32 certificateHash, string
-region, string certificateNo)`. Not built: a cross-loan awaiting-approval queue (no aggregated
-endpoint) and certificate file upload.
+Enter is hidden (`stellarOnlyActionReason`). Not built: certificate file upload, and an EVM
+`recordInspection` (the EVM contracts may still have a separate approval; that is a follow-up).
 
-Test ids: `loan-detail-enter-inspection`, `loan-detail-approve-inspection` (`data-inspection-id`),
-`loan-detail-inspection-note`, `-inspection-result`, `loan-detail-inspector-panel`,
-`loan-detail-open-flag`, `inspection-*`, `approve-inspection-*`.
+Test ids: `loan-detail-enter-inspection`, `loan-detail-inspection-note`, `-inspection-result`,
+`loan-detail-inspector-panel`, `loan-detail-open-flag`, `inspection-*`.
 
 ### Registry state & derived (#852)
 
@@ -2704,16 +2690,18 @@ Live data: QA runs in #1945 on the stage env. Not in this issue: `default_breach
 
 The same model as [Risk Council actions](#risk-council-actions): `can_call` then one `execute`, or `schedule`, wait, `execute`. The AccessManager is the same contract (`ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID`); the target is the SecurityRegistry (`ENV.STELLAR_SECURITY_REGISTRY_ID`, stored as `collateral_registry` in `addresses.json`). All four functions are `#[only_owner]` and `#[when_not_paused]`; the AM maps them to `RISK_COUNCIL`. The hooks take a `CouncilCall` (`RiskCouncilCall | SecurityRegistryCall`); `councilTarget(call)` picks the target from the function name (the names are disjoint) and the query keys include it.
 
+The `resolve_flag` row is the current contract (4 arguments): `inspection_id` is the flagging inspection (the served `records[].flagged_by`), and the call fails with `FlagChanged` if a later breach took the flag over before it executes. The Security page passes it on Stellar (`FlaggedRecordRow.inspectionId`, `buildResolveFlagCall`; a flagged row whose `flagged_by` is not a number cannot be resolved from the page), and `encodeSecurityRegistryArgs` refuses a `resolve_flag` without it (#2712). EVM `resolveFlag(uint256, uint8, bytes32)` is unchanged and its call carries no `inspectionId`. The pending decoder (`decodeSecurityCall`) reads the 4-argument shape and keeps the older 3-argument one, so schedules made before the change still render.
+
 | Page | Function | Arguments |
 |---|---|---|
 | Security | `set_terms` | `loan_id: u32`, `terms: Terms` |
-| Security | `resolve_flag` | `record_id: u32`, `outcome: FlagOutcome`, `reason_hash: BytesN<32>` |
+| Security | `resolve_flag` | `record_id: u32`, `inspection_id: u32`, `outcome: FlagOutcome`, `reason_hash: BytesN<32>` |
 | Security | `release_with_consent` | `record_id: u32`, `consent_hash: BytesN<32>` |
 | Inspector panel | `set_inspectors` | `inspectors: Vec<Address>` |
 
 ### Encoding
 
-- `Terms` is a `#[contracttype]` struct, so an `scvMap` with `Symbol` keys sorted lexicographically (`scMap` in `scval.ts`, shared with the loan registry encoder). All 12 fields are sent: `advance_ratio_bps`, `margin_call_ratio_bps`, `default_rate`, `tolerance_bps`, `grade_tolerance_bps` are `u32`; `cure_period`, `price_stale_after`, `grace_period`, `attestation_interval`, `inspection_interval` and `margin_call_at` are `u64`; `payment_term` is `Lc | Dp | Da | OpenAccount`. `margin_call_at` is always `u64(0)`: the contract ignores it and keeps its own. A wrong key or type fails only at simulation, so the encoder test pins the exact map.
+- `Terms` is a `#[contracttype]` struct, so an `scvMap` with `Symbol` keys sorted lexicographically (`scMap` in `scval.ts`, shared with the loan registry encoder). Two builds exist and every field of the deployed one is sent (#2712). The 12-field `Terms`: `advance_ratio_bps`, `margin_call_ratio_bps`, `default_rate`, `tolerance_bps`, `grade_tolerance_bps` are `u32`; `cure_period`, `price_stale_after`, `grace_period`, `attestation_interval`, `inspection_interval` and `margin_call_at` are `u64`; `payment_term` is `Lc | Dp | Da | OpenAccount`. The 15-field `Terms` (the chain 99000002 registry) adds `default_ratio_bps` and `originator_fee_rate` (`u32`, both or neither, `default_ratio_bps >= margin_call_ratio_bps`) and `default_breach_at` (`u64`). `margin_call_at` and `default_breach_at` are always `u64(0)`: the contract keeps its own. The Security page reads the build from the registry's contract spec (`readStellarSecurityTermsShape`: the `Terms` struct fields of the deployed wasm, `terms15` or `terms12`, anything else an error) through `useSecurityTermsShape`, like the EVM build probe, and shows the two extra inputs on `terms15`. A wrong key or type fails only at simulation, so the encoder test pins the exact maps.
 - `PaymentTerm` and `FlagOutcome` are unit variants: `scvVec([scvSymbol(name)])`, as `ClosureReason`.
 - Hashes are `BytesN<32>` from `/^[0-9a-f]{64}$/`. Both are `sha256(utf8(text.trim()))` of a text field (`securityReasonHash`); there is no paste-a-hash input.
 - `inspectors` is `scvVec` of `Address.toScVal()`: each a valid `G…` or `C…` Strkey, no duplicates. An empty list is valid on-chain and the UI warns. The order is part of the op hash.
@@ -2770,7 +2758,7 @@ The AccessManager is `EVM_ACCESS_MANAGER_ADDRESS`. Nothing is read from `authori
 
 **Deployed build (#2082).** `readEvmSecurityTermsShape` reads the EIP-1967 implementation of `EVM_SECURITY_REGISTRY_ADDRESS` (the address itself when the slot is zero), walks its opcodes and looks for the `setTerms` `PUSH4`: `0x45f225f5` alone is `terms15`, `0x36b14cd2` alone is `terms12`, anything else is an error. While the read loads, the Set terms card shows "Checking the SecurityRegistry build…" instead of the form (so it never grows from 10 to 12 inputs); on error it shows "Could not identify the SecurityRegistry build — Set terms is unavailable." with the details behind the usual details link and a Retry button, and no form. Stellar never reads it. Key `["evm-security-terms-shape", address]`, `staleTime` and `gcTime` infinite, `retry: 2`; fetched only for `set_terms` and shared by the form, `canCall` selector, schedule lookup, relay and the stored calldata. No env key: the chain is the source of truth, and neither `terms()` nor the API can tell the build before the first terms exist.
 
-**Form.** On a `terms15` registry, Set terms adds "Default ratio (%)" (bps, after "Margin call ratio (%)", placeholder "e.g. 90") and "Originator fee rate (%)" (1e6 scale like the default rate, after "Default rate (%)", placeholder "e.g. 1"), each prefilled from `terms.default_ratio_bps` and `terms.originator_fee_rate` and echoed ("= 9000 bps", "= 10000 (1e6 scale)"). The second ratio rule has its own inline error: "The default ratio must be at least the margin call ratio." (the first keeps "The margin call ratio must be at least the advance ratio."; the view shows the first failing one). The current-terms card and the pending rows show the two extra rows when the value is served. `termsFieldsFor(chainId)` gives the field list; the view iterates `view.setTerms.fields`. On `terms12`, and while the build is unknown, the form is the Stellar one: the 10 inputs, the first rule only, and no extras in the call (`termsFieldsFor(chainId, termsShape)`; `buildSetTermsCall` is `null` until the build is known).
+**Form.** On a `terms15` registry, Set terms adds "Default ratio (%)" (bps, after "Margin call ratio (%)", placeholder "e.g. 90") and "Originator fee rate (%)" (1e6 scale like the default rate, after "Default rate (%)", placeholder "e.g. 1"), each prefilled from `terms.default_ratio_bps` and `terms.originator_fee_rate` and echoed ("= 9000 bps", "= 10000 (1e6 scale)"). The second ratio rule has its own inline error: "The default ratio must be at least the margin call ratio." (the first keeps "The margin call ratio must be at least the advance ratio."; the view shows the first failing one). The current-terms card and the pending rows show the two extra rows when the value is served. `termsFieldsFor(termsShape)` gives the field list; the view iterates `view.setTerms.fields`. The build comes from `useSecurityTermsShape(chainId)` on both chains (EVM: the selector probe; Stellar: the registry's contract spec, #2712), so a 15-field Stellar registry gets the same two inputs. On `terms12`, and while the build is unknown, the form has the 10 inputs, the first rule only, and no extras in the call (`buildSetTermsCall(loanId, values, termsShape)` is `null` until the build is known).
 
 **Inspector panel.** Reads `RecordNft.inspectors()` on chain (`readEvmSecurityInspectors`, EIP-55 strings), the EVM counterpart of the Stellar read (TD-186). The add field reads "Add inspector (EVM address)" with placeholder "0x…" and the validation copy "Enter a valid EVM address (0x…)."; an added address is normalised to EIP-55 and duplicates are caught case-insensitively.
 

@@ -161,6 +161,13 @@ const TERMS_KEYS = [
   "tolerance_bps",
 ] as const;
 
+const TERMS15_KEYS = [
+  ...TERMS_KEYS,
+  "default_breach_at",
+  "default_ratio_bps",
+  "originator_fee_rate",
+] as const;
+
 const EVM_TERMS_KEYS = [
   "advanceRatioBps",
   "marginCallRatioBps",
@@ -254,13 +261,8 @@ function decodeTerms(
     return null;
   }
   const terms = value as Record<string, unknown>;
-  const keys = Object.keys(terms);
-  if (
-    keys.length !== TERMS_KEYS.length ||
-    !TERMS_KEYS.every((key) => key in terms)
-  ) {
-    return null;
-  }
+  const full = hasExactKeys(terms, TERMS15_KEYS);
+  if (!full && !hasExactKeys(terms, TERMS_KEYS)) return null;
   const paymentTerm = variantOf<SecurityPaymentTerm>(
     terms.payment_term,
     SECURITY_PAYMENT_TERMS,
@@ -271,6 +273,7 @@ function decodeTerms(
     terms.grade_tolerance_bps,
     terms.margin_call_ratio_bps,
     terms.tolerance_bps,
+    ...(full ? [terms.default_ratio_bps, terms.originator_fee_rate] : []),
   ];
   const u64s = [
     terms.attestation_interval,
@@ -283,7 +286,8 @@ function decodeTerms(
     paymentTerm === null ||
     !u32s.every(isU32) ||
     !u64s.every(isU64) ||
-    terms.margin_call_at !== "0"
+    terms.margin_call_at !== "0" ||
+    (full && terms.default_breach_at !== "0")
   ) {
     return null;
   }
@@ -299,6 +303,12 @@ function decodeTerms(
     inspectionInterval: terms.inspection_interval as string,
     toleranceBps: terms.tolerance_bps as number,
     gradeToleranceBps: terms.grade_tolerance_bps as number,
+    ...(full
+      ? {
+          defaultRatioBps: terms.default_ratio_bps as number,
+          originatorFeeRate: terms.originator_fee_rate as number,
+        }
+      : {}),
   };
 }
 
@@ -315,16 +325,19 @@ export function decodeSecurityCall(
         : null;
     }
     case "resolve_flag": {
-      const outcome = variantOf<FlagOutcome>(args[1], FLAG_OUTCOMES);
-      return args.length === 3 &&
+      const four = args.length === 4;
+      const outcome = variantOf<FlagOutcome>(args[four ? 2 : 1], FLAG_OUTCOMES);
+      const reasonHash = args[four ? 3 : 2];
+      return (args.length === 3 || (four && isU32(args[1]))) &&
         isU32(args[0]) &&
         outcome !== null &&
-        isHash(args[2])
+        isHash(reasonHash)
         ? {
             fn: "resolve_flag",
             recordId: args[0],
+            ...(four ? { inspectionId: args[1] as number } : {}),
             outcome,
-            reasonHash: args[2],
+            reasonHash,
           }
         : null;
     }

@@ -48,8 +48,33 @@ const CALLS: SecurityRegistryCall[] = [
       gradeToleranceBps: 25,
     },
   },
-  { fn: "resolve_flag", recordId: 3, outcome: "Accepted", reasonHash: HASH },
+  {
+    fn: "resolve_flag",
+    recordId: 3,
+    inspectionId: 8,
+    outcome: "Accepted",
+    reasonHash: HASH,
+  },
   { fn: "release_with_consent", recordId: 3, consentHash: HASH },
+  {
+    fn: "set_terms",
+    loanId: 7,
+    terms: {
+      advanceRatioBps: 7000,
+      marginCallRatioBps: 8000,
+      defaultRatioBps: 9000,
+      curePeriod: 604800,
+      priceStaleAfter: "86400",
+      paymentTerm: "Lc",
+      gracePeriod: 259200,
+      defaultRate: 20000,
+      originatorFeeRate: 10000,
+      attestationInterval: 2592000,
+      inspectionInterval: 0,
+      toleranceBps: 50,
+      gradeToleranceBps: 25,
+    },
+  },
 ];
 
 const RISK_COUNCIL_CALLS: RiskCouncilCall[] = [
