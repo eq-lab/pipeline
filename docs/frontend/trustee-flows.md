@@ -3248,8 +3248,8 @@ buttons stay disabled until a wallet is connected never fire that mutation, so t
 wallet.") ends with an inline **Connect wallet** link (`components/ConnectWalletLink.tsx`,
 `ConnectWalletLinkFor` matches any reason starting with "Connect your/a … wallet") that opens the
 same modal: check coverage, set price, enter inspection, disburse, register debt token, origination
-approve, LP bank-deposit mint, conversions and bank charges, escrowed wires, bank wire-outs and
-book bank income. Rejecting a signature in the extension leaves the action available (the existing
+approve, LP bank-deposit mint, conversions and bank charges, escrowed wires, bank wire-outs,
+book bank income, record coupon and record repayment. Rejecting a signature in the extension leaves the action available (the existing
 "You cancelled the transaction in your wallet." copy). The connect modal offers every wallet,
 including ones that cannot sign messages (`signMessageOnly` is no longer set).
 
