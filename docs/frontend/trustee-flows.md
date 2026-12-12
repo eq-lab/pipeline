@@ -3243,8 +3243,13 @@ When an action runs with no wallet connected, its hook throws `… wallet not co
 `ConnectWalletOnDemand` (mounted in `main.tsx`, inside `ConnectModalProvider`) watches the React
 Query mutation cache and opens the connect modal on that error (`isWalletNotConnectedError` in
 `utils/userError.ts`); after connecting, the user runs the action again and signs it. Panels whose
-buttons stay disabled until a wallet is connected ("Connect your trustee wallet to …") rely on the
-sidebar link. Rejecting a signature in the extension leaves the action available (the existing
+buttons stay disabled until a wallet is connected never fire that mutation, so their reason note
+("Connect your trustee wallet to …", "Connect a Stellar wallet to …", "Connect your Risk Council
+wallet.") ends with an inline **Connect wallet** link (`components/ConnectWalletLink.tsx`,
+`ConnectWalletLinkFor` matches any reason starting with "Connect your/a … wallet") that opens the
+same modal: check coverage, set price, enter inspection, disburse, register debt token, origination
+approve, LP bank-deposit mint, conversions and bank charges, escrowed wires, bank wire-outs and
+book bank income. Rejecting a signature in the extension leaves the action available (the existing
 "You cancelled the transaction in your wallet." copy). The connect modal offers every wallet,
 including ones that cannot sign messages (`signMessageOnly` is no longer set).
 

@@ -15,3 +15,25 @@ export function ConnectWalletLink() {
     </button>
   );
 }
+
+const CONNECT_WALLET_REASON = /^Connect (your|a) [\w ]*wallet\b/;
+
+/** True for a disabled-action reason that asks to connect a wallet ("Connect your trustee wallet to …"). */
+export function isConnectWalletReason(reason: string | null | undefined) {
+  return !!reason && CONNECT_WALLET_REASON.test(reason);
+}
+
+/** The link after a disabled-action reason, only when that reason asks to connect a wallet. */
+export function ConnectWalletLinkFor({
+  reason,
+}: {
+  reason: string | null | undefined;
+}) {
+  if (!isConnectWalletReason(reason)) return null;
+  return (
+    <>
+      {" "}
+      <ConnectWalletLink />
+    </>
+  );
+}

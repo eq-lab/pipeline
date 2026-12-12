@@ -5,6 +5,7 @@ import { RejectReasonDialog } from "./-RejectReasonDialog";
 import { RequestChangesDialog } from "./-RequestChangesDialog";
 import { ApproveMintDialog } from "./-ApproveMintDialog";
 import { CouncilSchedule } from "@/components/CouncilSchedule";
+import { ConnectWalletLinkFor } from "@/components/ConnectWalletLink";
 import { DocumentIcon } from "@/components/DocumentIcon";
 import { InlineError } from "@pipeline/ui";
 import { RegisterDebtTokenAction } from "./-RegisterDebtTokenAction";
@@ -254,6 +255,7 @@ function ActionButtons({
           className="font-[family-name:var(--font-body)] text-[14px] leading-[19.6px] text-[color:var(--color-pipeline-ink-muted)]"
         >
           {approveBlockedReason}
+          <ConnectWalletLinkFor reason={approveBlockedReason} />
         </p>
       )}
       {errorMessage && (
