@@ -7,6 +7,7 @@ import {
   useRegisterDealAccess,
 } from "@/api/useDealToken";
 import { useChainWallet } from "@/lib/chainWallet";
+import { ConnectWalletLink } from "@/components/ConnectWalletLink";
 import { CardTitle } from "@/components/detail/DetailCard";
 import {
   BRAND,
@@ -15,6 +16,7 @@ import {
   cardStyle,
 } from "@/components/detail/detailTokens";
 import {
+  DEBT_TOKEN_CONNECT_WALLET,
   DEBT_TOKEN_NO_ROLE,
   debtTokenView,
   registerDealAccessReason,
@@ -117,7 +119,8 @@ export function RegisterDebtTokenAction({
           className={NOTE_CLASS}
           style={{ color: INK_MUTED }}
         >
-          {accessReason ?? roleLine}
+          {accessReason ?? roleLine}{" "}
+          {accessReason === DEBT_TOKEN_CONNECT_WALLET && <ConnectWalletLink />}
         </p>
       )}
       {view.kind === "unregistered" && (

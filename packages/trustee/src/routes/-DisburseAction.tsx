@@ -13,6 +13,7 @@ import {
 } from "@/api/useDisburse";
 import { useDeal, useEvmDeal } from "@/api/useDealToken";
 import { useMinterPaused, useMinterPoolState } from "@/api/useConversions";
+import { ConnectWalletLink } from "@/components/ConnectWalletLink";
 import { CardTitle } from "@/components/detail/DetailCard";
 import { KeyValueRow } from "@/components/detail/KeyValueRow";
 import {
@@ -26,6 +27,7 @@ import {
 import { stageLabel } from "@/lib/accessManagerAction";
 import { useChainWallet } from "@/lib/chainWallet";
 import {
+  DISBURSE_CONNECT_WALLET,
   disburseErrorCopy,
   disburseFormError,
   disburseView,
@@ -139,7 +141,8 @@ export function DisburseAction({
           className={NOTE_CLASS}
           style={{ color: INK_MUTED }}
         >
-          {view.reason}
+          {view.reason}{" "}
+          {view.reason === DISBURSE_CONNECT_WALLET && <ConnectWalletLink />}
         </p>
       )}
       {result && (

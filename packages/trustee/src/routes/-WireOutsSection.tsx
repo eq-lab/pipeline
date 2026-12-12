@@ -2,6 +2,7 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { Button, InlineError } from "@pipeline/ui";
+import { ConnectWalletLinkFor } from "@/components/ConnectWalletLink";
 import { BankAccountRows } from "@/components/detail/BankAccountRows";
 import { AddressChip } from "@/components/detail/AddressChip";
 import { KeyValueRow } from "@/components/detail/KeyValueRow";
@@ -391,6 +392,7 @@ function WireOutTableRow({
                   style={{ color: INK_MUTED }}
                 >
                   {reason}
+                  <ConnectWalletLinkFor reason={reason} />
                 </span>
               )}
             </div>

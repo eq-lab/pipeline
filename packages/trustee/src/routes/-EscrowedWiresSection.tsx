@@ -1,5 +1,6 @@
 // spec: docs/frontend/trustee-flows.md#cash-management--escrowed-wires
 import { Button, InlineError } from "@pipeline/ui";
+import { ConnectWalletLinkFor } from "@/components/ConnectWalletLink";
 import { KeyValueRow } from "@/components/detail/KeyValueRow";
 import { StatusChip } from "@/components/detail/StatusChip";
 import {
@@ -285,6 +286,7 @@ function WireRow({
               style={{ color: INK_MUTED }}
             >
               {reason}
+              <ConnectWalletLinkFor reason={reason} />
             </span>
           )}
         </div>
