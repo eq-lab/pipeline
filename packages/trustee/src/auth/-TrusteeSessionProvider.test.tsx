@@ -160,6 +160,24 @@ describe("TrusteeSessionProvider", () => {
     expect(getSessionToken()).toBeUndefined();
   });
 
+  it("ends the session with the suspended message when /v1/auth/me answers 403 account_suspended", async () => {
+    mockRoles.mockRejectedValue(new ApiError("account_suspended", 403));
+    setSession({
+      token: "t",
+      address: "a@b.c",
+      chainId: 1,
+      expiresAt: Date.now() + 60_000,
+    });
+    renderProvider();
+    await waitFor(() =>
+      expect(screen.getByTestId("status")).toHaveTextContent("unauthorized"),
+    );
+    expect(screen.getByTestId("error")).toHaveTextContent(
+      "This account is suspended.",
+    );
+    expect(getSessionToken()).toBeUndefined();
+  });
+
   it("sign-out ends the session and disconnects a connected wallet", async () => {
     walletConnected = true;
     setSession({
