@@ -13,6 +13,7 @@ use bigdecimal::BigDecimal;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
 
 /// Lifecycle state of a submission. Stored as TEXT (with a CHECK constraint) in
 /// `submitted_loans.status`.
@@ -64,11 +65,11 @@ impl FromStr for SubmissionStatus {
 }
 
 pub const INSERT_SUBMISSION_SQL: &str =
-    "INSERT INTO submitted_loans (loan_data, originator, target_chain_id) \
-     VALUES ($1, $2, $3) RETURNING id";
+    "INSERT INTO submitted_loans (loan_data, originator, originator_account_id, target_chain_id) \
+     VALUES ($1, $2, $3, $4) RETURNING id";
 
 pub const LIST_SUBMISSIONS_SQL: &str =
-    "SELECT id, loan_data, status, reason, originator, target_chain_id, \
+    "SELECT id, loan_data, status, reason, originator, originator_account_id, target_chain_id, \
      chain_id, loan_id, created_at, updated_at \
      FROM submitted_loans \
      WHERE ($1::text IS NULL OR status = $1) AND ($2::bigint IS NULL OR target_chain_id = $2) \
@@ -91,13 +92,14 @@ pub struct SubmissionCountsRow {
 }
 
 pub const FIND_SUBMISSION_SQL: &str =
-    "SELECT id, loan_data, status, reason, originator, target_chain_id, \
+    "SELECT id, loan_data, status, reason, originator, originator_account_id, target_chain_id, \
      chain_id, loan_id, created_at, updated_at \
      FROM submitted_loans WHERE id = $1";
 
 pub const RESUBMIT_SQL: &str = "UPDATE submitted_loans \
         SET loan_data = $2, status = 'InReview', reason = NULL, updated_at = now() \
-      WHERE id = $1 AND status = 'ChangesRequested' AND originator = $3";
+      WHERE id = $1 AND status = 'ChangesRequested' \
+        AND (originator_account_id = $3 OR (originator_account_id IS NULL AND originator = $4))";
 
 pub const LINK_DRAWN_SQL: &str = "UPDATE submitted_loans \
         SET chain_id = $2, loan_id = $3, updated_at = now() \
@@ -188,8 +190,10 @@ pub struct SubmittedLoanRow {
     /// Rejection/feedback reason; `Some` iff `status` is `Rejected` or
     /// `ChangesRequested`.
     pub reason: Option<String>,
-    /// The authenticated submitter (JWT `sub`).
-    pub originator: String,
+    /// The submitter's wallet address; `None` for an email-session submission.
+    pub originator: Option<String>,
+    /// The submitting account; `None` for rows written before #2721.
+    pub originator_account_id: Option<Uuid>,
     pub target_chain_id: i64,
     /// Chain the linked loan was drawn on; `None` until drawn (pre-drawn).
     pub chain_id: Option<i64>,
@@ -199,6 +203,17 @@ pub struct SubmittedLoanRow {
     pub loan_id: Option<BigDecimal>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+impl SubmittedLoanRow {
+    /// Whether the session (`account_id`, JWT `sub`) owns this submission: by account,
+    /// or by address for a row written before #2721. Mirrors [`RESUBMIT_SQL`].
+    pub fn is_owned_by(&self, account_id: Uuid, sub: &str) -> bool {
+        match self.originator_account_id {
+            Some(owner) => owner == account_id,
+            None => self.originator.as_deref() == Some(sub),
+        }
+    }
 }
 
 pub struct SubmittedLoanRepo {
@@ -218,12 +233,14 @@ impl SubmittedLoanRepo {
     pub async fn insert(
         conn: &mut PgConnection,
         loan_data: &Value,
-        originator: &str,
+        originator: Option<&str>,
+        originator_account_id: Uuid,
         target_chain_id: i64,
     ) -> Result<i64, sqlx::Error> {
         let id: i64 = sqlx::query_scalar(INSERT_SUBMISSION_SQL)
             .bind(loan_data)
             .bind(originator)
+            .bind(originator_account_id)
             .bind(target_chain_id)
             .fetch_one(conn)
             .await?;
@@ -295,7 +312,8 @@ impl SubmittedLoanRepo {
 
     /// Replace an originator's `ChangesRequested` submission and reopen it for review.
     /// Overwrites `loan_data`, resets `status` to `InReview`, and clears `reason` — but
-    /// only when the row is currently `ChangesRequested` and owned by `originator`. `InReview`/`Approved`/`Rejected` rows are left untouched, so
+    /// only when the row is currently `ChangesRequested` and owned by the session (see
+    /// [`SubmittedLoanRow::is_owned_by`]). `InReview`/`Approved`/`Rejected` rows are left untouched, so
     /// the returned bool lets the caller return `409` for a non-resubmittable state
     /// (the same pattern as [`review`](Self::review)).
     ///
@@ -308,12 +326,14 @@ impl SubmittedLoanRepo {
         conn: &mut PgConnection,
         id: i64,
         loan_data: &Value,
-        originator: &str,
+        account_id: Uuid,
+        sub: &str,
     ) -> Result<bool, sqlx::Error> {
         let affected = sqlx::query(RESUBMIT_SQL)
             .bind(id)
             .bind(loan_data)
-            .bind(originator)
+            .bind(account_id)
+            .bind(sub)
             .execute(conn)
             .await?
             .rows_affected();
