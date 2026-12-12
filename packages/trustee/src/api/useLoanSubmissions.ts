@@ -115,8 +115,8 @@ export interface SubmissionView {
    * `status === "ChangesRequested"` (backend requires a reason for both, #949).
    */
   reason: string | null;
-  /** The submitter (authenticated address). */
-  originator: string;
+  /** The submitter's wallet address; `null` for an email-session submission. */
+  originator: string | null;
   /** Chain the submission is meant to be drawn on (#1536). */
   target_chain_id?: number;
   /** Chain and id of the drawn loan once the indexer links it; null until then. */
