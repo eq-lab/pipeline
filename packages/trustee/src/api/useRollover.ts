@@ -1,15 +1,17 @@
-// spec: docs/frontend/trustee-flows.md#wired-actions
-import { useState, useCallback } from "react";
+// spec: docs/frontend/trustee-flows.md#risk-council-draw-and-rollover-2713
+import { useState, useCallback, useEffect, useReducer } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  rollover,
+  relayCouncilLoan,
   rolloverEvmLoan,
   useEvmWallet,
   useStellarWallet,
+  type RelayMode,
   type RolloverStage,
 } from "@pipeline/wallet-connect";
+import { COUNCIL_LOAN_KEY, useCouncilLoan } from "@/api/useCouncilLoan";
 import { ENV } from "@/lib/env";
-import { pickChainWallet } from "@/lib/chainWallet";
+import { pickChainWallet, useChainWallet } from "@/lib/chainWallet";
 import { evmLoanRegistryConfig, evmPreflight } from "@/lib/evmPreflight";
 
 export type { RolloverStage };
@@ -19,6 +21,7 @@ export interface UseRolloverInput {
   newRateBps: number;
   newMaturity: number;
   chainId: number | null | undefined;
+  mode: RelayMode;
 }
 
 export interface UseRolloverResult {
@@ -38,7 +41,7 @@ export function useRollover(): UseRolloverResult {
   const queryClient = useQueryClient();
 
   const mutation = useMutation<{ hash: string }, Error, UseRolloverInput>({
-    mutationFn: async ({ loanId, newRateBps, newMaturity, chainId }) => {
+    mutationFn: async ({ loanId, newRateBps, newMaturity, chainId, mode }) => {
       setStage(null);
       const wallet = pickChainWallet(chainId, stellar, evm);
 
@@ -78,13 +81,12 @@ export function useRollover(): UseRolloverResult {
         throw new Error("Stellar wallet not connected.");
       }
 
-      return rollover({
-        executorId: ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
-        targetId: ENV.STELLAR_LOAN_REGISTRY_ID,
+      return relayCouncilLoan({
+        mode,
+        call: { fn: "rollover", loanId, newRateBps, newMaturity },
+        accessManagerId: ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
+        registryId: ENV.STELLAR_LOAN_REGISTRY_ID,
         caller: stellar.address,
-        loanId,
-        newRateBps,
-        newMaturity,
         rpcUrl: ENV.STELLAR_RPC_URL,
         networkPassphrase: ENV.STELLAR_NETWORK_PASSPHRASE,
         signTransaction: stellar.signTransaction,
@@ -92,6 +94,7 @@ export function useRollover(): UseRolloverResult {
       });
     },
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: [COUNCIL_LOAN_KEY] });
       void queryClient.invalidateQueries({ queryKey: ["loan-book"] });
       void queryClient.invalidateQueries({ queryKey: ["loan-financials"] });
       void queryClient.invalidateQueries({ queryKey: ["loan-security"] });
@@ -111,5 +114,89 @@ export function useRollover(): UseRolloverResult {
     error: mutation.error,
     stage,
     reset,
+  };
+}
+
+interface RolloverTerms {
+  newRateBps: number;
+  newMaturity: number;
+}
+
+function readTerms(key: string): RolloverTerms | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) ?? "null") as unknown;
+    const t = raw as Partial<RolloverTerms> | null;
+    return t &&
+      Number.isInteger(t.newRateBps) &&
+      Number.isInteger(t.newMaturity)
+      ? { newRateBps: t.newRateBps!, newMaturity: t.newMaturity! }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface RolloverCouncil {
+  hidden: boolean;
+  scheduleMode: boolean;
+  scheduled: (RolloverTerms & { readyAt: number; remainingSec: number }) | null;
+  submit: (terms: RolloverTerms) => Promise<void>;
+  execute: () => void;
+  mutation: UseRolloverResult;
+}
+
+// shortcut: the scheduled rollover's terms are kept in this browser's localStorage (the indexer does not attach
+// rollover operations to a loan), so another browser does not find the schedule; upgrade once the worker indexes rollover per loan.
+export function useRolloverCouncil(
+  chainId: number,
+  loanId: number,
+): RolloverCouncil {
+  const { address } = useChainWallet(chainId);
+  const key = `pipeline.rollover-schedule:${chainId}:${loanId}:${address ?? ""}`;
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  const terms = address ? readTerms(key) : null;
+  const call = terms ? { fn: "rollover" as const, loanId, ...terms } : null;
+  const council = useCouncilLoan(chainId, "rollover", call);
+  const mutation = useRollover();
+  const gone = terms !== null && council.loaded && council.readyAt === 0;
+
+  useEffect(() => {
+    if (!gone) return;
+    localStorage.removeItem(key);
+    rerender();
+  }, [gone, key]);
+
+  const run = (t: RolloverTerms, mode: RelayMode) =>
+    mutation.mutateAsync({ loanId, chainId, mode, ...t });
+
+  return {
+    hidden: council.action === "no-role",
+    scheduleMode: council.action === "schedule",
+    scheduled:
+      terms && council.readyAt > 0
+        ? {
+            ...terms,
+            readyAt: council.readyAt,
+            remainingSec: council.remainingSec,
+          }
+        : null,
+    submit: async (t) => {
+      const mode = council.action === "schedule" ? "schedule" : "execute";
+      await run(t, mode);
+      if (mode === "schedule") {
+        localStorage.setItem(key, JSON.stringify(t));
+        rerender();
+      }
+    },
+    execute: () => {
+      if (!terms) return;
+      void run(terms, "execute")
+        .then(() => {
+          localStorage.removeItem(key);
+          rerender();
+        })
+        .catch(() => {});
+    },
+    mutation,
   };
 }

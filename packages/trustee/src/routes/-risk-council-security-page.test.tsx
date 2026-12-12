@@ -112,7 +112,7 @@ vi.mock("@/api/useRiskCouncil", async () => {
     PendingArgsMismatchError: actual.PendingArgsMismatchError,
     PendingTargetMismatchError: actual.PendingTargetMismatchError,
     RegistryPausedError: actual.RegistryPausedError,
-    useEvmSecurityTermsShape: vi.fn(),
+    useSecurityTermsShape: vi.fn(),
     useRiskCouncilAccess: vi.fn(),
     useRiskCouncilLoanState: vi.fn(),
     useRiskCouncilRelay: vi.fn(),
@@ -124,7 +124,7 @@ import { useLoanBook } from "@/api/useLoanBook";
 import { useLoanSecurity } from "@/api/useLoanSecurity";
 import {
   NoLongerScheduledError,
-  useEvmSecurityTermsShape,
+  useSecurityTermsShape,
   usePendingOperationExecute,
   useRiskCouncilAccess,
   useRiskCouncilLoanState,
@@ -134,7 +134,7 @@ import { Route } from "./risk-council.security.$id";
 
 const mockLoanBook = vi.mocked(useLoanBook);
 const mockSecurity = vi.mocked(useLoanSecurity);
-const mockTermsShape = vi.mocked(useEvmSecurityTermsShape);
+const mockTermsShape = vi.mocked(useSecurityTermsShape);
 const mockAccess = vi.mocked(useRiskCouncilAccess);
 const mockLoanState = vi.mocked(useRiskCouncilLoanState);
 const mockRelay = vi.mocked(useRiskCouncilRelay);
@@ -239,7 +239,7 @@ beforeEach(() => {
   pendingExecute = pendingExecuteResult();
   walletState.address = SCHEDULER;
   walletState.evmAddress = undefined;
-  mockTermsShape.mockReturnValue({ data: undefined } as never);
+  mockTermsShape.mockReturnValue({ data: "terms12" } as never);
   _resetRiskCouncilOpsForTests();
 });
 
@@ -462,6 +462,7 @@ describe("Security page — flagged records", () => {
       call: {
         fn: "resolve_flag",
         recordId: 2,
+        inspectionId: 8,
         outcome: "TopUpRequired",
         reasonHash: HASH,
       },
@@ -1158,15 +1159,27 @@ describe("Security page — EVM loan", () => {
     expect(terms).toHaveTextContent("Originator fee rate1%");
   });
 
-  it("keeps the Stellar form at 10 inputs", () => {
+  it("sends both fields from a 15-field Stellar registry too", () => {
     chain = STELLAR;
-    setup(IMMEDIATE);
+    setup(IMMEDIATE, evmServed());
     const { container } = renderRoute();
     expect(
       container.querySelectorAll(
         'input[data-testid^="risk-council-security-terms-"]',
       ),
-    ).toHaveLength(10);
+    ).toHaveLength(12);
+    fireEvent.click(screen.getByTestId("risk-council-security-terms-button"));
+    expect(relay.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        call: expect.objectContaining({
+          terms: expect.objectContaining({
+            defaultRatioBps: 9000,
+            originatorFeeRate: 10000,
+          }),
+        }),
+        chainId: STELLAR,
+      }),
+    );
   });
 
   it("enables Set terms per access and sends both EVM fields", () => {

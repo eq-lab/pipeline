@@ -647,8 +647,8 @@ pub struct SubmissionView {
     /// Rejection/feedback reason; present iff the (stored review) status is
     /// `Rejected` or `ChangesRequested`.
     pub reason: Option<String>,
-    /// The submitter (authenticated address).
-    pub originator: String,
+    /// The submitter's wallet address; `null` for a submission from an email session.
+    pub originator: Option<String>,
     pub target_chain_id: i64,
     /// Chain the linked loan was drawn on; `null` while pre-drawn.
     pub chain_id: Option<i64>,
@@ -813,7 +813,8 @@ async fn get_loan_book(
 ///
 /// Validates the payload against the same invariants `draw_loan` enforces (`data_room_id`
 /// is optional for now), then persists it as an `InReview` submission for trustee review.
-/// The submitter's authenticated address (JWT `sub`) is recorded as the originator. The
+/// The submitting account is recorded, and for a wallet session its address as the
+/// originator (an email session has none). The
 /// response carries the contract-ready `draw_loan` args for a Stellar target.
 #[utoipa::path(
     post,
@@ -860,7 +861,15 @@ async fn submit_loan(
     // together or not at all.
     let mut tx = state.pool.begin().await?;
 
-    let id = SubmittedLoanRepo::insert(&mut tx, &loan_data, &claims.sub, chain.chain_id).await?;
+    let address = claims.chain_id.map(|_| claims.sub.as_str());
+    let id = SubmittedLoanRepo::insert(
+        &mut tx,
+        &loan_data,
+        address,
+        claims.account_id,
+        chain.chain_id,
+    )
+    .await?;
     insert_valuation_and_fee_rows(&mut tx, id, &payload).await?;
 
     tx.commit().await?;
@@ -972,7 +981,7 @@ async fn resubmit_loan(
         .submitted_loan_repo
         .find(id)
         .await?
-        .filter(|row| row.originator == claims.sub)
+        .filter(|row| row.is_owned_by(claims.account_id, &claims.sub))
         .ok_or_else(|| ApiError::NotFound(format!("no submission with id {id}")))?;
 
     let loan_data = serde_json::to_value(&payload)
@@ -985,17 +994,18 @@ async fn resubmit_loan(
     // A unique violation here means the new `metadata_uri` collides with another undrawn
     // submission (partial unique index `submitted_loans_metadata_uri_unlinked_uk`) —
     // surface it as a 409, not a 500.
-    let reopened = SubmittedLoanRepo::resubmit(&mut tx, id, &loan_data, &claims.sub)
-        .await
-        .map_err(|e| match e {
-            sqlx::Error::Database(ref db) if db.code().as_deref() == Some("23505") => {
-                ApiError::Conflict(format!(
-                    "metadata_uri `{}` is already used by another undrawn submission",
-                    payload.metadata_uri
-                ))
-            }
-            other => ApiError::from(other),
-        })?;
+    let reopened =
+        SubmittedLoanRepo::resubmit(&mut tx, id, &loan_data, claims.account_id, &claims.sub)
+            .await
+            .map_err(|e| match e {
+                sqlx::Error::Database(ref db) if db.code().as_deref() == Some("23505") => {
+                    ApiError::Conflict(format!(
+                        "metadata_uri `{}` is already used by another undrawn submission",
+                        payload.metadata_uri
+                    ))
+                }
+                other => ApiError::from(other),
+            })?;
     if !reopened {
         return Err(ApiError::Conflict(format!(
             "submission {id} is not in ChangesRequested and cannot be resubmitted"

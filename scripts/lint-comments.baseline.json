@@ -543,10 +543,6 @@
     "header": 26,
     "nodeIds": 0
   },
-  "packages/trustee/src/api/-auth.test.ts": {
-    "header": 6,
-    "nodeIds": 0
-  },
   "packages/trustee/src/api/-client.test.ts": {
     "header": 12,
     "nodeIds": 0
@@ -631,10 +627,6 @@
     "header": 7,
     "nodeIds": 0
   },
-  "packages/trustee/src/routes/-ApproveMintDialog.test.tsx": {
-    "header": 21,
-    "nodeIds": 1
-  },
   "packages/trustee/src/routes/-RejectReasonDialog.test.tsx": {
     "header": 22,
     "nodeIds": 1
@@ -661,14 +653,6 @@
   },
   "packages/trustee/src/routes/-index.test.tsx": {
     "header": 32,
-    "nodeIds": 0
-  },
-  "packages/trustee/src/routes/-loanDetailStatic.ts": {
-    "header": 6,
-    "nodeIds": 0
-  },
-  "packages/trustee/src/routes/-origination-detail-page.test.tsx": {
-    "header": 40,
     "nodeIds": 0
   },
   "packages/trustee/src/routes/-origination-detail.test.ts": {

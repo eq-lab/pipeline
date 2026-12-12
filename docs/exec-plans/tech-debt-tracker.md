@@ -13,7 +13,7 @@ Shortcuts, structural gaps, and deferred cleanup. Log here, don't fix inline.
 - **Suggested fix:** approach when we address it
 ```
 
-**Next free number: TD-207.**
+**Next free number: TD-209.**
 
 The whole file is one `TD-<N>` sequence: a new entry takes the next free number and bumps this
 line, whichever section it lands in.
@@ -21,6 +21,22 @@ line, whichever section it lands in.
 ---
 
 ## Known Gaps
+
+### TD-208: E2E remaps draw_loan and rollover to RISK_COUNCIL after deploy-all
+
+- **Date:** 2026-12-11
+- **Location:** `scripts/e2e/stack.ts` (`deployContracts`, after `just deploy-all`) — Issue #2713.
+- **Gap:** The pinned Stellar contracts ref (`e9881ac`) maps `draw_loan` and `rollover` to `TRUSTEE`; the deployed AccessManager (contracts #47, `acd296d`) maps them to `RISK_COUNCIL`, so the stack remaps them with one `set_target_function_role`.
+- **Impact:** Any other role change after the pin is not in e2e until the pin moves.
+- **Suggested fix:** move `E2E_STELLAR_CONTRACTS_REF` to a ref that includes #47 and drop the remap.
+
+### TD-207: A scheduled Stellar rollover is found again only in the same browser
+
+- **Date:** 2026-12-11
+- **Location:** `packages/trustee/src/api/useRollover.ts` (`useRolloverCouncil`) — Issue #2713.
+- **Gap:** The worker does not attach `rollover` operations to a loan (`LOAN_REGISTRY_FUNCTIONS` in `access_manager_parsers.rs`), so the dashboard keeps the scheduled terms in `localStorage` and re-reads the schedule from chain with them.
+- **Impact:** In another browser, or after the storage is cleared, the Matured card offers a new Roll over instead of Execute for the schedule already on chain.
+- **Suggested fix:** add `rollover` to `LOAN_REGISTRY_FUNCTIONS` so pending operations carry the loan id, then read the scheduled terms from `/v1/pending-operations` and drop the `localStorage` entry.
 
 ### TD-206: Deposit routing thresholds are constants and `unknown` rows need a manual fix
 

@@ -45,6 +45,22 @@ describe("targetChains (#1536)", () => {
   });
 });
 
+describe("EVM flag off (#2711)", () => {
+  it("offers Stellar only and blocks on-chain actions for an EVM loan", async () => {
+    Object.assign(ENV, { EVM_DISABLED: true });
+    try {
+      vi.resetModules();
+      const off = await import("./targetChains");
+      expect(off.TARGET_CHAINS).toEqual([{ id: 99_000_001, label: "Stellar" }]);
+      expect(off.loanActionChainReason(560048)).toMatch(/Stellar only/);
+      expect(off.drawChainReason(560048)).toMatch(/Stellar only/);
+      expect(off.loanActionChainReason(99_000_001)).toBeNull();
+    } finally {
+      Object.assign(ENV, { EVM_DISABLED: false });
+    }
+  });
+});
+
 describe("chainAmountDecimals (#1603)", () => {
   it("is 7 for the Stellar chain and 6 for an EVM chain", () => {
     expect(chainAmountDecimals(99_000_001)).toBe(7);

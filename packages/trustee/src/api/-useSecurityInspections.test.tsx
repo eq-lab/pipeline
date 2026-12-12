@@ -3,13 +3,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import React from "react";
 import { renderHook, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  useApproveInspection,
-  useRecordInspection,
-} from "./useSecurityInspections";
+import { useRecordInspection } from "./useSecurityInspections";
 
 const recordMock = vi.fn();
-const approveMock = vi.fn();
 const signTransactionMock = vi.fn();
 let walletState = {
   address: "GCALLER",
@@ -19,7 +15,6 @@ let walletState = {
 
 vi.mock("@pipeline/wallet-connect", () => ({
   recordInspection: (...args: unknown[]) => recordMock(...args),
-  approveInspection: (...args: unknown[]) => approveMock(...args),
   readCanCall: vi.fn(),
   relaySecurityRegistry: vi.fn(),
   checkCoverage: vi.fn(),
@@ -69,8 +64,6 @@ beforeEach(() => {
   });
   recordMock.mockReset();
   recordMock.mockResolvedValue({ hash: "TX", inspectionId: 42 });
-  approveMock.mockReset();
-  approveMock.mockResolvedValue({ hash: "TXA" });
   Object.assign(envMock, ENV_CONFIGURED);
   walletState = {
     address: "GCALLER",
@@ -145,21 +138,18 @@ describe("useRecordInspection", () => {
   });
 });
 
-describe("useApproveInspection", () => {
-  it("approves by id and invalidates the security queries now, at 5 s and at 15 s", async () => {
+describe("useRecordInspection refresh", () => {
+  it("invalidates the security queries now, at 5 s and at 15 s", async () => {
     vi.useFakeTimers();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
-    const { result } = renderHook(() => useApproveInspection(), { wrapper });
+    const { result } = renderHook(() => useRecordInspection(), { wrapper });
     await act(async () => {
-      await result.current.mutateAsync({ chainId: STELLAR, inspectionId: 12 });
+      await result.current.mutateAsync({
+        chainId: STELLAR,
+        recordId: 7,
+        inspection: INSPECTION,
+      });
     });
-    expect(approveMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        registryId: "CSEC",
-        caller: "GCALLER",
-        inspectionId: 12,
-      }),
-    );
     const keys = () => invalidate.mock.calls.map((c) => c[0]?.queryKey?.[0]);
     expect(keys()).toEqual(["loan-security", "loan-book", "audit-log"]);
     await act(async () => {
@@ -170,15 +160,5 @@ describe("useApproveInspection", () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
     expect(keys()).toHaveLength(9);
-  });
-
-  it("refuses an EVM loan", async () => {
-    const { result } = renderHook(() => useApproveInspection(), { wrapper });
-    await act(async () => {
-      await expect(
-        result.current.mutateAsync({ chainId: 560_048, inspectionId: 1 }),
-      ).rejects.toThrow(/Stellar only/);
-    });
-    expect(approveMock).not.toHaveBeenCalled();
   });
 });

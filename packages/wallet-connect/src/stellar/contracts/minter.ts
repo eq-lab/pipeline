@@ -23,6 +23,7 @@ import {
 } from "./accessManager";
 import { simulateRead, type SimulateReadOptions } from "./simulateRead";
 import { sha256Hex } from "./hash";
+import { assembleWithFeeMargin, stellarTxValiditySeconds } from "../txValidity";
 
 export type RecordWireInStage = RelayStage;
 
@@ -149,7 +150,7 @@ export async function buildRecordWireInEnvelope({
     networkPassphrase,
   })
     .addOperation(op)
-    .setTimeout(30)
+    .setTimeout(stellarTxValiditySeconds())
     .build();
 
   const simResult = await server.simulateTransaction(tx);
@@ -158,7 +159,7 @@ export async function buildRecordWireInEnvelope({
     throw new Error(`recordWireIn simulation error: ${simResult.error}`);
   }
 
-  const assembled = SorobanRpc.assembleTransaction(tx, simResult).build();
+  const assembled = assembleWithFeeMargin(tx, simResult).build();
   return assembled.toXDR();
 }
 
@@ -359,7 +360,7 @@ export async function buildRepayEnvelope({
     networkPassphrase,
   })
     .addOperation(op)
-    .setTimeout(30)
+    .setTimeout(stellarTxValiditySeconds())
     .build();
 
   const simResult = await server.simulateTransaction(tx);
@@ -368,7 +369,7 @@ export async function buildRepayEnvelope({
     throw new Error(`repay simulation error: ${simResult.error}`);
   }
 
-  const assembled = SorobanRpc.assembleTransaction(tx, simResult).build();
+  const assembled = assembleWithFeeMargin(tx, simResult).build();
   return assembled.toXDR();
 }
 
@@ -540,7 +541,7 @@ export async function buildRecordIncomeEnvelope({
     networkPassphrase,
   })
     .addOperation(op)
-    .setTimeout(30)
+    .setTimeout(stellarTxValiditySeconds())
     .build();
 
   const simResult = await server.simulateTransaction(tx);
@@ -549,7 +550,7 @@ export async function buildRecordIncomeEnvelope({
     throw new Error(`recordIncome simulation error: ${simResult.error}`);
   }
 
-  const assembled = SorobanRpc.assembleTransaction(tx, simResult).build();
+  const assembled = assembleWithFeeMargin(tx, simResult).build();
   return assembled.toXDR();
 }
 

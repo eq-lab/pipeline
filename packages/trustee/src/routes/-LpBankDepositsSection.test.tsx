@@ -37,6 +37,7 @@ vi.mock("@/auth/sessionStore", () => ({ useSessionState: vi.fn() }));
 vi.mock("@/api/useRecordWireIn", () => ({ useRecordWireIn: vi.fn() }));
 vi.mock("@pipeline/wallet-connect", () => ({
   useStellarWallet: vi.fn(),
+  useConnectModal: () => ({ open: vi.fn() }),
   readPlusdAuthorization: vi.fn(),
 }));
 vi.mock("@/api/useEscrowedWires", () => ({

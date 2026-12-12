@@ -81,8 +81,21 @@ const { mockRollover } = vi.hoisted(() => ({
     stage: null,
   },
 }));
+const { mockCouncil } = vi.hoisted(() => ({
+  mockCouncil: {
+    hidden: false,
+    scheduleMode: false,
+    scheduled: null as null | Record<string, number>,
+    submit: vi.fn((_terms: unknown) => Promise.resolve()),
+    execute: vi.fn(),
+    args: [] as unknown[],
+  },
+}));
 vi.mock("@/api/useRollover", () => ({
-  useRollover: () => mockRollover,
+  useRolloverCouncil: (...args: unknown[]) => {
+    mockCouncil.args = args;
+    return { ...mockCouncil, mutation: mockRollover };
+  },
 }));
 
 // `useUpdateLifecycle` also pulls in @pipeline/wallet-connect — mock it too.
@@ -353,6 +366,10 @@ beforeEach(() => {
   mockRollover.reset = vi.fn();
   mockRollover.isPending = false;
   mockRollover.error = null;
+  mockCouncil.hidden = false;
+  mockCouncil.scheduled = null;
+  mockCouncil.submit = vi.fn((_terms: unknown) => Promise.resolve());
+  mockCouncil.execute = vi.fn();
   mockUpdateLifecycle.mutateAsync = vi.fn(() =>
     Promise.resolve({ hash: "0xhash" }),
   );
@@ -858,13 +875,33 @@ describe("Loan detail route — Matured variant (#866)", () => {
     const submit = screen.getByTestId("rollover-submit");
     expect(submit).not.toBeDisabled();
     fireEvent.click(submit);
-    expect(mockRollover.mutateAsync).toHaveBeenCalledWith({
-      loanId: 4488, // Route.useParams is patched to id "4488" in this suite.
+    expect(mockCouncil.args).toEqual([99_000_001, 4488]);
+    expect(mockCouncil.submit).toHaveBeenCalledWith({
       newRateBps: 1450,
-      // 2026-09-30T00:00:00Z in Unix seconds.
       newMaturity: Math.floor(Date.parse("2026-09-30T00:00:00Z") / 1000),
-      chainId: 99_000_001,
     });
+  });
+
+  it("hides Roll over from a wallet without the Risk Council role (#2713)", () => {
+    mockCouncil.hidden = true;
+    mockUseLoanDetail.mockReturnValue(maturedResult());
+    renderRoute();
+    expect(screen.queryByTestId("loan-detail-rollover-action")).toBeNull();
+    expect(screen.queryByText("Roll over")).toBeNull();
+  });
+
+  it("shows a scheduled rollover with Execute enabled at the ready time (#2713)", () => {
+    mockCouncil.scheduled = {
+      newRateBps: 1450,
+      newMaturity: 1_790_000_000,
+      readyAt: 1_780_000_000,
+      remainingSec: 0,
+    };
+    mockUseLoanDetail.mockReturnValue(maturedResult());
+    renderRoute();
+    expect(screen.queryByTestId("loan-detail-rollover-action")).toBeNull();
+    fireEvent.click(screen.getByTestId("loan-detail-rollover-execute"));
+    expect(mockCouncil.execute).toHaveBeenCalledTimes(1);
   });
 
   it("submits the rollover with the EVM chain id on an EVM loan (#1574)", () => {
@@ -879,8 +916,9 @@ describe("Loan detail route — Matured variant (#866)", () => {
       target: { value: "2026-09-30" },
     });
     fireEvent.click(screen.getByTestId("rollover-submit"));
-    expect(mockRollover.mutateAsync).toHaveBeenCalledWith(
-      expect.objectContaining({ newRateBps: 1450, chainId: 560_048 }),
+    expect(mockCouncil.args[0]).toBe(560_048);
+    expect(mockCouncil.submit).toHaveBeenCalledWith(
+      expect.objectContaining({ newRateBps: 1450 }),
     );
   });
 
@@ -906,7 +944,7 @@ describe("Loan detail route — Matured variant (#866)", () => {
     expect(screen.queryByTestId("rollover-rate-error")).toBeNull();
     expect(screen.getByTestId("rollover-submit")).not.toBeDisabled();
     fireEvent.click(screen.getByTestId("rollover-submit"));
-    expect(mockRollover.mutateAsync).toHaveBeenCalledWith(
+    expect(mockCouncil.submit).toHaveBeenCalledWith(
       expect.objectContaining({ newRateBps: 1400 }),
     );
   });

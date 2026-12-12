@@ -53,7 +53,6 @@ vi.mock("@stellar/stellar-sdk", async (importOriginal) => {
 
 import { StrKey, xdr } from "@stellar/stellar-sdk";
 import {
-  approveInspection,
   buildCheckCoverageEnvelope,
   checkCoverage,
   recordInspection,
@@ -175,23 +174,11 @@ describe("direct inspection writes", () => {
     ).resolves.toEqual({ hash: "tx-hash", inspectionId: null });
   });
 
-  it("calls approve_inspection with the caller and the u32 id", async () => {
-    await expect(
-      approveInspection({ ...direct, inspectionId: 42 }),
-    ).resolves.toEqual({ hash: "tx-hash" });
-    const [method, ...args] = m.call.mock.calls[0]!;
-    expect(method).toBe("approve_inspection");
-    expect(args.map((a: xdr.ScVal) => a.switch().name)).toEqual([
-      "scvAddress",
-      "scvU32",
-    ]);
-  });
-
   it("surfaces simulation errors by label", async () => {
     m.isSimError.mockReturnValue(true);
     m.simulate.mockResolvedValue({ error: "Error(Contract, #31)" });
     await expect(
-      approveInspection({ ...direct, inspectionId: 1 }),
-    ).rejects.toThrow(/approveInspection simulation error: .*#31/);
+      recordInspection({ ...direct, recordId: 7, inspection }),
+    ).rejects.toThrow(/recordInspection simulation error: .*#31/);
   });
 });

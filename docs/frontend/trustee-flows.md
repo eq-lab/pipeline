@@ -858,7 +858,7 @@ Per record (`records[]`), everything verbatim from the served value:
   (`certificate_no`), Kind, Inspected, Quantity (+ record unit), Grade (`formatDecimal7`),
   Entered (address + date), Approved (address + date; "Awaiting approval" when `approved_by` is
   null and `complete !== false`; `—` otherwise), the three variances in bps, a "Flagged" pill, the
-  resolution and an action column ([Security inspections (#1857)](#security-inspections-1857)).
+  resolution ([Security inspections (#1857)](#security-inspections-1857)); there is no action column.
 - **Latest inspection** row under Counted quantity: "{`lot.latest_quantity`} {unit} · Inspection
   #{`lot.latest_inspection_id`} · {`lot.latest_inspected_at`}", `—` when no latest inspection is
   served, with the static note "Counted quantity is the smaller of the document quantity and the
@@ -961,28 +961,29 @@ cycles. Config: `VITE_STELLAR_SECURITY_REGISTRY_ID` and `VITE_STELLAR_LOAN_REGIS
 
 #### Security inspections (#1857)
 
-The two INSPECTION_OPERATOR writes on the loan detail page, Stellar loans only: `record_inspection`
-and `approve_inspection` (four-eyes: one operator enters, a second approves). No Figma frames exist
-(no-design exception granted on the Issue): everything is built from the loan-detail primitives, the
-`-RevalueDialog.tsx` dialog shell and the `-SecurityActionsCard.tsx` form controls. The app computes
-nothing: every inspection, variance, flag and panel entry is the served value, `—` when missing.
+The INSPECTION_OPERATOR write on the loan detail page, Stellar loans only: `record_inspection`. The
+current contracts apply an inspection at entry (contracts #71 removed `approve_inspection` and the
+four-eyes step), so the page has no Approve control and no "awaiting approval" state. No Figma frames
+exist (no-design exception granted on the Issue): everything is built from the loan-detail
+primitives, the `-RevalueDialog.tsx` dialog shell and the `-SecurityActionsCard.tsx` form controls.
+The app computes nothing: every inspection, variance, flag and panel entry is the served value, `—`
+when missing.
 
-**Sources.** `pipeline-stellar-contracts@e9881ac` `contracts/security-registry/src/lib.rs`:
-`record_inspection(caller: Address, record_id: u32, inspection: NewInspection) -> u32` and
-`approve_inspection(caller: Address, inspection_id: u32)`, both `#[when_not_paused]`, guarded by
-`ensure_can_inspect` and `ensure_can_call`. Types in `types.rs` (`NewInspection`, `InspectionKind`),
-errors in `error.rs`. Roles: `deployments/justfile` `setup-access` maps both functions to
-`INSPECTION_OPERATOR` with delay 0 and at least two members; user docs
-`governance/multisig-roles.md`, `technical/smart-contracts.md`, `references/glossary.md`.
+**Sources.** `pipeline-stellar-contracts` `contracts/security-registry/src/lib.rs`:
+`record_inspection(caller: Address, record_id: u32, inspection: NewInspection) -> u32`,
+`#[when_not_paused]`, guarded by `ensure_can_inspect` and `ensure_can_call`. It computes the
+variances, flags the record when one is out of tolerance, and makes the inspection the lot's latest
+when it measures quantity and is not older than the current latest. Types in `types.rs`
+(`NewInspection`, `InspectionKind`), errors in `error.rs`. Roles: `deployments/justfile`
+`setup-access` maps the function to `INSPECTION_OPERATOR` with delay 0.
 Reads: `GET /v1/loan-book/{loan_id}/security` ([loan-security-state.md](../product-specs/loan-security-state.md)).
 Code: `wallet-connect` `stellar/contracts/securityRegistry.ts` (`encodeNewInspection`,
-`recordInspection`, `approveInspection`), `api/useSecurityInspections.ts`,
-`lib/securityInspections.ts`, `routes/-InspectionDialog.tsx`, `routes/-ApproveInspectionDialog.tsx`,
-`routes/-SecurityRecordsCard.tsx`.
+`recordInspection`), `api/useSecurityInspections.ts`, `lib/securityInspections.ts`,
+`routes/-InspectionDialog.tsx`, `routes/-SecurityRecordsCard.tsx` (#2712).
 
 **Direct call, no AccessManager relay.** The contract runs `caller.require_auth()` and then the
 AccessManager `can_call(caller, registry, fn).immediate`. The transaction therefore invokes the
-SecurityRegistry itself with the wallet as source and `caller` (the `checkCoverage` envelope
+SecurityRegistry itself with the signer as source and `caller` (the `checkCoverage` envelope
 pattern, `buildDirectEnvelope` / `submitDirect`), never `AM.execute`, which would make the
 AccessManager the invoker and fail the check. The stages are `awaiting-signature`, `submitting`,
 `confirming`; `recordInspection` also returns the new `inspection_id` read from the transaction's
@@ -992,26 +993,24 @@ AccessManager the invoker and fail the check. The stages are `awaiting-signature
 or `VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID` is unset (the executor id is only needed for the
 `can_call` read). Enter inspection is shown on a record that is `open`, has a goods protection
 (`EndorsedBl`, `WarehousePledge`, `CollateralManagement`) and a `PendingPerfection` or `Active`
-status, mirroring `ensure_can_inspect`; the contract stays the authority. Both buttons are
+status, mirroring `ensure_can_inspect`; the contract stays the authority. The button is
 disabled with a note (`loan-detail-inspection-note`) when no wallet is connected, when the served
-`paused === true`, or when `can_call` for the function is not `immediate`; Enter is also disabled
-when the served panel is empty. No copy names a role.
+`paused === true`, when `can_call` for the function is not `immediate`, or when the served panel is
+empty. No copy names a role.
 
 | Case | Copy |
 |---|---|
-| Enter, `can_call` not immediate | "This wallet is not allowed to enter inspections." |
-| Approve, `can_call` not immediate | "This wallet is not allowed to approve inspections." |
-| Row entered by the connected wallet | "Entered by this wallet. A second operator approves it." |
-| No wallet (enter / approve) | "Connect a Stellar wallet to enter an inspection." / "Connect a Stellar wallet to approve." |
-| Paused | "The SecurityRegistry is paused. Inspections can't be entered or approved until it resumes." |
+| `can_call` not immediate | "This wallet is not allowed to enter inspections." |
+| No wallet | "Connect a Stellar wallet to enter an inspection." |
+| Paused | "The SecurityRegistry is paused. Inspections can't be entered until it resumes." |
 | Empty panel | "No inspectors are on the panel. The Risk Council sets the panel." |
 
 The pause panic code is not mapped: the UI gates on the served `paused`.
 
-**Four-eyes hide rule.** Approve is offered on a row that awaits approval (`approved_by` null and
-`complete !== false`) and has a numeric `inspection_id`, unless the served `entered_by` equals the
-connected wallet (exact Strkey); then the row shows the "Entered by this wallet" note instead. When
-`entered_by` is not served, Approve is still offered and the contract decides (`SameOperator`, #31).
+**No Approve.** The Approve button, its dialog, the four-eyes hide rule and the `approve_inspection`
+call are gone. The contract has no second step: `record_inspection` applies the inspection at once.
+A flagged record is cleared only by the Risk Council's `resolve_flag`, which names the flagging
+inspection ([Security page](#risk-council-security-actions)).
 
 **Enter inspection** (`-InspectionDialog.tsx`, `inspection-dialog`). Context rows: record title,
 Commodity, Document quantity and Reference grade, verbatim. `NewInspection` fields and encoding
@@ -1032,18 +1031,12 @@ Commodity, Document quantity and Reference grade, verbatim. `NewInspection` fiel
 The contract stores `certificate_hash` as a salted sha256 of the certificate as received and
 `site_hash` as a salted sha256 of the vessel IMO or warehouse. No salting convention exists in the
 repo, so the operator computes the hash off-chain and the app never sees the file or the salt. Date
-precision is one day: two approved inspections on the same day tie and the later approval becomes
-the lot's latest (contract `>=`). Validation is input-only and shows the first failing rule in
+precision is one day: two inspections on the same day tie and the later one entered becomes the
+lot's latest (contract `>=`). Validation is input-only and shows the first failing rule in
 `inspection-validation`; errors go to `inspection-error`; the button is `inspection-confirm`
 labelled "Enter inspection" with the stage label while pending. Helper text: "An entered
-inspection counts for nothing until a second operator approves it."
-
-**Approve inspection** (`-ApproveInspectionDialog.tsx`, `approve-inspection-dialog`). Rows: kind,
-inspector, inspected date, quantity, grade, certificate no, entered by and date, and the loan's
-served `terms.tolerance_bps` / `grade_tolerance_bps` as "{n} bps". Text: "Approving computes the
-variances against the document quantity, the lot's latest inspection and the reference grade. The
-record is flagged when a variance is above the loan's tolerance; only the Risk Council clears a
-flag." Button `approve-inspection-confirm` "Approve inspection"; errors `approve-inspection-error`.
+inspection applies at once. The record is flagged when a variance is above the loan's tolerance;
+only the Risk Council clears a flag."
 
 **Errors by contract name** (`inspectionErrorCopy`). The call is direct, so `Error(Contract, #N)` is
 the SecurityRegistry's own code. The message is "{copy} ({Name})". A known code without copy reads
@@ -1073,11 +1066,10 @@ refreshed by the `inspectors_set` event and the hourly view), not the on-chain
 not be listed yet; the contract rejects an off-panel inspector with `NotInspector`.
 
 **After a write.** The result line (`loan-detail-inspection-result`) reads "Inspection #{id} entered
-on record #{r}. Transaction {hash}. It counts once a second operator approves it." ("Inspection
-entered…" when the id is not returned) or "Inspection #{id} approved. Transaction {hash}. Variances
-and any flag show once indexed." `loan-security`, `loan-book` and `audit-log` are invalidated
-immediately and at 5 s and 15 s; a new inspection and an approval's variances and flag show after one
-or two 30 s fold cycles.
+on record #{r}. Transaction {hash}. Variances and any flag show once indexed." ("Inspection
+entered…" when the id is not returned). `loan-security`, `loan-book` and `audit-log` are invalidated
+immediately and at 5 s and 15 s; a new inspection, its variances and any flag show after one or two
+30 s fold cycles.
 
 **Served fields used.** `records[].{region, site_hash, flagged_by, lot.{latest_inspection_id,
 latest_inspected_at, latest_quantity}, reference_quantity, reference_grade, protection, status,
@@ -1086,17 +1078,11 @@ certificate_no, entered_by, entered_at, approved_by, complete}`, top-level `insp
 `paused`, and `terms.{tolerance_bps, grade_tolerance_bps}`.
 
 **Scope.** Stellar only. On an EVM loan the display additions render (`/security` serves EVM) but
-Enter and Approve are hidden (`stellarOnlyActionReason`). The EVM `PipelineSecurityRecordNft` pair for
-a follow-up is `recordInspection(uint256 recordId, NewInspection newInspection) restricted returns
-(uint256)` and `approveInspection(uint256 inspectionId) restricted`, both `_requireDirectCall`
-(caller is `msg.sender`), with `NewInspection` the tuple `(address inspector, uint8 kind, uint64
-inspectedAt, uint256 quantity, uint256 grade, bytes32 siteHash, bytes32 certificateHash, string
-region, string certificateNo)`. Not built: a cross-loan awaiting-approval queue (no aggregated
-endpoint) and certificate file upload.
+Enter is hidden (`stellarOnlyActionReason`). Not built: certificate file upload, and an EVM
+`recordInspection` (the EVM contracts may still have a separate approval; that is a follow-up).
 
-Test ids: `loan-detail-enter-inspection`, `loan-detail-approve-inspection` (`data-inspection-id`),
-`loan-detail-inspection-note`, `-inspection-result`, `loan-detail-inspector-panel`,
-`loan-detail-open-flag`, `inspection-*`, `approve-inspection-*`.
+Test ids: `loan-detail-enter-inspection`, `loan-detail-inspection-note`, `-inspection-result`,
+`loan-detail-inspector-panel`, `loan-detail-open-flag`, `inspection-*`.
 
 ### Registry state & derived (#852)
 
@@ -1180,8 +1166,8 @@ every variant today.
   to integer bps by `percentToBps` (`@/utils/rateUnits`) and echoed live as `= N bps`; anything
   else shows the inline rate error and keeps Roll over disabled — #1625, which replaced a
   `parseInt` on a "bps" field that turned `14.5` into 14 bps) + new maturity, then submits the
-  on-chain `LoanRegistry.rollover` via `useRollover` (bps; both encoders scale ×100). Stellar goes
-  through the executor; EVM calls `rollover(uint256,uint32,uint64)` through
+  on-chain `LoanRegistry.rollover` via `useRollover` (bps; both encoders scale ×100). Stellar is
+  the Risk Council's, scheduled, then executed ([#2713](#risk-council-draw-and-rollover-2713)); EVM calls `rollover(uint256,uint32,uint64)` through
   `AccessManager.execute` ([EVM (#1574)](#evm-1574)). The mint-ceiling delta is **not** previewed with a figure — the real ceiling change is computed
   on-chain at rollover, avoiding a fabricated transaction-effect number.
 - **Update lifecycle** (S10, Figma node `4116:14087`, #872, #1893) — collects the target status and
@@ -1394,7 +1380,7 @@ Spec: [cash-reporter-bookings.md](../product-specs/cash-reporter-bookings.md) (#
 
 Rollover, Update lifecycle, Close loan, Record coupon / repayment (and recovery step 2) and Disburse run on `ENV.EVM_CHAIN_ID` with the same hooks, pages, dialogs, test ids and copy as on Stellar; the human directive is "everything must be the same as on Stellar, the same approach". The arm is picked by the loan's `chain_id` (`pickChainWallet`), each mutation input carries `chainId`, and `loanActionChainReason` is the one gate ([Chain gate](#wired-actions)). EVM-arm guards run before any RPC call, in this order: chain reason, config ("not configured for this environment", unchanged copy), then "EVM wallet not connected." (mapped by `toUserError` to "Connect your trustee wallet to approve on-chain."). The signing chain is `ENV.EVM_CHAIN_ID`; stages, return shape, invalidations and the 5 s / 15 s re-invalidation are unchanged.
 
-- **Lifecycle writes** go through `AccessManager.execute(registry, calldata)`, `value 0`, with `sendEvmContractCallChecked` (`rolloverEvmLoan`, `updateEvmMutable`, `closeEvmLoan`): `rollover(uint256,uint32,uint64)` `0x0971a074` (rate bps × 100), `updateMutable(uint256,uint8,string)` `0x206293ef` (status ordinal from `EVM_LOAN_STATUSES`, URI verbatim), `closeLoan(uint256,uint8)` `0xd0cdfd5a` (`ScheduledMaturity` 1, `EarlyRepayment` 2). Role: `LOAN_REGISTRY_MANAGER_ADMIN_ROLE`, delay 0; no `canCall` pre-read and no schedule path, as on Stellar. `useLoanMutableState` reads `readEvmLoanChainState` (same `{ status, metadataUri }`, same key).
+- **Lifecycle writes** go through `AccessManager.execute(registry, calldata)`, `value 0`, with `sendEvmContractCallChecked` (`rolloverEvmLoan`, `updateEvmMutable`, `closeEvmLoan`): `rollover(uint256,uint32,uint64)` `0x0971a074` (rate bps × 100), `updateMutable(uint256,uint8,string)` `0x206293ef` (status ordinal from `EVM_LOAN_STATUSES`, URI verbatim), `closeLoan(uint256,uint8)` `0xd0cdfd5a` (`ScheduledMaturity` 1, `EarlyRepayment` 2). Role: `LOAN_REGISTRY_MANAGER_ADMIN_ROLE`, delay 0; no `canCall` pre-read and no schedule path, as on Stellar for `update_mutable` and `close_loan` (Stellar's `rollover` is the Risk Council's, scheduled: [#2713](#risk-council-draw-and-rollover-2713)). `useLoanMutableState` reads `readEvmLoanChainState` (same `{ status, metadataUri }`, same key).
 - **Simulate before sign.** `sendEvmContractCallChecked(label, params)` rethrows a contract revert raised before `awaiting-signature` as `"<label>: simulation error: <message>"`; wallet rejections, switch-chain rejections, RPC errors and receipt reverts pass through. `toUserError` maps it to the same copy as Stellar's `"<fn> simulation error"`: "Could not verify this action on-chain. No signature was requested — safe to retry."; the details carry the decoded custom-error name.
 - **Encoders validate before any RPC call** (`<encoder>: invalid <field> <value>`): safe non-negative ids, `newRateBps` 1 to 10 000, `newMaturity` above 0, status and reason names from the enums (`None` refused), `valueDate` positive, `saleId` non-negative, `RepaymentData` fields digit strings within `uint256`, `refHash` `0x` + 64 hex and not zero.
 - **One preflight (#2060).** The EVM arm of Rollover, Update lifecycle, Close loan, Record payment, Disburse and Approve & draw, and of the Risk Council relay and execute, goes through `evmPreflight` (`lib/evmPreflight.ts`): chain gate, then config, then "EVM wallet not connected."; it hands `ENV.EVM_CHAIN_ID` to the writer, whose `sendEvmContractCall` switches the network. Messages and order are unchanged.
@@ -1405,7 +1391,7 @@ Rollover, Update lifecycle, Close loan, Record coupon / repayment (and recovery 
 | # | Area | Stellar | EVM (#1574) |
 |---|---|---|---|
 | 1 | Chain gate | none (Stellar always open) | `loanActionChainReason`: open on `ENV.EVM_CHAIN_ID`; another non-Stellar id keeps the Stellar-only copy |
-| 2 | Lifecycle call | `executor.execute(registry, "rollover" \| "update_mutable" \| "close_loan", args, caller)` | `AccessManager.execute(registry, calldata)`, `value 0`, caller = `msg.sender` |
+| 2 | Lifecycle call | `executor.execute(registry, "update_mutable" \| "close_loan", args, caller)`; `rollover` is scheduled, then executed by a Risk Council member ([#2713](#risk-council-draw-and-rollover-2713)) | `AccessManager.execute(registry, calldata)`, `value 0`, caller = `msg.sender` |
 | 3 | Repay call | direct `Minter.repay(caller, …)`; the Minter checks `can_call(caller)` | direct `PipelineMinter.repay(…)`; `restricted` checks `canCall(msg.sender)`; no `caller` arg (user decision 2026-11-19) |
 | 4 | Rollover args | `[u32 id, u32 bps×100, u64 maturity]` | `(uint256, uint32 bps×100, uint64)` |
 | 5 | Update-mutable args | `[u32, LoanStatus scvVec([symbol]), String]` | `(uint256, uint8 ordinal, string)` |
@@ -2456,7 +2442,8 @@ differences:
   there is no deep link); `0` is a valid id.
 - Role: the trustee's EVM wallet needs `LOAN_REGISTRY_MANAGER_ADMIN_ROLE` with delay 0 (the role
   that holds `drawLoan`). A delayed role fails the immediate `execute` at simulate
-  (`AccessManagerNotScheduled`); scheduling a draw is not supported, as on Stellar.
+  (`AccessManagerNotScheduled`); scheduling a draw is not supported on EVM (Stellar schedules it:
+  [#2713](#risk-council-draw-and-rollover-2713)).
 
 #### Draw-inputs gate (#1805)
 
@@ -2597,6 +2584,56 @@ The inert "Request changes" button and the "Approval mints the loan NFT…" foot
 present pre-#838) were removed by #838 — no backend endpoint existed for the former, and the
 latter was redundant with the confirmation dialog's copy.
 
+### Risk Council draw and rollover (#2713)
+
+On the current Stellar contracts `LoanRegistry.draw_loan` and `rollover` belong to `RISK_COUNCIL`
+(pipeline-stellar-contracts #47, "Credit policy v2"), and the council's members hold the role with
+an execution delay. An immediate `AccessManager.execute` from a trustee key fails with
+`Error(Contract, #1)`, so on Stellar both calls take the Risk Council path: `schedule`, then
+`execute` once the delay has passed, as the [Risk Council actions](#risk-council-actions) do. EVM
+is unchanged (immediate `AccessManager.execute`, [EVM draw](#chain-first-approve-ordering-831),
+[EVM (#1574)](#evm-1574)).
+
+- **Client.** `relayCouncilLoan({ mode, call, accessManagerId, registryId, caller, … })`
+  (`wallet-connect/src/stellar/contracts/loanRegistry.ts`) sends the AccessManager's `schedule`
+  (`when` 0) or `execute` for `call` = `{ fn: "draw_loan", args }` or `{ fn: "rollover", loanId,
+  newRateBps, newMaturity }`, encoded by `encodeCouncilLoanArgs` (the same encoders as before).
+  An executed draw returns the loan id from the transaction's return value (`null` for a
+  schedule). `readCouncilLoanSchedule` finds a schedule by the operation hash of the same call
+  (`hash_operation`, `get_schedule`); `readyAt` 0 means none.
+- **Role read.** `useCouncilLoan(chainId, fn, call)` (`api/useCouncilLoan.ts`) reads `can_call` for
+  the connected Stellar wallet and, for a delayed role, the call's schedule; `accessAction` gives
+  `execute-now`, `schedule`, `execute-scheduled` or `no-role`, and a one-second clock counts down
+  to `readyAt`. While the wallet is missing or the read is pending or failed, Approve stays
+  disabled with "Connect your Risk Council wallet.", "Checking this wallet's permissions…" or
+  "Could not verify this wallet's Risk Council role." For an EVM chain the action is `execute-now`.
+- **Origination.** A wallet without the role (`no-role`) does not see Approve. A delayed member's
+  confirm button reads "Schedule draw"; confirming schedules the draw and closes the dialog without
+  recording the review. The page then shows the schedule under the footer
+  (`origination-detail-draw-state`: "Scheduled · executable from <time> · <h m s> left", then
+  "ready to execute") with **Execute draw** (`origination-detail-draw-execute`), enabled at the
+  ready time; Approve reads "The draw is scheduled — execute it below once it is ready." Execute
+  runs the draw, then the review, with the [chain-first ordering](#chain-first-approve-ordering-831)
+  and its idempotency guard. A member without a delay draws immediately, as before. The schedule
+  is read from chain with the submission's served `draw_loan` args, so a reload finds it again.
+  The dialog's subtitle reads "Transaction preview — sent from your Risk Council key."
+- **Rollover.** `useRolloverCouncil(chainId, loanId)` (`api/useRollover.ts`) drives the Matured
+  card. Without the role the Roll over button and the "Roll over" entry of the other actions are
+  hidden. A delayed member's dialog says "scheduled, then executed after the delay" and submits
+  "Schedule rollover"; the card then shows the schedule (`loan-detail-rollover-state`, with the new
+  rate and maturity) and **Execute rollover** (`loan-detail-rollover-execute`), enabled at the ready
+  time. The Matured body copy reads "the post-maturity rollover is available to the Risk Council
+  (scheduled, then executed after its delay)."
+- **Rollover after a reload (shortcut).** The indexer does not attach `rollover` operations to a
+  loan, so the scheduled terms are kept in this browser's `localStorage`
+  (`pipeline.rollover-schedule:<chain>:<loan>:<wallet>`) and the schedule is re-read from chain
+  with them; the entry is dropped once the chain has no schedule for them. Another browser does
+  not find the schedule (TD-207 in [tech-debt-tracker](../exec-plans/tech-debt-tracker.md)); upgrade
+  once the worker indexes `rollover` per loan.
+- **E2E.** The loan journey draws with a delayed council key (schedule, early `execute` refused,
+  `execute` after the delay) and checks that the trustee key has no role on `draw_loan` and
+  `rollover` ([e2e.md](../e2e.md#stellar-loan-journey), `stellar.loan.draw-schedule`).
+
 ## Risk Council actions
 
 **Sources:** user docs [risk-committee](../user-docs/governance/risk-committee.md), [multisig-roles](../user-docs/governance/multisig-roles.md), [fiduciary-trustee](../user-docs/governance/fiduciary-trustee.md) §"Independence", [protocol-layer](../user-docs/how-it-works/protocol-layer.md) §"Roles", [default-management](../user-docs/risks/default-management.md) (closure table, §"Declaration", §"Write-down", §"Cure"), [emergency-response](../user-docs/security/emergency-response.md). Code: `packages/wallet-connect/src/stellar/contracts/riskCouncil.ts`, EVM (#1943, epic #1937) `packages/wallet-connect/src/evm/contracts/{riskCouncil,minter,logs}.ts` against `pipeline-contracts@150631a` (`PipelineLoanRegistry` `setDefault` / `cure` / `amendEconomics` / `adjustInterest` / `writeDown` / `closeDefaulted`, `PipelineMinter.reverseRepay` / `extsload`); trustee `api/useRiskCouncil.ts`, `lib/targetChains.ts` (`riskCouncilChainReason`, `riskCouncilTargetId`), `lib/accessManagerAction.ts`, `lib/riskCouncilOps.ts`, `routes/-risk-council-shared.ts` (presenter base and action view), `routes/-RiskCouncilParts.tsx`, `routes/-risk-council-pending.ts` (served pending operations, shared by the hub and every per-loan surface), then per page `-risk-council-{escalate,reterm,writedown,hub}.ts` with `risk-council.{escalate,reterm,writedown}.$id.tsx` and `risk-council.index.tsx`. Issues #782 (shells), #1761 (AccessManager model, epic #1795), #1943 (EVM, epic #1937). Product spec: [trustee-dashboard.md](../product-specs/trustee-dashboard.md) §"Type 3"; escalation context: [trustee-risk-watchlist.md](../product-specs/trustee-risk-watchlist.md). User stories: [1761](../user-stories/epic-1795/1761-risk-council-access-manager.md). SecurityRegistry functions: [Risk Council security actions](#risk-council-security-actions).
@@ -2704,16 +2741,18 @@ Live data: QA runs in #1945 on the stage env. Not in this issue: `default_breach
 
 The same model as [Risk Council actions](#risk-council-actions): `can_call` then one `execute`, or `schedule`, wait, `execute`. The AccessManager is the same contract (`ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID`); the target is the SecurityRegistry (`ENV.STELLAR_SECURITY_REGISTRY_ID`, stored as `collateral_registry` in `addresses.json`). All four functions are `#[only_owner]` and `#[when_not_paused]`; the AM maps them to `RISK_COUNCIL`. The hooks take a `CouncilCall` (`RiskCouncilCall | SecurityRegistryCall`); `councilTarget(call)` picks the target from the function name (the names are disjoint) and the query keys include it.
 
+The `resolve_flag` row is the current contract (4 arguments): `inspection_id` is the flagging inspection (the served `records[].flagged_by`), and the call fails with `FlagChanged` if a later breach took the flag over before it executes. The Security page passes it on Stellar (`FlaggedRecordRow.inspectionId`, `buildResolveFlagCall`; a flagged row whose `flagged_by` is not a number cannot be resolved from the page), and `encodeSecurityRegistryArgs` refuses a `resolve_flag` without it (#2712). EVM `resolveFlag(uint256, uint8, bytes32)` is unchanged and its call carries no `inspectionId`. The pending decoder (`decodeSecurityCall`) reads the 4-argument shape and keeps the older 3-argument one, so schedules made before the change still render.
+
 | Page | Function | Arguments |
 |---|---|---|
 | Security | `set_terms` | `loan_id: u32`, `terms: Terms` |
-| Security | `resolve_flag` | `record_id: u32`, `outcome: FlagOutcome`, `reason_hash: BytesN<32>` |
+| Security | `resolve_flag` | `record_id: u32`, `inspection_id: u32`, `outcome: FlagOutcome`, `reason_hash: BytesN<32>` |
 | Security | `release_with_consent` | `record_id: u32`, `consent_hash: BytesN<32>` |
 | Inspector panel | `set_inspectors` | `inspectors: Vec<Address>` |
 
 ### Encoding
 
-- `Terms` is a `#[contracttype]` struct, so an `scvMap` with `Symbol` keys sorted lexicographically (`scMap` in `scval.ts`, shared with the loan registry encoder). All 12 fields are sent: `advance_ratio_bps`, `margin_call_ratio_bps`, `default_rate`, `tolerance_bps`, `grade_tolerance_bps` are `u32`; `cure_period`, `price_stale_after`, `grace_period`, `attestation_interval`, `inspection_interval` and `margin_call_at` are `u64`; `payment_term` is `Lc | Dp | Da | OpenAccount`. `margin_call_at` is always `u64(0)`: the contract ignores it and keeps its own. A wrong key or type fails only at simulation, so the encoder test pins the exact map.
+- `Terms` is a `#[contracttype]` struct, so an `scvMap` with `Symbol` keys sorted lexicographically (`scMap` in `scval.ts`, shared with the loan registry encoder). Two builds exist and every field of the deployed one is sent (#2712). The 12-field `Terms`: `advance_ratio_bps`, `margin_call_ratio_bps`, `default_rate`, `tolerance_bps`, `grade_tolerance_bps` are `u32`; `cure_period`, `price_stale_after`, `grace_period`, `attestation_interval`, `inspection_interval` and `margin_call_at` are `u64`; `payment_term` is `Lc | Dp | Da | OpenAccount`. The 15-field `Terms` (the chain 99000002 registry) adds `default_ratio_bps` and `originator_fee_rate` (`u32`, both or neither, `default_ratio_bps >= margin_call_ratio_bps`) and `default_breach_at` (`u64`). `margin_call_at` and `default_breach_at` are always `u64(0)`: the contract keeps its own. The Security page reads the build from the registry's contract spec (`readStellarSecurityTermsShape`: the `Terms` struct fields of the deployed wasm, `terms15` or `terms12`, anything else an error) through `useSecurityTermsShape`, like the EVM build probe, and shows the two extra inputs on `terms15`. A wrong key or type fails only at simulation, so the encoder test pins the exact maps.
 - `PaymentTerm` and `FlagOutcome` are unit variants: `scvVec([scvSymbol(name)])`, as `ClosureReason`.
 - Hashes are `BytesN<32>` from `/^[0-9a-f]{64}$/`. Both are `sha256(utf8(text.trim()))` of a text field (`securityReasonHash`); there is no paste-a-hash input.
 - `inspectors` is `scvVec` of `Address.toScVal()`: each a valid `G…` or `C…` Strkey, no duplicates. An empty list is valid on-chain and the UI warns. The order is part of the op hash.
@@ -2770,7 +2809,7 @@ The AccessManager is `EVM_ACCESS_MANAGER_ADDRESS`. Nothing is read from `authori
 
 **Deployed build (#2082).** `readEvmSecurityTermsShape` reads the EIP-1967 implementation of `EVM_SECURITY_REGISTRY_ADDRESS` (the address itself when the slot is zero), walks its opcodes and looks for the `setTerms` `PUSH4`: `0x45f225f5` alone is `terms15`, `0x36b14cd2` alone is `terms12`, anything else is an error. While the read loads, the Set terms card shows "Checking the SecurityRegistry build…" instead of the form (so it never grows from 10 to 12 inputs); on error it shows "Could not identify the SecurityRegistry build — Set terms is unavailable." with the details behind the usual details link and a Retry button, and no form. Stellar never reads it. Key `["evm-security-terms-shape", address]`, `staleTime` and `gcTime` infinite, `retry: 2`; fetched only for `set_terms` and shared by the form, `canCall` selector, schedule lookup, relay and the stored calldata. No env key: the chain is the source of truth, and neither `terms()` nor the API can tell the build before the first terms exist.
 
-**Form.** On a `terms15` registry, Set terms adds "Default ratio (%)" (bps, after "Margin call ratio (%)", placeholder "e.g. 90") and "Originator fee rate (%)" (1e6 scale like the default rate, after "Default rate (%)", placeholder "e.g. 1"), each prefilled from `terms.default_ratio_bps` and `terms.originator_fee_rate` and echoed ("= 9000 bps", "= 10000 (1e6 scale)"). The second ratio rule has its own inline error: "The default ratio must be at least the margin call ratio." (the first keeps "The margin call ratio must be at least the advance ratio."; the view shows the first failing one). The current-terms card and the pending rows show the two extra rows when the value is served. `termsFieldsFor(chainId)` gives the field list; the view iterates `view.setTerms.fields`. On `terms12`, and while the build is unknown, the form is the Stellar one: the 10 inputs, the first rule only, and no extras in the call (`termsFieldsFor(chainId, termsShape)`; `buildSetTermsCall` is `null` until the build is known).
+**Form.** On a `terms15` registry, Set terms adds "Default ratio (%)" (bps, after "Margin call ratio (%)", placeholder "e.g. 90") and "Originator fee rate (%)" (1e6 scale like the default rate, after "Default rate (%)", placeholder "e.g. 1"), each prefilled from `terms.default_ratio_bps` and `terms.originator_fee_rate` and echoed ("= 9000 bps", "= 10000 (1e6 scale)"). The second ratio rule has its own inline error: "The default ratio must be at least the margin call ratio." (the first keeps "The margin call ratio must be at least the advance ratio."; the view shows the first failing one). The current-terms card and the pending rows show the two extra rows when the value is served. `termsFieldsFor(termsShape)` gives the field list; the view iterates `view.setTerms.fields`. The build comes from `useSecurityTermsShape(chainId)` on both chains (EVM: the selector probe; Stellar: the registry's contract spec, #2712), so a 15-field Stellar registry gets the same two inputs. On `terms12`, and while the build is unknown, the form has the 10 inputs, the first rule only, and no extras in the call (`buildSetTermsCall(loanId, values, termsShape)` is `null` until the build is known).
 
 **Inspector panel.** Reads `RecordNft.inspectors()` on chain (`readEvmSecurityInspectors`, EIP-55 strings), the EVM counterpart of the Stellar read (TD-186). The add field reads "Add inspector (EVM address)" with placeholder "0x…" and the validation copy "Enter a valid EVM address (0x…)."; an added address is normalised to EIP-55 and duplicates are caught case-insensitively.
 
@@ -3058,7 +3097,7 @@ button shape, a different Figma component — corrected).
 `components/TrusteeShell.tsx`, `components/SignInOverlay.tsx`,
 `components/SignInCard.tsx`, `routes/__root.tsx`.
 Issues: #791 (flow), #793/#794/#795 (modal hardening), #921/#988/#1009 → **#1008** (gating
-architecture). Backend contract: `docs/product-specs/api-authorization.md` /
+architecture), **#2710** (email sign-in, roles from the API, wallet on demand). Backend contract: `docs/product-specs/api-authorization.md` /
 `packages/api/src/routes/auth.rs`.
 
 ### Render-level auth gate (#1008, #1749)
@@ -3071,7 +3110,7 @@ address bar stays where the user is, no history entries are added, and the conte
 session status. The one exception is the explicit **Sign out** click in the sidebar Account menu:
 its handler issues a single `navigate({ to: "/", replace: true })` (so Back never returns to a
 protected URL) and then calls `signOut()`. `signOut()` itself clears the session and disconnects
-wallets and never navigates, so the unauthorized "Try a different wallet" reset stays URL-neutral.
+wallets and never navigates, so the No access card's Sign out stays URL-neutral.
 There is no `/sign-in` route.
 
 The root route has a `notFoundComponent` that renders `<Navigate to="/" replace />`, so any
@@ -3108,10 +3147,11 @@ navigation on auth changes there is nothing to overlap. The router upgrade (>= 1
 
 ### Sign-in flow (#791, hardened #793/#794/#795)
 
-`TrusteeSessionProvider` orchestrates; `SignInCard` is the UI (idle / "Connecting…" /
-unauthorized-error states).
+**Superseded by [Email sign-in](#email-sign-in-2710).** The wallet challenge flow below is kept
+for history only: since #2710 no wallet signs anyone in, and a wallet-signed API token never
+carries `trustee` (#2650), so it gets `403` on every trustee endpoint.
 
-1. `signIn()` sets `status = "connecting"` and **always opens the wallet-connect modal** — sign-in
+1. (History.) `signIn()` set `status = "connecting"` and **always opened the wallet-connect modal** — sign-in
    must be driven by the user's deliberate chain pick, never ambient wallet state (#795: wagmi
    auto-reconnects a persisted EVM session on page load, which used to hijack sign-in and skip the
    modal, so Freighter/Soroban was never offered). The picked chain (`onWalletSelect`) becomes the
@@ -3161,9 +3201,57 @@ unauthorized-error states).
    "verification failed"; the `400 unknown chain_id` case maps to the same network-not-supported
    message as step 2.
 
-`signOut()` clears the stored token and disconnects both wallets and does not navigate; the
-sidebar Sign out click first replaces the URL with `/`. There is no server logout endpoint (bearer-token transport, per the #791 Decision Log) — sign-out is
-purely client-side.
+### Email sign-in (#2710)
+
+`TrusteeSessionProvider` signs a person in with their Pipeline account; `SignInCard` is the UI.
+There is no wallet prompt at sign-in.
+
+1. `signIn(email, password)` sets `status = "connecting"` and posts `POST /v1/auth/login`. On
+   success the token is stored (`setSession`: `address` holds the lowercased email, `chainId` the
+   deployment's `ENV.STELLAR_CHAIN_ID`, so the per-network pages (Risk Council hub, capital
+   allocation, withdrawal queue, cash pages) always read Stellar; before #2710 an EVM wallet
+   sign-in put them on `ENV.EVM_CHAIN_ID`, which is no longer reachable from the session, see
+   #2711) and
+   `status` flips to `authenticated`, with no navigation. Failures render inline as
+   `unauthorized`: `401` "Incorrect email or password.", `403 account_suspended`, `429` "Too many
+   sign-in attempts", anything else "Could not reach the sign-in service".
+2. `403 email_not_verified` (signed up, never entered the emailed code) returns
+   `"verify-email"`: the card asks for the code the signup mail carried and `verifyEmail(email,
+   code)` posts `POST /v1/auth/verify-otp`, which issues the token the same way (`401` "The code
+   is wrong or has expired."). There is no resend in this app: `resend-otp` needs a captcha the
+   trustee app does not load. New accounts are created in the LP app's signup.
+3. **Roles.** While authenticated the provider reads `GET /v1/auth/me` at once and every 60 s;
+   `roles` are the roles in force (Fordefi-derived for an email session,
+   [api-authorization-fordefi-roles.md](../product-specs/api-authorization-fordefi-roles.md)).
+   `TrusteeShell` renders the app only when `roles` include `trustee`; while they load it renders
+   the empty overlay; a signed-in user without it sees the **No access** card (their email, "no
+   Pipeline role", Sign out), not an error. A failed read keeps the session and shows "Checking
+   your access" until the next read succeeds; a `401` (token revoked, password reset) ends the
+   session. Losing the Fordefi permission moves an open dashboard to No access within a minute
+   plus the sync interval.
+
+`signOut()` clears the stored token and disconnects any connected wallet and does not navigate;
+the sidebar Sign out click first replaces the URL with `/`. There is no server logout endpoint
+(bearer-token transport, per the #791 Decision Log); sign-out is purely client-side.
+
+### Wallet on demand
+
+The connected wallet is not tied to the session: it only signs actions, which are still built in
+the browser and signed in the extension (`packages/wallet-connect`, unchanged). The sidebar account
+chip shows the connected wallet, or a **Connect wallet** link that opens the connect modal.
+When an action runs with no wallet connected, its hook throws `… wallet not connected.` as before;
+`ConnectWalletOnDemand` (mounted in `main.tsx`, inside `ConnectModalProvider`) watches the React
+Query mutation cache and opens the connect modal on that error (`isWalletNotConnectedError` in
+`utils/userError.ts`); after connecting, the user runs the action again and signs it. Panels whose
+buttons stay disabled until a wallet is connected never fire that mutation, so their reason note
+("Connect your trustee wallet to …", "Connect a Stellar wallet to …", "Connect your Risk Council
+wallet.") ends with an inline **Connect wallet** link (`components/ConnectWalletLink.tsx`,
+`ConnectWalletLinkFor` matches any reason starting with "Connect your/a … wallet") that opens the
+same modal: check coverage, set price, enter inspection, disburse, register debt token, origination
+approve, LP bank-deposit mint, conversions and bank charges, escrowed wires, bank wire-outs,
+book bank income, record coupon and record repayment. Rejecting a signature in the extension leaves the action available (the existing
+"You cancelled the transaction in your wallet." copy). The connect modal offers every wallet,
+including ones that cannot sign messages (`signMessageOnly` is no longer set).
 
 ### Session store (`sessionStore.ts`)
 
@@ -3204,25 +3292,28 @@ trace: `docs/exec-plans/completed/issue-786-trustee-app-shell.md` "Decisions" + 
   Overview, LP Counterparties, Risk Council and Audit Log never have a badge.
   On the active item (surface background) the badge switches to the brand token with on-dark
   text so the count stays readable; inactive items keep the translucent badge.
-- **Account chip**, pinned to the bottom: avatar circle, truncated address, "Trustee · connected"
-  subtitle, and a `⋯` affordance opening a small popover menu with "Sign out" (decision #786-4),
-  wired to `useTrusteeSession().signOut`. Renders nothing when `address` is undefined (never the
-  string `"undefined"`).
+- **Account chip**, pinned to the bottom: avatar circle, the signed-in email, a subtitle with the
+  connected wallet ("Wallet G…ABCD") or a **Connect wallet** link ([Wallet on
+  demand](#wallet-on-demand)), and a `⋯` affordance opening a small popover menu with "Sign out"
+  (decision #786-4), wired to `useTrusteeSession().signOut`. Renders nothing when `address` is
+  undefined (never the string `"undefined"`).
 - Desktop-only for this issue (decision #786-5) — no mobile drawer/collapse; responsive behavior
   is tracked in `docs/exec-plans/tech-debt-tracker.md`.
 - Two dividers (`rgba(235,233,230,0.25)`, documented one-off — no theme token, same precedent as
   `SignInCard.tsx`): after Overview, and before the Risk Council / Audit Log group.
-- **Network switcher (#1032):** a static current-network label sits next to "Trustee ·
-  connected"; the `⋯` popover gains switch-network rows above "Sign out" when
+- **Network switcher (#1032):** a static current-network label sits next to the wallet
+  subtitle; the `⋯` popover gains switch-network rows above "Sign out" when
   `VITE_NETWORK_LINKS` supplies sibling deployments. Full behavior:
   [`wallet-flows.md#network-switcher-cross-deployment-links`](./wallet-flows.md#network-switcher-cross-deployment-links).
 
 ### Sign-in card (Figma node `4174:33891`, frame `4174-31660` "Unauthenticated Overlay")
 
-`SignInCard` renders the "Connect Wallet" prompt inside `SignInOverlay`. "Connect Wallet" wires to
-the sign-in flow above; the `unauthorized` status (backend `401` — address not on the allow-list)
-renders inline as an error state on the card. There is no client-side on-chain role check —
-authorization is entirely server-side.
+`SignInCard` renders the email sign-in form inside `SignInOverlay`: Email and Password fields and
+a "Sign in" button, or the "Verification code" field and "Verify and sign in" for an unverified
+email ([Email sign-in](#email-sign-in-2710)); the `unauthorized` status renders inline as an
+error state on the card. `NoAccessCard` reuses the same card (`SessionCard`) for a signed-in
+user without the `trustee` role. Roles come from the API; the per-action on-chain role checks
+(`can_call` and the like) are unchanged and use the connected wallet.
 
 Figma → token mapping: card white surface, border matches `--color-pipeline-line`, `rounded-[24px]`
 (no existing radius token is 24px — `--radius-pipeline-card-lg` is 16px — a documented one-off),
@@ -3231,7 +3322,7 @@ no shared token, scoped to this card only). Icon badge: navy circle `size-[56px]
 (a perfect circle at this size), `--color-pipeline-brand` fill (exact token match), centered white
 `LockIcon`. Heading Besley display serif `36px/46px` ink; subtext body `16px/22px` ink-muted.
 Actions: full-width black pill button (`--color-pipeline-cta` fill, `--radius-pipeline-pill`
-radius, 48px tall) labelled "Connect Wallet"; the `!` override on its className overrides the
+radius, 48px tall) labelled "Sign in"; the `!` override on its className overrides the
 `Button` component's built-in radius/`min-w-12` (Tailwind v4 equal-specificity hazard, #357 — the
 same pattern `Button` itself uses for its `compact` size override); caption footer ink-muted,
 centered.
@@ -3246,6 +3337,18 @@ The app's favicon is the Pipeline wordmark SVG (`public/pipeline.svg`, sourced f
 `https://pipeline.one/pipeline.svg`, a true vector), declared in `index.html` (#1102). The
 sidebar account chip's avatar glyph paints white (`text-white` on the wrapper —
 `AvatarIcon` fills with `currentColor`), matching its white ring on the dark sidebar (#1102).
+
+**EVM is off by default (#2711).** `VITE_EVM_ENABLED=true` turns it back on; unset, the dashboard is
+Stellar only. `ENV.EVM_DISABLED` (the inverse) removes the EVM chain from `TARGET_CHAINS` (origination
+and loans pickers/filters), makes `loanActionChainReason` / `drawChainReason` report "Stellar only" for
+an EVM loan (so every EVM write, preflight and action stays unreachable), makes `useLoanBook()` with
+no chain filter ask for the Stellar chain only (no EVM loan reaches a list), sends the Stellar
+`chain_id` to `/v1/audit-log` and `/v1/attention-counts` (no EVM event in the log, no EVM loan in a
+nav badge), drops EVM-targeted rows from `useLoanSubmissions()` (that endpoint has no chain filter),
+skips the EVM custody read,
+keeps a reconnected EVM wallet out of the sidebar wallet status (the Connect link stays),
+and passes `evmEnabled: false` to `setWalletConnectConfig`, so the Connect modal lists Stellar wallets
+only, without tabs. The EVM code and providers stay mounted; the LP app is unaffected.
 
 `main.tsx` configures the shared `@pipeline/wallet-connect` slice (`setWalletConnectConfig`)
 before rendering `EvmWalletProvider`/`StellarWalletProvider` — those providers initialise AppKit /
@@ -3311,14 +3414,27 @@ Management, Risk Council, Audit Log. This replaced the #777 scaffold's `TRUSTEE_
 
 ### Auth endpoint wrappers (`api/auth.ts`)
 
-Typed wrappers over `GET /v1/auth/challenge` / `POST /v1/auth/verify` (#791). Contract source of
-truth: `packages/api/src/routes/auth/wallet.rs` and `docs/product-specs/api-authorization.md`.
-Both calls **require a configured `chain_id`** (#1559): `getAuthChallenge(address, chainId)` and
-`VerifyRequest.chainId: number` (no optional form, so no caller can omit it, #1568); the value is
-the deployment's `ENV.EVM_CHAIN_ID` / `ENV.STELLAR_CHAIN_ID` for the picked chain. A missing id is
-a `400 chain_id is required`; an id not in the API's `CHAINS` is a `400 unknown chain_id: <id>
-(configured: …)`. A `401` from `challenge` means the address is not on the server allow-list —
-the sign-in flow renders it as "not authorized" (see
-[Sign-in card](#sign-in-card-figma-node-417433891-frame-4174-31660-unauthenticated-overlay));
-a `401` from `verify` means an unknown address, no outstanding challenge, or a bad signature
-(usually an expired or already-consumed nonce).
+Typed wrappers over the email endpoints (#2710): `postEmailLogin(email, password)` →
+`POST /v1/auth/login`, `postVerifyOtp(email, code)` → `POST /v1/auth/verify-otp` (both map
+`{ token, expires_in }` to `{ token, expiresIn }`), and `getAuthRoles()` → `GET /v1/auth/me`'s
+`roles`. Contract source of truth: `packages/api/src/routes/auth/` and
+`docs/product-specs/api-authorization.md`. The wallet challenge wrappers are gone (#2710).
+
+## Stellar transaction validity window
+
+**Sources:** `packages/wallet-connect/src/stellar/txValidity.ts`, `lib/env.ts`, `main.tsx`. Issue #2609.
+
+Every wallet-signed Stellar write (AccessManager relay, LoanRegistry, Minter, SecurityRegistry) is built
+with `setTimeout(stellarTxValiditySeconds())`, so a custodial wallet (Fordefi) whose policy quorum takes
+hours or days can still return a signature before `maxTime`. The window is
+`VITE_STELLAR_TX_VALIDITY_SECONDS` (seconds, default 259200 = 72 h); an unset or invalid value (not a
+positive integer) falls back to the default and never fails startup. The resource fee (`resourceFee` in the
+transaction's Soroban data) is the simulated value plus a 20 % margin, because contract state may grow while the app waits. Read-only
+simulations keep their 30 s. The LP app uses its own `WALLET_TX_TIMEOUT_SECONDS`.
+
+Accepted limitations:
+
+- The tab must stay open until the signature returns; closing it drops the pending transaction.
+- A second pending transaction from the same vault fails on its sequence number once the first lands.
+- Actions that share contract counters can fail if another lands first.
+- In each failure case the user repeats the action.

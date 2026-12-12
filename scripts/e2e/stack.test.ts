@@ -153,6 +153,15 @@ describe("generated env", () => {
     assert.deepEqual([generated.VITE_EVM_CLEAN_WALLET_ADDRESS, generated.VITE_STELLAR_CLEAN_WALLET_ID], [E, G]);
   });
 
+  // Wallet tokens never carry `trustee` (#2650), so the stand-in's Fordefi roles are set on either chain: the trustee vault on the local Stellar chain, the user group alone on an EVM-only stack.
+  it("maps the stand-in's trustee vault or group to trustee on either chain", () => {
+    const role = (env: Record<string, string>) => JSON.parse(env.FORDEFI_ROLES ?? "{}").trustee;
+    assert.deepEqual(role(generateEnv(envInput)).vaults["99000001"], { vault_id: FORDEFI.trustee.vaultId, vault_address: FORDEFI.trustee.vault.publicKey() });
+    const evmOnly = generateEnv({ ...envInput, stellar: undefined });
+    assert.deepEqual(role(evmOnly), { group: FORDEFI.trustee.group, app_roles: ["trustee"], vaults: {} });
+    assert.equal(evmOnly.FORDEFI_ROLE_SYNC_INTERVAL_SECS, "5");
+  });
+
   // The stand-in cannot move mainnet USDC: a Stellar stack without the local USDC issuer (stellar-mainnet) takes the real Fordefi and routing env as given, never the stand-in's.
   it("takes the given Fordefi and routing env, not the stand-in's, without the local USDC issuer", () => {
     const { usdcIssuer: _, ...accounts } = stellar.accounts;
@@ -566,6 +575,23 @@ describe("fakes", () => {
       const x = (await r)!;
       return { status: x.status, ...JSON.parse(String(x.body)) };
     };
+
+    // The worker's role sync reads these three lists (#2709); a member of `pipeline-trustee` is permitted on the trustee vault.
+    it("lists users, vault groups and vaults for the role sync, with the members the journeys set", async () => {
+      const get = (path: string, token: string = FORDEFI.token) => parsed(fordefi("GET", `/fordefi/api/v1/${path}`, { authorization: `Bearer ${token}` }, "", move));
+      const email = `member-${randomUUID()}@example.com`;
+      const set = (groups: unknown) => parsed(fordefi("POST", "/fordefi/e2e/members", {}, JSON.stringify({ email, groups }), move));
+      assert.equal((await get("users", "wrong")).status, 401);
+      assert.equal((await set(["pipeline-admins"])).status, 400);
+      assert.equal((await set([FORDEFI.trustee.group])).status, 200);
+      const user = (await get("users")).users.find((u: { email: string }) => u.email === email);
+      assert.deepEqual([user.user_type, user.state, user.user_groups], ["person", "active", [{ id: FORDEFI.trustee.groupId, name: FORDEFI.trustee.group }]]);
+      const [group] = (await get("vault-groups")).vault_groups;
+      assert.deepEqual(group.permissions.access_permissions, { access_type: "permitted", user_groups: [{ id: FORDEFI.trustee.groupId, name: FORDEFI.trustee.group }], users: [] });
+      assert.deepEqual((await get("vaults")).vaults, [{ id: FORDEFI.trustee.vaultId, vault_groups: [{ id: group.id, name: FORDEFI.trustee.group }] }]);
+      await set([]);
+      assert.deepEqual((await get("users")).users.find((u: { email: string }) => u.email === email).user_groups, []);
+    });
 
     it("refuses a wrong token or a wrong signature with 401 and moves nothing", async () => {
       const body = evmBody(1_000_000_000n);

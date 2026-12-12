@@ -9,6 +9,12 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Logo, NetworkSwitchDialog } from "@pipeline/ui";
+import {
+  useConnectModal,
+  useEvmWallet,
+  useStellarWallet,
+} from "@pipeline/wallet-connect";
+import { ENV } from "@/lib/env";
 import { TRUSTEE_NAV_ITEMS, type TrusteeNavItem } from "@/lib/nav";
 import { truncateAddress } from "@/lib/truncateAddress";
 import {
@@ -257,6 +263,39 @@ function AccountMenu({
   );
 }
 
+function WalletStatus() {
+  const stellar = useStellarWallet();
+  const evm = useEvmWallet();
+  const { open } = useConnectModal();
+  const wallet =
+    (stellar.isConnected && stellar.address) ||
+    // With EVM off (#2711) a reconnected EVM wallet must not hide the Connect link.
+    (!ENV.EVM_DISABLED && evm.isConnected && evm.address);
+  const caption =
+    "font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)] whitespace-nowrap";
+
+  return wallet ? (
+    <span
+      className={caption}
+      style={{ color: SUBTITLE_COLOR }}
+      title={wallet}
+      data-testid="trustee-wallet"
+    >
+      Wallet {truncateAddress(wallet)}
+    </span>
+  ) : (
+    <button
+      type="button"
+      onClick={open}
+      className={`${caption} cursor-pointer bg-transparent p-0 underline`}
+      style={{ color: SUBTITLE_COLOR }}
+      data-testid="trustee-connect-wallet"
+    >
+      Connect wallet
+    </button>
+  );
+}
+
 function AccountChip() {
   const { address, signOut } = useTrusteeSession();
   const navigate = useNavigate();
@@ -283,20 +322,10 @@ function AccountChip() {
           title={address}
           data-testid="trustee-account-address"
         >
-          {truncateAddress(address)}
+          {address}
         </span>
-        {/* Subtitle row: "Trustee · connected" with the current-network pill
-            beside it — always visible, no menu required (issue #1032
-            acceptance: "active network always labeled"). Tinted pill so the
-            active network is unmissable on the navy sidebar; mainnet gets
-            the amber accent. */}
         <span className="flex items-center gap-2">
-          <span
-            className="font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)] whitespace-nowrap"
-            style={{ color: SUBTITLE_COLOR }}
-          >
-            Trustee · connected
-          </span>
+          <WalletStatus />
           <span
             className={[
               "inline-flex w-fit items-center gap-1.5 rounded-full px-2 py-0.5",

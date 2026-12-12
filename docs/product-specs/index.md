@@ -48,6 +48,7 @@ Typical sections: **Overview** → **Behavior** → **API Contract** → **Data 
 | [relayer-service.md](./relayer-service.md) | Relayer Service | Event listening, MPC auto-signing, minting, USYC rebalancing, role assignments, security |
 | [relayer-service-internals.md](./relayer-service-internals.md) | Relayer Service | Service decomposition architecture, blast radius analysis |
 | [api-authorization-email.md](./api-authorization-email.md) | API Authorization | LP self-serve email/password signup, OTP verification, Turnstile bot defense |
+| [api-authorization-fordefi-roles.md](./api-authorization-fordefi-roles.md) | API Authorization | Email-session roles from Fordefi vault-group permissions, periodic sync, fail-closed staleness |
 | [api-authorization-password-reset.md](./api-authorization-password-reset.md) | API Authorization | Forgot/reset password by single-use emailed link, session cut-off on reset |
 | [operations-console.md](./operations-console.md) | Operations Console | Overview, shared operator authentication and account lifecycle |
 | [operations-console-team.md](./operations-console-team.md) | Operations Console | Team view, Originator view, security considerations |

@@ -10,6 +10,7 @@ import {
   type Transaction,
 } from "@stellar/stellar-sdk";
 import { simulateRead, type SimulateReadOptions } from "./simulateRead";
+import { assembleWithFeeMargin, stellarTxValiditySeconds } from "../txValidity";
 
 export type RelayStage = "awaiting-signature" | "submitting" | "confirming";
 export type RelayMode = "schedule" | "execute";
@@ -50,6 +51,7 @@ export interface RelayParams extends BuildRelayEnvelopeParams {
 
 export interface RelayResult {
   hash: string;
+  returnValue?: xdr.ScVal;
 }
 
 function requireIds({
@@ -185,7 +187,7 @@ export async function buildRelayEnvelope({
     networkPassphrase,
   })
     .addOperation(op)
-    .setTimeout(30)
+    .setTimeout(stellarTxValiditySeconds())
     .build();
 
   const simResult = await server.simulateTransaction(tx);
@@ -193,7 +195,7 @@ export async function buildRelayEnvelope({
     throw new Error(`${mode} simulation error: ${simResult.error}`);
   }
 
-  return SorobanRpc.assembleTransaction(tx, simResult).build().toXDR();
+  return assembleWithFeeMargin(tx, simResult).build().toXDR();
 }
 
 export async function relay({
@@ -234,5 +236,5 @@ export async function relay({
     );
   }
 
-  return { hash: sendResult.hash };
+  return { hash: sendResult.hash, returnValue: finalResult.returnValue };
 }

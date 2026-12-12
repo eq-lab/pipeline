@@ -1,6 +1,7 @@
 // spec: docs/frontend/trustee-flows.md#lp-bank-deposits
 import { Link } from "@tanstack/react-router";
 import { Button, InlineError } from "@pipeline/ui";
+import { ConnectWalletLinkFor } from "@/components/ConnectWalletLink";
 import { AddressChip } from "@/components/detail/AddressChip";
 import { AddressText } from "@/components/detail/AddressText";
 import { CardTitle, DetailCard } from "@/components/detail/DetailCard";
@@ -270,6 +271,7 @@ function PlusdCell({ row, section }: { row: DepositRow; section: Section }) {
       {reason && (
         <span id={hintId} className={HINT_CLASS} style={{ color: INK_MUTED }}>
           {reason}
+          <ConnectWalletLinkFor reason={reason} />
         </span>
       )}
     </div>

@@ -1,25 +1,25 @@
 /**
- * TrusteeSessionProvider — orchestrates the sign-in flow (modal pick →
- * challenge → sign → verify → store) and exposes `useTrusteeSession()`.
+ * TrusteeSessionProvider — email sign-in, live roles from `/v1/auth/me`, and
+ * `useTrusteeSession()`. A wallet never signs anyone in (#2710).
  *
- * spec: docs/frontend/trustee-flows.md#session--auth (flow steps, explicit-pick
- * rule, error taxonomy, no-navigation invariant, signOut).
+ * spec: docs/frontend/trustee-flows.md#session--auth
  */
 import React, {
   createContext,
   useCallback,
   useContext,
   useEffect,
-  useRef,
+  useState,
 } from "react";
-import {
-  useEvmWallet,
-  useStellarWallet,
-  useConnectModal,
-} from "@pipeline/wallet-connect";
+import { useEvmWallet, useStellarWallet } from "@pipeline/wallet-connect";
 import { ENV } from "@/lib/env";
-import { getAuthChallenge, postAuthVerify } from "@/api/auth";
-import { isChainIdError } from "@/utils/userError";
+import {
+  getAuthRoles,
+  postEmailLogin,
+  postVerifyOtp,
+  type TokenResponse,
+} from "@/api/auth";
+import { ApiError } from "@/api/client";
 import {
   useSessionState,
   setSession,
@@ -27,8 +27,14 @@ import {
   type SessionState,
 } from "./sessionStore";
 
+export const TRUSTEE_ROLE = "trustee";
+const ROLE_REFRESH_MS = 60_000;
+
 export interface TrusteeSessionContextValue extends SessionState {
-  signIn(): void;
+  roles: string[] | undefined;
+  rolesUnavailable: boolean;
+  signIn(email: string, password: string): Promise<"verify-email" | void>;
+  verifyEmail(email: string, code: string): Promise<void>;
   signOut(): void;
 }
 
@@ -50,21 +56,24 @@ function isNotAuthorized(err: unknown): boolean {
   return err instanceof Error && err.name === "ApiUnauthorizedError";
 }
 
-const UNSUPPORTED_NETWORK_MESSAGE =
-  "This network isn't supported by the sign-in server. Contact your administrator.";
-
-function isUnsupportedNetwork(err: unknown): boolean {
-  return isChainIdError(err);
+function signInError(err: unknown): string {
+  if (isNotAuthorized(err)) return "Incorrect email or password.";
+  if (err instanceof ApiError && err.message === "account_suspended") {
+    return "This account is suspended. Contact your administrator.";
+  }
+  if (err instanceof ApiError && err.status === 429) {
+    return "Too many sign-in attempts. Try again in a minute.";
+  }
+  return "Could not reach the sign-in service. Please try again.";
 }
 
-function isSignUnsupported(err: unknown): boolean {
-  if (typeof err !== "object" || err === null) return false;
-  const { code, message } = err as { code?: unknown; message?: unknown };
-  return (
-    code === -3 ||
-    (typeof message === "string" &&
-      /does not support .*signMessage/i.test(message))
-  );
+function store(email: string, { token, expiresIn }: TokenResponse): void {
+  setSession({
+    token,
+    address: email.trim().toLowerCase(),
+    chainId: ENV.STELLAR_CHAIN_ID,
+    expiresAt: Date.now() + expiresIn * 1000,
+  });
 }
 
 export function TrusteeSessionProvider({
@@ -75,173 +84,65 @@ export function TrusteeSessionProvider({
   const sessionState = useSessionState();
   const evmWallet = useEvmWallet();
   const stellarWallet = useStellarWallet();
-  const {
-    open: openConnectModal,
-    onCancel: onModalCancel,
-    onWalletSelect: onModalWalletSelect,
-  } = useConnectModal();
+  const [roles, setRoles] = useState<string[] | undefined>(undefined);
+  const [rolesUnavailable, setRolesUnavailable] = useState(false);
+  const authenticated = sessionState.status === "authenticated";
 
-  // Single-flight guard for the challenge/verify orchestration.
-  const orchestratingRef = useRef(false);
-
-  // Set ONLY by the user's explicit modal pick — never ambient wallet state
-  // (#795). spec: trustee-flows.md#sign-in-flow-791-hardened-793794795.
-  const preferredChainRef = useRef<"evm" | "stellar" | "undecided">(
-    "undecided",
-  );
-
-  const runSignIn = useCallback(
-    async (
-      address: string,
-      chainId: number,
-      sign: (msg: string) => Promise<{ signature: string }>,
-    ) => {
-      let challenge;
-      try {
-        challenge = await getAuthChallenge(address, chainId);
-      } catch (err) {
-        setSessionStatus(
-          "unauthorized",
-          isNotAuthorized(err)
-            ? "This wallet is not authorized to sign in. Contact your administrator."
-            : isUnsupportedNetwork(err)
-              ? UNSUPPORTED_NETWORK_MESSAGE
-              : "Could not reach the sign-in service. Please try again.",
-        );
-        return;
-      }
-
-      let signature: string;
-      try {
-        const result = await sign(challenge.message);
-        signature = result.signature;
-      } catch (err) {
-        if (isSignUnsupported(err)) {
-          setSessionStatus(
-            "unauthorized",
-            "This wallet cannot sign authentication messages. Use Freighter, xBull, or LOBSTR.",
-          );
-          return;
-        }
-        // Rejection is a user choice, not an error — silent (spec).
-        setSessionStatus("unauthenticated");
-        return;
-      }
-
-      try {
-        const verified = await postAuthVerify({ chainId, address, signature });
-        setSession({
-          token: verified.token,
-          address,
-          chainId,
-          expiresAt: Date.now() + verified.expiresIn * 1000,
-        });
-        // No navigation — the render-level gate swaps the UI (#1008).
-      } catch (err) {
-        // A verify 401 can't distinguish unknown-address from bad-signature,
-        // so it is framed as a verification failure, not "not authorized".
-        setSessionStatus(
-          "unauthorized",
-          isUnsupportedNetwork(err)
-            ? UNSUPPORTED_NETWORK_MESSAGE
-            : "Sign-in verification failed. Please try again.",
-        );
-      }
-    },
-    [],
-  );
-
-  // Watch effect: runs sign-in once the explicitly-picked chain connects.
-  // Deliberately NO "whichever connects first" fallback (#795, spec).
   useEffect(() => {
-    if (sessionState.status !== "connecting") return;
-    if (orchestratingRef.current) return;
+    setRoles(undefined);
+    setRolesUnavailable(false);
+    if (!authenticated) return;
+    let live = true;
+    const load = () =>
+      getAuthRoles().then(
+        (next) => {
+          if (!live) return;
+          setRoles(next);
+          setRolesUnavailable(false);
+        },
+        (err: unknown) => {
+          if (!live) return;
+          if (isNotAuthorized(err)) setSession(undefined);
+          else if (err instanceof ApiError && err.message === "account_suspended") {
+            setSession(undefined);
+            setSessionStatus("unauthorized", signInError(err));
+          } else setRolesUnavailable(true);
+        },
+      );
+    void load();
+    const id = setInterval(load, ROLE_REFRESH_MS);
+    return () => {
+      live = false;
+      clearInterval(id);
+    };
+  }, [authenticated, sessionState.address]);
 
-    const evmReady = evmWallet.isConnected && !!evmWallet.address;
-    const stellarReady = stellarWallet.isConnected && !!stellarWallet.address;
-    const preferred = preferredChainRef.current;
-
-    if (preferred === "evm" && evmReady) {
-      orchestratingRef.current = true;
-      void runSignIn(
-        evmWallet.address!,
-        ENV.EVM_CHAIN_ID,
-        evmWallet.signMessage,
-      ).finally(() => {
-        orchestratingRef.current = false;
-      });
-      return;
-    }
-
-    if (preferred === "stellar" && stellarReady) {
-      orchestratingRef.current = true;
-      void runSignIn(
-        stellarWallet.address!,
-        ENV.STELLAR_CHAIN_ID,
-        stellarWallet.signMessage,
-      ).finally(() => {
-        orchestratingRef.current = false;
-      });
-    }
-  }, [
-    sessionState.status,
-    evmWallet.isConnected,
-    evmWallet.address,
-    evmWallet.signMessage,
-    stellarWallet.isConnected,
-    stellarWallet.address,
-    stellarWallet.signMessage,
-    runSignIn,
-  ]);
-
-  // Modal cancelled with no pick → back to unauthenticated (#793). `onCancel`
-  // never fires for a wallet-row selection, so this can't race a real connect.
-  useEffect(() => {
-    return onModalCancel(() => {
-      preferredChainRef.current = "undecided";
-      if (!orchestratingRef.current) {
-        setSessionStatus("unauthenticated");
-      }
-    });
-  }, [onModalCancel]);
-
-  // The ONLY place `preferredChainRef` is set. EVM may direct-run when
-  // already connected (#794); Stellar never does — the ambient address can be
-  // a stale different-wallet hydration (#1106, spec: sign-in flow).
-  useEffect(() => {
-    return onModalWalletSelect((chain) => {
-      const preferred = chain === "soroban" ? "stellar" : "evm";
-      preferredChainRef.current = preferred;
-
-      if (orchestratingRef.current) return;
-
-      if (preferred === "evm" && evmWallet.isConnected && evmWallet.address) {
-        orchestratingRef.current = true;
-        void runSignIn(
-          evmWallet.address,
-          ENV.EVM_CHAIN_ID,
-          evmWallet.signMessage,
-        ).finally(() => {
-          orchestratingRef.current = false;
-        });
-      }
-      // Fresh connect: the watch effect picks it up once the chain connects.
-    });
-  }, [
-    onModalWalletSelect,
-    evmWallet.isConnected,
-    evmWallet.address,
-    evmWallet.signMessage,
-    runSignIn,
-  ]);
-
-  // ALWAYS opens the modal — never sign an ambient/auto-reconnected wallet
-  // (#795, spec).
-  const signIn = useCallback(() => {
+  const signIn = useCallback(async (email: string, password: string) => {
     setSessionStatus("connecting");
-    preferredChainRef.current = "undecided";
-    openConnectModal();
-  }, [openConnectModal]);
+    try {
+      store(email, await postEmailLogin(email, password));
+    } catch (err) {
+      if (err instanceof ApiError && err.message === "email_not_verified") {
+        setSessionStatus("unauthenticated");
+        return "verify-email" as const;
+      }
+      setSessionStatus("unauthorized", signInError(err));
+    }
+  }, []);
+
+  const verifyEmail = useCallback(async (email: string, code: string) => {
+    setSessionStatus("connecting");
+    try {
+      store(email, await postVerifyOtp(email, code));
+    } catch (err) {
+      setSessionStatus(
+        "unauthorized",
+        isNotAuthorized(err)
+          ? "The code is wrong or has expired."
+          : "Could not reach the sign-in service. Please try again.",
+      );
+    }
+  }, []);
 
   const signOut = useCallback(() => {
     setSession(undefined);
@@ -251,7 +152,10 @@ export function TrusteeSessionProvider({
 
   const value: TrusteeSessionContextValue = {
     ...sessionState,
+    roles,
+    rolesUnavailable,
     signIn,
+    verifyEmail,
     signOut,
   };
 

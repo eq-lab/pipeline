@@ -5,6 +5,7 @@ import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   setWalletConnectConfig,
+  setStellarTxValiditySeconds,
   EvmWalletProvider,
   StellarWalletProvider,
   ConnectModalProvider,
@@ -12,6 +13,7 @@ import {
 import { routeTree } from "./routeTree.gen";
 import { ENV } from "@/lib/env";
 import { AppErrorBoundary, AppErrorView } from "@/components/AppErrorBoundary";
+import { ConnectWalletOnDemand } from "@/components/ConnectWalletOnDemand";
 import { installGlobalErrorReporting } from "@/lib/diagnostics";
 import { loadE2EWallet } from "@/lib/e2eWallet";
 
@@ -25,7 +27,9 @@ setWalletConnectConfig({
   appName: "Pipeline Trustee",
   appDescription: "Pipeline Trustee Admin Panel",
   extraWallets: ["fordefi"],
+  evmEnabled: !ENV.EVM_DISABLED,
 });
+setStellarTxValiditySeconds(ENV.STELLAR_TX_VALIDITY_SECONDS);
 void loadE2EWallet();
 
 // Module-level singleton so StrictMode's double-mount doesn't create two
@@ -55,7 +59,8 @@ createRoot(rootElement).render(
     <QueryClientProvider client={queryClient}>
       <EvmWalletProvider>
         <StellarWalletProvider>
-          <ConnectModalProvider signMessageOnly>
+          <ConnectModalProvider>
+            <ConnectWalletOnDemand />
             <AppErrorBoundary router={router}>
               <RouterProvider router={router} />
             </AppErrorBoundary>

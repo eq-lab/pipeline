@@ -17,6 +17,7 @@ import { targetChainLabel } from "@/lib/targetChains";
 import { chainKindOf, type SettlementChainKind } from "./-settlementAddresses";
 import {
   parseSorobanContractErrorCode,
+  toError,
   toUserError,
   type UserFacingError,
 } from "@/utils/userError";
@@ -427,7 +428,7 @@ export function useLpBankDepositsSection(
   function readFailure(error: unknown): UserFacingError {
     return {
       message: "Could not re-read this LP's settlement address. Try again.",
-      details: error instanceof Error ? error.message : String(error),
+      details: toError(error).message,
       isSpecific: true,
     };
   }
@@ -435,7 +436,7 @@ export function useLpBankDepositsSection(
   function authorizationFailure(error: unknown): UserFacingError {
     return {
       message: "Could not read this receiver's PLUSD authorisation. Try again.",
-      details: error instanceof Error ? error.message : String(error),
+      details: toError(error).message,
       isSpecific: true,
     };
   }

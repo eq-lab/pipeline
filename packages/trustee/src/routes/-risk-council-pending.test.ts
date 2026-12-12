@@ -141,6 +141,24 @@ describe("decodeSecurityCall", () => {
     });
   });
 
+  it("decodes the 15-field set_terms of the chain 99000002 registry", () => {
+    const full = {
+      default_breach_at: "0",
+      default_ratio_bps: 9000,
+      originator_fee_rate: 10000,
+    };
+    expect(decodeSecurityCall("set_terms", termsArgs(full))).toMatchObject({
+      terms: { defaultRatioBps: 9000, originatorFeeRate: 10000 },
+    });
+    for (const patch of [
+      { ...full, default_breach_at: "5" },
+      { default_ratio_bps: 9000, originator_fee_rate: 10000 },
+      { ...full, originator_fee_rate: -1 },
+    ]) {
+      expect(decodeSecurityCall("set_terms", termsArgs(patch))).toBeNull();
+    }
+  });
+
   it("decodes resolve_flag and release_with_consent", () => {
     expect(decodeSecurityCall("resolve_flag", RESOLVE_ARGS)).toEqual({
       fn: "resolve_flag",
@@ -148,6 +166,18 @@ describe("decodeSecurityCall", () => {
       outcome: "Accepted",
       reasonHash: HASH_A,
     });
+    expect(
+      decodeSecurityCall("resolve_flag", [3, 7, ["Accepted"], HASH_A]),
+    ).toEqual({
+      fn: "resolve_flag",
+      recordId: 3,
+      inspectionId: 7,
+      outcome: "Accepted",
+      reasonHash: HASH_A,
+    });
+    expect(
+      decodeSecurityCall("resolve_flag", [3, "x", ["Accepted"], HASH_A]),
+    ).toBeNull();
     expect(decodeSecurityCall("release_with_consent", RELEASE_ARGS)).toEqual({
       fn: "release_with_consent",
       recordId: 3,

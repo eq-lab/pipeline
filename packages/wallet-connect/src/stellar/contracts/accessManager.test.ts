@@ -7,6 +7,7 @@ import {
   relay,
   type RelayStage,
 } from "./accessManager";
+import { setStellarTxValiditySeconds } from "../txValidity";
 
 // ── Hoisted mocks ─────────────────────────────────────────────────────────────
 
@@ -21,6 +22,7 @@ const {
   mockAssembleTransaction,
   mockFromXDR,
   mockAddOperation,
+  mockSetTimeout,
 } = vi.hoisted(() => {
   const mockBuild = vi
     .fn()
@@ -41,6 +43,7 @@ const {
     mockAssembleTransaction: vi.fn().mockReturnValue({ build: mockBuild }),
     mockFromXDR: vi.fn().mockReturnValue("signed-tx"),
     mockAddOperation,
+    mockSetTimeout,
   };
 });
 
@@ -268,6 +271,18 @@ describe("buildRelayEnvelope", () => {
       { t: "vec", v: OP_ARGS },
       { t: "address", v: CALLER },
     );
+  });
+
+  it("sets the configured validity window, 72 h by default (#2609)", async () => {
+    await buildRelayEnvelope({ ...base, mode: "execute", args: OP_ARGS });
+    expect(mockSetTimeout).toHaveBeenLastCalledWith(259_200);
+    setStellarTxValiditySeconds("3600");
+    try {
+      await buildRelayEnvelope({ ...base, mode: "schedule", args: OP_ARGS });
+      expect(mockSetTimeout).toHaveBeenLastCalledWith(3600);
+    } finally {
+      setStellarTxValiditySeconds("");
+    }
   });
 
   it("names the mode in the simulation error", async () => {

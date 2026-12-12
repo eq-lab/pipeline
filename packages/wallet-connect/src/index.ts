@@ -71,6 +71,7 @@ export {
 // ── Stellar namespace ─────────────────────────────────────────────────────────
 export { StellarWalletProvider } from "./stellar/StellarWalletProvider";
 export { registerStellarE2EWallet } from "./stellar/config";
+export { setStellarTxValiditySeconds } from "./stellar/txValidity";
 export {
   useStellarWallet,
   useStellarConnectors,
@@ -88,37 +89,26 @@ export {
 export type { GetSacBalanceParams } from "./stellar/sacBalance";
 
 /**
- * `drawLoan` (issue #831) — trustee-wallet-signed on-chain `draw_loan` mint,
- * reached through the executor/access-control contract's `execute`. Also a
- * plain async function (not a hook), same reasoning as `getSacBalance`.
- * `encodeDrawLoanArgs` is exported for direct unit testing of the ScVal
- * transform matrix.
+ * `draw_loan` and `rollover` are Risk Council calls (#2713): scheduled through
+ * the AccessManager, then executed after the delay.
  */
 export {
-  drawLoan,
-  buildDrawLoanEnvelope,
   encodeDrawLoanArgs,
+  encodeRolloverArgs,
+  encodeCouncilLoanArgs,
+  relayCouncilLoan,
+  readCouncilLoanSchedule,
 } from "./stellar/contracts/loanRegistry";
 export type {
   DrawLoanArgs,
   DrawLoanEconomics,
   LocationInput,
-  DrawLoanParams,
   DrawLoanResult,
   DrawLoanStage,
-  BuildDrawLoanEnvelopeParams,
-} from "./stellar/contracts/loanRegistry";
-
-/**
- * `rollover` (issue #870) — trustee-wallet-signed on-chain `LoanRegistry.rollover`
- * through the same executor `execute` proxy as `draw_loan`. Appends an epoch,
- * sets `currentMaturityDate`, returns status to Performing (mints nothing).
- * `encodeRolloverArgs` is exported for unit-testing the ScVal transform.
- */
-export {
-  rollover,
-  buildRolloverEnvelope,
-  encodeRolloverArgs,
+  RolloverStage,
+  CouncilLoanCall,
+  RelayCouncilLoanParams,
+  ReadCouncilLoanScheduleParams,
 } from "./stellar/contracts/loanRegistry";
 
 export {
@@ -151,12 +141,6 @@ export type {
   CloseLoanResult,
   CloseLoanStage,
   BuildCloseLoanEnvelopeParams,
-} from "./stellar/contracts/loanRegistry";
-export type {
-  RolloverParams,
-  RolloverResult,
-  RolloverStage,
-  BuildRolloverEnvelopeParams,
 } from "./stellar/contracts/loanRegistry";
 
 /**
@@ -360,6 +344,8 @@ export {
   relaySecurityRegistry,
   readSecurityRegistrySchedule,
   readSecurityInspectors,
+  readStellarSecurityTermsShape,
+  securityTermsShapeFromWasm,
   securityReasonHash,
   isInspectorAddress,
   isSecurityBenchmark,
@@ -368,9 +354,7 @@ export {
   checkCoverage,
   encodeNewInspection,
   encodeRecordInspectionArgs,
-  encodeApproveInspectionArgs,
   recordInspection,
-  approveInspection,
   inspectionMeasuresQuantity,
   SECURITY_PAYMENT_TERMS,
   FLAG_OUTCOMES,
@@ -382,8 +366,8 @@ export type {
   InspectionKind,
   NewInspectionInput,
   RecordInspectionParams,
-  ApproveInspectionParams,
   SecurityTermsInput,
+  SecurityTermsShape,
   SecurityRegistryCall,
   SecurityRegistryRelayParams,
   ReadSecurityRegistryScheduleParams,

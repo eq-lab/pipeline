@@ -5,6 +5,7 @@ import { useRecordPayment } from "@/api/useRecordPayment";
 import { useCloseLoan } from "@/api/useCloseLoan";
 import { toUserError } from "@/utils/userError";
 import { InlineError } from "@pipeline/ui";
+import { ConnectWalletLinkFor } from "@/components/ConnectWalletLink";
 import { lastLoanBookSearch } from "./-loanBookSearch";
 
 /**
@@ -573,6 +574,7 @@ function RecordRepayment() {
                 style={{ color: INK_MUTED }}
               >
                 {view.roleBlockedReason}
+                <ConnectWalletLinkFor reason={view.roleBlockedReason} />
               </p>
             )}
             {view.onChainBlockedReason && (

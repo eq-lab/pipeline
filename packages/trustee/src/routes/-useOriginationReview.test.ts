@@ -1,7 +1,11 @@
 // spec: docs/frontend/trustee-flows.md#chain-first-approve-ordering-831
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
-import { useOriginationReview } from "./-useOriginationReview";
+import {
+  DRAW_NO_ROLE,
+  DRAW_SCHEDULED,
+  useOriginationReview,
+} from "./-useOriginationReview";
 import { ApiError, ApiUnauthorizedError } from "@/api/client";
 import type { SubmissionView } from "@/api/useLoanSubmissions";
 
@@ -29,6 +33,7 @@ let mockDrawLoanState: {
   isSuccess: boolean;
   error: Error | null;
   stage: string | null;
+  mode?: "schedule" | "execute";
 };
 
 vi.mock("@/api/useDrawLoan", () => ({
@@ -38,8 +43,24 @@ vi.mock("@/api/useDrawLoan", () => ({
     isSuccess: mockDrawLoanState.isSuccess,
     error: mockDrawLoanState.error,
     stage: mockDrawLoanState.stage,
+    mode: mockDrawLoanState.mode ?? "execute",
+    mintedLoanId: null,
     reset: mockDrawLoanReset,
   }),
+}));
+
+// ── Mock @/api/useCouncilLoan (#2713) ─────────────────────────────────────────
+
+let mockCouncil: {
+  action: string | null;
+  waitingReason: string | null;
+  readyAt: number;
+  remainingSec: number;
+  loaded: boolean;
+};
+
+vi.mock("@/api/useCouncilLoan", () => ({
+  useCouncilLoan: () => mockCouncil,
 }));
 
 // ── Mock @/api/useLoanSubmissions ──────────────────────────────────────────────
@@ -136,6 +157,13 @@ beforeEach(() => {
     error: null,
     stage: null,
   };
+  mockCouncil = {
+    action: "execute-now",
+    waitingReason: null,
+    readyAt: 0,
+    remainingSec: 0,
+    loaded: true,
+  };
   mockSubmissions = [makeSubmission()];
 });
 
@@ -164,6 +192,7 @@ describe("useOriginationReview", () => {
     expect(mockMutateAsync).toHaveBeenCalledWith({
       args: READY_ARGS,
       chainId: undefined,
+      mode: "execute",
     });
     expect(mockMutate).toHaveBeenCalledWith(
       { id: 7, decision: "Approved" },
@@ -670,6 +699,7 @@ describe("useOriginationReview", () => {
       expect(mockMutateAsync).toHaveBeenCalledWith({
         args: READY_ARGS,
         chainId: undefined,
+        mode: "execute",
       });
       expect(mockMutate).toHaveBeenCalledWith(
         { id: 7, decision: "Approved" },
@@ -764,6 +794,7 @@ describe("useOriginationReview — EVM draw (#1573)", () => {
     expect(mockMutateAsync).toHaveBeenCalledWith({
       args: READY_ARGS,
       chainId: EVM,
+      mode: "execute",
     });
   });
 
@@ -965,6 +996,82 @@ describe("useOriginationReview — draw inputs gate (#1805)", () => {
     expect(mockMutateAsync).toHaveBeenCalledWith({
       args: READY_ARGS,
       chainId: undefined,
+      mode: "execute",
     });
+  });
+});
+
+describe("useOriginationReview — Risk Council schedule, then execute (#2713)", () => {
+  async function flush() {
+    await Promise.resolve();
+    await Promise.resolve();
+  }
+
+  it("a delayed council wallet schedules the draw and closes the dialog without recording the review", async () => {
+    mockCouncil.action = "schedule";
+    mockMutateAsync.mockResolvedValue({ hash: "tx", loanId: null });
+    const { result } = renderHook(() => useOriginationReview("7"));
+    expect(result.current.approveConfirmLabel).toBe("Schedule draw");
+
+    act(() => result.current.openApprove());
+    await act(async () => {
+      result.current.approve();
+      await flush();
+    });
+
+    expect(mockMutateAsync).toHaveBeenCalledWith({
+      args: READY_ARGS,
+      chainId: undefined,
+      mode: "schedule",
+    });
+    expect(mockMutate).not.toHaveBeenCalled();
+    expect(result.current.approveOpen).toBe(false);
+  });
+
+  it("a scheduled draw blocks Approve; Execute runs only at the ready time, then records the review", async () => {
+    mockCouncil = {
+      action: "execute-scheduled",
+      waitingReason: null,
+      readyAt: 1_900_000_000,
+      remainingSec: 30,
+      loaded: true,
+    };
+    mockMutateAsync.mockResolvedValue({ hash: "tx", loanId: 9 });
+    const { result, rerender } = renderHook(() => useOriginationReview("7"));
+    expect(result.current.approveBlockedReason).toBe(DRAW_SCHEDULED);
+    expect(result.current.drawSchedule).toEqual({
+      readyAt: 1_900_000_000,
+      remainingSec: 30,
+    });
+    expect(result.current.executeDisabled).toBe(true);
+    await act(async () => {
+      result.current.executeDraw();
+      await flush();
+    });
+    expect(mockMutateAsync).not.toHaveBeenCalled();
+
+    mockCouncil.remainingSec = 0;
+    rerender();
+    expect(result.current.executeDisabled).toBe(false);
+    await act(async () => {
+      result.current.executeDraw();
+      await flush();
+    });
+    expect(mockMutateAsync).toHaveBeenCalledWith({
+      args: READY_ARGS,
+      chainId: undefined,
+      mode: "execute",
+    });
+    expect(mockMutate).toHaveBeenCalledWith(
+      { id: 7, decision: "Approved" },
+      expect.objectContaining({ onSuccess: expect.any(Function) }),
+    );
+  });
+
+  it("a wallet without the Risk Council role does not get Approve", () => {
+    mockCouncil.action = "no-role";
+    const { result } = renderHook(() => useOriginationReview("7"));
+    expect(result.current.approveHidden).toBe(true);
+    expect(result.current.approveBlockedReason).toBe(DRAW_NO_ROLE);
   });
 });

@@ -6,6 +6,7 @@
  * registry-sourced amount scaling, resolved Open Questions).
  */
 import { useQuery } from "@tanstack/react-query";
+import { ENV } from "@/lib/env";
 import { apiFetch } from "./client";
 import type { PendingOperation } from "./pendingOperations";
 
@@ -193,7 +194,9 @@ export interface UseLoanBookResult {
  * - Polls every 30 s per the dashboard "Real-time updates" convention
  *   (`docs/FRONTEND.md`).
  */
-export function useLoanBook(chainId?: number | null): UseLoanBookResult {
+export function useLoanBook(filter?: number | null): UseLoanBookResult {
+  // With EVM off (#2711) "every chain" means Stellar only, so no EVM loan reaches a page.
+  const chainId = filter ?? (ENV.EVM_DISABLED ? ENV.STELLAR_CHAIN_ID : null);
   const query = useQuery<LoanBookResponse, Error>({
     queryKey: ["loan-book", chainId ?? "all"],
     queryFn: () =>

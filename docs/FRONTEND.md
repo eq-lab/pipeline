@@ -250,6 +250,7 @@ it grows as Trustee flow sub-issues of epic #775 land.
 | Key                                    | Default when unset                          | Stage (Hoodi v5)                                    |
 | -------------------------------------- | ------------------------------------------- | --------------------------------------------------- |
 | `VITE_API_BASE_URL`                    | `http://localhost:8080`                     | set per environment                                 |
+| `VITE_EVM_ENABLED`                     | `false` (Stellar only)                      | unset                                               |
 | `VITE_EVM_CHAIN_ID`                    | `560048`                                    | `560048`                                            |
 | `VITE_EVM_RPC_URL`                     | `https://ethereum-hoodi-rpc.publicnode.com` | `https://ethereum-hoodi-rpc.publicnode.com`         |
 | `VITE_EVM_LOAN_REGISTRY_ADDRESS`       | empty (unconfigured)                        | `0xdF08fdf0f47272a8Ced33A5f913f6C9D179B0231`        |
