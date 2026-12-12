@@ -7,6 +7,7 @@ import {
   securityMarksConfigured,
   useSecurityRegistryAccess,
 } from "@/api/useSecurityMarks";
+import { ConnectWalletLink } from "@/components/ConnectWalletLink";
 import { AddressText } from "@/components/detail/AddressText";
 import { CardTitle } from "@/components/detail/DetailCard";
 import { KeyValueRow } from "@/components/detail/KeyValueRow";
@@ -285,7 +286,8 @@ function RecordBlock({
               className="font-[family-name:var(--font-body)] text-[13px] leading-[18.2px]"
               style={{ color: INK_MUTED }}
             >
-              {revalueNote}
+              {revalueNote}{" "}
+              {revalueNote === REVALUE_CONNECT_WALLET && <ConnectWalletLink />}
             </span>
           )}
         </div>
@@ -315,7 +317,8 @@ function RecordBlock({
                 className="font-[family-name:var(--font-body)] text-[13px] leading-[18.2px]"
                 style={{ color: INK_MUTED }}
               >
-                {enter.note}
+                {enter.note}{" "}
+                {enter.note === CONNECT_TO_ENTER && <ConnectWalletLink />}
               </span>
             )}
           </>

@@ -9,6 +9,7 @@ import {
   useRecordExtensionConsent,
   useSecurityRegistryAccess,
 } from "@/api/useSecurityMarks";
+import { ConnectWalletLink } from "@/components/ConnectWalletLink";
 import { CardTitle } from "@/components/detail/DetailCard";
 import { KeyValueRow } from "@/components/detail/KeyValueRow";
 import {
@@ -135,7 +136,7 @@ function CheckCoverage({
           className={NOTE_CLASS}
           style={{ color: INK_MUTED }}
         >
-          {CHECK_COVERAGE_CONNECT_WALLET}
+          {CHECK_COVERAGE_CONNECT_WALLET} <ConnectWalletLink />
         </p>
       )}
       {hash && (
