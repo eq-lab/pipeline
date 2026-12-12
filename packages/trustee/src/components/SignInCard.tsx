@@ -76,7 +76,6 @@ export function SignInCard() {
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [step, setStep] = useState<"credentials" | "code">("credentials");
-  // shortcut: no "resend code" (resend-otp needs a captcha this app does not load), upgrade when the trustee app mounts Turnstile.
 
   return (
     <SessionCard
@@ -147,6 +146,34 @@ export function SignInCard() {
               ? "Verify and sign in"
               : "Sign in"}
         </Button>
+        {step === "code" ? (
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              className={BUTTON_CLASSNAME}
+              disabled={busy}
+              onClick={() => {
+                setCode("");
+                void signIn(email, password);
+              }}
+            >
+              Resend code
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              className={BUTTON_CLASSNAME}
+              disabled={busy}
+              onClick={() => {
+                setCode("");
+                setStep("credentials");
+              }}
+            >
+              Back to sign in
+            </Button>
+          </>
+        ) : null}
         <p className={CAPTION_CLASSNAME}>
           No account? Contact your administrator.
         </p>
