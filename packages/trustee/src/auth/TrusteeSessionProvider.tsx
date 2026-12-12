@@ -103,7 +103,10 @@ export function TrusteeSessionProvider({
         (err: unknown) => {
           if (!live) return;
           if (isNotAuthorized(err)) setSession(undefined);
-          else setRolesUnavailable(true);
+          else if (err instanceof ApiError && err.message === "account_suspended") {
+            setSession(undefined);
+            setSessionStatus("unauthorized", signInError(err));
+          } else setRolesUnavailable(true);
         },
       );
     void load();
