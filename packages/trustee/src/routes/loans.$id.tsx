@@ -1309,12 +1309,14 @@ function LoanDetail() {
   const rollover = useRolloverCouncil(chain, Number(id));
   const rolloverMutation = rollover.mutation;
   const [rolloverOpen, setRolloverOpen] = useState(false);
-  const otherActions = rollover.hidden
-    ? {
-        ...detail.otherActions,
-        actions: detail.otherActions.actions.filter((a) => a !== "Roll over"),
-      }
-    : detail.otherActions;
+  // A scheduled rollover is executed from its own card; a second dialog would send unscheduled terms.
+  const otherActions =
+    rollover.hidden || rollover.scheduled
+      ? {
+          ...detail.otherActions,
+          actions: detail.otherActions.actions.filter((a) => a !== "Roll over"),
+        }
+      : detail.otherActions;
   const updateLifecycle = useUpdateLifecycle();
   const [updateOpen, setUpdateOpen] = useState(false);
   const mutableState = useLoanMutableState(chain, Number(id), updateOpen);
