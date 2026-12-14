@@ -141,6 +141,7 @@ function renderSidebar(initialPath = "/") {
 beforeEach(() => {
   mockSignOut.mockClear();
   mockOpenConnectModal.mockClear();
+  mockDisconnect.mockClear();
   mockStellarWallet = { isConnected: false };
   mockBadgeCounts.value = {};
   mockSessionState = {
@@ -333,6 +334,31 @@ describe("TrusteeSidebar", () => {
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
     expect(mockOpenConnectModal).toHaveBeenCalledTimes(1);
     expect(mockSignOut).not.toHaveBeenCalled();
+  });
+
+  it("the wallet entry opens the one account menu: wallet group + Sign out, no full address (#2763)", async () => {
+    const full = "GABCDEF0000000000000000000000000000000000000000000002A1B";
+    mockStellarWallet = { isConnected: true, address: full };
+    renderSidebar();
+    fireEvent.click(await screen.findByTestId("trustee-wallet"));
+    expect(screen.getAllByRole("menu")).toHaveLength(1);
+    expect(
+      screen.getAllByRole("menuitem").map((i) => i.textContent),
+    ).toEqual(["Change wallet", "Disconnect", "Sign out"]);
+    expect(screen.queryByText(full)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("trustee-wallet-disconnect"));
+    expect(mockDisconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("without a wallet the menu's wallet group is only Connect wallet (#2763)", async () => {
+    renderSidebar();
+    fireEvent.click(await screen.findByRole("button", { name: "Account menu" }));
+    expect(
+      screen.getAllByRole("menuitem").map((i) => i.textContent),
+    ).toEqual(["Connect wallet", "Sign out"]);
+    fireEvent.click(screen.getByTestId("trustee-wallet-connect"));
+    expect(mockOpenConnectModal).toHaveBeenCalledTimes(1);
+    expect(mockDisconnect).not.toHaveBeenCalled();
   });
 
   it("renders the avatar glyph in white on the dark sidebar (#1102)", async () => {
