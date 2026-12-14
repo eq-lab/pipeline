@@ -1,4 +1,4 @@
-// Fordefi user-group membership and vault-group access of verified accounts, matched by lowercased email.
+// Fordefi user-group membership and vault-group access of accounts matched by lowercased email; a user with vault access and no account gets an invited one.
 // spec: docs/product-specs/api-authorization-fordefi-roles.md
 use std::collections::HashMap;
 
@@ -127,6 +127,18 @@ pub async fn replace(pool: &PgPool, s: &Snapshot) -> Result<(u64, u64), sqlx::Er
             .execute(&mut *tx)
             .await?;
     }
+    let invited: Vec<Uuid> = sqlx::query_scalar(
+        "INSERT INTO accounts (id, email) \
+         SELECT gen_random_uuid(), e FROM \
+           (SELECT DISTINCT lower(btrim(x)) AS e FROM UNNEST($1::text[]) AS x) emails \
+         ON CONFLICT (email) DO NOTHING RETURNING id",
+    )
+    .bind(col(&s.vault_access, |m| &m.email))
+    .fetch_all(&mut *tx)
+    .await?;
+    for id in invited {
+        tracing::info!(account = %id, "trustee account invited from fordefi");
+    }
     let rows = &s.memberships;
     let groups = sqlx::query(
         "INSERT INTO fordefi_group_memberships \
@@ -134,7 +146,7 @@ pub async fn replace(pool: &PgPool, s: &Snapshot) -> Result<(u64, u64), sqlx::Er
          SELECT a.id, m.user_id, m.group_id, m.group_name, now() \
          FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[]) \
            AS m(email, user_id, group_id, group_name) \
-         JOIN accounts a ON a.email = lower(btrim(m.email)) AND a.email_verified_at IS NOT NULL \
+         JOIN accounts a ON a.email = lower(btrim(m.email)) \
          ON CONFLICT DO NOTHING",
     )
     .bind(col(rows, |m| &m.email))
@@ -149,7 +161,7 @@ pub async fn replace(pool: &PgPool, s: &Snapshot) -> Result<(u64, u64), sqlx::Er
         "INSERT INTO fordefi_vault_access (account_id, fordefi_user_id, vault_id, synced_at) \
          SELECT a.id, m.user_id, m.vault_id, now() \
          FROM UNNEST($1::text[], $2::text[], $3::text[]) AS m(email, user_id, vault_id) \
-         JOIN accounts a ON a.email = lower(btrim(m.email)) AND a.email_verified_at IS NOT NULL \
+         JOIN accounts a ON a.email = lower(btrim(m.email)) \
          ON CONFLICT DO NOTHING",
     )
     .bind(col(rows, |m| &m.email))

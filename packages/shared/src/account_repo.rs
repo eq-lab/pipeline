@@ -185,6 +185,37 @@ impl AccountRepo {
         Ok(true)
     }
 
+    /// Burn the passcode, set the password, verify the email and cut older sessions — one transaction.
+    pub async fn set_password_consuming_code(
+        &self,
+        id: Uuid,
+        otp_id: i64,
+        password_hash: &str,
+    ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let consumed: Option<(i64,)> = sqlx::query_as(CONSUME_OTP_SQL)
+            .bind(otp_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if consumed.is_none() {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+        let set = sqlx::query(
+            "UPDATE accounts \
+             SET password_hash = $2, email_verified_at = COALESCE(email_verified_at, now()), \
+                 password_changed_at = now(), updated_at = now() \
+             WHERE id = $1 AND status = 'Active'",
+        )
+        .bind(id)
+        .bind(password_hash)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        Ok(set == 1)
+    }
+
     pub async fn reset_password_consuming_token(
         &self,
         token_hash: &str,

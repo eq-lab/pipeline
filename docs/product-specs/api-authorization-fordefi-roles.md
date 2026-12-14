@@ -37,8 +37,10 @@ the dashboard reads its roles there.
    `vault_groups[]`; a vault can be in several). Users are listed unfiltered and
    matched locally, so no account email is sent to Fordefi. The worker keeps
    Fordefi users that are `person`, `active` and have an email, lowercases and
-   trims that email, and matches it to `accounts.email` **only for accounts with
-   `email_verified_at` set**. A user is permitted on a vault when a vault group
+   trims that email, and matches it to `accounts.email`. A user with vault
+   access and no account gets an **invited** account (no password, email not
+   verified); an existing account with the same email is reused, so the sync is
+   idempotent. The worker logs each created account id. A user is permitted on a vault when a vault group
    of that vault has `access_type: "permitted"` and lists the user in `users` or
    one of the user's groups in `user_groups` (both lists optional). A vault in
    any group whose `access_type` is not `permitted` (`all`: everyone) is
@@ -63,10 +65,23 @@ the dashboard reads its roles there.
 3. **Fail closed.** No row younger than the bound (worker down, Fordefi
    unreachable, credentials missing) → no Fordefi-derived roles. The API keeps
    running; the endpoints answer `403` for the role they require.
-4. **No grant without Fordefi.** Signup grants nothing. A Fordefi user without a
-   verified account, or an account without a Fordefi user, has no roles. No
-   endpoint says whether an email exists in Fordefi. There is no OTP bypass, in
-   tests or on stage either.
+4. **No grant without Fordefi.** Signup grants nothing, and an LP signup is not
+   a trustee candidate on its own. An account without a Fordefi user has no
+   roles. No endpoint says whether an email exists in Fordefi. There is no OTP
+   bypass, in tests or on stage either.
+5. **Trustee first sign-in and password reset.** Trustees are never sent to the
+   LP app. In the trustee dashboard, `POST /v1/auth/trustee/code {email}` always
+   answers `202` (rate-limited per client address); only for an active account
+   that holds a role from fresh Fordefi rows does it email a one-time code (same
+   code and cooldown as signup). `POST /v1/auth/trustee/password {email, code,
+   password}` checks the code, applies the password policy, sets the password,
+   marks the email verified and cuts older sessions (`204`); every refusal
+   (unknown email, no current role, suspended, wrong or used code) is the same
+   `401`, after the same password hashing. The same pair serves "forgot
+   password". The user then signs in with email + password. A user removed from
+   Fordefi loses the role at the next sync and both endpoints refuse; the account
+   and its history stay. First password set and refusals are logged with the
+   account id and no secrets.
 
 ## Configuration
 
@@ -130,8 +145,9 @@ dedicated user group.
 
 Then set `FORDEFI_ROLES` on the API, make sure the worker has the Fordefi API
 credentials (the API user must be able to list users, vault groups and vaults),
-and have each person sign up with the same email as their Fordefi user (email
-delivery must work on the environment for the OTP).
+and have each person use "First sign-in" in the trustee dashboard with the same
+email as their Fordefi user (email delivery must work on the environment for the
+OTP).
 
 ## Response shapes
 
