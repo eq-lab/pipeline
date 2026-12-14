@@ -8,8 +8,10 @@ use pipeline_api::auth::JwtKeys;
 use pipeline_api::fordefi_roles::{resolve_email_roles, Access, FordefiRoles};
 use pipeline_api::AppState;
 use shared::fordefi::memberships::{
-    fresh_listed, replace, Membership, Snapshot, UnrestrictedVault, VaultAccess,
+    fresh_listed, fresh_vaults, invitees, replace, Membership, Snapshot, UnrestrictedVault,
+    VaultAccess,
 };
+use shared::fordefi::roles::{parse_roles, RoleMap};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -75,12 +77,26 @@ fn vault(email: &str, vault_id: &str) -> VaultAccess {
     }
 }
 
+fn member(email: &str, group_id: &str, group_name: &str) -> Membership {
+    Membership {
+        email: email.into(),
+        fordefi_user_id: format!("fd-{email}"),
+        group_id: group_id.into(),
+        group_name: group_name.into(),
+    }
+}
+
+fn worker_roles() -> RoleMap {
+    parse_roles(Some(CONFIG)).unwrap().unwrap()
+}
+
 fn snap(memberships: &[Membership], vault_access: &[VaultAccess]) -> Snapshot {
     Snapshot {
         memberships: memberships.to_vec(),
         vault_access: vault_access.to_vec(),
         unrestricted: vec![],
         listed: vec!["v".into()],
+        invite: invitees(memberships, vault_access, &worker_roles()),
     }
 }
 
@@ -192,6 +208,89 @@ async fn sync_matches_verified_accounts_and_stale_rows_grant_nothing() {
     assert_eq!(roles(trustee).await.unwrap(), ["trustee"]);
     assert_eq!(replace(&pool, &Snapshot::default()).await.unwrap(), (0, 0));
     assert!(roles(trustee).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn only_role_holders_are_invited_and_every_vault_keeps_its_access_rows() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let _table = TABLE.lock().await;
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let tag = Uuid::new_v4().simple().to_string();
+    let email = |n: &str| format!("{n}-{tag}@example.com");
+    let existing = account(&pool, &email("existing"), true).await;
+    let access = [
+        vault(&email("role-user"), "v"),
+        vault(&email("other-vault-user"), "other"),
+        vault(&email("existing"), "v"),
+        vault(&email("existing"), "other"),
+    ];
+    let groups = [
+        member(&email("originator"), "gid-o", "pipeline-originator"),
+        member(&email("trustee-group-only"), "gid-t", "pipeline-trustee"),
+        member(&email("other-group-user"), "gid-x", "misc"),
+        member(&email("existing"), "gid-x", "misc"),
+    ];
+    let count = |n: &str| {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM accounts WHERE email = $1")
+            .bind(email(n))
+            .fetch_one(&pool)
+    };
+    let sync = |roles: RoleMap| Snapshot {
+        memberships: groups.to_vec(),
+        vault_access: access.to_vec(),
+        listed: vec!["v".into(), "other".into()],
+        invite: invitees(&groups, &access, &roles),
+        ..Snapshot::default()
+    };
+
+    assert_eq!(
+        replace(&pool, &sync(worker_roles())).await.unwrap(),
+        (2, 3),
+        "rows of the invited originator and of the existing account; \
+         vault rows of the invited role-vault user and of the existing account"
+    );
+    assert_eq!(
+        count("role-user").await.unwrap(),
+        1,
+        "a role-vault user is invited"
+    );
+    assert_eq!(
+        count("originator").await.unwrap(),
+        1,
+        "a member of a group-only role's group is invited"
+    );
+    for (n, why) in [
+        (
+            "other-vault-user",
+            "a user with access to a non-role vault only",
+        ),
+        (
+            "trustee-group-only",
+            "a member of a vault role's group without vault access",
+        ),
+        ("other-group-user", "a member of an unmapped group only"),
+    ] {
+        assert_eq!(count(n).await.unwrap(), 0, "{why} is not invited");
+    }
+
+    let unconfigured = parse_roles(None).unwrap().unwrap_or_default();
+    replace(&pool, &sync(unconfigured)).await.unwrap();
+    let mut vaults = fresh_vaults(&pool, existing, 900).await.unwrap();
+    vaults.sort();
+    assert_eq!(
+        vaults,
+        ["other", "v"],
+        "without FORDEFI_ROLES on the worker existing accounts keep their vault access"
+    );
+    assert_eq!(
+        fresh_listed(&pool, &["v".into()], 900).await.unwrap(),
+        ["v"],
+        "and the role vault stays listed"
+    );
+    replace(&pool, &Snapshot::default()).await.unwrap();
 }
 
 const PRIVATE_PEM: &str = "-----BEGIN PRIVATE KEY-----\n\

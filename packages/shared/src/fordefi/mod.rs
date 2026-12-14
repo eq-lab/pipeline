@@ -1,6 +1,7 @@
 // Fordefi MPC adapter for `CustodyTransfer`: ERC-20 (EVM) transfers and Stellar raw USDC payment XDR, polled by id.
 // spec: docs/references/backend.md#custody-transfers-fordefi
 pub mod memberships;
+pub mod roles;
 
 use std::collections::HashMap;
 use std::sync::Arc;

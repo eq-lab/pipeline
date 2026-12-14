@@ -2,8 +2,9 @@
 // spec: docs/product-specs/api-authorization-fordefi-roles.md
 use std::collections::{HashMap, HashSet};
 
-use serde::Deserialize;
 use shared::fordefi::memberships;
+use shared::fordefi::roles::parse_roles;
+pub use shared::fordefi::roles::{FordefiRole, RoleVault};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -13,21 +14,6 @@ pub const DEFAULT_SYNC_INTERVAL_SECS: u32 = 300;
 pub struct Access {
     pub groups: Vec<(String, String)>,
     pub vaults: HashSet<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct RoleVault {
-    pub vault_id: String,
-    pub vault_address: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct FordefiRole {
-    #[serde(default)]
-    pub group: Option<String>,
-    pub app_roles: Vec<String>,
-    #[serde(default)]
-    pub vaults: HashMap<i64, RoleVault>,
 }
 
 #[derive(Debug, Clone)]
@@ -42,12 +28,12 @@ impl FordefiRoles {
     }
 
     pub fn parse(env: impl Fn(&str) -> Option<String>) -> Option<Self> {
-        let Some(raw) = env("FORDEFI_ROLES").filter(|v| !v.trim().is_empty()) else {
-            tracing::warn!("FORDEFI_ROLES not set — Fordefi roles for email sign-in disabled");
-            return None;
-        };
-        let roles = match serde_json::from_str(&raw) {
-            Ok(roles) => roles,
+        let roles = match parse_roles(env("FORDEFI_ROLES").as_deref()) {
+            Ok(Some(roles)) => roles,
+            Ok(None) => {
+                tracing::warn!("FORDEFI_ROLES not set — Fordefi roles for email sign-in disabled");
+                return None;
+            }
             Err(e) => {
                 tracing::error!("FORDEFI_ROLES is not valid JSON ({e}) — Fordefi roles disabled");
                 return None;
@@ -83,15 +69,10 @@ impl FordefiRoles {
 }
 
 fn holds(r: &FordefiRole, access: &Access) -> bool {
-    if r.vaults.is_empty() {
-        return r
-            .group
-            .as_ref()
-            .is_some_and(|g| access.groups.iter().any(|(id, name)| id == g || name == g));
-    }
-    r.vaults
-        .values()
-        .any(|v| access.vaults.contains(&v.vault_id))
+    r.held_by(
+        |g| access.groups.iter().any(|(id, name)| id == g || name == g),
+        |v| access.vaults.contains(v),
+    )
 }
 
 pub async fn resolve_email_roles(
