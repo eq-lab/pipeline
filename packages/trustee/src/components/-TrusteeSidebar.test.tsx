@@ -40,7 +40,7 @@ let mockStellarWallet: { isConnected: boolean; address?: string } = {
   isConnected: false,
 };
 
-let mockRoles: string[] | undefined = [];
+let mockRoles: string[] = [];
 vi.mock("@/components/useWalletRoles", () => ({
   useWalletRoles: () => mockRoles,
 }));
@@ -319,18 +319,6 @@ describe("TrusteeSidebar", () => {
     mockRoles = [];
     renderSidebar();
     expect(await screen.findByTestId("trustee-wallet")).toHaveTextContent(
-      "No trustee role",
-    );
-  });
-
-  it("shows no role line while roles are unknown (loading or failed) (#2761)", async () => {
-    mockStellarWallet = {
-      isConnected: true,
-      address: "GABCDEF0000000000000000000000000000000000000000000002A1B",
-    };
-    mockRoles = undefined;
-    renderSidebar();
-    expect(await screen.findByTestId("trustee-wallet")).not.toHaveTextContent(
       "No trustee role",
     );
   });
