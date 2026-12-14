@@ -326,7 +326,8 @@ function WalletStatus() {
             onClick={() => {
               setMenuOpen(false);
               stellar.disconnect();
-              stellar.connect();
+              // The app's own picker, the same one "Connect wallet" opens.
+              open();
             }}
             className={item}
             data-testid="trustee-wallet-change"

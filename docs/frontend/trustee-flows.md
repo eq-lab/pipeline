@@ -3259,16 +3259,20 @@ One person often holds several trustee roles, each on its own Fordefi vault, so 
 changed without signing out. The sidebar wallet entry ("Wallet G…ABCD · Risk Council") opens a
 menu: the full address (click to copy), **Change wallet** (disconnects the Stellar wallet and
 reopens the picker; the session is kept) and **Disconnect** (session kept, the entry becomes
-**Connect wallet**). The role after the address comes from `components/useWalletRoles.ts`.
-Shortcut: it probes only Risk Council (`can_call(set_inspectors)`); other roles are not listed yet.
+**Connect wallet**). The roles after the address come from `components/useWalletRoles.ts`: Risk Council
+(`can_call(set_inspectors)`), Cash reporter (`can_call(record_income)` on the minter) and
+Inspection operator (the address is in the security registry's inspectors).
 
-- **Follows the extension:** `useStellarWallet` subscribes once to the kit's `STATE_UPDATED`
-  event and stores a new address, so every consumer sees it.
-- **Role-gated views refresh:** `risk-council-access` and the other access queries key on the
-  wallet address, so a new address reads `can_call` again; nothing cached for the old one is used.
-- **Wrong vault vs. missing role:** the Risk Council no-role line appends
+- **Follows the extension:** `useStellarWallet` mirrors the kit's `STATE_UPDATED` address. The kit
+  does not see an account switched inside the extension (another Fordefi vault), so
+  `signTransaction` compares the wallet's `signerAddress` with the connected address: on a
+  mismatch it stores the new address and rejects with `StellarAccountChangedError` ("Wallet
+  account changed: … Check its role and try again."), shown as-is by `toUserError`.
+- **Role-gated views refresh:** `risk-council-access`, `cash-reporter-access` and the other access
+  queries key on the wallet address, so a new address reads `can_call` again; nothing cached for
+  the old one is used.
+- **Wrong vault vs. missing role:** the Risk Council and Cash reporter no-role lines append
   "Connected wallet: G…ABCD." so a wrong vault is visible.
-- Not done: an explicit mismatch check on the next sign request when the kit gives no event.
 
 ### Session store (`sessionStore.ts`)
 

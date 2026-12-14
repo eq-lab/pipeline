@@ -75,6 +75,7 @@ export { setStellarTxValiditySeconds } from "./stellar/txValidity";
 export {
   useStellarWallet,
   useStellarConnectors,
+  StellarAccountChangedError,
 } from "./stellar/useStellarWallet";
 export type {
   StellarWalletState,

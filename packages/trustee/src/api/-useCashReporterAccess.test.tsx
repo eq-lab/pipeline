@@ -87,7 +87,7 @@ describe("useCashReporterAccess", () => {
     });
     await waitFor(() =>
       expect(result.current.reason).toBe(
-        "Only the Cash reporter can book repayments.",
+        "Only the Cash reporter can book repayments. Connected wallet: GWALLET.",
       ),
     );
   });
@@ -142,7 +142,7 @@ describe("useCashReporterAccess (EVM)", () => {
     );
     await waitFor(() =>
       expect(result.current.reason).toBe(
-        "Only the Cash reporter can book repayments.",
+        "Only the Cash reporter can book repayments. Connected wallet: 0x0000…00c1.",
       ),
     );
   });

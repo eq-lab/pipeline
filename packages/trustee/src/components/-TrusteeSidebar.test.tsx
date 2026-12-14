@@ -309,7 +309,7 @@ describe("TrusteeSidebar", () => {
     fireEvent.click(await screen.findByTestId("trustee-wallet"));
     fireEvent.click(screen.getByTestId("trustee-wallet-change"));
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
-    expect(mockConnect).toHaveBeenCalledTimes(1);
+    expect(mockOpenConnectModal).toHaveBeenCalledTimes(1);
     expect(mockSignOut).not.toHaveBeenCalled();
   });
 
