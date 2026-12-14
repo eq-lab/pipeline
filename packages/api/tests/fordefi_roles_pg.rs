@@ -8,8 +8,10 @@ use pipeline_api::auth::JwtKeys;
 use pipeline_api::fordefi_roles::{resolve_email_roles, Access, FordefiRoles};
 use pipeline_api::AppState;
 use shared::fordefi::memberships::{
-    fresh_listed, replace, Membership, Snapshot, UnrestrictedVault, VaultAccess,
+    fresh_listed, fresh_vaults, invitees, replace, Membership, Snapshot, UnrestrictedVault,
+    VaultAccess,
 };
+use shared::fordefi::roles::{parse_roles, role_vault_ids};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -81,6 +83,7 @@ fn snap(memberships: &[Membership], vault_access: &[VaultAccess]) -> Snapshot {
         vault_access: vault_access.to_vec(),
         unrestricted: vec![],
         listed: vec!["v".into()],
+        invite: invitees(vault_access, &["v".into()]),
     }
 }
 
@@ -192,6 +195,70 @@ async fn sync_matches_verified_accounts_and_stale_rows_grant_nothing() {
     assert_eq!(roles(trustee).await.unwrap(), ["trustee"]);
     assert_eq!(replace(&pool, &Snapshot::default()).await.unwrap(), (0, 0));
     assert!(roles(trustee).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn only_role_vault_users_are_invited_and_every_vault_keeps_its_access_rows() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let _table = TABLE.lock().await;
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let tag = Uuid::new_v4().simple().to_string();
+    let email = |n: &str| format!("{n}-{tag}@example.com");
+    let existing = account(&pool, &email("existing"), true).await;
+    let access = [
+        vault(&email("role-user"), "v"),
+        vault(&email("other-vault-user"), "other"),
+        vault(&email("existing"), "v"),
+        vault(&email("existing"), "other"),
+    ];
+    let count = |n: &str| {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM accounts WHERE email = $1")
+            .bind(email(n))
+            .fetch_one(&pool)
+    };
+    let sync = |role_vaults: Vec<String>| Snapshot {
+        vault_access: access.to_vec(),
+        listed: vec!["v".into(), "other".into()],
+        invite: invitees(&access, &role_vaults),
+        ..Snapshot::default()
+    };
+
+    let roles = parse_roles(Some(CONFIG)).unwrap().unwrap();
+    assert_eq!(
+        replace(&pool, &sync(role_vault_ids(&roles))).await.unwrap(),
+        (0, 4)
+    );
+    assert_eq!(
+        count("role-user").await.unwrap(),
+        1,
+        "a role-vault user is invited"
+    );
+    assert_eq!(
+        count("other-vault-user").await.unwrap(),
+        0,
+        "a user with access to a non-role vault only is not invited"
+    );
+
+    let unconfigured = parse_roles(None)
+        .unwrap()
+        .map_or_else(Vec::new, |r| role_vault_ids(&r));
+    replace(&pool, &sync(unconfigured)).await.unwrap();
+    let mut vaults = fresh_vaults(&pool, existing, 900).await.unwrap();
+    vaults.sort();
+    assert_eq!(
+        vaults,
+        ["other", "v"],
+        "without FORDEFI_ROLES on the worker existing accounts keep their vault access"
+    );
+    assert_eq!(
+        fresh_listed(&pool, &["v".into()], 900).await.unwrap(),
+        ["v"],
+        "and the role vault stays listed"
+    );
+    replace(&pool, &Snapshot::default()).await.unwrap();
 }
 
 const PRIVATE_PEM: &str = "-----BEGIN PRIVATE KEY-----\n\

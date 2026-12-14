@@ -1,4 +1,4 @@
-// Fordefi user-group membership and vault-group access of accounts matched by lowercased email; a user with vault access and no account gets an invited one.
+// Fordefi user-group membership and vault-group access of accounts matched by lowercased email; a user with access to a role vault and no account gets an invited one.
 // spec: docs/product-specs/api-authorization-fordefi-roles.md
 use std::collections::HashMap;
 
@@ -35,6 +35,20 @@ pub struct Snapshot {
     pub vault_access: Vec<VaultAccess>,
     pub unrestricted: Vec<UnrestrictedVault>,
     pub listed: Vec<String>,
+    /// Emails that get an invited account when none exists: only users with access to a role vault.
+    pub invite: Vec<String>,
+}
+
+/// The emails of `access` on one of `role_vaults`, each once.
+pub fn invitees(access: &[VaultAccess], role_vaults: &[String]) -> Vec<String> {
+    let mut emails: Vec<String> = access
+        .iter()
+        .filter(|a| role_vaults.contains(&a.vault_id))
+        .map(|a| a.email.clone())
+        .collect();
+    emails.sort();
+    emails.dedup();
+    emails
 }
 
 fn people(users: &[FordefiUser]) -> impl Iterator<Item = (&FordefiUser, String)> {
@@ -133,7 +147,7 @@ pub async fn replace(pool: &PgPool, s: &Snapshot) -> Result<(u64, u64), sqlx::Er
            (SELECT DISTINCT lower(btrim(x)) AS e FROM UNNEST($1::text[]) AS x) emails \
          ON CONFLICT (email) DO NOTHING RETURNING id",
     )
-    .bind(col(&s.vault_access, |m| &m.email))
+    .bind(&s.invite)
     .fetch_all(&mut *tx)
     .await?;
     for id in invited {
