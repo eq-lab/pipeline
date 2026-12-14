@@ -103,7 +103,7 @@ impl OtpRepo {
         .await
     }
 
-    async fn issue_for(
+    pub async fn issue_for(
         &self,
         purpose: &str,
         account_id: Uuid,

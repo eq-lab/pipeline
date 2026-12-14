@@ -123,10 +123,32 @@ async fn sync_matches_verified_accounts_and_stale_rows_grant_nothing() {
             vault(&email("stranger"), "v"),
         ],
     );
-    assert_eq!(replace(&pool, &rows).await.unwrap(), (0, 1));
+    assert_eq!(replace(&pool, &rows).await.unwrap(), (0, 3));
     assert_eq!(roles(trustee).await.unwrap(), ["trustee"]);
-    assert!(roles(unverified).await.unwrap().is_empty());
+    assert_eq!(roles(unverified).await.unwrap(), ["trustee"]);
     assert!(roles(no_fordefi_user).await.unwrap().is_empty());
+    let invited: (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(password_hash) FROM accounts \
+         WHERE email = $1 AND email_verified_at IS NULL",
+    )
+    .bind(email("stranger"))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        invited,
+        (1, 0),
+        "a Fordefi user with vault access is invited"
+    );
+    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM accounts WHERE email LIKE $1")
+        .bind(format!("%-{tag}@example.com"))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        total, 4,
+        "an existing account is reused, case-insensitively"
+    );
     assert!(resolve_email_roles(&pool, None, trustee)
         .await
         .unwrap()
@@ -352,5 +374,93 @@ async fn the_extractor_resolves_email_token_roles_on_every_request() {
     assert_eq!(
         trustee_endpoint(&app(None), &plain).await,
         StatusCode::FORBIDDEN
+    );
+}
+
+async fn set_password(app: &axum::Router, email: &str, code: &str) -> StatusCode {
+    let body = serde_json::json!({
+        "email": email, "code": code, "password": "Correct-Horse-9-battery"
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/auth/trustee/password")
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    app.clone().oneshot(req).await.unwrap().status()
+}
+
+async fn passcode(pool: &PgPool, email: &str, code: &str) {
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM accounts WHERE email = $1")
+        .bind(email)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO otp_codes (account_id, code_hash, purpose, expires_at) \
+         VALUES ($1, $2, 'EmailVerification', now() + interval '60 seconds')",
+    )
+    .bind(id)
+    .bind(pipeline_api::otp::hash_code(id, code))
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn an_invited_trustee_sets_a_first_password_and_everyone_else_is_refused() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let _table = TABLE.lock().await;
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let tag = Uuid::new_v4().simple().to_string();
+    let invited = format!("invited-{tag}@example.com");
+    let lp = format!("lp-{tag}@example.com");
+    account(&pool, &lp, true).await;
+    let app = pipeline_api::routes::auth::trustee::router().with_state(Arc::new(state(
+        pool.clone(),
+        config(&[("FORDEFI_ROLES", CONFIG)]),
+    )));
+
+    replace(&pool, &snap(&[], &[vault(&invited.to_uppercase(), "v")]))
+        .await
+        .unwrap();
+    passcode(&pool, &lp, "123456").await;
+    assert_eq!(
+        set_password(&app, &lp, "123456").await,
+        StatusCode::UNAUTHORIZED
+    );
+    passcode(&pool, &invited, "123456").await;
+    assert_eq!(
+        set_password(&app, &invited, "000000").await,
+        StatusCode::UNAUTHORIZED
+    );
+    passcode(&pool, &invited, "123456").await;
+    assert_eq!(
+        set_password(&app, &invited, "123456").await,
+        StatusCode::NO_CONTENT
+    );
+    let set: (bool, bool) = sqlx::query_as(
+        "SELECT password_hash IS NOT NULL, email_verified_at IS NOT NULL \
+         FROM accounts WHERE email = $1",
+    )
+    .bind(&invited)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(set, (true, true));
+    assert_eq!(
+        set_password(&app, &invited, "123456").await,
+        StatusCode::UNAUTHORIZED
+    );
+
+    replace(&pool, &Snapshot::default()).await.unwrap();
+    passcode(&pool, &invited, "654321").await;
+    assert_eq!(
+        set_password(&app, &invited, "654321").await,
+        StatusCode::UNAUTHORIZED,
+        "revoked in Fordefi: no password reset"
     );
 }

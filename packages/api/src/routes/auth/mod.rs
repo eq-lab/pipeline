@@ -15,6 +15,7 @@
 
 pub mod password;
 pub mod password_reset;
+pub mod trustee;
 pub mod wallet;
 
 use std::sync::Arc;
@@ -38,6 +39,8 @@ use crate::AppState;
         password::login,
         password_reset::forgot_password,
         password_reset::reset_password,
+        trustee::request_code,
+        trustee::set_password,
         me,
     ),
     components(schemas(
@@ -51,6 +54,8 @@ use crate::AppState;
         password::TokenResponse,
         password_reset::ForgotPasswordRequest,
         password_reset::ResetPasswordRequest,
+        trustee::TrusteeCodeRequest,
+        trustee::TrusteePasswordRequest,
         Claims,
     )),
     modifiers(&SecurityAddon),
@@ -62,6 +67,7 @@ pub fn router() -> Router<Arc<AppState>> {
     wallet::router()
         .merge(password::router())
         .merge(password_reset::router())
+        .merge(trustee::router())
         .route("/auth/me", get(me))
 }
 

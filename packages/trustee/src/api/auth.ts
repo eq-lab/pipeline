@@ -36,6 +36,26 @@ export function postVerifyOtp(
   return postForToken("/v1/auth/verify-otp", { email, code });
 }
 
+export async function postTrusteeCode(email: string): Promise<void> {
+  await apiFetch("/v1/auth/trustee/code", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+}
+
+export async function postTrusteePassword(
+  email: string,
+  code: string,
+  password: string,
+): Promise<void> {
+  await apiFetch("/v1/auth/trustee/password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, code, password }),
+  });
+}
+
 export async function getAuthRoles(): Promise<string[]> {
   return (await apiFetch<{ roles: string[] }>("/v1/auth/me")).roles;
 }
