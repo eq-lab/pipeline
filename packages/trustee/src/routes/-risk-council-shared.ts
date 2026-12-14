@@ -20,6 +20,7 @@ import {
   type AccessAction,
 } from "@/lib/accessManagerAction";
 import { findLoanEntry } from "@/lib/loanRoute";
+import { truncateAddress } from "@/lib/truncateAddress";
 import { councilTarget, useScheduledOp } from "@/lib/riskCouncilOps";
 import { isStellarTarget, riskCouncilChainReason } from "@/lib/targetChains";
 import { toUserError, type UserFacingError } from "@/utils/userError";
@@ -263,7 +264,10 @@ export function useRiskCouncilActionView({
         action,
         canCall?.delay ?? null,
         access.data?.schedule?.readyAt ?? null,
-        noRoleCopy,
+        // Name the address so a wrong vault reads as such (#2755).
+        access.data?.address
+          ? `${noRoleCopy} Connected wallet: ${truncateAddress(access.data.address)}.`
+          : noRoleCopy,
       ),
     buttonLabel,
     disabled,

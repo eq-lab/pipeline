@@ -86,6 +86,8 @@ export type {
 export interface RiskCouncilAccess {
   canCall: CanCall;
   schedule: OperationSchedule | null;
+  /** The wallet address these permissions were read for (#2755). */
+  address?: string;
 }
 
 export interface RiskCouncilRelayInput {
@@ -398,7 +400,7 @@ export function useRiskCouncilAccess(
         if (!canCall.immediate && canCall.delay > 0 && call !== null) {
           schedule = await readEvmScheduleFor(evm, call, address, termsShape);
         }
-        return { canCall, schedule };
+        return { canCall, schedule, address };
       }
       const cfg = riskCouncilConfig(target);
       if (!cfg) throw new Error(notConfiguredFor(target));
@@ -423,7 +425,7 @@ export function useRiskCouncilAccess(
           ...base,
         });
       }
-      return { canCall, schedule };
+      return { canCall, schedule, address };
     },
   });
 }

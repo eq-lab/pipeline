@@ -24,6 +24,7 @@ import {
   type NetworkLink,
 } from "@/lib/networkSwitcher";
 import { useNavBadgeCounts } from "@/components/useNavBadgeCounts";
+import { useWalletRoles } from "@/components/useWalletRoles";
 import { useTrusteeSession } from "@/auth/TrusteeSessionProvider";
 import {
   OverviewIcon,
@@ -267,6 +268,17 @@ function WalletStatus() {
   const stellar = useStellarWallet();
   const evm = useEvmWallet();
   const { open } = useConnectModal();
+  const roles = useWalletRoles();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (e: MouseEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", close, true);
+    return () => document.removeEventListener("mousedown", close, true);
+  }, [menuOpen]);
   const wallet =
     (stellar.isConnected && stellar.address) ||
     // With EVM off (#2711) a reconnected EVM wallet must not hide the Connect link.
@@ -274,14 +286,68 @@ function WalletStatus() {
   const caption =
     "font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)] whitespace-nowrap";
 
+  const item =
+    "block w-full cursor-pointer bg-transparent px-3 py-2 text-left font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-body)] text-[color:var(--color-pipeline-ink)] hover:bg-[color:var(--color-pipeline-surface-muted)]";
+
   return wallet ? (
-    <span
-      className={caption}
-      style={{ color: SUBTITLE_COLOR }}
-      title={wallet}
-      data-testid="trustee-wallet"
-    >
-      Wallet {truncateAddress(wallet)}
+    <span className="relative" ref={menuRef}>
+      <button
+        type="button"
+        onClick={() => setMenuOpen((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        className={`${caption} cursor-pointer bg-transparent p-0`}
+        style={{ color: SUBTITLE_COLOR }}
+        title={wallet}
+        data-testid="trustee-wallet"
+      >
+        Wallet {truncateAddress(wallet)}
+        {roles.length > 0 ? ` · ${roles.join(", ")}` : ""}
+      </button>
+      {menuOpen ? (
+        <div
+          role="menu"
+          aria-label="Wallet"
+          className="absolute bottom-full left-0 mb-2 min-w-[260px] rounded-[4px] border border-solid border-[color:var(--color-pipeline-line)] bg-[color:var(--color-pipeline-surface)] py-1 shadow-lg"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            title="Copy address"
+            onClick={() => void navigator.clipboard?.writeText(wallet)}
+            className={`${item} break-all`}
+            data-testid="trustee-wallet-address"
+          >
+            {wallet}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setMenuOpen(false);
+              stellar.disconnect();
+              // The app's own picker, the same one "Connect wallet" opens.
+              open();
+            }}
+            className={item}
+            data-testid="trustee-wallet-change"
+          >
+            Change wallet
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setMenuOpen(false);
+              stellar.disconnect();
+            }}
+            className={item}
+            data-testid="trustee-wallet-disconnect"
+          >
+            Disconnect
+          </button>
+        </div>
+      ) : null}
     </span>
   ) : (
     <button

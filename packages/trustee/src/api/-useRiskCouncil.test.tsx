@@ -191,6 +191,25 @@ function fakeRelayTimers() {
 }
 
 describe("useRiskCouncilAccess", () => {
+  it("re-reads can_call for the new address after the wallet changes (#2755)", async () => {
+    mocks.readCanCall.mockImplementation(({ caller }: { caller: string }) =>
+      Promise.resolve({ immediate: caller === "GRC2", delay: 0 }),
+    );
+    const { result, rerender } = renderHook(
+      () => useRiskCouncilAccess(STELLAR, SET_DEFAULT, "set_default"),
+      { wrapper: makeWrapper() },
+    );
+    await waitFor(() =>
+      expect(result.current.data?.canCall.immediate).toBe(false),
+    );
+    mocks.wallet.address = "GRC2";
+    rerender();
+    await waitFor(() =>
+      expect(result.current.data?.canCall.immediate).toBe(true),
+    );
+    expect(mocks.readCanCall).toHaveBeenCalledTimes(2);
+  });
+
   it("reads can_call only when the wallet can execute at once", async () => {
     mocks.readCanCall.mockResolvedValue({ immediate: true, delay: 0 });
     const { result } = renderHook(

@@ -43,6 +43,10 @@ vi.mock("@pipeline/wallet-connect", async (importOriginal) => ({
   useConnectModal: () => ({ open: vi.fn() }),
 }));
 
+vi.mock("@/components/useWalletRoles", () => ({
+  useWalletRoles: () => [],
+}));
+
 vi.mock("@/api/auth", () => ({
   postEmailLogin: vi.fn(),
   postVerifyOtp: vi.fn(),

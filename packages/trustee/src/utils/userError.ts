@@ -87,6 +87,9 @@ export function isWalletNotConnectedError(err: unknown): boolean {
 
 function matchPreflightGuard(raw: string): string | null {
   if (/not configured for this environment/i.test(raw)) return raw;
+  // #2755: StellarAccountChangedError — another account picked in the wallet.
+  const changed = raw.match(/Wallet account changed:.*/);
+  if (changed) return changed[0];
   if (isWalletNotConnectedError(new Error(raw))) {
     return "Connect your trustee wallet to approve on-chain.";
   }

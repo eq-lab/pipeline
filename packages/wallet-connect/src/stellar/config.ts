@@ -65,7 +65,10 @@ export function _resetStellarWalletConnectForTests(): void {
 }
 
 // Re-export the singleton class so the hook imports it from here (boundary).
-export { StellarWalletsKit } from "@creit.tech/stellar-wallets-kit";
+export {
+  StellarWalletsKit,
+  KitEventType,
+} from "@creit.tech/stellar-wallets-kit";
 
 // Re-export wallet module ID constants — consumed by useStellarWallet and the
 // Connect modal wallet catalogue.  Import from this boundary file, never from
