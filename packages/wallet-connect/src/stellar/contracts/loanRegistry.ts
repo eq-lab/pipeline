@@ -19,6 +19,7 @@ import {
   type RelayStage,
 } from "./accessManager";
 import { enumTag } from "./enumTag";
+import { submitSigned } from "./submitSigned";
 import { simulateRead, type SimulateReadOptions } from "./simulateRead";
 import { assembleWithFeeMargin, stellarTxValiditySeconds } from "../txValidity";
 import { scMap, u64, u128 } from "./scval";
@@ -412,25 +413,15 @@ export async function updateMutable({
   });
   const signedTx = TransactionBuilder.fromXDR(signedTxXdr, networkPassphrase);
 
-  const sendResult = await server.sendTransaction(signedTx as Transaction);
-
-  if (sendResult.status === "ERROR") {
-    throw new Error(
-      `updateMutable: sendTransaction failed: status=ERROR hash=${sendResult.hash}`,
-    );
-  }
-
   onStageChange?.("confirming");
 
-  const finalResult = await server.pollTransaction(sendResult.hash);
+  const { hash } = await submitSigned(
+    server,
+    signedTx as Transaction,
+    "updateMutable",
+  );
 
-  if (finalResult.status !== SorobanRpc.Api.GetTransactionStatus.SUCCESS) {
-    throw new Error(
-      `updateMutable: transaction ${sendResult.hash} failed with status ${finalResult.status}`,
-    );
-  }
-
-  return { hash: sendResult.hash };
+  return { hash };
 }
 
 // ── Repayment data ────────────────────────────────────────────────────────────
@@ -708,25 +699,15 @@ export async function closeLoan({
   });
   const signedTx = TransactionBuilder.fromXDR(signedTxXdr, networkPassphrase);
 
-  const sendResult = await server.sendTransaction(signedTx as Transaction);
-
-  if (sendResult.status === "ERROR") {
-    throw new Error(
-      `closeLoan: sendTransaction failed: status=ERROR hash=${sendResult.hash}`,
-    );
-  }
-
   onStageChange?.("confirming");
 
-  const finalResult = await server.pollTransaction(sendResult.hash);
+  const { hash } = await submitSigned(
+    server,
+    signedTx as Transaction,
+    "closeLoan",
+  );
 
-  if (finalResult.status !== SorobanRpc.Api.GetTransactionStatus.SUCCESS) {
-    throw new Error(
-      `closeLoan: transaction ${sendResult.hash} failed with status ${finalResult.status}`,
-    );
-  }
-
-  return { hash: sendResult.hash };
+  return { hash };
 }
 
 // ── disbursement reads ────────────────────────────────────────────────────────

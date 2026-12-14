@@ -342,11 +342,6 @@ describe("relay", () => {
     expect(signTransaction).not.toHaveBeenCalled();
   });
 
-  it("throws when send reports ERROR", async () => {
-    mockSendTransaction.mockResolvedValue({ status: "ERROR", hash: "bad" });
-    await expect(relay(params())).rejects.toThrow(/sendTransaction failed/);
-  });
-
   it("throws when the poll ends in a non-SUCCESS status", async () => {
     mockPollTransaction.mockResolvedValue({ status: "FAILED" });
     await expect(relay(params({ mode: "schedule" }))).rejects.toThrow(

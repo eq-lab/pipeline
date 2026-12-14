@@ -9,6 +9,7 @@ import {
   rpc as SorobanRpc,
   type Transaction,
 } from "@stellar/stellar-sdk";
+import { submitSigned } from "./submitSigned";
 import { simulateRead, type SimulateReadOptions } from "./simulateRead";
 import { assembleWithFeeMargin, stellarTxValiditySeconds } from "../txValidity";
 
@@ -220,21 +221,13 @@ export async function relay({
   });
   const signedTx = TransactionBuilder.fromXDR(signedTxXdr, networkPassphrase);
 
-  const sendResult = await server.sendTransaction(signedTx as Transaction);
-  if (sendResult.status === "ERROR") {
-    throw new Error(
-      `${mode}: sendTransaction failed: status=ERROR hash=${sendResult.hash}`,
-    );
-  }
-
   onStageChange?.("confirming");
 
-  const finalResult = await server.pollTransaction(sendResult.hash);
-  if (finalResult.status !== SorobanRpc.Api.GetTransactionStatus.SUCCESS) {
-    throw new Error(
-      `${mode}: transaction ${sendResult.hash} failed with status ${finalResult.status}`,
-    );
-  }
+  const { hash, finalResult } = await submitSigned(
+    server,
+    signedTx as Transaction,
+    mode,
+  );
 
-  return { hash: sendResult.hash, returnValue: finalResult.returnValue };
+  return { hash, returnValue: finalResult.returnValue };
 }
