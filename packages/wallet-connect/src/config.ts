@@ -22,6 +22,12 @@ export interface WalletConnectConfig {
   appDescription: string;
   /** Opt-in wallets listed in the Connect modal on top of the default set. */
   extraWallets?: "fordefi"[];
+  /**
+   * `"fordefi-only"`: the Stellar kit holds only the Fordefi module (plus the
+   * e2e test wallet when registered) and "Connect wallet" goes straight to it
+   * with no wallet list (#2759). Unset: the full list.
+   */
+  wallets?: "fordefi-only";
   /** Offer EVM wallets in the Connect modal; default true. */
   evmEnabled?: boolean;
 }

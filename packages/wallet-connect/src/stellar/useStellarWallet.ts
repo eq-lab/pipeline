@@ -32,6 +32,7 @@ import {
   HANA_ID,
   ALBEDO_ID,
   RABET_ID,
+  FORDEFI_ID,
   getStellarE2EWalletId,
 } from "./config";
 import { getNetworkPassphrase } from "./chain";
@@ -286,6 +287,8 @@ export interface UseStellarConnectorsResult {
    * should handle errors (e.g. open the wallet's website in a new tab).
    */
   connectWallet(walletId: string, onUnavailable?: () => void): Promise<void>;
+  /** Connects Fordefi with no list; `onMissing` runs when the extension is absent. */
+  connectFordefi(onMissing: () => void): Promise<void>;
   /** The e2e test wallet's id when the app registered it (`registerStellarE2EWallet`). */
   e2eWalletId: string | undefined;
 }
@@ -313,5 +316,24 @@ export function useStellarConnectors(): UseStellarConnectorsResult {
     [mockAddress],
   );
 
-  return { connectWallet, e2eWalletId: getStellarE2EWalletId() };
+  // #2759: Fordefi-only apps skip the wallet list. The kit asks the extension
+  // for the vault itself; a missing extension is reported apart from a
+  // declined connect, so the caller can show the install link.
+  const connectFordefi = useCallback(
+    async (onMissing: () => void): Promise<void> => {
+      if (mockAddress !== undefined) return;
+      StellarWalletsKit.setWallet(FORDEFI_ID);
+      if (!(await StellarWalletsKit.selectedModule.isAvailable())) {
+        return onMissing();
+      }
+      await connectWallet(FORDEFI_ID);
+    },
+    [mockAddress, connectWallet],
+  );
+
+  return {
+    connectWallet,
+    connectFordefi,
+    e2eWalletId: getStellarE2EWalletId(),
+  };
 }
