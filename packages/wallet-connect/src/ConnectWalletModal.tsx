@@ -663,6 +663,9 @@ export function ConnectWalletModal({
     };
   }, [open]);
 
+  const fordefiOnly =
+    getWalletConnectConfig().wallets === "fordefi-only" && !e2eWalletId;
+
   // Wallet list for the active tab
   const withFordefi =
     getWalletConnectConfig().extraWallets?.includes("fordefi");
@@ -757,8 +760,26 @@ export function ConnectWalletModal({
               Connect Wallet
             </h2>
 
+            {/* #2759: Fordefi-only apps open the modal only when the extension is missing. */}
+            {fordefiOnly ? (
+              <p
+                role="alert"
+                className="m-0 font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-body)] text-[color:var(--color-pipeline-ink)]"
+              >
+                Fordefi extension not found.{" "}
+                <a
+                  href={FORDEFI_WALLET.websiteUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline"
+                >
+                  Install Fordefi
+                </a>
+              </p>
+            ) : null}
+
             {/* Tab control + wallet list */}
-            <div className="flex flex-col gap-4">
+            <div className={fordefiOnly ? "hidden" : "flex flex-col gap-4"}>
               {/* EVM / Soroban tabs */}
               {evmEnabled ? (
                 <SegmentedTabs

@@ -22,7 +22,12 @@
  */
 import { StellarWalletsKit } from "@creit.tech/stellar-wallets-kit";
 import { defaultModules } from "@creit.tech/stellar-wallets-kit/modules/utils";
+import {
+  FordefiModule,
+  FORDEFI_ID,
+} from "@creit.tech/stellar-wallets-kit/modules/fordefi";
 import type { ModuleInterface } from "@creit.tech/stellar-wallets-kit/types";
+import { getWalletConnectConfig } from "../config";
 import { getKitNetwork } from "./chain";
 import { setSelectedStellarWalletIdSource } from "./contracts/submitSigned";
 
@@ -30,10 +35,13 @@ let initialized = false;
 let e2eWallet: ModuleInterface | undefined;
 
 function init(): void {
+  const fordefiOnly = getWalletConnectConfig().wallets === "fordefi-only";
+  const base = fordefiOnly ? [new FordefiModule()] : defaultModules();
   StellarWalletsKit.init({
     network: getKitNetwork(),
-    modules: e2eWallet ? [...defaultModules(), e2eWallet] : defaultModules(),
-    // selectedWalletId is left unset — authModal lets the user pick.
+    modules: e2eWallet ? [...base, e2eWallet] : base,
+    // Full list: selectedWalletId stays unset, authModal lets the user pick.
+    ...(fordefiOnly ? { selectedWalletId: FORDEFI_ID } : {}),
   });
 }
 
@@ -79,7 +87,7 @@ export { XBULL_ID } from "@creit.tech/stellar-wallets-kit/modules/xbull";
 export { HANA_ID } from "@creit.tech/stellar-wallets-kit/modules/hana";
 export { ALBEDO_ID } from "@creit.tech/stellar-wallets-kit/modules/albedo";
 export { RABET_ID } from "@creit.tech/stellar-wallets-kit/modules/rabet";
-export { FORDEFI_ID } from "@creit.tech/stellar-wallets-kit/modules/fordefi";
+export { FORDEFI_ID };
 
 /** The kit's selected wallet module id, or undefined before one is set. */
 export function selectedStellarWalletId(): string | undefined {

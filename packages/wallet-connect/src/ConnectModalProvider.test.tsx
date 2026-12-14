@@ -47,6 +47,16 @@ vi.mock("./ConnectWalletModal", () => ({
     ) : null,
 }));
 
+// The provider reads the Stellar connectors; keep the real kit modules out.
+vi.mock("./stellar/useStellarWallet", () => {
+  const connectors = {
+    connectWallet: vi.fn(),
+    connectFordefi: vi.fn(),
+    e2eWalletId: undefined,
+  };
+  return { useStellarConnectors: () => connectors };
+});
+
 // ── Tests: no-op outside provider ────────────────────────────────────────────
 
 describe("useConnectModal — outside provider (safe default)", () => {

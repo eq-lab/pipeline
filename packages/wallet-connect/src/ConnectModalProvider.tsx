@@ -30,6 +30,8 @@ import { ConnectModalContext } from "./ConnectModalContext";
 import { ConnectWalletModal } from "./ConnectWalletModal";
 import type { WalletTab } from "./ConnectWalletModal";
 import { useWalletGate } from "./WalletGateContext";
+import { getWalletConnectConfig } from "./config";
+import { useStellarConnectors } from "./stellar/useStellarWallet";
 
 export function ConnectModalProvider({
   children,
@@ -54,12 +56,18 @@ export function ConnectModalProvider({
   const walletSelectedRef = useRef(false);
 
   const openModal = useCallback(() => setIsOpen(true), []);
+  const { connectFordefi, e2eWalletId } = useStellarConnectors();
 
   // Routes through the injected gate first (no-op — immediate proceed — by
   // default; the LP app's real terms gate intercepts here when mounted).
+  // #2759: a Fordefi-only app connects Fordefi directly (the e2e build with its
+  // test wallet keeps the list); the modal then opens only for the
+  // "extension not found" message.
   const open = useCallback(() => {
-    openGate(openModal);
-  }, [openGate, openModal]);
+    const direct =
+      getWalletConnectConfig().wallets === "fordefi-only" && !e2eWalletId;
+    openGate(direct ? () => void connectFordefi(openModal) : openModal);
+  }, [openGate, openModal, connectFordefi, e2eWalletId]);
 
   const close = useCallback(() => setIsOpen(false), []);
 

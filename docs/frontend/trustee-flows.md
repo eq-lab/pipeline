@@ -3253,6 +3253,17 @@ book bank income, record coupon and record repayment. Rejecting a signature in t
 "You cancelled the transaction in your wallet." copy). The connect modal offers every wallet,
 including ones that cannot sign messages (`signMessageOnly` is no longer set).
 
+### Fordefi only (#2759)
+
+The trustee sets `wallets: "fordefi-only"` in `setWalletConnectConfig` (the LP app does not and keeps
+the full list). The Stellar kit then holds only the Fordefi module (plus the e2e test wallet when
+registered, dev builds only) with `selectedWalletId = FORDEFI_ID`. **Connect wallet** and **Change
+wallet** call `ConnectModalProvider.open()`, which connects Fordefi directly
+(`useStellarConnectors().connectFordefi`) with no wallet list; the only choice left is the vault
+the extension asks for. If the extension is not available, the modal opens with an inline "Fordefi
+extension not found" message and an install link to fordefi.com instead of the list. With the e2e
+test wallet registered the list is kept so the test can pick it.
+
 ### Wallet menu (#2755)
 
 One person often holds several trustee roles, each on its own Fordefi vault, so the wallet can be
