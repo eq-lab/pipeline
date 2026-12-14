@@ -242,10 +242,17 @@ export function useStellarWallet(): StellarWalletState {
         );
       }
 
-      const { signedMessage } = await StellarWalletsKit.signMessage(message, {
-        networkPassphrase: getNetworkPassphrase(),
-        address,
-      });
+      const { signedMessage, signerAddress } =
+        await StellarWalletsKit.signMessage(message, {
+          networkPassphrase: getNetworkPassphrase(),
+          address,
+        });
+      // Same check as signTransaction: a challenge signed by another account
+      // would only fail later in verify with a generic error.
+      if (signerAddress && address && signerAddress !== address) {
+        setStellarConnectionAddress(signerAddress);
+        throw new StellarAccountChangedError(address, signerAddress);
+      }
       return { signature: signedMessage };
     },
     [mockAddress, address],

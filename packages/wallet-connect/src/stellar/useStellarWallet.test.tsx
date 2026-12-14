@@ -302,6 +302,23 @@ describe("useStellarWallet — signMessage()", () => {
     expect(signResult).toEqual({ signature: "base64signature==" });
   });
 
+  it("signer differs from the connected account: follows it and rejects (#2757)", async () => {
+    mockAuthModal.mockResolvedValue({ address: STELLAR_ADDR });
+    mockSignMessageKit.mockResolvedValue({
+      signedMessage: "sig",
+      signerAddress: STELLAR_ADDR2,
+    });
+
+    const { result } = renderHook(() => useStellarWallet(), { wrapper });
+    act(() => result.current.connect());
+    await waitFor(() => expect(result.current.address).toBe(STELLAR_ADDR));
+
+    await expect(
+      act(() => result.current.signMessage("hello")),
+    ).rejects.toBeInstanceOf(StellarAccountChangedError);
+    await waitFor(() => expect(result.current.address).toBe(STELLAR_ADDR2));
+  });
+
   it("mock path: signMessage rejects with the documented mock error", async () => {
     localStorage.setItem("pipeline.mock.wallet.stellar.address", STELLAR_ADDR);
 
