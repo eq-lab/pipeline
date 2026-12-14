@@ -49,23 +49,26 @@ function PanelCard({ view }: { view: RiskCouncilInspectorsView }) {
           <li
             key={row.address}
             data-testid="risk-council-inspectors-row"
-            className="flex items-center justify-between gap-[12px] font-[family-name:var(--font-body)] text-[14px] break-all"
+            className="flex flex-wrap items-center justify-between gap-x-[12px] gap-y-[4px] font-[family-name:var(--font-body)] text-[14px]"
             style={{
               textDecoration:
                 row.status === "removed" ? "line-through" : "none",
             }}
           >
-            <span>
-              {row.address} <Chip>{STATUS_LABELS[row.status]}</Chip>
+            <span className="font-mono text-[13px] break-all">
+              {row.address}
             </span>
-            <button
-              type="button"
-              data-testid="risk-council-inspectors-toggle"
-              onClick={() => view.toggleRemoved(row.address)}
-              className="text-[#000080] underline"
-            >
-              {row.status === "removed" ? "Keep" : "Remove"}
-            </button>
+            <span className="flex items-center gap-[12px] whitespace-nowrap">
+              <Chip>{STATUS_LABELS[row.status]}</Chip>
+              <button
+                type="button"
+                data-testid="risk-council-inspectors-toggle"
+                onClick={() => view.toggleRemoved(row.address)}
+                className="text-[#000080] underline"
+              >
+                {row.status === "removed" ? "Keep" : "Remove"}
+              </button>
+            </span>
           </li>
         ))}
       </ul>
@@ -77,15 +80,27 @@ function EditCard({ view }: { view: RiskCouncilInspectorsView }) {
   return (
     <Card testId="risk-council-inspectors-edit" title="Set the panel">
       <Field label={view.addressField.label}>
-        <input
-          type="text"
-          data-testid="risk-council-inspectors-draft"
-          value={view.draft}
-          onChange={(e) => view.setDraft(e.target.value)}
-          placeholder={view.addressField.placeholder}
-          className={FIELD_CLASS}
-          style={{ borderColor: LINE_COLOR }}
-        />
+        <div className="flex items-stretch gap-[12px]">
+          <input
+            type="text"
+            data-testid="risk-council-inspectors-draft"
+            value={view.draft}
+            onChange={(e) => view.setDraft(e.target.value)}
+            placeholder={view.addressField.placeholder}
+            className={`${FIELD_CLASS} min-w-0 flex-1`}
+            style={{ borderColor: LINE_COLOR }}
+          />
+          <button
+            type="button"
+            data-testid="risk-council-inspectors-add"
+            onClick={view.add}
+            disabled={!view.canAdd}
+            className="rounded-[4px] border border-solid px-[17px] font-[family-name:var(--font-body)] text-[15px] whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50"
+            style={{ borderColor: LINE_COLOR }}
+          >
+            Add
+          </button>
+        </div>
         {view.draftError && (
           <span
             data-testid="risk-council-inspectors-draft-error"
@@ -96,16 +111,6 @@ function EditCard({ view }: { view: RiskCouncilInspectorsView }) {
           </span>
         )}
       </Field>
-      <button
-        type="button"
-        data-testid="risk-council-inspectors-add"
-        onClick={view.add}
-        disabled={!view.canAdd}
-        className="self-start rounded-[4px] border border-solid px-[17px] py-[8px] font-[family-name:var(--font-body)] text-[15px] disabled:cursor-not-allowed disabled:opacity-50"
-        style={{ borderColor: LINE_COLOR }}
-      >
-        Add
-      </button>
       <div data-testid="risk-council-inspectors-resulting">
         <span
           className="font-[family-name:var(--font-body)] text-[12px]"
@@ -113,7 +118,7 @@ function EditCard({ view }: { view: RiskCouncilInspectorsView }) {
         >
           Resulting panel ({view.resulting.length})
         </span>
-        <ol className="list-decimal pl-[20px] font-[family-name:var(--font-body)] text-[13px] break-all">
+        <ol className="list-decimal pl-[20px] font-mono text-[13px] break-all">
           {view.resulting.map((address) => (
             <li key={address}>{address}</li>
           ))}
@@ -148,7 +153,7 @@ function RiskCouncilInspectors() {
           <Chip testId="risk-council-inspectors-chip">{view.action.chip}</Chip>
         </div>
       )}
-      <div className="flex w-full flex-col gap-[20px] pt-[16px] lg:flex-row lg:items-start">
+      <div className="flex w-full flex-col gap-[20px] pt-[16px]">
         <PanelCard view={view} />
         <EditCard view={view} />
       </div>
