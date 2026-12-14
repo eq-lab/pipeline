@@ -40,8 +40,9 @@ let mockStellarWallet: { isConnected: boolean; address?: string } = {
   isConnected: false,
 };
 
+let mockRoles: string[] = [];
 vi.mock("@/components/useWalletRoles", () => ({
-  useWalletRoles: () => [],
+  useWalletRoles: () => mockRoles,
 }));
 
 vi.mock("@pipeline/wallet-connect", async (importOriginal) => ({
@@ -298,6 +299,27 @@ describe("TrusteeSidebar", () => {
     expect(
       screen.queryByTestId("trustee-connect-wallet"),
     ).not.toBeInTheDocument();
+  });
+
+  it("lists each wallet role on its own line, or a muted 'No trustee role' (#2758)", async () => {
+    mockStellarWallet = {
+      isConnected: true,
+      address: "GABCDEF0000000000000000000000000000000000000000000002A1B",
+    };
+    mockRoles = ["Cash reporter", "Risk Council"];
+    const { unmount } = renderSidebar();
+    const wallet = await screen.findByTestId("trustee-wallet");
+    expect(Array.from(wallet.children).map((c) => c.textContent)).toEqual([
+      expect.stringMatching(/^Wallet G/),
+      "Cash reporter",
+      "Risk Council",
+    ]);
+    unmount();
+    mockRoles = [];
+    renderSidebar();
+    expect(await screen.findByTestId("trustee-wallet")).toHaveTextContent(
+      "No trustee role",
+    );
   });
 
   it("Change wallet disconnects and reopens the picker without signing out (#2755)", async () => {
