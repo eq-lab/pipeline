@@ -344,10 +344,10 @@ function WalletStatus({
       data-testid="trustee-wallet"
     >
       <span>Wallet {truncateAddress(wallet)}</span>
-      {roles.length > 0 ? (
-        roles.map((role) => <span key={role}>{role}</span>)
-      ) : (
+      {roles?.length === 0 ? (
         <span className="opacity-60">No trustee role</span>
+      ) : (
+        roles?.map((role) => <span key={role}>{role}</span>)
       )}
     </button>
   ) : (

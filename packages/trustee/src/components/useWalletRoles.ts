@@ -14,13 +14,17 @@ import { useChainWallet } from "@/lib/chainWallet";
  * inspectors). Every read keys on the wallet address, so a new address
  * re-reads all three.
  */
-export function useWalletRoles(): string[] {
+export function useWalletRoles(): string[] | undefined {
   const { chainId } = useSessionState();
   const { address } = useChainWallet(chainId);
   const council = useRiskCouncilAccess(chainId, null, "set_inspectors");
   const cash = useCashReporterAccess("record_income", true, chainId);
   const inspectors = useSecurityInspectors(chainId);
 
+  // undefined while any read loads or has failed: the roles are unknown, not empty.
+  if ([council, cash.query, inspectors].some((q) => q.isLoading || q.isError)) {
+    return undefined;
+  }
   const roles: string[] = [];
   const councilCan = council.data?.canCall;
   if (councilCan && (councilCan.immediate || councilCan.delay > 0)) {
