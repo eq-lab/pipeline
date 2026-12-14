@@ -900,6 +900,7 @@ describe("Loan detail route — Matured variant (#866)", () => {
     mockUseLoanDetail.mockReturnValue(maturedResult());
     renderRoute();
     expect(screen.queryByTestId("loan-detail-rollover-action")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Roll over" })).toBeNull();
     fireEvent.click(screen.getByTestId("loan-detail-rollover-execute"));
     expect(mockCouncil.execute).toHaveBeenCalledTimes(1);
   });
