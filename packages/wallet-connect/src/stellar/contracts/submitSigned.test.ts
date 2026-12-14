@@ -1,7 +1,16 @@
 /** spec: GitHub issue #2746 */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Transaction, rpc } from "@stellar/stellar-sdk";
+import { xdr, type Transaction, type rpc } from "@stellar/stellar-sdk";
 import { setSelectedStellarWalletIdSource, submitSigned } from "./submitSigned";
+
+function rejectedWith(code: xdr.TransactionResultResult) {
+  const result = new xdr.TransactionResult({
+    feeCharged: xdr.Int64.fromString("100"),
+    result: code,
+    ext: new xdr.TransactionResultExt(0),
+  });
+  return xdr.TransactionResult.fromXDR(result.toXDR("base64"), "base64");
+}
 
 const tx = {
   hash: () => Buffer.from("abcd", "hex"),
@@ -87,6 +96,37 @@ describe("submitSigned", () => {
   it("succeeds when the send reports a duplicate ERROR and the tx lands", async () => {
     const server = serverWith(
       () => Promise.resolve({ status: "ERROR", hash: "abcd" }),
+      () => Promise.resolve({ status: "SUCCESS" }),
+    );
+    await expect(
+      submitSigned(server, tx, "recordIncome"),
+    ).resolves.toMatchObject({ hash: "abcd" });
+  });
+
+  it("fails at once on a send rejection that rules out inclusion, without polling", async () => {
+    const server = serverWith(
+      () =>
+        Promise.resolve({
+          status: "ERROR",
+          hash: "abcd",
+          errorResult: rejectedWith(xdr.TransactionResultResult.txBadAuth()),
+        }),
+      () => Promise.resolve({ status: "NOT_FOUND" }),
+    );
+    await expect(submitSigned(server, tx, "recordIncome")).rejects.toThrow(
+      /rejected: txBadAuth/,
+    );
+    expect(server.pollTransaction).not.toHaveBeenCalled();
+  });
+
+  it("keeps polling on a txBadSeq send rejection, since the tx may already be in", async () => {
+    const server = serverWith(
+      () =>
+        Promise.resolve({
+          status: "ERROR",
+          hash: "abcd",
+          errorResult: rejectedWith(xdr.TransactionResultResult.txBadSeq()),
+        }),
       () => Promise.resolve({ status: "SUCCESS" }),
     );
     await expect(

@@ -24,6 +24,15 @@ export function selectedStellarWalletBroadcasts(): boolean {
   return id !== undefined && SELF_BROADCASTING_WALLET_IDS.has(id);
 }
 
+// Send rejections that rule out inclusion (#2748). Core checks the sequence
+// number before these, so a resend of a tx already in gets txBadSeq instead.
+const REJECTED_FOR_GOOD: ReadonlySet<string> = new Set([
+  "txMalformed",
+  "txBadAuth",
+  "txBadAuthExtra",
+  "txInsufficientBalance",
+]);
+
 const FALLBACK_POLL_SECONDS = 60;
 const POLL_RETRY_DELAY_MS = 2_000;
 
@@ -34,10 +43,10 @@ export interface SubmitSignedOptions {
 
 /**
  * Submit a wallet-signed tx at most once and wait for it by hash.
- * A send result or send error is never trusted: the tx may still land (the
- * wallet pushed it too, or the RPC answered badly), so only the polled
- * status decides. Polls until SUCCESS, a definite failure, or the tx's
- * validity window (#2609) ends.
+ * A send result or send error is not trusted: the tx may still land (the
+ * wallet pushed it too, or the RPC answered badly), so the polled status
+ * decides, except for a send rejection that rules out inclusion. Polls until
+ * SUCCESS, a definite failure, or the tx's validity window (#2609) ends.
  */
 export async function submitSigned(
   server: SorobanRpc.Server,
@@ -57,12 +66,21 @@ export async function submitSigned(
   // ignored like any other send result.
   const frontendSubmits = !selectedStellarWalletBroadcasts();
   const send = async (): Promise<string | undefined> => {
+    let sent: SorobanRpc.Api.SendTransactionResponse;
     try {
-      return (await server.sendTransaction(signedTx)).hash;
+      sent = await server.sendTransaction(signedTx);
     } catch {
       // Not trusted either way: only the polled status decides.
       return undefined;
     }
+    const code =
+      sent.status === "ERROR"
+        ? sent.errorResult?.result().switch().name
+        : undefined;
+    if (code && REJECTED_FOR_GOOD.has(code)) {
+      throw new Error(`${label}: transaction ${sent.hash} rejected: ${code}`);
+    }
+    return sent.hash;
   };
   const hash =
     (frontendSubmits ? await send() : undefined) ||
