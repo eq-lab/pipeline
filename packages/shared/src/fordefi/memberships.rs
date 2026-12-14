@@ -1,10 +1,11 @@
-// Fordefi user-group membership and vault-group access of accounts matched by lowercased email; a user with access to a role vault and no account gets an invited one.
+// Fordefi user-group membership and vault-group access of accounts matched by lowercased email; a user that holds a configured role and has no account gets an invited one.
 // spec: docs/product-specs/api-authorization-fordefi-roles.md
 use std::collections::HashMap;
 
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::roles::RoleMap;
 use super::{FordefiUser, FordefiVault, FordefiVaultGroup};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,19 +36,37 @@ pub struct Snapshot {
     pub vault_access: Vec<VaultAccess>,
     pub unrestricted: Vec<UnrestrictedVault>,
     pub listed: Vec<String>,
-    /// Emails that get an invited account when none exists: only users with access to a role vault.
+    /// Emails that get an invited account when none exists: only users that hold a configured role.
     pub invite: Vec<String>,
 }
 
-/// The emails of `access` on one of `role_vaults`, each once.
-pub fn invitees(access: &[VaultAccess], role_vaults: &[String]) -> Vec<String> {
-    let mut emails: Vec<String> = access
+/// The emails that hold a role of `roles`, matched like the API: users of a role vault (`access`
+/// already leaves out unrestricted vaults) and members of a vault-less role's `group`; each once.
+pub fn invitees(
+    memberships: &[Membership],
+    access: &[VaultAccess],
+    roles: &RoleMap,
+) -> Vec<String> {
+    let mut emails: Vec<String> = memberships
         .iter()
-        .filter(|a| role_vaults.contains(&a.vault_id))
-        .map(|a| a.email.clone())
+        .map(|m| &m.email)
+        .chain(access.iter().map(|a| &a.email))
+        .cloned()
         .collect();
     emails.sort();
     emails.dedup();
+    emails.retain(|e| {
+        roles.values().any(|r| {
+            r.held_by(
+                |g| {
+                    memberships
+                        .iter()
+                        .any(|m| &m.email == e && (m.group_id == g || m.group_name == g))
+                },
+                |v| access.iter().any(|a| &a.email == e && a.vault_id == v),
+            )
+        })
+    });
     emails
 }
 

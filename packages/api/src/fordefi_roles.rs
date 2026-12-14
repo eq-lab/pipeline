@@ -69,15 +69,10 @@ impl FordefiRoles {
 }
 
 fn holds(r: &FordefiRole, access: &Access) -> bool {
-    if r.vaults.is_empty() {
-        return r
-            .group
-            .as_ref()
-            .is_some_and(|g| access.groups.iter().any(|(id, name)| id == g || name == g));
-    }
-    r.vaults
-        .values()
-        .any(|v| access.vaults.contains(&v.vault_id))
+    r.held_by(
+        |g| access.groups.iter().any(|(id, name)| id == g || name == g),
+        |v| access.vaults.contains(v),
+    )
 }
 
 pub async fn resolve_email_roles(

@@ -19,6 +19,21 @@ pub struct FordefiRole {
     pub vaults: HashMap<i64, RoleVault>,
 }
 
+impl FordefiRole {
+    /// Whether a user holds this role: a role with `vaults` through access to one of them
+    /// (`on_vault(vault_id)`), a role without `vaults` through its `group` (`in_group(id or name)`).
+    pub fn held_by(
+        &self,
+        in_group: impl Fn(&str) -> bool,
+        on_vault: impl Fn(&str) -> bool,
+    ) -> bool {
+        if self.vaults.is_empty() {
+            return self.group.as_deref().is_some_and(in_group);
+        }
+        self.vaults.values().any(|v| on_vault(&v.vault_id))
+    }
+}
+
 pub type RoleMap = HashMap<String, FordefiRole>;
 
 /// `Ok(None)` when the value is absent or blank.
@@ -27,15 +42,4 @@ pub fn parse_roles(raw: Option<&str>) -> Result<Option<RoleMap>, serde_json::Err
         None => Ok(None),
         Some(raw) => serde_json::from_str(raw).map(Some),
     }
-}
-
-/// Every vault id a role in the map is held through.
-pub fn role_vault_ids(roles: &RoleMap) -> Vec<String> {
-    let mut ids: Vec<String> = roles
-        .values()
-        .flat_map(|r| r.vaults.values().map(|v| v.vault_id.clone()))
-        .collect();
-    ids.sort();
-    ids.dedup();
-    ids
 }

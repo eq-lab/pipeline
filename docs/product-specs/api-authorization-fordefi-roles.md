@@ -37,12 +37,14 @@ the dashboard reads its roles there.
    `vault_groups[]`; a vault can be in several). Users are listed unfiltered and
    matched locally, so no account email is sent to Fordefi. The worker keeps
    Fordefi users that are `person`, `active` and have an email, lowercases and
-   trims that email, and matches it to `accounts.email`. A user with access to
-   a **role vault** (a `vault_id` in the worker's `FORDEFI_ROLES`) and no
-   account gets an **invited** account (no password, email not verified);
-   access to any other vault invites no one, and without a valid
-   `FORDEFI_ROLES` on the worker (logged each sync) nobody is invited while the
-   rows below are still written. An existing account with the same email is
+   trims that email, and matches it to `accounts.email`. A user that **holds a
+   role** of the worker's `FORDEFI_ROLES`, matched as the API does in 2 (access
+   to one of a role's `vaults`, or for a role without `vaults` membership of its
+   `group`), and has no account gets an **invited** account (no password, email
+   not verified). Access to any other vault or membership of any other group
+   invites no one, and without a valid `FORDEFI_ROLES` on the worker (logged
+   each sync) nobody is invited while the rows below are still written. An
+   existing account with the same email is
    reused, so the sync is idempotent. The worker logs each created account id. A user is permitted on a vault when a vault group
    of that vault has `access_type: "permitted"` and lists the user in `users` or
    one of the user's groups in `user_groups` (both lists optional). A vault in
@@ -100,7 +102,7 @@ never fails. Unknown keys and env vars are ignored.
 |---|---|---|
 | worker | `FORDEFI_API_USER_TOKEN`, `FORDEFI_API_SIGNING_KEY`, `FORDEFI_BASE_URL` | The deposit-routing credentials. Absent → the sync does not run. |
 | worker, api | `FORDEFI_ROLE_SYNC_INTERVAL_SECS` | Sync period, default `300`. The API reads it only for the default staleness bound. |
-| api, worker | `FORDEFI_ROLES` | JSON: signing role → `{ group?, app_roles, vaults? }`. `vaults` maps a chain id to `{ vault_id, vault_address }`; access comes from the vault's vault groups. `group` (Fordefi user-group id or name) is read only for a role without `vaults`. Set the same value on both. API: absent → email sessions have no roles. Worker: invites only users of these role vaults; absent → nobody is invited (roles of existing accounts are unaffected). |
+| api, worker | `FORDEFI_ROLES` | JSON: signing role → `{ group?, app_roles, vaults? }`. `vaults` maps a chain id to `{ vault_id, vault_address }`; access comes from the vault's vault groups. `group` (Fordefi user-group id or name) is read only for a role without `vaults`. Set the same value on both. API: absent → email sessions have no roles. Worker: invites only users that hold one of these roles; absent → nobody is invited (roles of existing accounts are unaffected). |
 | api | `FORDEFI_ROLE_SYNC_MAX_AGE_SECS` | Staleness bound, default 3 × `FORDEFI_ROLE_SYNC_INTERVAL_SECS` (900). |
 
 Example (`99000001` is the Stellar chain id):
@@ -152,7 +154,7 @@ dedicated user group.
 | `pipeline-originator` | none (`group` in `FORDEFI_ROLES`) | `originator` |
 
 Then set `FORDEFI_ROLES` on the API and the same value on the worker (it
-invites only users of the role vaults), make sure the worker has the Fordefi API
+invites only users that hold one of the roles), make sure the worker has the Fordefi API
 credentials (the API user must be able to list users, vault groups and vaults),
 and have each person use "First sign-in" in the trustee dashboard with the same
 email as their Fordefi user (email delivery must work on the environment for the
