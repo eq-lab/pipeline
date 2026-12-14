@@ -81,7 +81,12 @@ the dashboard reads its roles there.
    password". The user then signs in with email + password. A user removed from
    Fordefi loses the role at the next sync and both endpoints refuse; the account
    and its history stay. First password set and refusals are logged with the
-   account id and no secrets.
+   account id and no secrets. `POST /v1/auth/login` is shared with LPs and does
+   not refuse or log a revoked trustee: the refusal and the account-id log are
+   only on `POST /v1/auth/trustee/code` and `POST /v1/auth/trustee/password`.
+   After such a login, access is blocked by the per-request role resolution
+   (point 2): `/me` drops `trustee`, trustee endpoints answer `403`, and the
+   dashboard shows `NoAccessCard`.
 
 ## Configuration
 
