@@ -181,6 +181,9 @@ export function useRolloverCouncil(
           }
         : null,
     submit: async (t) => {
+      // Unresolved, failed or already-scheduled council state must not fall back to an immediate execute with new terms.
+      if (council.action !== "schedule" && council.action !== "execute-now")
+        throw new Error("Rollover action is not available yet.");
       const mode = council.action === "schedule" ? "schedule" : "execute";
       await run(t, mode);
       if (mode === "schedule") {

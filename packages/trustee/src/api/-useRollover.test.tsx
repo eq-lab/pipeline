@@ -239,6 +239,18 @@ describe("useRolloverCouncil", () => {
     expect(result.current.scheduled).toBeNull();
   });
 
+  it("refuses to send new terms while the council action is unresolved or already scheduled", async () => {
+    for (const action of [null, "execute-scheduled"]) {
+      council.view = { ...council.view, action };
+      const { result } = renderHook(
+        () => useRolloverCouncil(STELLAR_CHAIN, 4488),
+        { wrapper: makeWrapper() },
+      );
+      await expect(result.current.submit(TERMS)).rejects.toThrow();
+    }
+    expect(rolloverMock).not.toHaveBeenCalled();
+  });
+
   it("hides the rollover from a wallet without the Risk Council role", () => {
     council.view = { ...council.view, action: "no-role" };
     const { result } = renderHook(
