@@ -49,15 +49,24 @@ export async function submitSigned(
   finalResult: SorobanRpc.Api.GetSuccessfulTransactionResponse;
 }> {
   const retryDelayMs = opts.retryDelayMs ?? POLL_RETRY_DELAY_MS;
-  let hash: string | undefined;
-  if (!selectedStellarWalletBroadcasts()) {
+  // A wallet that broadcasts by itself is the only submitter. Otherwise the
+  // frontend is, and it resends the same signed tx after every round that
+  // did not find it: a TRY_AGAIN_LATER, a send that never reached the RPC,
+  // or a tx dropped from the queue would otherwise never land. A resend
+  // cannot double-apply (same hash and sequence); a duplicate answer is
+  // ignored like any other send result.
+  const frontendSubmits = !selectedStellarWalletBroadcasts();
+  const send = async (): Promise<string | undefined> => {
     try {
-      hash = (await server.sendTransaction(signedTx)).hash;
+      return (await server.sendTransaction(signedTx)).hash;
     } catch {
-      hash = undefined;
+      // Not trusted either way: only the polled status decides.
+      return undefined;
     }
-  }
-  hash ||= signedTx.hash().toString("hex");
+  };
+  const hash =
+    (frontendSubmits ? await send() : undefined) ||
+    signedTx.hash().toString("hex");
   const maxTime =
     Number(signedTx.timeBounds?.maxTime ?? 0) ||
     Math.floor(Date.now() / 1000) + FALLBACK_POLL_SECONDS;
@@ -87,6 +96,8 @@ export async function submitSigned(
     }
     if (!polled) {
       await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+    } else if (frontendSubmits) {
+      await send();
     }
   }
 }

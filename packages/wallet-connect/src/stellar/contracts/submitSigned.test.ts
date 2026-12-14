@@ -39,6 +39,41 @@ describe("submitSigned", () => {
     expect(server.pollTransaction).toHaveBeenCalledWith("abcd");
   });
 
+  it("never sends for a self-broadcasting wallet, even after a round that did not find the tx", async () => {
+    setSelectedStellarWalletIdSource(() => "fordefi");
+    const server = serverWith(
+      () => Promise.resolve({ status: "PENDING", hash: "abcd" }),
+      vi
+        .fn()
+        .mockResolvedValueOnce({ status: "NOT_FOUND" })
+        .mockResolvedValue({ status: "SUCCESS" }),
+    );
+    await expect(
+      submitSigned(server, tx, "recordIncome"),
+    ).resolves.toMatchObject({ hash: "abcd" });
+    expect(server.sendTransaction).not.toHaveBeenCalled();
+    expect(server.pollTransaction).toHaveBeenCalledTimes(2);
+  });
+
+  it("resends the same tx when the first send was TRY_AGAIN_LATER and it was not found", async () => {
+    setSelectedStellarWalletIdSource(() => "freighter");
+    const server = serverWith(
+      vi
+        .fn()
+        .mockResolvedValueOnce({ status: "TRY_AGAIN_LATER", hash: "abcd" })
+        .mockResolvedValue({ status: "PENDING", hash: "abcd" }),
+      vi
+        .fn()
+        .mockResolvedValueOnce({ status: "NOT_FOUND" })
+        .mockResolvedValue({ status: "SUCCESS" }),
+    );
+    await expect(
+      submitSigned(server, tx, "recordIncome"),
+    ).resolves.toMatchObject({ hash: "abcd" });
+    expect(server.sendTransaction).toHaveBeenCalledTimes(2);
+    expect(server.sendTransaction).toHaveBeenNthCalledWith(2, tx);
+  });
+
   it("submits once for a wallet that does not broadcast", async () => {
     setSelectedStellarWalletIdSource(() => "freighter");
     const server = serverWith(
