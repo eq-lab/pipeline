@@ -1,7 +1,7 @@
 /** spec: GitHub issue #2746 */
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Transaction, rpc } from "@stellar/stellar-sdk";
-import { submitSigned } from "./submitSigned";
+import { setSelectedStellarWalletIdSource, submitSigned } from "./submitSigned";
 
 const tx = {
   hash: () => Buffer.from("abcd", "hex"),
@@ -21,17 +21,42 @@ function serverWith(
   };
 }
 
+afterEach(() => {
+  setSelectedStellarWalletIdSource(() => undefined);
+});
+
 describe("submitSigned", () => {
-  it("succeeds when the wallet broadcast first and the resubmit is a duplicate", async () => {
+  it("does not resubmit when the selected wallet (Fordefi) broadcast first, and succeeds", async () => {
+    setSelectedStellarWalletIdSource(() => "fordefi");
+    const server = serverWith(
+      () => Promise.resolve({ status: "PENDING", hash: "abcd" }),
+      () => Promise.resolve({ status: "SUCCESS" }),
+    );
+    await expect(
+      submitSigned(server, tx, "recordIncome"),
+    ).resolves.toMatchObject({ hash: "abcd" });
+    expect(server.sendTransaction).not.toHaveBeenCalled();
+    expect(server.pollTransaction).toHaveBeenCalledWith("abcd");
+  });
+
+  it("submits once for a wallet that does not broadcast", async () => {
+    setSelectedStellarWalletIdSource(() => "freighter");
+    const server = serverWith(
+      () => Promise.resolve({ status: "PENDING", hash: "abcd" }),
+      () => Promise.resolve({ status: "SUCCESS" }),
+    );
+    await submitSigned(server, tx, "recordIncome");
+    expect(server.sendTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("succeeds when the send reports a duplicate ERROR and the tx lands", async () => {
     const server = serverWith(
       () => Promise.resolve({ status: "ERROR", hash: "abcd" }),
       () => Promise.resolve({ status: "SUCCESS" }),
     );
     await expect(
       submitSigned(server, tx, "recordIncome"),
-    ).resolves.toMatchObject({
-      hash: "abcd",
-    });
+    ).resolves.toMatchObject({ hash: "abcd" });
   });
 
   it("polls by hash when the send itself throws and the tx then appears", async () => {
@@ -44,9 +69,31 @@ describe("submitSigned", () => {
     );
     await expect(
       submitSigned(server, tx, "recordIncome"),
-    ).resolves.toMatchObject({
-      hash: "abcd",
-    });
+    ).resolves.toMatchObject({ hash: "abcd" });
     expect(server.pollTransaction).toHaveBeenCalledWith("abcd");
+  });
+
+  it("keeps polling when a poll request throws, instead of reporting failure", async () => {
+    const server = serverWith(
+      () => Promise.resolve({ status: "PENDING", hash: "abcd" }),
+      vi
+        .fn()
+        .mockRejectedValueOnce(new Error("rpc 503"))
+        .mockResolvedValue({ status: "SUCCESS" }),
+    );
+    await expect(
+      submitSigned(server, tx, "recordIncome", { retryDelayMs: 0 }),
+    ).resolves.toMatchObject({ hash: "abcd" });
+    expect(server.pollTransaction).toHaveBeenCalledTimes(2);
+  });
+
+  it("throws on a definite failed status", async () => {
+    const server = serverWith(
+      () => Promise.resolve({ status: "PENDING", hash: "abcd" }),
+      () => Promise.resolve({ status: "FAILED" }),
+    );
+    await expect(submitSigned(server, tx, "recordIncome")).rejects.toThrow(
+      /failed with status FAILED/,
+    );
   });
 });
