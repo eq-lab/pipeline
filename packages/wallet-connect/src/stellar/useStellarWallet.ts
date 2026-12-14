@@ -25,6 +25,7 @@
 import { useCallback, useEffect } from "react";
 import {
   StellarWalletsKit,
+  KitEventType,
   LOBSTR_ID,
   FREIGHTER_ID,
   XBULL_ID,
@@ -106,6 +107,12 @@ export function useStellarWallet(): StellarWalletState {
   useEffect(() => {
     if (isStellarConnectionHydrated()) return;
     markStellarConnectionHydrated();
+
+    // Follow the extension: another account picked in the wallet (#2755).
+    // Page-lifetime subscription, like the hydration flag above.
+    StellarWalletsKit.on?.(KitEventType.STATE_UPDATED, ({ payload }) => {
+      if (payload.address) setStellarConnectionAddress(payload.address);
+    });
 
     void (async () => {
       try {

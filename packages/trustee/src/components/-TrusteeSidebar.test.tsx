@@ -34,13 +34,23 @@ import { TRUSTEE_NAV_ITEMS } from "@/lib/nav";
 
 const mockSignOut = vi.fn();
 const mockOpenConnectModal = vi.fn();
+const mockDisconnect = vi.fn();
+const mockConnect = vi.fn();
 let mockStellarWallet: { isConnected: boolean; address?: string } = {
   isConnected: false,
 };
 
+vi.mock("@/components/useWalletRoles", () => ({
+  useWalletRoles: () => [],
+}));
+
 vi.mock("@pipeline/wallet-connect", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@pipeline/wallet-connect")>()),
-  useStellarWallet: () => mockStellarWallet,
+  useStellarWallet: () => ({
+    ...mockStellarWallet,
+    disconnect: mockDisconnect,
+    connect: mockConnect,
+  }),
   useEvmWallet: () => ({ isConnected: false }),
   useConnectModal: () => ({ open: mockOpenConnectModal }),
 }));
@@ -288,6 +298,19 @@ describe("TrusteeSidebar", () => {
     expect(
       screen.queryByTestId("trustee-connect-wallet"),
     ).not.toBeInTheDocument();
+  });
+
+  it("Change wallet disconnects and reopens the picker without signing out (#2755)", async () => {
+    mockStellarWallet = {
+      isConnected: true,
+      address: "GABCDEF0000000000000000000000000000000000000000000002A1B",
+    };
+    renderSidebar();
+    fireEvent.click(await screen.findByTestId("trustee-wallet"));
+    fireEvent.click(screen.getByTestId("trustee-wallet-change"));
+    expect(mockDisconnect).toHaveBeenCalledTimes(1);
+    expect(mockConnect).toHaveBeenCalledTimes(1);
+    expect(mockSignOut).not.toHaveBeenCalled();
   });
 
   it("renders the avatar glyph in white on the dark sidebar (#1102)", async () => {

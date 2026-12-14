@@ -3253,6 +3253,23 @@ book bank income, record coupon and record repayment. Rejecting a signature in t
 "You cancelled the transaction in your wallet." copy). The connect modal offers every wallet,
 including ones that cannot sign messages (`signMessageOnly` is no longer set).
 
+### Wallet menu (#2755)
+
+One person often holds several trustee roles, each on its own Fordefi vault, so the wallet can be
+changed without signing out. The sidebar wallet entry ("Wallet G…ABCD · Risk Council") opens a
+menu: the full address (click to copy), **Change wallet** (disconnects the Stellar wallet and
+reopens the picker; the session is kept) and **Disconnect** (session kept, the entry becomes
+**Connect wallet**). The role after the address comes from `components/useWalletRoles.ts`.
+Shortcut: it probes only Risk Council (`can_call(set_inspectors)`); other roles are not listed yet.
+
+- **Follows the extension:** `useStellarWallet` subscribes once to the kit's `STATE_UPDATED`
+  event and stores a new address, so every consumer sees it.
+- **Role-gated views refresh:** `risk-council-access` and the other access queries key on the
+  wallet address, so a new address reads `can_call` again; nothing cached for the old one is used.
+- **Wrong vault vs. missing role:** the Risk Council no-role line appends
+  "Connected wallet: G…ABCD." so a wrong vault is visible.
+- Not done: an explicit mismatch check on the next sign request when the kit gives no event.
+
 ### Session store (`sessionStore.ts`)
 
 Module-level external store (the same pattern as `@pipeline/wallet-connect`'s Stellar
