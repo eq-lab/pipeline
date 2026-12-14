@@ -25,6 +25,7 @@ import { sha256Hex } from "./hash";
 import { assembleWithFeeMargin, stellarTxValiditySeconds } from "../txValidity";
 import { operationArgsXdr } from "./scheduledOperation";
 import { scMap, u32, u64 } from "./scval";
+import { submitSigned } from "./submitSigned";
 import { simulateRead, type SimulateReadOptions } from "./simulateRead";
 
 export type SecurityPaymentTerm = "Lc" | "Dp" | "Da" | "OpenAccount";
@@ -530,21 +531,14 @@ async function submitDirect(
     signedTxXdr,
     call.networkPassphrase,
   );
-  const sendResult = await server.sendTransaction(signedTx as Transaction);
-  if (sendResult.status === "ERROR") {
-    throw new Error(
-      `${label}: sendTransaction failed: status=ERROR hash=${sendResult.hash}`,
-    );
-  }
   onStageChange?.("confirming");
-  const finalResult = await server.pollTransaction(sendResult.hash);
-  if (finalResult.status !== SorobanRpc.Api.GetTransactionStatus.SUCCESS) {
-    throw new Error(
-      `${label}: transaction ${sendResult.hash} failed with status ${finalResult.status}`,
-    );
-  }
+  const { hash, finalResult } = await submitSigned(
+    server,
+    signedTx as Transaction,
+    label,
+  );
   return {
-    hash: sendResult.hash,
+    hash,
     returnValue: (finalResult as { returnValue?: xdr.ScVal }).returnValue,
   };
 }

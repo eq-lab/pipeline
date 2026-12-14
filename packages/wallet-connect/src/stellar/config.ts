@@ -24,6 +24,7 @@ import { StellarWalletsKit } from "@creit.tech/stellar-wallets-kit";
 import { defaultModules } from "@creit.tech/stellar-wallets-kit/modules/utils";
 import type { ModuleInterface } from "@creit.tech/stellar-wallets-kit/types";
 import { getKitNetwork } from "./chain";
+import { setSelectedStellarWalletIdSource } from "./contracts/submitSigned";
 
 let initialized = false;
 let e2eWallet: ModuleInterface | undefined;
@@ -75,3 +76,18 @@ export { XBULL_ID } from "@creit.tech/stellar-wallets-kit/modules/xbull";
 export { HANA_ID } from "@creit.tech/stellar-wallets-kit/modules/hana";
 export { ALBEDO_ID } from "@creit.tech/stellar-wallets-kit/modules/albedo";
 export { RABET_ID } from "@creit.tech/stellar-wallets-kit/modules/rabet";
+export { FORDEFI_ID } from "@creit.tech/stellar-wallets-kit/modules/fordefi";
+
+/** The kit's selected wallet module id, or undefined before one is set. */
+export function selectedStellarWalletId(): string | undefined {
+  try {
+    return StellarWalletsKit.selectedModule.productId;
+  } catch {
+    // No wallet selected yet: the kit getter throws.
+    return undefined;
+  }
+}
+
+// #2746: tell the submit path which wallet signed, so it can skip its own
+// submit for wallets that broadcast by themselves (Fordefi).
+setSelectedStellarWalletIdSource(selectedStellarWalletId);

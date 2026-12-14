@@ -419,13 +419,6 @@ describe("recordWireIn", () => {
     expect(signTransaction).not.toHaveBeenCalled();
   });
 
-  it("throws when sendTransaction reports ERROR", async () => {
-    mockSendTransaction.mockResolvedValue({ status: "ERROR", hash: "bad" });
-    await expect(recordWireIn(params())).rejects.toThrow(
-      /sendTransaction failed/,
-    );
-  });
-
   it("throws when the poll ends in a non-SUCCESS status", async () => {
     mockPollTransaction.mockResolvedValue({ status: "FAILED" });
     await expect(recordWireIn(params())).rejects.toThrow(
@@ -629,11 +622,6 @@ describe("repay", () => {
       /simulation error/,
     );
     expect(signTransaction).not.toHaveBeenCalled();
-  });
-
-  it("throws when sendTransaction reports ERROR", async () => {
-    mockSendTransaction.mockResolvedValue({ status: "ERROR", hash: "bad" });
-    await expect(repay(params())).rejects.toThrow(/sendTransaction failed/);
   });
 
   it("throws when the poll ends in a non-SUCCESS status", async () => {
@@ -840,11 +828,7 @@ describe("scheduleReverseRepay / executeReverseRepay", () => {
     expect(calls[1]![0]).toBe("execute");
   });
 
-  it("throws on ERROR send and on a non-SUCCESS poll", async () => {
-    mockSendTransaction.mockResolvedValue({ status: "ERROR", hash: "bad" });
-    await expect(scheduleReverseRepay(params())).rejects.toThrow(
-      /sendTransaction failed/,
-    );
+  it("throws on a non-SUCCESS poll", async () => {
     mockSendTransaction.mockResolvedValue({
       status: "PENDING",
       hash: "tx-hash",
@@ -1000,13 +984,6 @@ describe("recordIncome", () => {
       /simulation error/,
     );
     expect(signTransaction).not.toHaveBeenCalled();
-  });
-
-  it("throws when sendTransaction reports ERROR", async () => {
-    mockSendTransaction.mockResolvedValue({ status: "ERROR", hash: "bad" });
-    await expect(recordIncome(params())).rejects.toThrow(
-      /sendTransaction failed/,
-    );
   });
 
   it("throws when the poll ends in a non-SUCCESS status", async () => {
