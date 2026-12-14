@@ -12,7 +12,8 @@ import { useChainWallet } from "@/lib/chainWallet";
  * (`can_call(set_inspectors)`), Cash reporter (`can_call(record_income)` on
  * the minter) and Inspection operator (listed in the security registry's
  * inspectors). Every read keys on the wallet address, so a new address
- * re-reads all three.
+ * re-reads all three. Returns undefined while no role is known and a read is
+ * still loading or has failed, so the caller does not show "No trustee role".
  */
 export function useWalletRoles(): string[] | undefined {
   const { chainId } = useSessionState();
@@ -21,10 +22,6 @@ export function useWalletRoles(): string[] | undefined {
   const cash = useCashReporterAccess("record_income", true, chainId);
   const inspectors = useSecurityInspectors(chainId);
 
-  // undefined while any read loads or has failed: the roles are unknown, not empty.
-  if ([council, cash.query, inspectors].some((q) => q.isLoading || q.isError)) {
-    return undefined;
-  }
   const roles: string[] = [];
   const councilCan = council.data?.canCall;
   if (councilCan && (councilCan.immediate || councilCan.delay > 0)) {
@@ -38,5 +35,11 @@ export function useWalletRoles(): string[] | undefined {
   if (me && inspectors.data?.some((a) => a.toLowerCase() === me)) {
     roles.push("Inspection operator");
   }
-  return roles;
+  // A read still loading or failed (with no earlier data) leaves its role
+  // unknown: show the roles the other reads found, but never claim "no role"
+  // while one is unknown (#2761).
+  const unknown = [council, cash.query, inspectors].some(
+    (q) => q.data === undefined && (q.isLoading || q.isError),
+  );
+  return roles.length === 0 && unknown ? undefined : roles;
 }
