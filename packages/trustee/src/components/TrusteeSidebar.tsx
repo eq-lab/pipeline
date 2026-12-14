@@ -152,39 +152,46 @@ function networkDotClasses(id: string): string {
  */
 function AccountMenu({
   otherNetworks,
+  hasWallet,
+  open,
+  setOpen,
+  onChangeWallet,
+  onDisconnect,
   onSignOut,
 }: {
   otherNetworks: NetworkLink[];
+  hasWallet: boolean;
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  onChangeWallet: () => void;
+  onDisconnect: () => void;
   onSignOut: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   // Mainnet-bound switches confirm via the styled dialog (#1032).
   const [pendingLink, setPendingLink] = useState<NetworkLink | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
-
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  // Focus returns to the trigger when the menu closes (#2763).
   useEffect(() => {
-    if (!open) return;
-    function handlePointerDown(e: MouseEvent) {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    }
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false);
-    }
-    document.addEventListener("mousedown", handlePointerDown, true);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handlePointerDown, true);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
+    if (wasOpen.current && !open) triggerRef.current?.focus();
+    wasOpen.current = open;
   }, [open]);
+  const item =
+    "flex w-full cursor-pointer items-center gap-2 bg-transparent px-3 py-2 text-left font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-body)] text-[color:var(--color-pipeline-ink)] hover:bg-[color:var(--color-pipeline-surface-muted)]";
+  const separator = (
+    <div
+      className="my-1 h-px border-t border-solid border-[color:var(--color-pipeline-line)]"
+      role="separator"
+      aria-hidden="true"
+    />
+  );
 
   return (
-    <div className="relative shrink-0" ref={rootRef}>
+    <div className="relative shrink-0">
       <button
+        ref={triggerRef}
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setOpen(!open)}
         aria-label="Account menu"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -221,7 +228,7 @@ function AccountMenu({
                       }
                     }}
                     data-testid={`trustee-network-link-${link.id}`}
-                    className="flex w-full cursor-pointer items-center gap-2 bg-transparent px-3 py-2 text-left font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-body)] text-[color:var(--color-pipeline-ink)] hover:bg-[color:var(--color-pipeline-surface-muted)]"
+                    className={item}
                   >
                     <span
                       className={networkDotClasses(link.id)}
@@ -231,13 +238,58 @@ function AccountMenu({
                   </button>
                 ))}
               </div>
-              <div
-                className="my-1 h-px border-t border-solid border-[color:var(--color-pipeline-line)]"
-                role="separator"
-                aria-hidden="true"
-              />
+              {separator}
             </>
           )}
+          <div
+            role="group"
+            aria-label="Wallet"
+            className="flex flex-col"
+            data-testid="trustee-wallet-group"
+          >
+            {hasWallet ? (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false);
+                    onChangeWallet();
+                  }}
+                  className={item}
+                  data-testid="trustee-wallet-change"
+                >
+                  Change wallet
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false);
+                    onDisconnect();
+                  }}
+                  className={item}
+                  data-testid="trustee-wallet-disconnect"
+                >
+                  Disconnect
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  onChangeWallet();
+                }}
+                className={item}
+                data-testid="trustee-wallet-connect"
+              >
+                Connect wallet
+              </button>
+            )}
+          </div>
+          {separator}
           <button
             type="button"
             role="menuitem"
@@ -245,7 +297,7 @@ function AccountMenu({
               setOpen(false);
               onSignOut();
             }}
-            className="w-full cursor-pointer bg-transparent px-3 py-2 text-left font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-body)] text-[color:var(--color-pipeline-ink)] hover:bg-[color:var(--color-pipeline-surface-muted)]"
+            className={item}
           >
             Sign out
           </button>
@@ -264,99 +316,44 @@ function AccountMenu({
   );
 }
 
-function WalletStatus() {
-  const stellar = useStellarWallet();
-  const evm = useEvmWallet();
-  const { open } = useConnectModal();
+/** Display-only wallet entry: clicking it opens the account menu (#2763). */
+function WalletStatus({
+  wallet,
+  menuOpen,
+  onToggleMenu,
+  onConnect,
+}: {
+  wallet: string | false | undefined;
+  menuOpen: boolean;
+  onToggleMenu: () => void;
+  onConnect: () => void;
+}) {
   const roles = useWalletRoles();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (!menuOpen) return;
-    const close = (e: MouseEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
-    };
-    document.addEventListener("mousedown", close, true);
-    return () => document.removeEventListener("mousedown", close, true);
-  }, [menuOpen]);
-  const wallet =
-    (stellar.isConnected && stellar.address) ||
-    // With EVM off (#2711) a reconnected EVM wallet must not hide the Connect link.
-    (!ENV.EVM_DISABLED && evm.isConnected && evm.address);
   const caption =
     "font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)] whitespace-nowrap";
 
-  const item =
-    "block w-full cursor-pointer bg-transparent px-3 py-2 text-left font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-body)] text-[color:var(--color-pipeline-ink)] hover:bg-[color:var(--color-pipeline-surface-muted)]";
-
   return wallet ? (
-    <span className="relative" ref={menuRef}>
-      <button
-        type="button"
-        onClick={() => setMenuOpen((v) => !v)}
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
-        className={`${caption} flex cursor-pointer flex-col items-start bg-transparent p-0 text-left`}
-        style={{ color: SUBTITLE_COLOR }}
-        title={wallet}
-        data-testid="trustee-wallet"
-      >
-        <span>Wallet {truncateAddress(wallet)}</span>
-        {roles.length > 0 ? (
-          roles.map((role) => <span key={role}>{role}</span>)
-        ) : (
-          <span className="opacity-60">No trustee role</span>
-        )}
-      </button>
-      {menuOpen ? (
-        <div
-          role="menu"
-          aria-label="Wallet"
-          className="absolute bottom-full left-0 mb-2 min-w-[260px] rounded-[4px] border border-solid border-[color:var(--color-pipeline-line)] bg-[color:var(--color-pipeline-surface)] py-1 shadow-lg"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            title="Copy address"
-            onClick={() => void navigator.clipboard?.writeText(wallet)}
-            className={`${item} break-all`}
-            data-testid="trustee-wallet-address"
-          >
-            {wallet}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setMenuOpen(false);
-              stellar.disconnect();
-              // The app's own picker, the same one "Connect wallet" opens.
-              open();
-            }}
-            className={item}
-            data-testid="trustee-wallet-change"
-          >
-            Change wallet
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setMenuOpen(false);
-              stellar.disconnect();
-            }}
-            className={item}
-            data-testid="trustee-wallet-disconnect"
-          >
-            Disconnect
-          </button>
-        </div>
-      ) : null}
-    </span>
+    <button
+      type="button"
+      onClick={onToggleMenu}
+      aria-haspopup="menu"
+      aria-expanded={menuOpen}
+      className={`${caption} flex cursor-pointer flex-col items-start bg-transparent p-0 text-left`}
+      style={{ color: SUBTITLE_COLOR }}
+      title={wallet}
+      data-testid="trustee-wallet"
+    >
+      <span>Wallet {truncateAddress(wallet)}</span>
+      {roles.length > 0 ? (
+        roles.map((role) => <span key={role}>{role}</span>)
+      ) : (
+        <span className="opacity-60">No trustee role</span>
+      )}
+    </button>
   ) : (
     <button
       type="button"
-      onClick={open}
+      onClick={onConnect}
       className={`${caption} cursor-pointer bg-transparent p-0 underline`}
       style={{ color: SUBTITLE_COLOR }}
       data-testid="trustee-connect-wallet"
@@ -370,11 +367,37 @@ function AccountChip() {
   const { address, signOut } = useTrusteeSession();
   const navigate = useNavigate();
   const { currentNetwork, otherNetworks } = getNetworkSwitcherState();
+  const stellar = useStellarWallet();
+  const evm = useEvmWallet();
+  const { open: openConnectModal } = useConnectModal();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const chipRef = useRef<HTMLDivElement>(null);
+  // Escape and an outside click close the one menu (the wallet entry counts as inside).
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (!chipRef.current?.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen]);
+  const wallet =
+    (stellar.isConnected && stellar.address) ||
+    // With EVM off (#2711) a reconnected EVM wallet must not hide the Connect link.
+    (!ENV.EVM_DISABLED && evm.isConnected && evm.address);
 
   if (!address) return null;
 
   return (
     <div
+      ref={chipRef}
       className="flex w-full shrink-0 items-center gap-3 border-t border-solid px-2 pt-[11px] pb-[10px]"
       style={{ borderColor: DIVIDER_COLOR }}
       data-testid="trustee-account-chip"
@@ -395,7 +418,12 @@ function AccountChip() {
           {address}
         </span>
         <span className="flex flex-col items-start gap-1">
-          <WalletStatus />
+          <WalletStatus
+            wallet={wallet}
+            menuOpen={menuOpen}
+            onToggleMenu={() => setMenuOpen((v) => !v)}
+            onConnect={openConnectModal}
+          />
           <span
             className={[
               "inline-flex w-fit items-center gap-1.5 rounded-full px-2 py-0.5",
@@ -417,6 +445,15 @@ function AccountChip() {
 
       <AccountMenu
         otherNetworks={otherNetworks}
+        hasWallet={Boolean(wallet)}
+        open={menuOpen}
+        setOpen={setMenuOpen}
+        onChangeWallet={() => {
+          if (wallet) stellar.disconnect();
+          // The app's own picker, the same one "Connect wallet" opens.
+          openConnectModal();
+        }}
+        onDisconnect={stellar.disconnect}
         onSignOut={() => {
           void navigate({ to: "/", replace: true });
           signOut();
