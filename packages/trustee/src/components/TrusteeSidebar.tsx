@@ -296,13 +296,17 @@ function WalletStatus() {
         onClick={() => setMenuOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
-        className={`${caption} cursor-pointer bg-transparent p-0`}
+        className={`${caption} flex cursor-pointer flex-col items-start bg-transparent p-0 text-left`}
         style={{ color: SUBTITLE_COLOR }}
         title={wallet}
         data-testid="trustee-wallet"
       >
-        Wallet {truncateAddress(wallet)}
-        {roles.length > 0 ? ` · ${roles.join(", ")}` : ""}
+        <span>Wallet {truncateAddress(wallet)}</span>
+        {roles.length > 0 ? (
+          roles.map((role) => <span key={role}>{role}</span>)
+        ) : (
+          <span className="opacity-60">No trustee role</span>
+        )}
       </button>
       {menuOpen ? (
         <div
@@ -390,7 +394,7 @@ function AccountChip() {
         >
           {address}
         </span>
-        <span className="flex items-center gap-2">
+        <span className="flex flex-col items-start gap-1">
           <WalletStatus />
           <span
             className={[
