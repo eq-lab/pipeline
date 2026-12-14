@@ -1,4 +1,5 @@
 // spec: docs/frontend/trustee-flows.md#risk-council-security-actions
+import { useId } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { InlineError } from "@pipeline/ui";
 import {
@@ -11,7 +12,6 @@ import {
   Card,
   Chip,
   FIELD_CLASS,
-  Field,
   INK_MUTED,
   LINE_COLOR,
   MAIN_CLASS,
@@ -77,11 +77,22 @@ function PanelCard({ view }: { view: RiskCouncilInspectorsView }) {
 }
 
 function EditCard({ view }: { view: RiskCouncilInspectorsView }) {
+  const draftId = useId();
   return (
     <Card testId="risk-council-inspectors-edit" title="Set the panel">
-      <Field label={view.addressField.label}>
+      {/* Not <Field>: its <label> wraps its children, and a button inside
+          it would become part of the input's accessible name. */}
+      <div className="flex flex-col gap-[6px]">
+        <label
+          htmlFor={draftId}
+          className="font-[family-name:var(--font-body)] text-[12px] leading-[16.8px]"
+          style={{ color: INK_MUTED }}
+        >
+          {view.addressField.label}
+        </label>
         <div className="flex items-stretch gap-[12px]">
           <input
+            id={draftId}
             type="text"
             data-testid="risk-council-inspectors-draft"
             value={view.draft}
@@ -110,7 +121,7 @@ function EditCard({ view }: { view: RiskCouncilInspectorsView }) {
             {view.draftError}
           </span>
         )}
-      </Field>
+      </div>
       <div data-testid="risk-council-inspectors-resulting">
         <span
           className="font-[family-name:var(--font-body)] text-[12px]"
