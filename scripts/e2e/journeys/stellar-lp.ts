@@ -218,9 +218,17 @@ journey.checks = [
     const green = kyc.sumsub_kyc_status === 2 && kyc.sumsub_review_status === 2 && kyc.sumsub_aml_status === 2;
     return verdict(lp.emailVerified && lp.linkedAddress === lp.address && green && kyc.whitelisted, `linked ${lp.linkedAddress} for ${lp.address}; kyc ${JSON.stringify(kyc)}`);
   }),
-  check("stellar.lp.operators", "Trustee, originator and team rows in auth_users; the trustee wallet's challenge token carries no trustee role and gets 403 on a trustee endpoint; the trustee signs in by email with the role from the Fordefi stand-in", (r) => {
+  check("stellar.lp.operators", "Trustee, originator and team rows in auth_users; the trustee wallet's challenge token carries no trustee role and gets 403 on a trustee endpoint; the trustee, invited from the Fordefi stand-in, sets a first password in the trustee flow (no LP signup) and signs in by email with the trustee role", (r) => {
     const o = need(r, "world.operators");
     return verdict(o.rows === 3 && Array.isArray(o.walletRoles) && !o.walletRoles.includes("trustee") && o.walletTrusteeStatus === 403 && o.emailRoles?.includes("trustee"), JSON.stringify(o));
+  }),
+  check("stellar.lp.trustee-onboarding", "An address unknown to Fordefi gets the same 202 and no code on first sign-in, and 401 on the password step; a trustee removed from the Fordefi group loses the role within a few sync intervals", (r) => {
+    const t = need(r, "world.trustee-onboarding");
+    const s = t.stranger ?? {};
+    return verdict(
+      s.codeStatus === 202 && s.mailed === false && s.passwordStatus === 401 && t.revoked?.before?.includes("trustee") && Array.isArray(t.revoked?.after) && !t.revoked.after.includes("trustee"),
+      JSON.stringify(t),
+    );
   }),
   check("stellar.lp.deposit-voucher", "Deposit request → the API serves a voucher for it with a deadline within 24 h", (r) => {
     const d = need(r, "lp.deposit");

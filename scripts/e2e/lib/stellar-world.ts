@@ -129,18 +129,50 @@ export async function signupLp(tag: string, wallet: LinkWallet, recorded: Record
   return token;
 }
 
-/** A trustee session as the dashboard signs in: a fresh email account (signup + OTP, then `POST /v1/auth/login`) permitted on the trustee vault through the Fordefi stand-in's `pipeline-trustee` group, once the role sync grants `trustee` (wallet tokens never carry it, #2650). */
-export async function trusteeSession(tag: string): Promise<{ email: string; password: string; token: string }> {
-  const email = `trustee-${Date.now()}-${randomBytes(4).toString("hex")}@example.com`;
-  const password = `E2e-${randomBytes(8).toString("hex")}!1`;
-  ok(await http("POST", "/v1/auth/signup", { body: { email, password, captcha_token: "e2e" } }), "trustee signup");
-  const code = await until("the trustee's signup passcode in logs/api.log", async () => passcodeFor(tag, email), 30_000);
-  ok(await http("POST", "/v1/auth/verify-otp", { body: { email, code } }), "trustee verify-otp");
-  const { token } = ok(await http("POST", "/v1/auth/login", { body: { email, password } }), "trustee login");
-  const members = await fetch(`http://localhost:${PORTS.fakes}/fordefi/e2e/members`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, groups: [FORDEFI.trustee.group] }) });
+async function fordefiMember(email: string, groups: string[]): Promise<void> {
+  const members = await fetch(`http://localhost:${PORTS.fakes}/fordefi/e2e/members`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, groups }) });
   if (!members.ok) throw new Error(`Fordefi stand-in members: HTTP ${members.status} ${await members.text()}`);
-  await until("the role sync to grant the trustee role", async () => (ok(await http("GET", "/v1/auth/me", { token }), "auth me").roles as string[]).includes("trustee") || undefined, 60_000);
+}
+
+const trusteeEmail = (kind: string) => `${kind}-${Date.now()}-${randomBytes(4).toString("hex")}@example.com`;
+
+/** A trustee session as the dashboard signs in, never touching the LP signup: the Fordefi stand-in puts a fresh email in `pipeline-trustee`, the role sync invites it, "First sign-in" (`/v1/auth/trustee/code` + `/v1/auth/trustee/password`) sets the password, then `POST /v1/auth/login` (wallet tokens never carry the role, #2650). */
+export async function trusteeSession(tag: string, email = trusteeEmail("trustee")): Promise<{ email: string; password: string; token: string }> {
+  const password = `E2e-${randomBytes(8).toString("hex")}!1`;
+  await fordefiMember(email, [FORDEFI.trustee.group]);
+  // 202 for every address; a code is mailed only once the sync has invited the account with a current role.
+  const code = await until("the role sync to invite the trustee and the first sign-in passcode in logs/api.log", async () => {
+    const asked = await http("POST", "/v1/auth/trustee/code", { body: { email } });
+    if (asked.status !== 202) throw new Error(`trustee code: HTTP ${asked.status} ${JSON.stringify(asked.body)}`);
+    await sleep(500);
+    return passcodeFor(tag, email);
+  }, 60_000);
+  const set = await http("POST", "/v1/auth/trustee/password", { body: { email, code, password } });
+  if (set.status !== 204) throw new Error(`trustee first password: HTTP ${set.status} ${JSON.stringify(set.body)}`);
+  const { token } = ok(await http("POST", "/v1/auth/login", { body: { email, password } }), "trustee login");
   return { email, password, token };
+}
+
+/** An address unknown to Fordefi gets the same 202 and no code on first sign-in / forgot password, and a 401 on the password step. */
+async function strangerRefused(tag: string): Promise<{ codeStatus: number; mailed: boolean; passwordStatus: number }> {
+  const email = trusteeEmail("not-in-fordefi");
+  const codeStatus = (await http("POST", "/v1/auth/trustee/code", { body: { email } })).status;
+  await sleep(3000);
+  const passwordStatus = (await http("POST", "/v1/auth/trustee/password", { body: { email, code: "123456", password: `E2e-${randomBytes(8).toString("hex")}!1` } })).status;
+  return { codeStatus, mailed: passcodeFor(tag, email) !== undefined, passwordStatus };
+}
+
+/** A second invited trustee removed from the Fordefi group loses the role within a few sync intervals; its account stays and its password no longer opens the dashboard. */
+async function revokedTrustee(tag: string): Promise<{ before: string[]; after: string[] }> {
+  const { email, token } = await trusteeSession(tag, trusteeEmail("revoked"));
+  const roles = async () => ok(await http("GET", "/v1/auth/me", { token }), "revoked trustee me").roles as string[];
+  const before = await roles();
+  await fordefiMember(email, []);
+  const after = await until("the role sync to drop the removed trustee", async () => {
+    const r = await roles();
+    return r.includes("trustee") ? undefined : r;
+  }, 30_000);
+  return { before, after };
 }
 
 async function signIn(kp: Keypair): Promise<string> {
@@ -169,6 +201,7 @@ async function operators(tag: string, trustee: Keypair, originator: Keypair, rec
   const session = await trusteeSession(tag);
   const emailRoles = ok(await http("GET", "/v1/auth/me", { token: session.token }), "trustee email me").roles as string[];
   recorded["world.operators"] = { rows: rows.length, walletRoles, walletTrusteeStatus, emailRoles };
+  recorded["world.trustee-onboarding"] = { stranger: await strangerRefused(tag), revoked: await revokedTrustee(tag) };
   return [session.token, await signIn(originator)];
 }
 
