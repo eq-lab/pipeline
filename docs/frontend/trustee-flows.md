@@ -3390,7 +3390,7 @@ AccessManager stays the last word on chain.
 | Risk Council | `risk_council` | — |
 | Cash Management | `cash_reporter`, `trustee` | each role its own (bank deposit: `cash_reporter`, `trustee`) |
 | LP Counterparties / KYB | `trustee` | KYB and document decisions: `trustee` |
-| Loans | everyone | disburse and revalue `trustee`; repayment and coupon `cash_reporter`; security records `security_agent` / `inspection_operator`; terms `risk_council` |
+| Loans | everyone | disburse, revalue and close loan `trustee`; repayment and coupon `cash_reporter`; security records `security_agent` / `inspection_operator`; terms `risk_council` |
 | Audit Log | everyone | — |
 
 `TrusteeNavItem.roles` (`lib/nav.ts`) is the any-of list per section; `navItemsFor(roles)` filters
@@ -3404,8 +3404,10 @@ the sidebar. The buttons ask one table, `ACTION_ROLES` in `lib/actionRoles.ts`, 
   `recordIncome` (`cash_reporter`). Wire-outs, escrowed wires, conversions and the withdrawal
   top-up stay visible to everyone who sees the section; their on-chain `can_call` gates them.
 - Loans: Register debt token, Disburse and Complete off-ramp → `disburse` (`trustee`); Record
-  coupon, Close loan, the past-due Record payment and Repayment recovery → `repayment`
-  (`cash_reporter`); Set price → `revalue` (`trustee`); Enter inspection and the security
+  coupon and the past-due Record payment → `repayment` (`cash_reporter`); Close loan →
+  `closeLoan` (`trustee`, as `close_loan` in AccessManager); Repayment recovery →
+  `repaymentRecovery` (`cash_reporter`, `risk_council`: step 1 `reverse_repay` is the Risk
+  Council's, step 2 `repay` the Cash reporter's); Set price → `revalue` (`trustee`); Enter inspection and the security
   actions card → `securityRecords` (`security_agent`, `inspection_operator`); Roll over and the
   scheduled rollover's Execute → `terms` (`risk_council`). Update lifecycle and Escalate to Risk
   Council are not in the matrix and stay visible.

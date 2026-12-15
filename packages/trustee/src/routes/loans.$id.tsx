@@ -63,10 +63,7 @@ const ON_CHAIN_ACTIONS: ReadonlySet<string> = new Set([
 ]);
 
 /** Other actions shown only to a `repayment` role (#2797). */
-const REPAYMENT_ACTIONS: ReadonlySet<string> = new Set([
-  "Record coupon",
-  "Close loan",
-]);
+const REPAYMENT_ACTIONS: ReadonlySet<string> = new Set(["Record coupon"]);
 
 /** Minimal mapped-error shape shared by the three on-chain action dialogs below. */
 interface DialogError {
@@ -1324,6 +1321,8 @@ function LoanDetail() {
   const [rolloverOpen, setRolloverOpen] = useState(false);
   const mayDisburse = useCanAct("disburse");
   const mayRepay = useCanAct("repayment");
+  const mayClose = useCanAct("closeLoan");
+  const mayRecover = useCanAct("repaymentRecovery");
   const mayTerms = useCanAct("terms");
   const maySecurity = useCanAct("securityRecords");
   // A scheduled rollover is executed from its own card; a second dialog would send unscheduled terms.
@@ -1333,6 +1332,7 @@ function LoanDetail() {
     actions: detail.otherActions.actions.filter(
       (a) =>
         !(a === "Roll over" && hideRollover) &&
+        !(a === "Close loan" && !mayClose) &&
         !(REPAYMENT_ACTIONS.has(a) && !mayRepay),
     ),
   };
@@ -1450,7 +1450,7 @@ function LoanDetail() {
             blockedReason={detail.onChainBlockedReason}
             onAction={onOtherAction}
           />
-          {mayRepay && (
+          {mayRecover && (
             <RepaymentRecoveryCard
               card={recoveryCard}
               onOpen={() => setRecoveryOpen(true)}
@@ -1588,7 +1588,7 @@ function LoanDetail() {
             blockedReason={detail.onChainBlockedReason}
             onAction={onOtherAction}
           />
-          {mayRepay && (
+          {mayRecover && (
             <RepaymentRecoveryCard
               card={recoveryCard}
               onOpen={() => setRecoveryOpen(true)}
