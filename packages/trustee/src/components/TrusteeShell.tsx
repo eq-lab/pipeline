@@ -3,7 +3,7 @@ import { Outlet } from "@tanstack/react-router";
 import { TrusteeSidebar } from "@/components/TrusteeSidebar";
 import { SignInOverlay } from "@/components/SignInOverlay";
 import { NoAccessCard } from "@/components/SignInCard";
-import { TRUSTEE_ROLE, useTrusteeSession } from "@/auth/TrusteeSessionProvider";
+import { STAFF_ROLE, useTrusteeSession } from "@/auth/TrusteeSessionProvider";
 
 export function TrusteeShell() {
   const { status, roles, rolesUnavailable } = useTrusteeSession();
@@ -12,7 +12,7 @@ export function TrusteeShell() {
     return <SignInOverlay />;
   }
 
-  if (!roles?.includes(TRUSTEE_ROLE)) {
+  if (!roles?.includes(STAFF_ROLE)) {
     return (
       <SignInOverlay>
         {roles || rolesUnavailable ? <NoAccessCard /> : null}

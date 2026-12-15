@@ -27,7 +27,7 @@ import {
   type SessionState,
 } from "./sessionStore";
 
-export const TRUSTEE_ROLE = "trustee";
+export const STAFF_ROLE = "staff";
 const ROLE_REFRESH_MS = 60_000;
 
 export interface TrusteeSessionContextValue extends SessionState {

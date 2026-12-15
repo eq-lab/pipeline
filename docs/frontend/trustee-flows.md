@@ -3289,24 +3289,16 @@ test wallet registered the list is kept so the test can pick it.
 ### Wallet menu (#2755)
 
 One person often holds several trustee roles, each on its own Fordefi vault, so the wallet can be
-changed without signing out. The sidebar wallet entry is display only (short address, roles one per
-line; the full address only in the hover `title`). Clicking it opens the same `⋯` `AccountMenu`
+changed without signing out. The sidebar wallet entry is display only (short address; the full
+address only in the hover `title`). Clicking it opens the same `⋯` `AccountMenu`
 as the `⋯` button (#2763; no separate wallet popup), whose own wallet group sits above **Sign out**
 with a divider: **Refresh wallet** (disconnects the Stellar wallet and reopens the picker, which picks up the vault
 now selected in the extension; the session is kept; #2778: the same handler, `useRefreshWallet`, backs
 a **Refresh wallet** button after every no-role notice that names the connected wallet — the shared
 Risk Council notice and the Cash reporter notice — and the access re-reads for the new address) and **Disconnect** (session kept, the entry becomes **Connect wallet**); with no
-wallet connected the group is only **Connect wallet**. The roles after the address come from `components/useWalletRoles.ts`: Risk Council
-(`can_call(set_inspectors)`), Cash reporter (`can_call(record_income)` on the minter),
-Inspection operator (`can_call(record_inspection)` on the Stellar security registry) and Security
-agent (`can_call(register)` on the same registry), each a role line only when `can_call` is
-immediate or delayed (#2788). The inspector panel (`inspectors()`) does not grant a role:
-`record_inspection` needs both the role and a seat on the panel, so a role holder whose Stellar
-address is not on the Stellar registry's panel reads "Inspection operator (not on the inspector
-panel)", and a panel member without the role gets no line. Both registry reads use the Stellar
-wallet whatever the session chain, since inspections and Security agent actions are entered on
-Stellar only. While a role read is loading or has failed with no earlier data and no role is
-known, the line is left out rather than "No trustee role" (#2761).
+wallet connected the group is only **Connect wallet**. The wallet entry shows the address only:
+the roles are the session's (see [Roles and menu by role](#roles-and-menu-by-role-2797)), not
+guessed from the wallet's `can_call` (#2797 replaced `useWalletRoles` of #2788, #2761).
 
 - **Follows the extension:** `useStellarWallet` mirrors the kit's `STATE_UPDATED` address. The kit
   does not see an account switched inside the extension (another Fordefi vault), so
@@ -3378,8 +3370,32 @@ trace: `docs/exec-plans/completed/issue-786-trustee-app-shell.md` "Decisions" + 
 a "Sign in" button, or the "Verification code" field and "Verify and sign in" for an unverified
 email ([Email sign-in](#email-sign-in-2710)); the `unauthorized` status renders inline as an
 error state on the card. `NoAccessCard` reuses the same card (`SessionCard`) for a signed-in
-user without the `trustee` role. Roles come from the API; the per-action on-chain role checks
+user without the `staff` role. Roles come from the API; the per-action on-chain role checks
 (`can_call` and the like) are unchanged and use the connected wallet.
+
+### Roles and menu by role (#2797)
+
+The dashboard pass is the app role `staff` (any role vault in Fordefi). The signing roles are
+`risk_council`, `trustee`, `cash_reporter`, `security_agent`, `inspection_operator`, all read from
+the session's `GET /v1/auth/me` (`TrusteeSessionProvider`), never from `can_call`. The sidebar's
+account chip lists the session's signing roles under the email, one per line. The menu and the
+buttons follow the table; the API enforces the same roles
+([policy table](../product-specs/api-authorization-fordefi-roles.md#policy-table)) and
+AccessManager stays the last word on chain.
+
+| Section | Who sees it | Buttons |
+|---|---|---|
+| Overview | everyone | — |
+| Origination | everyone | Approve, Reject, Request changes: `risk_council` |
+| Risk Council | `risk_council` | — |
+| Cash Management | `cash_reporter`, `trustee` | each role its own (bank deposit: `cash_reporter`, `trustee`) |
+| LP Counterparties / KYB | `trustee` | KYB and document decisions: `trustee` |
+| Loans | everyone | disburse and revalue `trustee`; repayment and coupon `cash_reporter`; security records `security_agent` / `inspection_operator`; terms `risk_council` |
+| Audit Log | everyone | — |
+
+`TrusteeNavItem.roles` (`lib/nav.ts`) is the any-of list per section; `navItemsFor(roles)` filters
+the sidebar. Shortcut: the buttons of Cash Management and Loans are not yet hidden by role (the
+API refuses them with `403 role_required`); only the Origination review buttons are.
 
 Figma → token mapping: card white surface, border matches `--color-pipeline-line`, `rounded-[24px]`
 (no existing radius token is 24px — `--radius-pipeline-card-lg` is 16px — a documented one-off),

@@ -12,9 +12,10 @@ use utoipa::openapi::schema::{KnownFormat, ObjectBuilder, SchemaFormat, SchemaTy
 use utoipa::openapi::Required;
 use utoipa::{IntoParams, ToSchema};
 
-use crate::auth::{Claims, TRUSTEE_ROLE};
+use crate::auth::Claims;
 use crate::config::ConfiguredChain;
 use crate::error::ApiError;
+use crate::policy::{require, Action};
 use crate::AppState;
 
 /// Max/min/time-weighted-average summary for a time series, over the series'
@@ -62,29 +63,17 @@ pub fn loan_registry_address(state: &AppState, chain_id: i64) -> Result<&str, Ap
         .ok_or_else(|| ApiError::BadRequest(format!("unknown chain_id: {chain_id}")))
 }
 
-pub fn require_trustee(claims: &Claims) -> Result<(), ApiError> {
-    if claims.has_role(TRUSTEE_ROLE) {
-        return Ok(());
-    }
-    Err(ApiError::Forbidden(format!(
-        "this endpoint requires the `{TRUSTEE_ROLE}` role"
-    )))
-}
-
-/// Pure pre-checks of the trustee per-loan guard (no I/O): trustee role → 403, malformed
+/// Pure pre-checks of the per-loan staff guard (no I/O): role of `action` → 403, malformed
 /// loan id → 400, then the LoanRegistry address scoped to `chain_id`. Returns the parsed
 /// loan id and the registry address.
 pub fn trustee_loan_precheck<'a>(
     claims: &Claims,
+    action: Action,
     state: &'a AppState,
     chain_id: i64,
     loan_id: &str,
 ) -> Result<(BigDecimal, &'a str), ApiError> {
-    if !claims.has_role(TRUSTEE_ROLE) {
-        return Err(ApiError::Forbidden(format!(
-            "this endpoint requires the `{TRUSTEE_ROLE}` role"
-        )));
-    }
+    require(claims, action)?;
 
     let parsed = BigDecimal::from_str(loan_id.trim())
         .map_err(|_| ApiError::BadRequest(format!("invalid loan_id: {loan_id}")))?;
@@ -101,11 +90,12 @@ pub fn trustee_loan_precheck<'a>(
 /// so the 400/403/404 semantics cannot drift between them.
 pub(crate) async fn trustee_indexed_loan_guard(
     claims: &Claims,
+    action: Action,
     state: &AppState,
     chain_id: i64,
     loan_id: &str,
 ) -> Result<BigDecimal, ApiError> {
-    let (loan_id, registry) = trustee_loan_precheck(claims, state, chain_id, loan_id)?;
+    let (loan_id, registry) = trustee_loan_precheck(claims, action, state, chain_id, loan_id)?;
 
     // 404 when the loan isn't indexed on this chain (no on-chain snapshot). Reuses
     // the latest-status lookup: an empty result means the loan has no indexed events.

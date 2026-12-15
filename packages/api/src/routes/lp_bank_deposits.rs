@@ -28,7 +28,8 @@ use crate::auth::{AuthClaims, SecurityAddon};
 use crate::config::ConfiguredChain;
 use crate::error::{is_foreign_key_violation, is_unique_violation, ApiError};
 use crate::formatting::iso_utc;
-use crate::routes::common::{require_trustee, RequiredChain};
+use crate::policy::{require, Action};
+use crate::routes::common::RequiredChain;
 use crate::routes::lps::my_lp;
 use crate::AppState;
 
@@ -198,7 +199,7 @@ pub fn router() -> Router<Arc<AppState>> {
     responses(
         (status = 200, description = "The LP's recorded bank deposits, newest first", body = BankDepositsResponse),
         (status = 401, description = "Missing, invalid, or expired token"),
-        (status = 403, description = "Caller lacks the `trustee` role"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
         (status = 404, description = "No LP with this id"),
     ),
     security(("bearer_auth" = [])),
@@ -209,7 +210,7 @@ async fn list_bank_deposits(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
 ) -> Result<Json<BankDepositsResponse>, ApiError> {
-    require_trustee(&claims)?;
+    require(&claims, Action::StaffRead)?;
     known_lp(&state, id).await?;
 
     let rows = state.lp_bank_deposit_repo.list_for_lp(id).await?;
@@ -227,7 +228,7 @@ async fn list_bank_deposits(
         (status = 201, description = "Deposit recorded", body = BankDepositResponse),
         (status = 400, description = "Malformed payload"),
         (status = 401, description = "Missing, invalid, or expired token"),
-        (status = 403, description = "Caller lacks the `trustee` role"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
         (status = 404, description = "No LP with this id"),
         (status = 409, description = "This `payment_reference` is already recorded"),
         (status = 422, description = "`payment_details` was never issued or was issued to another LP, `payment_reference` is itself an issued reference, or the deposit references a row that no longer exists"),
@@ -241,7 +242,7 @@ async fn record_bank_deposit(
     Path(id): Path<i64>,
     Json(payload): Json<RecordBankDepositRequest>,
 ) -> Result<(StatusCode, Json<BankDepositResponse>), ApiError> {
-    require_trustee(&claims)?;
+    require(&claims, Action::RecordBankDeposit)?;
     let values = validate_record_bank_deposit(&payload).map_err(ApiError::BadRequest)?;
     known_lp(&state, id).await?;
     let matched =

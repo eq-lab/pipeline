@@ -154,11 +154,12 @@ describe("generated env", () => {
   });
 
   // Wallet tokens never carry `trustee` (#2650), so the stand-in's Fordefi roles are set on either chain: the trustee vault on the local Stellar chain, the user group alone on an EVM-only stack.
-  it("maps the stand-in's trustee vault or group to trustee on either chain", () => {
-    const role = (env: Record<string, string>) => JSON.parse(env.FORDEFI_ROLES ?? "{}").trustee;
-    assert.deepEqual(role(generateEnv(envInput)).vaults["99000001"], { vault_id: FORDEFI.trustee.vaultId, vault_address: FORDEFI.trustee.vault.publicKey() });
+  it("maps the stand-in's role vaults or groups to staff plus their signing role on either chain", () => {
+    const role = (env: Record<string, string>, name: string) => JSON.parse(env.FORDEFI_ROLES ?? "{}")[name];
+    assert.deepEqual(role(generateEnv(envInput), "trustee").vaults["99000001"], { vault_id: FORDEFI.trustee.vaultId, vault_address: FORDEFI.trustee.vault.publicKey() });
     const evmOnly = generateEnv({ ...envInput, stellar: undefined });
-    assert.deepEqual(role(evmOnly), { group: FORDEFI.trustee.group, app_roles: ["trustee"], vaults: {} });
+    assert.deepEqual(role(evmOnly, "trustee"), { group: FORDEFI.trustee.group, app_roles: ["staff", "trustee"], vaults: {} });
+    assert.deepEqual(role(evmOnly, "risk_council"), { group: FORDEFI.riskCouncil.group, app_roles: ["staff", "risk_council"], vaults: {} });
     assert.equal(evmOnly.FORDEFI_ROLE_SYNC_INTERVAL_SECS, "5");
   });
 
@@ -588,7 +589,11 @@ describe("fakes", () => {
       assert.deepEqual([user.user_type, user.state, user.user_groups], ["person", "active", [{ id: FORDEFI.trustee.groupId, name: FORDEFI.trustee.group }]]);
       const [group] = (await get("vault-groups")).vault_groups;
       assert.deepEqual(group.permissions.access_permissions, { access_type: "permitted", user_groups: [{ id: FORDEFI.trustee.groupId, name: FORDEFI.trustee.group }], users: [] });
-      assert.deepEqual((await get("vaults")).vaults, [{ id: FORDEFI.trustee.vaultId, vault_groups: [{ id: group.id, name: FORDEFI.trustee.group }] }]);
+      const council = FORDEFI.riskCouncil;
+      assert.deepEqual((await get("vaults")).vaults, [
+        { id: FORDEFI.trustee.vaultId, vault_groups: [{ id: group.id, name: FORDEFI.trustee.group }] },
+        { id: council.vaultId, vault_groups: [{ id: council.vaultGroupId, name: council.group }] },
+      ]);
       await set([]);
       assert.deepEqual((await get("users")).users.find((u: { email: string }) => u.email === email).user_groups, []);
     });

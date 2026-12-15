@@ -8,10 +8,10 @@ let mockStatus:
   | "connecting"
   | "authenticated"
   | "unauthorized" = "unauthenticated";
-let mockRoles: string[] | undefined = ["trustee"];
+let mockRoles: string[] | undefined = ["staff"];
 
 vi.mock("@/auth/TrusteeSessionProvider", () => ({
-  TRUSTEE_ROLE: "trustee",
+  STAFF_ROLE: "staff",
   useTrusteeSession: () => ({
     status: mockStatus,
     address: "ops@example.com",
@@ -34,7 +34,7 @@ vi.mock("@/components/TrusteeSidebar", () => ({
 
 beforeEach(() => {
   mockStatus = "unauthenticated";
-  mockRoles = ["trustee"];
+  mockRoles = ["staff"];
 });
 
 describe("TrusteeShell auth gate", () => {

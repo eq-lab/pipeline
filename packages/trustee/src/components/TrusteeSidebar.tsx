@@ -15,7 +15,7 @@ import {
   useStellarWallet,
 } from "@pipeline/wallet-connect";
 import { ENV } from "@/lib/env";
-import { TRUSTEE_NAV_ITEMS, type TrusteeNavItem } from "@/lib/nav";
+import { ROLE_LABELS, navItemsFor, type TrusteeNavItem } from "@/lib/nav";
 import { truncateAddress } from "@/lib/truncateAddress";
 import {
   getNetworkSwitcherState,
@@ -24,7 +24,6 @@ import {
   type NetworkLink,
 } from "@/lib/networkSwitcher";
 import { useNavBadgeCounts } from "@/components/useNavBadgeCounts";
-import { useWalletRoles } from "@/components/useWalletRoles";
 import { useRefreshWallet } from "@/components/useRefreshWallet";
 import { useTrusteeSession } from "@/auth/TrusteeSessionProvider";
 import {
@@ -329,7 +328,6 @@ function WalletStatus({
   onToggleMenu: () => void;
   onConnect: () => void;
 }) {
-  const roles = useWalletRoles();
   const caption =
     "font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)] whitespace-nowrap";
 
@@ -345,11 +343,6 @@ function WalletStatus({
       data-testid="trustee-wallet"
     >
       <span>Wallet {truncateAddress(wallet)}</span>
-      {roles?.length === 0 ? (
-        <span className="opacity-60">No trustee role</span>
-      ) : (
-        roles?.map((role) => <span key={role}>{role}</span>)
-      )}
     </button>
   ) : (
     <button
@@ -365,7 +358,7 @@ function WalletStatus({
 }
 
 function AccountChip() {
-  const { address, signOut } = useTrusteeSession();
+  const { address, roles, signOut } = useTrusteeSession();
   const navigate = useNavigate();
   const { currentNetwork, otherNetworks } = getNetworkSwitcherState();
   const stellar = useStellarWallet();
@@ -419,6 +412,17 @@ function AccountChip() {
         >
           {address}
         </span>
+        <span
+          className="flex flex-col font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)]"
+          style={{ color: SUBTITLE_COLOR }}
+          data-testid="trustee-session-roles"
+        >
+          {roles
+            ?.flatMap((r) => (ROLE_LABELS[r] ? [ROLE_LABELS[r]] : []))
+            .map((label) => (
+              <span key={label}>{label}</span>
+            ))}
+        </span>
         <span className="flex flex-col items-start gap-1">
           <WalletStatus
             wallet={wallet}
@@ -463,6 +467,7 @@ function AccountChip() {
 
 export function TrusteeSidebar() {
   const badgeCounts = useNavBadgeCounts();
+  const { roles } = useTrusteeSession();
   return (
     <aside
       className="sticky top-0 flex h-screen w-[320px] shrink-0 flex-col overflow-y-auto bg-[color:var(--color-pipeline-brand)] px-4 py-6"
@@ -483,7 +488,7 @@ export function TrusteeSidebar() {
         aria-label="Trustee sections"
         className="flex w-full flex-1 flex-col items-start overflow-y-auto"
       >
-        {TRUSTEE_NAV_ITEMS.map((item) => (
+        {navItemsFor(roles).map((item) => (
           <Fragment key={item.path}>
             <NavItem item={item} badgeCount={badgeCounts[item.path]} />
             {DIVIDER_AFTER_PATHS.has(item.path) ? <Divider /> : null}

@@ -23,6 +23,7 @@ export interface World {
   lp: Keypair;
   lpToken: string;
   trusteeToken: string;
+  councilToken: string;
   originatorToken: string;
   deployer: Keypair;
   capital: Keypair;
@@ -137,9 +138,9 @@ async function fordefiMember(email: string, groups: string[]): Promise<void> {
 const trusteeEmail = (kind: string) => `${kind}-${Date.now()}-${randomBytes(4).toString("hex")}@example.com`;
 
 /** A trustee session as the dashboard signs in, never touching the LP signup: the Fordefi stand-in puts a fresh email in `pipeline-trustee`, the role sync invites it, "First sign-in" (`/v1/auth/trustee/code` + `/v1/auth/trustee/password`) sets the password, then `POST /v1/auth/login` (wallet tokens never carry the role, #2650). */
-export async function trusteeSession(tag: string, email = trusteeEmail("trustee")): Promise<{ email: string; password: string; token: string }> {
+export async function trusteeSession(tag: string, email = trusteeEmail("trustee"), vault: { group: string } = FORDEFI.trustee): Promise<{ email: string; password: string; token: string }> {
   const password = `E2e-${randomBytes(8).toString("hex")}!1`;
-  await fordefiMember(email, [FORDEFI.trustee.group]);
+  await fordefiMember(email, [vault.group]);
   // 202 for every address; a code is mailed only once the sync has invited the account with a current role.
   const code = await until("the role sync to invite the trustee and the first sign-in passcode in logs/api.log", async () => {
     const asked = await http("POST", "/v1/auth/trustee/code", { body: { email } });
@@ -181,7 +182,7 @@ async function signIn(kp: Keypair): Promise<string> {
   return ok(await http("POST", "/v1/auth/verify", { body }), "operator verify").token;
 }
 
-async function operators(tag: string, trustee: Keypair, originator: Keypair, recorded: Recorded): Promise<[string, string]> {
+async function operators(tag: string, trustee: Keypair, originator: Keypair, recorded: Recorded): Promise<[string, string, string]> {
   // shortcut: there is no `team` role in the API (only trustee and originator), so the team member is an operator row without roles; give it one when the API grows it.
   const rows: [string, string][] = [
     [trustee.publicKey(), "{trustee}"],
@@ -202,7 +203,8 @@ async function operators(tag: string, trustee: Keypair, originator: Keypair, rec
   const emailRoles = ok(await http("GET", "/v1/auth/me", { token: session.token }), "trustee email me").roles as string[];
   recorded["world.operators"] = { rows: rows.length, walletRoles, walletTrusteeStatus, emailRoles };
   recorded["world.trustee-onboarding"] = { stranger: await strangerRefused(tag), revoked: await revokedTrustee(tag) };
-  return [session.token, await signIn(originator)];
+  const council = await trusteeSession(tag, trusteeEmail("council"), FORDEFI.riskCouncil);
+  return [session.token, council.token, await signIn(originator)];
 }
 
 export async function setupWorld(tag: string, recorded: Recorded): Promise<World> {
@@ -223,8 +225,8 @@ export async function setupWorld(tag: string, recorded: Recorded): Promise<World
   recorded["world.accounts"] = { lp: lp.publicKey(), usdc: LP_USDC.toString() };
 
   const lpToken = await signupLp(tag, { chainId: STELLAR_CHAIN_ID, address: lp.publicKey(), sign: (m) => signMessage(lp, m) }, recorded);
-  const [trusteeToken, originatorToken] = await operators(tag, stackKey(tag, "trustee"), Keypair.random(), recorded);
-  return { tag, env, lp, lpToken, trusteeToken, originatorToken, deployer, capital, usdc, plusd };
+  const [trusteeToken, councilToken, originatorToken] = await operators(tag, stackKey(tag, "trustee"), Keypair.random(), recorded);
+  return { tag, env, lp, lpToken, trusteeToken, councilToken, originatorToken, deployer, capital, usdc, plusd };
 }
 
 let shared: Promise<World> | undefined;

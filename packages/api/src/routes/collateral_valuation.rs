@@ -32,8 +32,9 @@ use shared::collateral_valuation_repo::{
     PayableTermJson, PenaltyTierJson, RefiningChargeJson, ValuationMode,
 };
 
-use crate::auth::{AuthClaims, SecurityAddon, TRUSTEE_ROLE};
+use crate::auth::{AuthClaims, SecurityAddon};
 use crate::error::ApiError;
+use crate::policy::{require, Action};
 use crate::routes::common::{loan_registry_address, RequiredChain};
 use crate::AppState;
 
@@ -415,7 +416,7 @@ pub fn outstanding_senior_usd(outstanding_micro: BigDecimal) -> Option<BigDecima
         (status = 201, description = "Assay recorded", body = SubmitAssayResponse),
         (status = 400, description = "Missing, malformed, or unknown chain_id; malformed loan id; payload failed validation; or the loan's valuation_mode is not MetalConcentrate"),
         (status = 401, description = "Missing, invalid, or expired token"),
-        (status = 403, description = "Caller lacks the `trustee` role"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
         (status = 404, description = "No valuation anchor for this loan"),
     ),
     security(("bearer_auth" = [])),
@@ -428,11 +429,7 @@ async fn submit_assay(
     RequiredChain(chain): RequiredChain,
     Json(payload): Json<SubmitAssayRequest>,
 ) -> Result<(StatusCode, Json<SubmitAssayResponse>), ApiError> {
-    if !claims.has_role(TRUSTEE_ROLE) {
-        return Err(ApiError::Forbidden(format!(
-            "this endpoint requires the `{TRUSTEE_ROLE}` role"
-        )));
-    }
+    require(&claims, Action::SubmitCollateral)?;
 
     let chain_id = chain.chain_id;
     let loan_id = BigDecimal::from_str(loan_id.trim())
@@ -510,7 +507,7 @@ async fn submit_assay(
         (status = 201, description = "Offtake terms recorded", body = SubmitOfftakeResponse),
         (status = 400, description = "Missing, malformed, or unknown chain_id; malformed loan id; payload failed validation; or the loan's valuation_mode is not MetalConcentrate"),
         (status = 401, description = "Missing, invalid, or expired token"),
-        (status = 403, description = "Caller lacks the `trustee` role"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
         (status = 404, description = "No valuation anchor for this loan"),
     ),
     security(("bearer_auth" = [])),
@@ -523,11 +520,7 @@ async fn submit_offtake(
     RequiredChain(chain): RequiredChain,
     Json(payload): Json<SubmitOfftakeRequest>,
 ) -> Result<(StatusCode, Json<SubmitOfftakeResponse>), ApiError> {
-    if !claims.has_role(TRUSTEE_ROLE) {
-        return Err(ApiError::Forbidden(format!(
-            "this endpoint requires the `{TRUSTEE_ROLE}` role"
-        )));
-    }
+    require(&claims, Action::SubmitCollateral)?;
 
     let chain_id = chain.chain_id;
     let loan_id = BigDecimal::from_str(loan_id.trim())

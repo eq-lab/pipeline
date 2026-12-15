@@ -19,7 +19,7 @@ use uuid::Uuid;
 static TABLE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 const CONFIG: &str = r#"{
-  "trustee": { "group": "pipeline-trustee", "app_roles": ["trustee"],
+  "trustee": { "group": "pipeline-trustee", "app_roles": ["staff", "trustee"],
                "vaults": { "99000001": { "vault_id": "v", "vault_address": "G" } } },
   "originator": { "group": "pipeline-originator", "app_roles": ["originator"] }
 }"#;
@@ -62,7 +62,7 @@ fn absent_or_broken_config_disables_roles_and_extra_keys_are_ignored() {
             .is_empty(),
         "a vault role is not granted by the user-group name"
     );
-    assert_eq!(c.app_roles(&access(&[], &["v"])), ["trustee"]);
+    assert_eq!(c.app_roles(&access(&[], &["v"])), ["staff", "trustee"]);
     assert_eq!(
         c.app_roles(&access(&[("id2", "pipeline-originator")], &["other"])),
         ["originator"]
@@ -140,8 +140,8 @@ async fn sync_matches_verified_accounts_and_stale_rows_grant_nothing() {
         ],
     );
     assert_eq!(replace(&pool, &rows).await.unwrap(), (0, 3));
-    assert_eq!(roles(trustee).await.unwrap(), ["trustee"]);
-    assert_eq!(roles(unverified).await.unwrap(), ["trustee"]);
+    assert_eq!(roles(trustee).await.unwrap(), ["staff", "trustee"]);
+    assert_eq!(roles(unverified).await.unwrap(), ["staff", "trustee"]);
     assert!(roles(no_fordefi_user).await.unwrap().is_empty());
     let invited: (i64, i64) = sqlx::query_as(
         "SELECT count(*), count(password_hash) FROM accounts \
@@ -205,7 +205,7 @@ async fn sync_matches_verified_accounts_and_stale_rows_grant_nothing() {
     );
 
     replace(&pool, &rows).await.unwrap();
-    assert_eq!(roles(trustee).await.unwrap(), ["trustee"]);
+    assert_eq!(roles(trustee).await.unwrap(), ["staff", "trustee"]);
     assert_eq!(replace(&pool, &Snapshot::default()).await.unwrap(), (0, 0));
     assert!(roles(trustee).await.unwrap().is_empty());
 }

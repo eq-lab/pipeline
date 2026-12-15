@@ -37,12 +37,13 @@ use shared::price_provider::{is_known_provider, known_provider_keys};
 use shared::security_registry_repo::SecurityRegistryRepo;
 use shared::submitted_loan_repo::{SubmissionStatus, SubmittedLoanRepo, SubmittedLoanRow};
 
-use crate::auth::{AuthClaims, SecurityAddon, ORIGINATOR_ROLE, TRUSTEE_ROLE};
+use crate::auth::{AuthClaims, SecurityAddon, ORIGINATOR_ROLE};
 use crate::error::ApiError;
 use crate::formatting::base6_to_decimal_string;
 use crate::pending_operations::{
     chain_scope, group_by_loan, PendingOperation, PendingOperationState, PendingTargetKind,
 };
+use crate::policy::{require, Action};
 use crate::routes::common::{
     chain_kind, loan_registry_address, trustee_indexed_loan_guard, ChainScope, LenientChainFilter,
     RequiredChain,
@@ -1118,7 +1119,7 @@ async fn list_submissions(
         (status = 200, description = "Decision applied (Approved/Rejected are terminal; ChangesRequested remains open for another review)"),
         (status = 400, description = "Reject/ChangesRequested without a reason, or approve with one"),
         (status = 401, description = "Missing, invalid, or expired token"),
-        (status = 403, description = "Caller lacks the `trustee` role"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
         (status = 404, description = "No submission with that id"),
         (status = 409, description = "Submission is already Approved or Rejected (terminal)"),
     ),
@@ -1131,11 +1132,7 @@ async fn review_submission(
     Path(id): Path<i64>,
     Json(req): Json<ReviewRequest>,
 ) -> Result<StatusCode, ApiError> {
-    if !claims.has_role(TRUSTEE_ROLE) {
-        return Err(ApiError::Forbidden(format!(
-            "this endpoint requires the `{TRUSTEE_ROLE}` role"
-        )));
-    }
+    require(&claims, Action::ReviewSubmission)?;
 
     let (new_status, reason) = resolve_review(&req).map_err(ApiError::BadRequest)?;
 
@@ -1173,7 +1170,7 @@ async fn review_submission(
         (status = 200, description = "Off-ramp marked complete"),
         (status = 400, description = "Missing, malformed, or unknown chain_id; or malformed loan id"),
         (status = 401, description = "Missing, invalid, or expired token"),
-        (status = 403, description = "Caller lacks the `trustee` role"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
         (status = 404, description = "Loan not indexed on this chain"),
     ),
     security(("bearer_auth" = [])),
@@ -1188,7 +1185,14 @@ async fn complete_disbursement(
     // Trustee 403 / malformed-id 400 / not-indexed 404 — shared with
     // `routes::loan_transfers` so the guard semantics cannot drift (#1027).
     let chain_id = chain.chain_id;
-    let loan_id = trustee_indexed_loan_guard(&claims, &state, chain_id, &loan_id).await?;
+    let loan_id = trustee_indexed_loan_guard(
+        &claims,
+        Action::CompleteDisbursement,
+        &state,
+        chain_id,
+        &loan_id,
+    )
+    .await?;
 
     state
         .loan_disbursement_repo

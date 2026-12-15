@@ -22,6 +22,8 @@ pub enum ApiError {
     Unauthorized(String),
     /// 403 Forbidden. The caller is authenticated but lacks the required role.
     Forbidden(String),
+    /// 403 `role_required`: the caller holds none of the listed roles (any-of).
+    RoleRequired(&'static [&'static str]),
     /// 404 Not Found. The requested resource does not exist.
     NotFound(String),
     /// 409 Conflict. The request conflicts with the resource's current state
@@ -89,6 +91,11 @@ impl IntoResponse for ApiError {
             Self::Forbidden(msg) => (
                 StatusCode::FORBIDDEN,
                 Json(serde_json::json!({"error": msg})),
+            )
+                .into_response(),
+            Self::RoleRequired(roles) => (
+                StatusCode::FORBIDDEN,
+                Json(serde_json::json!({"error": "role_required", "roles": roles})),
             )
                 .into_response(),
             Self::NotFound(msg) => (

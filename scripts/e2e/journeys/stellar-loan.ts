@@ -137,7 +137,7 @@ const journey: Journey = {
         };
         const submitted = ok(await http("POST", `/v1/loan-book/loan?${CHAIN}`, { token: w.originatorToken, body }), "submit loan");
         const before = (ok(await http("GET", `/v1/loan-book/submissions?${CHAIN}`), "submissions") as Entry[]).find((s) => s.id === submitted.id);
-        ok(await http("POST", `/v1/loan-book/submissions/${submitted.id}/review`, { token: w.trusteeToken, body: { decision: "Approved" } }), "approve");
+        ok(await http("POST", `/v1/loan-book/submissions/${submitted.id}/review`, { token: w.councilToken, body: { decision: "Approved" } }), "approve");
         const after = (ok(await http("GET", `/v1/loan-book/submissions?status=Approved&${CHAIN}`), "approved submissions") as Entry[]).find((s) => s.id === submitted.id);
         const served = await Promise.all(docs.map(async (d) => sha256(Buffer.from(await (await fetch(`${GATEWAY}/${d.uri.slice("ipfs://".length)}`)).arrayBuffer()))));
         recorded["loan.submission"] = {

@@ -1,6 +1,6 @@
 // Checks that each FORDEFI_ROLES role vault holds its role on the AccessManager (`can_call`).
 // Warns only: the chain stays the authority and login is never blocked.
-// spec: docs/product-specs/api-authorization-fordefi-roles.md#on-chain-role-check
+// spec: docs/product-specs/api-authorization-fordefi-sync.md#on-chain-role-check
 use async_trait::async_trait;
 use shared::fordefi::roles::RoleMap;
 use stellar_strkey::{ed25519::PublicKey as Ed25519Pub, Contract as ContractStrkey};
