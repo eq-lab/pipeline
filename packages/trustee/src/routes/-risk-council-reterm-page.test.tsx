@@ -302,7 +302,9 @@ describe("Amend economics — form", () => {
     fillAmend();
     expect(
       screen.getByTestId("risk-council-reterm-amend-role"),
-    ).toHaveTextContent("Scheduled · executable from 2027-01-15 08:00 UTC · ready to execute");
+    ).toHaveTextContent(
+      "Scheduled · executable from 2027-01-15 08:00 UTC · ready to execute",
+    );
     const button = screen.getByTestId("risk-council-reterm-amend-button");
     expect(button).toHaveTextContent("Execute amendment");
     fireEvent.click(button);

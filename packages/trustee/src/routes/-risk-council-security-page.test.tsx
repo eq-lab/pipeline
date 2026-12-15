@@ -397,7 +397,9 @@ describe("Security page — set terms", () => {
     renderRoute();
     expect(
       screen.getByTestId("risk-council-security-terms-role"),
-    ).toHaveTextContent("Scheduled · executable from 2027-01-15 08:00 UTC · ready to execute");
+    ).toHaveTextContent(
+      "Scheduled · executable from 2027-01-15 08:00 UTC · ready to execute",
+    );
     expect(
       screen.getByTestId("risk-council-security-terms-button"),
     ).toHaveTextContent("Execute terms");

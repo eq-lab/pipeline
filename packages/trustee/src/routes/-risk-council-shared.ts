@@ -222,7 +222,10 @@ export function useRiskCouncilActionView({
     ? { operationId: "", readyAt: 0 }
     : (access.data?.schedule ?? undefined);
   const readyAt = found?.readyAt ?? 0;
-  const now = useNowSec(readyAt, readyAt > 0 ? readyAt + EXPIRATION_SECONDS : 0);
+  const now = useNowSec(
+    readyAt,
+    readyAt > 0 ? readyAt + EXPIRATION_SECONDS : 0,
+  );
   const expired = readyAt > 0 && now >= readyAt + EXPIRATION_SECONDS;
   const schedule = expired && found ? { ...found, readyAt: 0 } : found;
   const action = accessAction(canCall, schedule);
@@ -262,6 +265,7 @@ export function useRiskCouncilActionView({
     op != null &&
     !op.executedHere &&
     action === "schedule" &&
+    !expired &&
     !delayedWithoutCall &&
     access.dataUpdatedAt - op.scheduledAt > LATENCY_GRACE_MS;
 
