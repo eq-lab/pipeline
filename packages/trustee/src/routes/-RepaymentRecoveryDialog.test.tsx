@@ -293,10 +293,18 @@ describe("RepaymentRecoveryDialog step 1", () => {
       { immediate: false, delay: 86400 },
       { operationId: "ab", readyAt: 1_800_000_000 },
     );
-    renderDialog();
+    const waiting = renderDialog();
     expect(screen.getByTestId("repayment-recovery-role")).toHaveTextContent(
-      "Scheduled. Executable from 2027-01-15 08:00 UTC.",
+      /Scheduled · executable from 2027-01-15 08:00 UTC · .* left/,
     );
+    expect(screen.getByTestId("repayment-recovery-reverse")).toBeDisabled();
+    waiting.unmount();
+
+    setAccess(
+      { immediate: false, delay: 86400 },
+      { operationId: "ab", readyAt: Math.floor(Date.now() / 1000) - 60 },
+    );
+    renderDialog();
     const execute = screen.getByTestId("repayment-recovery-reverse");
     expect(execute).toHaveTextContent("Execute reversal");
     fireEvent.click(execute);

@@ -119,13 +119,22 @@ describe("RegisterDebtTokenAction", () => {
       { immediate: false, delay: 3600 },
       { operationId: "a", readyAt: 1_800_000_000 },
     );
-    renderAction();
+    const waiting = renderAction();
     expect(screen.getByTestId("register-debt-token-button")).toHaveTextContent(
       "Execute registration",
     );
+    expect(screen.getByTestId("register-debt-token-button")).toBeDisabled();
     expect(screen.getByTestId("register-debt-token-note")).toHaveTextContent(
-      /Scheduled\. Executable from/,
+      /Scheduled · executable from .* left/,
     );
+    waiting.unmount();
+
+    setAccess(
+      { immediate: false, delay: 3600 },
+      { operationId: "a", readyAt: Math.floor(Date.now() / 1000) - 60 },
+    );
+    renderAction();
+    expect(screen.getByTestId("register-debt-token-button")).toBeEnabled();
   });
 
   it("disables the action for a wallet without the role", () => {

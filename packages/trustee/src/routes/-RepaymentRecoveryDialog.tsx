@@ -1,6 +1,7 @@
 // spec: docs/frontend/trustee-flows.md#repayment-recovery-1711
 import { useCallback, useEffect, useState } from "react";
 import { InlineError } from "@pipeline/ui";
+import { scheduleText } from "@/components/CouncilSchedule";
 import { KeyValueRow } from "@/components/detail/KeyValueRow";
 import { BRAND, INK_MUTED, LINE_COLOR } from "@/components/detail/detailTokens";
 import {
@@ -69,7 +70,8 @@ export function RepaymentRecoveryDialog({
     reversed ||
     view.selectedRow === null ||
     view.action === null ||
-    view.action === "no-role";
+    view.action === "no-role" ||
+    (view.action === "execute-scheduled" && view.remainingSec > 0);
 
   return (
     <div
@@ -204,7 +206,9 @@ export function RepaymentRecoveryDialog({
               className={BODY}
               style={{ color: INK_MUTED }}
             >
-              {roleLine(view.action, view.delaySeconds, view.readyAt)}
+              {view.action === "execute-scheduled" && view.readyAt !== null
+                ? scheduleText(view.readyAt, view.remainingSec)
+                : roleLine(view.action, view.delaySeconds, view.readyAt)}
             </p>
           )}
           {view.reverseError && (
