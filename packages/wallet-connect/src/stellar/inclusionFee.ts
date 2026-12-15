@@ -1,7 +1,12 @@
 /** Inclusion fee of Stellar write txs from getFeeStats (#2783). spec: docs/frontend/wallet-flows.md */
 import { BASE_FEE, type rpc as SorobanRpc } from "@stellar/stellar-sdk";
 
-const DEFAULTS = { min: 1_000, margin: 1.5, cap: 10_000, fallback: 10_000 };
+const DEFAULTS = {
+  min: 100_000,
+  margin: 1.5,
+  cap: 100_000,
+  fallback: 100_000,
+};
 let config = { ...DEFAULTS };
 
 const positive = (raw: unknown, dflt: number): number => {
