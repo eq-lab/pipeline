@@ -7,14 +7,24 @@ use stellar_strkey::{ed25519::PublicKey as Ed25519Pub, Contract as ContractStrke
 use stellar_xdr::curr::ScVal;
 
 use crate::indexer::config::{IndexerSettings, StellarIndexerSettings};
-use crate::indexer::stellar::loan_registry_reader::{expect_map, map_bool, map_u32, simulate_view};
+use crate::indexer::stellar::loan_registry_reader::{expect_map, map_bool, map_u64, simulate_view};
 use crate::indexer::stellar::rpc::StellarRpc;
 use crate::stellar::tx::{address_account, address_contract, symbol};
 
+/// The AccessManager's `CanCall { delay: u64, immediate: bool }`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CanCall {
     pub immediate: bool,
-    pub delay: u32,
+    pub delay: u64,
+}
+
+/// Decodes the `can_call` return value (an ScVal map with `delay: u64` and `immediate: bool`).
+pub fn decode_can_call(value: &ScVal) -> anyhow::Result<CanCall> {
+    let map = expect_map(value, "can_call")?;
+    Ok(CanCall {
+        immediate: map_bool(&map, "immediate", "can_call")?,
+        delay: map_u64(&map, "delay", "can_call")?,
+    })
 }
 
 #[async_trait]
@@ -33,7 +43,7 @@ pub struct Targets {
 /// role → (target, representative function, expected delay in seconds; 0 = immediate).
 /// shortcut: one function per role and a fixed delay (Risk Council 24 h, others immediate);
 /// upgrade to per-function delays when a role's functions differ.
-const CHECKS: [(&str, &str, &str, u32); 5] = [
+const CHECKS: [(&str, &str, &str, u64); 5] = [
     // Not draw_loan: on Stellar it belongs to RISK_COUNCIL (contracts #47, trustee-flows.md#2713).
     ("trustee", "minter", "disburse", 0),
     ("cash_reporter", "minter", "record_income", 0),
@@ -110,11 +120,7 @@ impl CanCallSource for StellarCanCall {
     ) -> anyhow::Result<CanCall> {
         let args = vec![address(caller)?, address(target)?, symbol(function)];
         let (value, _) = simulate_view(&self.rpc, &self.access_manager, "can_call", args).await?;
-        let map = expect_map(&value, "can_call")?;
-        Ok(CanCall {
-            immediate: map_bool(&map, "immediate", "can_call")?,
-            delay: map_u32(&map, "delay", "can_call")?,
-        })
+        decode_can_call(&value)
     }
 }
 
@@ -189,6 +195,41 @@ mod tests {
                 },
             })
         }
+    }
+
+    /// The AccessManager's `CanCall` as the chain returns it: `delay` is a u64.
+    fn can_call_value(delay: u64, immediate: bool) -> ScVal {
+        use stellar_xdr::curr::{ScMap, ScMapEntry, ScSymbol};
+        let key = |k: &str| ScVal::Symbol(ScSymbol(k.try_into().unwrap()));
+        let entries = vec![
+            ScMapEntry {
+                key: key("delay"),
+                val: ScVal::U64(delay),
+            },
+            ScMapEntry {
+                key: key("immediate"),
+                val: ScVal::Bool(immediate),
+            },
+        ];
+        ScVal::Map(Some(ScMap(entries.try_into().unwrap())))
+    }
+
+    #[test]
+    fn decodes_can_call_with_u64_delay() {
+        assert_eq!(
+            decode_can_call(&can_call_value(86_400, false)).unwrap(),
+            CanCall {
+                immediate: false,
+                delay: 86_400
+            }
+        );
+        assert_eq!(
+            decode_can_call(&can_call_value(0, true)).unwrap(),
+            CanCall {
+                immediate: true,
+                delay: 0
+            }
+        );
     }
 
     #[tokio::test]
