@@ -44,6 +44,28 @@ fn issue_then_decode_round_trip() {
 }
 
 #[test]
+fn a_wallet_token_never_carries_staff_or_a_signing_role() {
+    let keys = test_keys();
+    let roles = [
+        "staff",
+        "risk_council",
+        "trustee",
+        "cash_reporter",
+        "security_agent",
+        "inspection_operator",
+        "originator",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    let token = keys
+        .issue_wallet_token("0xabc", 1, account(), roles)
+        .expect("issue token");
+
+    let claims = keys.decode_token(&token).expect("decode token");
+    assert_eq!(claims.roles, ["originator"]);
+}
+
+#[test]
 fn a_wallet_token_carries_the_account_it_belongs_to() {
     let keys = test_keys();
     let token = keys
