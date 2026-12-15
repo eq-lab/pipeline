@@ -13,6 +13,11 @@ export const EVM = 560048;
 export const OTHER_CHAIN = 1;
 export const READY_AT = 1_800_000_000;
 
+export function clockAt(sec: number) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(sec * 1000);
+}
+
 export function loanEntry(
   overrides: Partial<LoanBookEntry> = {},
 ): LoanBookEntry {

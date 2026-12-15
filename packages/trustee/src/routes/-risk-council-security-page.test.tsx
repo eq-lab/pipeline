@@ -20,6 +20,7 @@ import {
   IMMEDIATE,
   NO_ROLE,
   READY_AT,
+  clockAt,
   SCHEDULED,
   SCHEDULER,
   STELLAR,
@@ -234,6 +235,7 @@ function setup(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clockAt(READY_AT + 60);
   chain = STELLAR;
   relay = relayResult();
   pendingExecute = pendingExecuteResult();
@@ -395,7 +397,9 @@ describe("Security page — set terms", () => {
     renderRoute();
     expect(
       screen.getByTestId("risk-council-security-terms-role"),
-    ).toHaveTextContent("Scheduled. Executable from 2027-01-15 08:00 UTC.");
+    ).toHaveTextContent(
+      "Scheduled · executable from 2027-01-15 08:00 UTC · ready to execute",
+    );
     expect(
       screen.getByTestId("risk-council-security-terms-button"),
     ).toHaveTextContent("Execute terms");

@@ -9,6 +9,8 @@ export type AccessAction =
   | "execute-scheduled"
   | "no-role";
 
+export const EXPIRATION_SECONDS = 604_800;
+
 export function accessAction(
   access: CanCall | undefined,
   schedule: OperationSchedule | undefined,
