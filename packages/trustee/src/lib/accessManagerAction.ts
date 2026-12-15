@@ -21,7 +21,7 @@ export function accessAction(
 }
 
 export function formatDelayHours(delaySeconds: number): string {
-  return `${delaySeconds / 3600} h`;
+  return `${Number((delaySeconds / 3600).toFixed(2))} h`;
 }
 
 export function formatReadyAt(readyAtSeconds: number): string {

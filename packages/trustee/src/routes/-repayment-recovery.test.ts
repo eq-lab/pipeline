@@ -226,6 +226,8 @@ describe("reverseAction", () => {
 
 describe("role copy", () => {
   it("renders the delay and ready time verbatim", () => {
+    expect(formatDelayHours(300)).toBe("0.08 h");
+    expect(formatDelayHours(5400)).toBe("1.5 h");
     expect(formatDelayHours(86400)).toBe("24 h");
     expect(formatReadyAt(1_800_000_000)).toBe("2027-01-15 08:00 UTC");
     expect(roleLine("schedule", 86400, null)).toContain("24 h");
