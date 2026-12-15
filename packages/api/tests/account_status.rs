@@ -8,7 +8,6 @@ use uuid::Uuid;
 use pipeline_api::account_status::{
     gate_request, gate_session, gate_token_issue, RequestRefusal, TokenRefusal, ACCOUNT_SUSPENDED,
 };
-use pipeline_api::auth::TRUSTEE_ROLE;
 use pipeline_api::error::ApiError;
 use shared::account_repo::{Account, AccountSession};
 
@@ -209,15 +208,12 @@ fn a_token_predating_a_reset_is_a_401_like_an_expired_one() {
 
 #[test]
 fn suspension_is_distinguishable_from_a_role_refusal() {
-    let role_refusal =
-        ApiError::Forbidden(format!("this endpoint requires the `{TRUSTEE_ROLE}` role"));
+    let role_refusal = ApiError::RoleRequired(&["trustee"]);
     let suspension = ApiError::from(RequestRefusal::Suspended);
-    let (ApiError::Forbidden(role_msg), ApiError::Forbidden(suspension_msg)) =
-        (role_refusal, suspension)
-    else {
-        panic!("expected both refusals to be Forbidden");
+    assert!(matches!(role_refusal, ApiError::RoleRequired(_)));
+    let ApiError::Forbidden(suspension_msg) = suspension else {
+        panic!("expected the suspension to be Forbidden");
     };
-    assert_ne!(role_msg, suspension_msg);
     assert_eq!(suspension_msg, ACCOUNT_SUSPENDED);
 }
 

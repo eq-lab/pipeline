@@ -52,6 +52,9 @@ vi.mock("./-origination-detail", async () => {
 });
 
 const mockUseOriginationReview = vi.fn<() => UseOriginationReviewResult>();
+vi.mock("@/auth/TrusteeSessionProvider", () => ({
+  useTrusteeSession: () => ({ roles: ["staff", "risk_council"] }),
+}));
 vi.mock("./-useOriginationReview", () => ({
   useOriginationReview: () => mockUseOriginationReview(),
 }));

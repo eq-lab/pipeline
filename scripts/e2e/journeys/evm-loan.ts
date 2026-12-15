@@ -9,6 +9,7 @@ import { PORTS } from "../lib/env";
 import { EVM_CHAIN_ID } from "../lib/guard";
 import { readJson, stackDir } from "../lib/stack";
 import { anvil, EVM_CHAIN, read, send, views } from "../lib/evm-world";
+import { FORDEFI } from "../lib/fordefi";
 import { http, minioPut, ok, psql, trusteeSession, until } from "../lib/stellar-world";
 import { EVM_ROLES } from "../stack";
 import { minterRecoveryAbi } from "../../../packages/wallet-connect/src/evm/contracts/minter";
@@ -73,6 +74,7 @@ type Entry = Record<string, any>;
 let env: Record<string, string>;
 let roles: Address[];
 let trusteeToken: string;
+let councilToken: string;
 let originatorToken: string;
 let loanId = 0n;
 const C = `CHAIN_${EVM_CHAIN_ID}_EVM`;
@@ -148,7 +150,7 @@ const journey: Journey = {
         if (!found?.[`${C}_INDEXER_LOAN_REGISTRY_ADDRESS`]) throw new Error(`no EVM chain in ${stackDir(tag)}/env.json: bring the stack up with --chains evm`);
         env = found;
         roles = (await anvil.request({ method: "eth_accounts" } as never)) as Address[];
-        [trusteeToken, originatorToken] = [(await trusteeSession(tag)).token, await operator(tag, "{originator}")];
+        [trusteeToken, councilToken, originatorToken] = [(await trusteeSession(tag)).token, (await trusteeSession(tag, undefined, FORDEFI.riskCouncil)).token, await operator(tag, "{originator}")];
       },
     },
     {
@@ -186,7 +188,7 @@ const journey: Journey = {
         const submitted = ok(await http("POST", `/v1/loan-book/loan?${EVM_CHAIN}`, { token: originatorToken, body }), "submit loan");
         const find = async (q: string) => (ok(await http("GET", `/v1/loan-book/submissions?${q}${EVM_CHAIN}`), "submissions") as Entry[]).find((s) => s.id === submitted.id);
         const before = await find("");
-        ok(await http("POST", `/v1/loan-book/submissions/${submitted.id}/review`, { token: trusteeToken, body: { decision: "Approved" } }), "approve");
+        ok(await http("POST", `/v1/loan-book/submissions/${submitted.id}/review`, { token: councilToken, body: { decision: "Approved" } }), "approve");
         const after = await find("status=Approved&");
         const served = await Promise.all(docs.map(async (d) => sha256(Buffer.from(await (await fetch(`${GATEWAY}/${d.uri.slice("ipfs://".length)}`)).arrayBuffer()))));
         recorded["evm.loan.submission"] = {

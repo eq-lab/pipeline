@@ -27,6 +27,7 @@ use uuid::Uuid;
 use crate::account_status::gate_session;
 use crate::error::ApiError;
 use crate::fordefi_roles::resolve_email_roles;
+use crate::policy::{SIGNING_ROLES, STAFF_ROLE};
 use crate::AppState;
 
 /// JWT lifetime: 24 hours.
@@ -37,15 +38,11 @@ const ALG: Algorithm = Algorithm::ES256;
 
 /// Role granted to originator addresses (loan submission).
 pub const ORIGINATOR_ROLE: &str = "originator";
-/// Role granted to trustee addresses (review, disbursement, and other privileged
-/// financial writes — submission review, assay/offtake recording). Single source of
-/// truth: route modules should import this rather than redefining their own copy.
-pub const TRUSTEE_ROLE: &str = "trustee";
 
-/// Roles a wallet login may hold: everything in `auth_users` except `trustee`,
-/// which comes only from an email session plus Fordefi groups (`FORDEFI_ROLES`).
+/// Roles a wallet login may hold: everything in `auth_users` except `staff` and the
+/// signing roles, which come only from an email session plus Fordefi (`FORDEFI_ROLES`).
 fn wallet_roles(mut roles: Vec<String>) -> Vec<String> {
-    roles.retain(|r| r != TRUSTEE_ROLE);
+    roles.retain(|r| r != STAFF_ROLE && !SIGNING_ROLES.contains(&r.as_str()));
     roles
 }
 
@@ -62,8 +59,8 @@ pub struct Claims {
     /// Authorization keys off this — see `routes::lps::lp_owner_guard`.
     #[schema(value_type = String)]
     pub account_id: Uuid,
-    /// Roles granted to the account: copied from `auth_users` minus `trustee` for
-    /// a wallet login;
+    /// Roles granted to the account: copied from `auth_users` minus `staff` and
+    /// the signing roles for a wallet login;
     /// for an email login, replaced on every request by the Fordefi-derived roles.
     pub roles: Vec<String>,
     /// Expiry (Unix seconds).

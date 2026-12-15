@@ -4,6 +4,7 @@ import { useOriginationReview } from "./-useOriginationReview";
 import { RejectReasonDialog } from "./-RejectReasonDialog";
 import { RequestChangesDialog } from "./-RequestChangesDialog";
 import { ApproveMintDialog } from "./-ApproveMintDialog";
+import { useCanAct } from "@/auth/useCanAct";
 import { CouncilSchedule } from "@/components/CouncilSchedule";
 import { ConnectWalletLinkFor } from "@/components/ConnectWalletLink";
 import { DocumentIcon } from "@/components/DocumentIcon";
@@ -246,6 +247,7 @@ function ActionButtons({
   errorMessage,
   errorDetails,
 }: ActionButtonsProps) {
+  if (!useCanAct("reviewSubmission")) return null;
   const approveDisabled = isPending || approveBlockedReason !== null;
   return (
     <div className="flex flex-col items-start gap-[20px] pt-[4px]">

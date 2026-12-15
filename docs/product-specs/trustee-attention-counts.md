@@ -30,7 +30,7 @@ The minter terms are `null` when the chain has no minter (every EVM chain). `pen
 
 ## API Contract
 
-`GET /v1/attention-counts[?chain_id=<id>]`: bearer token with the `trustee` role (`401` without a token, `403` without the role, `400` for a malformed or repeated `chain_id`).
+`GET /v1/attention-counts[?chain_id=<id>]`: bearer token with the `staff` role (`401` without a token, `403 role_required` without the role, `400` for a malformed or repeated `chain_id`).
 
 ```json
 {

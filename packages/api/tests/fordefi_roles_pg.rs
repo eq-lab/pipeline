@@ -19,7 +19,7 @@ use uuid::Uuid;
 static TABLE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 const CONFIG: &str = r#"{
-  "trustee": { "group": "pipeline-trustee", "app_roles": ["trustee"],
+  "trustee": { "group": "pipeline-trustee", "app_roles": ["staff", "trustee"],
                "vaults": { "99000001": { "vault_id": "v", "vault_address": "G" } } },
   "originator": { "group": "pipeline-originator", "app_roles": ["originator"] }
 }"#;
@@ -62,7 +62,7 @@ fn absent_or_broken_config_disables_roles_and_extra_keys_are_ignored() {
             .is_empty(),
         "a vault role is not granted by the user-group name"
     );
-    assert_eq!(c.app_roles(&access(&[], &["v"])), ["trustee"]);
+    assert_eq!(c.app_roles(&access(&[], &["v"])), ["staff", "trustee"]);
     assert_eq!(
         c.app_roles(&access(&[("id2", "pipeline-originator")], &["other"])),
         ["originator"]
@@ -140,8 +140,8 @@ async fn sync_matches_verified_accounts_and_stale_rows_grant_nothing() {
         ],
     );
     assert_eq!(replace(&pool, &rows).await.unwrap(), (0, 3));
-    assert_eq!(roles(trustee).await.unwrap(), ["trustee"]);
-    assert_eq!(roles(unverified).await.unwrap(), ["trustee"]);
+    assert_eq!(roles(trustee).await.unwrap(), ["staff", "trustee"]);
+    assert_eq!(roles(unverified).await.unwrap(), ["staff", "trustee"]);
     assert!(roles(no_fordefi_user).await.unwrap().is_empty());
     let invited: (i64, i64) = sqlx::query_as(
         "SELECT count(*), count(password_hash) FROM accounts \
@@ -205,7 +205,7 @@ async fn sync_matches_verified_accounts_and_stale_rows_grant_nothing() {
     );
 
     replace(&pool, &rows).await.unwrap();
-    assert_eq!(roles(trustee).await.unwrap(), ["trustee"]);
+    assert_eq!(roles(trustee).await.unwrap(), ["staff", "trustee"]);
     assert_eq!(replace(&pool, &Snapshot::default()).await.unwrap(), (0, 0));
     assert!(roles(trustee).await.unwrap().is_empty());
 }
@@ -562,4 +562,253 @@ async fn an_invited_trustee_sets_a_first_password_and_everyone_else_is_refused()
         StatusCode::UNAUTHORIZED,
         "revoked in Fordefi: no password reset"
     );
+}
+
+const SIGNING_CONFIG: &str = r#"{
+  "risk_council": { "app_roles": ["staff", "risk_council"],
+                    "vaults": { "99000001": { "vault_id": "rc", "vault_address": "G1" } } },
+  "inspection_operator": { "app_roles": ["staff", "inspection_operator"],
+                           "vaults": { "99000001": { "vault_id": "io", "vault_address": "G2" } } }
+}"#;
+
+async fn post_json(
+    app: &axum::Router,
+    token: &str,
+    uri: &str,
+    body: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(uri)
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+    )
+}
+
+// The handlers ask the policy table with their own action (#2797): an inspection_operator-only
+// session cannot reject a submission or decide KYB; a risk_council one passes the role check
+// of the submission review (an unknown id is then a 404).
+#[tokio::test]
+async fn handlers_check_their_own_row_of_the_policy_table() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let _table = TABLE.lock().await;
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let tag = Uuid::new_v4().simple().to_string();
+    let council_email = format!("council-{tag}@example.com");
+    let inspector_email = format!("inspector-{tag}@example.com");
+    let council = account(&pool, &council_email, true).await;
+    let inspector = account(&pool, &inspector_email, true).await;
+    replace(
+        &pool,
+        &Snapshot {
+            memberships: vec![],
+            vault_access: vec![vault(&council_email, "rc"), vault(&inspector_email, "io")],
+            unrestricted: vec![],
+            listed: vec!["rc".into(), "io".into()],
+            invite: vec![],
+        },
+    )
+    .await
+    .unwrap();
+    let state = state(pool.clone(), config(&[("FORDEFI_ROLES", SIGNING_CONFIG)]));
+    let kyb_limits = state.kyb_limits;
+    let app = pipeline_api::routes::loan_book::router()
+        .merge(pipeline_api::routes::lps::router(kyb_limits))
+        .with_state(Arc::new(state));
+    let k = keys();
+    let council = k.issue_email_token(council, vec![]).unwrap();
+    let inspector = k.issue_email_token(inspector, vec![]).unwrap();
+    let review = "/loan-book/submissions/9000000000000/review";
+    let reject = serde_json::json!({ "decision": "Rejected", "reason": "no" });
+    let kyb = "/lps/9000000000000/kyb";
+    let fail = serde_json::json!({ "decision": "Failed", "reason": "no" });
+    let refused = |roles: &[&str]| {
+        (
+            StatusCode::FORBIDDEN,
+            serde_json::json!({ "error": "role_required", "roles": roles }),
+        )
+    };
+
+    assert_eq!(
+        post_json(&app, &inspector, review, reject.clone()).await,
+        refused(&["risk_council"])
+    );
+    assert_eq!(
+        post_json(&app, &inspector, kyb, fail.clone()).await,
+        refused(&["trustee"])
+    );
+    assert_eq!(
+        post_json(&app, &council, kyb, fail).await,
+        refused(&["trustee"])
+    );
+    assert_eq!(
+        post_json(&app, &council, review, reject).await.0,
+        StatusCode::NOT_FOUND
+    );
+    replace(&pool, &Snapshot::default()).await.unwrap();
+}
+
+const MATRIX_CONFIG: &str = r#"{
+  "risk_council": { "app_roles": ["staff", "risk_council"],
+                    "vaults": { "99000001": { "vault_id": "m-rc", "vault_address": "G1" } } },
+  "trustee": { "app_roles": ["staff", "trustee"],
+               "vaults": { "99000001": { "vault_id": "m-tr", "vault_address": "G2" } } },
+  "cash_reporter": { "app_roles": ["staff", "cash_reporter"],
+                     "vaults": { "99000001": { "vault_id": "m-cr", "vault_address": "G3" } } },
+  "inspection_operator": { "app_roles": ["staff", "inspection_operator"],
+                           "vaults": { "99000001": { "vault_id": "m-io", "vault_address": "G4" } } }
+}"#;
+
+// Every write of the #2797 matrix asks its own row of the policy table: a staff session
+// without one of the row's roles gets `403 role_required` with them, one with an allowed
+// role passes the role check (an unknown id or a malformed loan id then fails later).
+#[tokio::test]
+async fn every_matrix_write_asks_its_own_row_of_the_policy_table() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let _table = TABLE.lock().await;
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let tag = Uuid::new_v4().simple().to_string();
+    let mut accounts = Vec::new();
+    let mut vault_access = Vec::new();
+    for (name, vault_id) in [
+        ("council", "m-rc"),
+        ("trustee", "m-tr"),
+        ("cash", "m-cr"),
+        ("inspector", "m-io"),
+    ] {
+        let email = format!("{name}-{tag}@example.com");
+        accounts.push(account(&pool, &email, true).await);
+        vault_access.push(vault(&email, vault_id));
+    }
+    replace(
+        &pool,
+        &Snapshot {
+            memberships: vec![],
+            vault_access,
+            unrestricted: vec![],
+            listed: ["m-rc", "m-tr", "m-cr", "m-io"].map(Into::into).to_vec(),
+            invite: vec![],
+        },
+    )
+    .await
+    .unwrap();
+    let mut state = state(pool.clone(), config(&[("FORDEFI_ROLES", MATRIX_CONFIG)]));
+    state.chains = vec![pipeline_api::config::ConfiguredChain {
+        chain_id: 99_000_001,
+        kind: shared::chains::ChainKind::Stellar,
+    }];
+    let kyb_limits = state.kyb_limits;
+    let app = pipeline_api::routes::lps::router(kyb_limits)
+        .merge(pipeline_api::routes::lp_bank_deposits::router())
+        .merge(pipeline_api::routes::ramp::router())
+        .merge(pipeline_api::routes::collateral_valuation::router())
+        .merge(pipeline_api::routes::loan_transfers::router())
+        .merge(pipeline_api::routes::loan_book::router())
+        .with_state(Arc::new(state));
+    let k = keys();
+    let [council, trustee, cash, inspector] =
+        [0, 1, 2, 3].map(|i| k.issue_email_token(accounts[i], vec![]).unwrap());
+    let chain = "chain_id=99000001";
+    let assay =
+        serde_json::json!({ "assay_status": "Provisional", "assays": [], "effective_at": 1 });
+    let offtake = serde_json::json!({
+        "payable_terms": [], "treatment_charge_per_dmt": "0", "realisation_costs": "0", "effective_at": 1
+    });
+    let transfers = serde_json::json!({
+        "is_loan_deployed": false, "on_ramp_transferred": "0", "off_ramp_transferred": "0",
+        "trust_account_deposit": "0", "trust_account_withdrawal": "0"
+    });
+    let deposit = serde_json::json!({
+        "amount": "1.00", "payment_reference": format!("ref-{tag}"), "occurred_at": "2026-10-05T15:41:00Z"
+    });
+    // (endpoint, body, a refused staff token, an allowed token, the row's roles)
+    let rows: [(String, serde_json::Value, &str, &str, &[&str]); 8] = [
+        (
+            "/lps/9000000000000/kyb".into(),
+            serde_json::json!({ "decision": "Failed", "reason": "no" }),
+            &cash,
+            &trustee,
+            &["trustee"],
+        ),
+        (
+            "/lps/9000000000000/documents/9000000000000/review".into(),
+            serde_json::json!({ "decision": "Verified" }),
+            &council,
+            &trustee,
+            &["trustee"],
+        ),
+        (
+            "/lps/9000000000000/bank-deposits".into(),
+            deposit,
+            &council,
+            &cash,
+            &["cash_reporter", "trustee"],
+        ),
+        (
+            "/ramp/events/9000000000000/review".into(),
+            serde_json::json!({ "decision": "Approved" }),
+            &cash,
+            &trustee,
+            &["trustee"],
+        ),
+        (
+            format!("/loan-book/abc/assay?{chain}"),
+            assay,
+            &trustee,
+            &inspector,
+            &["security_agent", "inspection_operator", "risk_council"],
+        ),
+        (
+            format!("/loan-book/abc/offtake?{chain}"),
+            offtake,
+            &cash,
+            &council,
+            &["security_agent", "inspection_operator", "risk_council"],
+        ),
+        (
+            format!("/loan-book/abc/transfers?{chain}"),
+            transfers,
+            &council,
+            &trustee,
+            &["trustee"],
+        ),
+        (
+            format!("/loan-book/abc/disbursement/complete?{chain}"),
+            serde_json::json!({}),
+            &inspector,
+            &trustee,
+            &["trustee"],
+        ),
+    ];
+
+    for (uri, body, refused, allowed, roles) in rows {
+        assert_eq!(
+            post_json(&app, refused, &uri, body.clone()).await,
+            (
+                StatusCode::FORBIDDEN,
+                serde_json::json!({ "error": "role_required", "roles": roles }),
+            ),
+            "{uri}"
+        );
+        let (status, reply) = post_json(&app, allowed, &uri, body).await;
+        assert_ne!(status, StatusCode::FORBIDDEN, "{uri}: {reply}");
+        assert!(status.is_client_error(), "{uri}: {status} {reply}");
+    }
+    replace(&pool, &Snapshot::default()).await.unwrap();
 }

@@ -18,11 +18,18 @@ membership of its user group. Losing the permission revokes the role within one
 sync interval, on the same session, without signing in again.
 
 The trustee dashboard signs in by email only (#2710); a wallet there only signs
-actions. A wallet login never carries `trustee` (#2650, ported in #2710):
-`POST /v1/auth/verify` leaves it out of the token even when the `auth_users` row
-lists it, and `AuthClaims` drops it from older wallet tokens, so `trustee` comes
-only from an email session plus Fordefi. Other `auth_users` roles (`originator`)
-still work by wallet. LP signup and login, and deposit routing, are unchanged.
+actions. A wallet login never carries `staff` or a signing role (#2650, ported in
+#2710, widened in #2797): `POST /v1/auth/verify` leaves them out of the token even
+when the `auth_users` row lists them, and `AuthClaims` drops them from older
+wallet tokens, so they come only from an email session plus Fordefi. Other
+`auth_users` roles (`originator`) still work by wallet.
+
+**App roles (#2797).** `staff` is the dashboard pass: anyone holding any role
+vault gets it. The signing roles are named as in AccessManager: `risk_council`,
+`trustee`, `cash_reporter`, `security_agent`, `inspection_operator`. A person gets
+the role of every vault they can access, and roles add up. An old email token that
+still carries `trustee` changes nothing: the roles are replaced on every request.
+`originator` stays by group. LP signup and login, and deposit routing, are unchanged.
 `GET /v1/auth/me` returns the claims with the roles in force at that request;
 the dashboard reads its roles there.
 
@@ -65,8 +72,8 @@ the dashboard reads its roles there.
    no fresh listed row (not in any listed vault group, a vault listing without
    `vault_groups[]`, a vault the API user cannot see, or no fresh sync) grants
    nothing either, and the API logs a warning naming the role and the vault.
-   Wallet tokens keep their `auth_users` roles except `trustee`, which the
-   extractor drops.
+   Wallet tokens keep their `auth_users` roles except `staff` and the signing
+   roles, which the extractor drops.
 3. **Fail closed.** No row younger than the bound (worker down, Fordefi
    unreachable, credentials missing) → no Fordefi-derived roles. The API keeps
    running; the endpoints answer `403` for the role they require.
@@ -90,7 +97,7 @@ the dashboard reads its roles there.
    not refuse or log a revoked trustee: the refusal and the account-id log are
    only on `POST /v1/auth/trustee/code` and `POST /v1/auth/trustee/password`.
    After such a login, access is blocked by the per-request role resolution
-   (point 2): `/me` drops `trustee`, trustee endpoints answer `403`, and the
+   (point 2): `/me` drops `staff` and the signing roles, staff endpoints answer `403`, and the
    dashboard shows `NoAccessCard`.
 
 ## Configuration
@@ -109,45 +116,45 @@ Example (`99000001` is the Stellar chain id):
 
 ```json
 {
-  "trustee":              { "app_roles": ["trustee"],    "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
-  "cash_reporter":        { "app_roles": ["trustee"],    "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
-  "risk_council":         { "app_roles": ["trustee"],    "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
-  "security_agent":       { "app_roles": ["trustee"],    "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
-  "inspection_operator":  { "app_roles": ["trustee"],    "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
+  "trustee":              { "app_roles": ["staff", "trustee"],             "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
+  "cash_reporter":        { "app_roles": ["staff", "cash_reporter"],       "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
+  "risk_council":         { "app_roles": ["staff", "risk_council"],        "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
+  "security_agent":       { "app_roles": ["staff", "security_agent"],      "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
+  "inspection_operator":  { "app_roles": ["staff", "inspection_operator"], "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
   "originator":           { "group": "pipeline-originator", "app_roles": ["originator"] }
 }
 ```
 
-## On-chain role check
+## Policy table
 
-On every sync tick the worker simulates `can_call(vault_address, target, function)`
-for each role vault, on every Stellar chain with
-`CHAIN_<id>_STELLAR_INDEXER_ACCESS_MANAGER_ADDRESS` set. Checked: `trustee`
-`disburse` and `cash_reporter` `record_income` (Minter),
-`security_agent` `register` and `inspection_operator` `record_inspection`
-(SecurityRegistry), all immediate; `risk_council` `set_inspectors`
-(SecurityRegistry), delay 86400 s. Not `draw_loan`: on Stellar it belongs to
-`RISK_COUNCIL` ([trustee-flows](../frontend/trustee-flows.md#risk-council-draw-and-rollover-2713)). A vault with no grant, another delay or an
-unreadable answer gets a `warn` log naming role, vault, chain and function; a
-role whose target is not configured is skipped. Login is never blocked: the
-chain stays the authority. No ops health signal; EVM chains are not checked.
+The allowed roles of every role-gated endpoint live in one const table in the API
+(`packages/api/src/policy.rs`, `Action::roles`), any-of. A gated endpoint asks the
+table; without a matching role it answers `403 {"error":"role_required","roles":[…]}`
+with the roles it accepts. Narrowing an action is a one-line change there plus a
+line here. On-chain calls still check `can_call` for the connected wallet:
+AccessManager stays the last word on chain.
 
-## Data model
+| Action | Endpoint / handler | Allowed |
+|---|---|---|
+| Loan submission Reject / Request changes | `POST /v1/loan-book/submissions/{id}/review` (`review_submission`) | `risk_council` |
+| LP KYB decision | `lps/{id}/kyb` (`decide_kyb`) | `trustee` |
+| LP document review | `lps/{id}/documents/{doc}/review` (`review_document`) | `trustee` |
+| Record an LP bank deposit | `POST lps/{id}/bank-deposits` (`record_bank_deposit`) | `cash_reporter`, `trustee` |
+| Ramp event review | `review_ramp_event` | `trustee` |
+| Collateral assay / offtake | `submit_assay`, `submit_offtake` | `security_agent`, `inspection_operator`, `risk_council` |
+| Loan transfers, disbursement complete | `upsert_loan_transfers`, `complete_disbursement` | `trustee` |
+| Reads: LP lists and detail, bank deposits, cash book, LP ledger, attention counts, loan transfers | `GET` of each | `staff` |
 
-Each table is the result of the last successful sync.
+## Open questions
 
-- `fordefi_group_memberships` (`20261209000001_fordefi_group_memberships.sql`):
-  `account_id` (FK `accounts`, cascade), `fordefi_user_id`, `group_id`,
-  `group_name`, `synced_at`; primary key `(account_id, group_id)`.
-- `fordefi_vault_access` (`20261209000002_fordefi_vault_access.sql`):
-  `account_id` (FK `accounts`, cascade), `fordefi_user_id`, `vault_id`,
-  `synced_at`; primary key `(account_id, vault_id)`. Never lists an
-  unrestricted vault.
-- `fordefi_unrestricted_vaults` (same migration): `vault_id`, `vault_group_id`,
-  `vault_group_name`, `synced_at`; primary key `(vault_id, vault_group_id)`.
-- `fordefi_listed_vaults` (`20261209000003_fordefi_listed_vaults.sql`):
-  `vault_id` (primary key), `synced_at`; the vaults in at least one listed
-  vault group.
+Decided later, then narrowed in the policy table:
+
+- Bank deposit recording: `cash_reporter` or `trustee`, or both (today both)?
+- Collateral assay / offtake: which of `security_agent`, `inspection_operator`, `risk_council` (today all three)?
+- Should reads be cut by role as well (today any `staff`)?
+
+The worker also simulates `can_call` for each role vault on every sync tick; see
+[the on-chain role check](./api-authorization-fordefi-sync.md#on-chain-role-check).
 
 ## Deployment note
 
@@ -160,11 +167,11 @@ dedicated user group.
 
 | Fordefi user group | Vault (in its own vault group, permitted to the user group) | App roles |
 |---|---|---|
-| `pipeline-trustee` | trustee vault | `trustee` |
-| `pipeline-cash-reporter` | cash-reporter vault | `trustee` |
-| `pipeline-risk-council` | risk-council vault | `trustee` |
-| `pipeline-security-agent` | security-agent vault | `trustee` |
-| `pipeline-inspection-operator` | inspection-operator vault | `trustee` |
+| `pipeline-trustee` | trustee vault | `staff`, `trustee` |
+| `pipeline-cash-reporter` | cash-reporter vault | `staff`, `cash_reporter` |
+| `pipeline-risk-council` | risk-council vault | `staff`, `risk_council` |
+| `pipeline-security-agent` | security-agent vault | `staff`, `security_agent` |
+| `pipeline-inspection-operator` | inspection-operator vault | `staff`, `inspection_operator` |
 | `pipeline-originator` | none (`group` in `FORDEFI_ROLES`) | `originator` |
 
 Then set `FORDEFI_ROLES` on the API and the same value on the worker (it
@@ -177,18 +184,8 @@ OTP).
 Before handing the roles over, grant each role vault its AccessManager role
 (owner prerequisite). After the worker starts, check its log for
 `vault … holds no grant` or `has execution delay` warnings from the
-[on-chain role check](#on-chain-role-check); none means every configured vault
+[on-chain role check](./api-authorization-fordefi-sync.md#on-chain-role-check); none means every configured vault
 address holds its role.
 
-## Response shapes
-
-Checked against the live API (#2622, #2648): `GET /api/v1/users` returns
-`{ total, page, size, users }` (1-based `page`, `size` ≤ 100) with `user_type`,
-`state`, `email` and `user_groups: [{ id, name }]` (the key is absent for a user
-in no group). `GET /api/v1/vault-groups` returns `{ total, page, size,
-vault_groups }` with `permissions.access_permissions`: `access_type` `all`
-without lists, or `permitted` with `user_groups[]` and `users[]`.
-`GET /api/v1/vaults?vault_group_ids=<id>` returns `{ total, page, size, vaults }`,
-each vault with `vault_groups[]`. The decoder requires only the fields used and
-ignores unknown keys; a missing required field fails the sync loudly and grants
-nothing.
+The sync tables and the Fordefi response shapes are in
+[api-authorization-fordefi-sync.md](./api-authorization-fordefi-sync.md).

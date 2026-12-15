@@ -7,6 +7,7 @@ import {
   securityMarksConfigured,
   useSecurityRegistryAccess,
 } from "@/api/useSecurityMarks";
+import { useCanAct } from "@/auth/useCanAct";
 import { ConnectWalletLink } from "@/components/ConnectWalletLink";
 import { AddressText } from "@/components/detail/AddressText";
 import { CardTitle } from "@/components/detail/DetailCard";
@@ -442,9 +443,12 @@ export function SecurityRecordsCard({
   const [result, setResult] = useState<RevalueResult | null>(null);
   const [inspectionResult, setInspectionResult] =
     useState<InspectionEntered | null>(null);
+  const mayRevalue = useCanAct("revalue");
+  const mayInspect = useCanAct("securityRecords");
   if (view.state === "hidden") return null;
   const chain = chainId ?? DEFAULT_TARGET_CHAIN_ID;
-  const enter: EnterControl | null = inspectionsAvailable
+  const enter: EnterControl | null =
+    inspectionsAvailable && mayInspect
     ? {
         ready: connected && enterState === "ok" && !view.paused && panelReady,
         note:
@@ -505,7 +509,9 @@ export function SecurityRecordsCard({
             loanId={loanId}
             chain={chain}
             revalueNote={revalueNoteFor(connected, state)}
-            revalueReady={available ? connected && state === "ok" : null}
+            revalueReady={
+              available && mayRevalue ? connected && state === "ok" : null
+            }
             onRevalue={setEditing}
             enter={enter}
           />

@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   configured: true,
 }));
 
+vi.mock("@/auth/useCanAct", () => ({ useCanAct: () => true }));
 vi.mock("@pipeline/wallet-connect", () => ({
   useStellarWallet: () => mocks.wallet,
   useConnectModal: () => ({ open: vi.fn() }),

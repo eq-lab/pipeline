@@ -9,6 +9,22 @@ export interface TrusteeNavItem {
   heading: string;
   /** One-line placeholder description shown on the route body. */
   description: string;
+  /** Any-of app roles that see the item; absent means every staff member. */
+  roles?: readonly string[];
+}
+
+export const ROLE_LABELS: Record<string, string> = {
+  risk_council: "Risk Council",
+  trustee: "Trustee",
+  cash_reporter: "Cash reporter",
+  security_agent: "Security agent",
+  inspection_operator: "Inspection operator",
+};
+
+export function navItemsFor(roles: readonly string[] | undefined) {
+  return TRUSTEE_NAV_ITEMS.filter(
+    (item) => !item.roles || item.roles.some((r) => roles?.includes(r)),
+  );
 }
 
 export const TRUSTEE_NAV_ITEMS: readonly TrusteeNavItem[] = [
@@ -37,6 +53,7 @@ export const TRUSTEE_NAV_ITEMS: readonly TrusteeNavItem[] = [
     path: "/cash-management",
     navLabel: "Cash Management",
     heading: "Cash Management",
+    roles: ["cash_reporter", "trustee"],
     description:
       "Capital Wallet MPC co-signature flows (Type 2 — T-Bill allocation swap, Withdrawal Queue Wallet top-up). Content lands in a later sub-issue of epic #775.",
   },
@@ -44,12 +61,14 @@ export const TRUSTEE_NAV_ITEMS: readonly TrusteeNavItem[] = [
     path: "/lp-counterparties",
     navLabel: "LP Counterparties",
     heading: "LP Counterparties",
+    roles: ["trustee"],
     description: "Registered LP counterparties and their KYB status.",
   },
   {
     path: "/risk-council",
     navLabel: "Risk Council",
     heading: "Risk Council",
+    roles: ["risk_council"],
     description:
       "Risk Council actions through the access manager: declare default, amend, write down, close, cure.",
   },

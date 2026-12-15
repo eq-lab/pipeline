@@ -27,11 +27,18 @@ export const FORDEFI = {
   /** Scripted failures by the transfer amount in base units, on either chain. */
   failures: { policyBlocked: 1_001_000_000n, serverError: 1_002_000_000n, aborted: 1_003_000_000n },
   /** The trustee role: a vault in a vault group permitted to the user group `pipeline-trustee` (FORDEFI_ROLES `trustee`). */
-  trustee: {
-    group: "pipeline-trustee",
-    groupId: "e2e00000-0000-4000-8000-0000000000a1",
-    vaultGroupId: "e2e00000-0000-4000-8000-0000000000b1",
-    vaultId: "e2e00000-0000-4000-8000-0000000000c1",
-    vault: Keypair.fromRawEd25519Seed(seed("stellar-trustee-vault")),
-  },
+  trustee: roleVault("trustee", "pipeline-trustee", "1"),
+  /** The Risk Council role, the same way (FORDEFI_ROLES `risk_council`): the only one that may review a loan submission. shortcut: the other three role vaults (cash reporter, security agent, inspection operator) are not on the stand, no journey needs them; add one here when it does. */
+  riskCouncil: roleVault("risk_council", "pipeline-risk-council", "2"),
 } as const;
+
+function roleVault(role: string, group: string, n: string) {
+  return {
+    role,
+    group,
+    groupId: `e2e00000-0000-4000-8000-0000000000a${n}`,
+    vaultGroupId: `e2e00000-0000-4000-8000-0000000000b${n}`,
+    vaultId: `e2e00000-0000-4000-8000-0000000000c${n}`,
+    vault: Keypair.fromRawEd25519Seed(seed(role === "trustee" ? "stellar-trustee-vault" : `stellar-${role}-vault`)),
+  };
+}
