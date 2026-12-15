@@ -13,6 +13,7 @@ import {
   useStellarWallet,
   type CanCall,
   type RelayStage,
+  type SecurityAgentFn,
   type SecurityRegistryCall,
 } from "@pipeline/wallet-connect";
 import { ENV } from "@/lib/env";
@@ -75,7 +76,11 @@ function invalidateSecurity(queryClient: QueryClient) {
 }
 
 export function useSecurityRegistryAccess(
-  fn: "revalue" | "record_extension_consent" | "record_inspection",
+  fn:
+    | "revalue"
+    | "record_extension_consent"
+    | "record_inspection"
+    | SecurityAgentFn,
   enabled: boolean,
 ) {
   const { address } = useStellarWallet();
