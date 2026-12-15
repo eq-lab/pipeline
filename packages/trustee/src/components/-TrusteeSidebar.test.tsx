@@ -323,7 +323,7 @@ describe("TrusteeSidebar", () => {
     );
   });
 
-  it("Change wallet disconnects and reopens the picker without signing out (#2755)", async () => {
+  it("Refresh wallet disconnects and reopens the picker without signing out (#2755)", async () => {
     mockStellarWallet = {
       isConnected: true,
       address: "GABCDEF0000000000000000000000000000000000000000000002A1B",
@@ -344,7 +344,7 @@ describe("TrusteeSidebar", () => {
     expect(screen.getAllByRole("menu")).toHaveLength(1);
     expect(
       screen.getAllByRole("menuitem").map((i) => i.textContent),
-    ).toEqual(["Change wallet", "Disconnect", "Sign out"]);
+    ).toEqual(["Refresh wallet", "Disconnect", "Sign out"]);
     expect(screen.queryByText(full)).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("trustee-wallet-disconnect"));
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
