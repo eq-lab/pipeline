@@ -1,6 +1,7 @@
 // spec: docs/frontend/trustee-flows.md#cash-management--escrowed-wires
 import type { CanCall, MinterWireIn } from "@pipeline/wallet-connect";
 import { ApiError } from "@/api/client";
+import { formatDelayHours } from "@/lib/accessManagerAction";
 import type { WireEscrowFn } from "@/api/useEscrowedWires";
 import {
   parseSorobanContractErrorCode,
@@ -30,7 +31,7 @@ export function escrowAccessReason(
   if (isPending) return "Checking this wallet's Trustee role…";
   if (isError || !access) return "Could not verify this wallet's Trustee role.";
   if (access.delay > 0) {
-    return `This wallet holds the Trustee role with a ${access.delay / 3600} h delay; the app does not schedule wire assignments.`;
+    return `This wallet holds the Trustee role with a ${formatDelayHours(access.delay)} delay; the app does not schedule wire assignments.`;
   }
   return fn === "assign_wire_in"
     ? "Only the Trustee role can assign escrowed wires."

@@ -1,5 +1,6 @@
 // spec: docs/frontend/trustee-flows.md#cash-reporter-bookings
 import { evmRepaySelector, type CanCall } from "@pipeline/wallet-connect";
+import { formatDelayHours } from "@/lib/accessManagerAction";
 
 export type CashReporterFn = "record_wire_in" | "repay" | "record_income";
 
@@ -25,7 +26,7 @@ export function cashReporterReason(
     return "Checking this wallet's Cash reporter role…";
   }
   if (state.access.delay > 0) {
-    return `This wallet holds the Cash reporter role with a ${state.access.delay / 3600} h delay; the minter accepts only immediate calls.`;
+    return `This wallet holds the Cash reporter role with a ${formatDelayHours(state.access.delay)} delay; the minter accepts only immediate calls.`;
   }
   return CASH_REPORTER_NO_ROLE[fn];
 }
