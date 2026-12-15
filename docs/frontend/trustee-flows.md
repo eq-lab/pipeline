@@ -3296,8 +3296,16 @@ now selected in the extension; the session is kept; #2778: the same handler, `us
 a **Refresh wallet** button after every no-role notice that names the connected wallet — the shared
 Risk Council notice and the Cash reporter notice — and the access re-reads for the new address) and **Disconnect** (session kept, the entry becomes **Connect wallet**); with no
 wallet connected the group is only **Connect wallet**. The roles after the address come from `components/useWalletRoles.ts`: Risk Council
-(`can_call(set_inspectors)`), Cash reporter (`can_call(record_income)` on the minter) and
-Inspection operator (the address is in the security registry's inspectors).
+(`can_call(set_inspectors)`), Cash reporter (`can_call(record_income)` on the minter),
+Inspection operator (`can_call(record_inspection)` on the Stellar security registry) and Security
+agent (`can_call(register)` on the same registry), each a role line only when `can_call` is
+immediate or delayed (#2788). The inspector panel (`inspectors()`) does not grant a role:
+`record_inspection` needs both the role and a seat on the panel, so a role holder whose Stellar
+address is not on the Stellar registry's panel reads "Inspection operator (not on the inspector
+panel)", and a panel member without the role gets no line. Both registry reads use the Stellar
+wallet whatever the session chain, since inspections and Security agent actions are entered on
+Stellar only. While a role read is loading or has failed with no earlier data and no role is
+known, the line is left out rather than "No trustee role" (#2761).
 
 - **Follows the extension:** `useStellarWallet` mirrors the kit's `STATE_UPDATED` address. The kit
   does not see an account switched inside the extension (another Fordefi vault), so
