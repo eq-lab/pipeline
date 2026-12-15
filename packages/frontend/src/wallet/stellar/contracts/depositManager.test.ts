@@ -36,6 +36,7 @@ const {
   mockBuild,
   mockAddOperation,
   mockBuilderOptions,
+  mockGetFeeStats,
 } = vi.hoisted(() => {
   const mockBuild = vi
     .fn()
@@ -56,6 +57,7 @@ const {
     mockBuild,
     mockAddOperation,
     mockBuilderOptions: vi.fn(),
+    mockGetFeeStats: vi.fn().mockRejectedValue(new Error("no fee stats")),
   };
 });
 
@@ -71,6 +73,9 @@ vi.mock("@stellar/stellar-sdk", () => {
   class MockServer {
     simulateTransaction(tx: unknown) {
       return mockSimulateTransaction(tx);
+    }
+    getFeeStats() {
+      return mockGetFeeStats();
     }
   }
   class MockAccount {
@@ -307,10 +312,14 @@ describe("DepositManagerClient.buildRequestDeposit()", () => {
     );
   });
 
-  // #2470: mainnet rejected the 100-stroop BASE_FEE bid; the deposit must bid
-  // the shared 0.001 XLM inclusion fee.
-  it("bids the 10000-stroop inclusion fee, not BASE_FEE", async () => {
+  // #2783: the deposit bids chooseInclusionFee from the RPC's Soroban fee
+  // stats (p90 200 × margin 1.5), not BASE_FEE.
+  it("bids the inclusion fee from getFeeStats, not BASE_FEE", async () => {
     mockBuilderOptions.mockClear();
+    mockGetFeeStats.mockResolvedValueOnce({
+      sorobanInclusionFee: { p90: "200" },
+      inclusionFee: { p90: "100" },
+    });
     const client = new DepositManagerClient(CONTRACT_ID);
     const mockAccount = {
       accountId: () => CONTRACT_ID,
@@ -324,7 +333,7 @@ describe("DepositManagerClient.buildRequestDeposit()", () => {
     );
     expect(mockBuilderOptions).toHaveBeenCalledTimes(1);
     expect(mockBuilderOptions).toHaveBeenCalledWith(
-      expect.objectContaining({ fee: "10000" }),
+      expect.objectContaining({ fee: "300" }),
     );
   });
 

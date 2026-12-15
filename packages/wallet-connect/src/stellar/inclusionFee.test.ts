@@ -24,6 +24,10 @@ describe("chooseInclusionFee", () => {
     expect(await chooseInclusionFee(stats("200"))).toBe("300");
   });
 
+  it("reads the classic inclusionFee stats for classic txs", async () => {
+    expect(await chooseInclusionFee(stats("5000"), "classic")).toBe("150");
+  });
+
   it("never bids below BASE_FEE x margin", async () => {
     expect(await chooseInclusionFee(stats("50"))).toBe("150");
   });

@@ -564,7 +564,7 @@ gas (deposit / withdraw / stake / unstake). Disconnected, unconfigured or unreso
 `feeEth: undefined` (rendered `—`). Refreshes every 60 s. No USD figure (#506, #542).
 
 `useStellarNetworkFeeEstimate(direction, inputBalance?)` returns `~0.0052 XLM`: the total fee
-(the `INCLUSION_FEE_STROOPS` bid plus the simulated resource fee) of the assembled
+(the `chooseInclusionFee` bid plus the simulated resource fee) of the assembled
 `request_deposit` / `request_withdrawal` / vault `deposit` / `redeem` call. The simulated amount is
 1000 tokens capped at the caller's input-token balance (`feeSimulationAmount`, #2470): a larger
 amount fails the token transfer in simulation. A failed simulation renders `—`.
@@ -573,7 +573,8 @@ amount fails the token transfer in simulation. A failed simulation renders `—`
 
 Every Stellar write builder (trustee and LP) bids `chooseInclusionFee(server)` from `wallet-connect`
 as the transaction `fee`: `min(cap, max(BASE_FEE, p90) × margin)`, where `p90` is
-`getFeeStats().sorobanInclusionFee` from the app's RPC. If the stats call fails the fee is the
+`getFeeStats().sorobanInclusionFee` from the app's RPC (`inclusionFee` for the classic LP
+`changeTrust` txs, via `classicInclusionFee()`). If the stats call fails the fee is the
 configured fallback, never 100. The resource fee still comes from simulation (+20 %). Reads and
 simulations keep `BASE_FEE`. The trustee app reads three env knobs (unset or invalid = default);
 the LP app uses the defaults:
