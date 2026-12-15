@@ -23,14 +23,23 @@ export interface CouncilLoanView {
   loaded: boolean;
 }
 
-export function useNowSec(readyAt: number): number {
+export function useNowSec(readyAt: number, expiresAt = 0): number {
   const [now, setNow] = useState(() => Date.now() / 1000);
   const waiting = readyAt > now;
+  const untilExpiry = !waiting && expiresAt > now ? expiresAt - now : 0;
   useEffect(() => {
     if (!waiting) return;
     const id = setInterval(() => setNow(Date.now() / 1000), 1000);
     return () => clearInterval(id);
   }, [waiting]);
+  useEffect(() => {
+    if (untilExpiry <= 0) return;
+    const id = setTimeout(
+      () => setNow(Date.now() / 1000),
+      Math.ceil(untilExpiry * 1000),
+    );
+    return () => clearTimeout(id);
+  }, [untilExpiry]);
   return now;
 }
 

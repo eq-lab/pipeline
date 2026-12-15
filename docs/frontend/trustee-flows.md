@@ -2684,7 +2684,8 @@ The rate scale is pinned by the encoder test: `rateBps 1450` encodes `u32(145000
 
 - `execute-now` (`immediate`): one click, a single `AM.execute`; the chip reads "Risk Council · executes at once".
 - `schedule` (`delay > 0`, nothing scheduled): `AM.schedule` (`when = 0`); chip "Risk Council · {N h} delay".
-- `execute-scheduled`: "Scheduled. Executable from {UTC}." from the on-chain ready time, then `AM.execute`.
+- `execute-scheduled`: "Scheduled · executable from {UTC} · {h m s} left" from the on-chain ready time, with the one-second clock of the draw and rollover (`useNowSec`, #2713); Execute is disabled until the ready time, then the line ends "ready to execute" and Execute sends `AM.execute` (#2786).
+- Expiry: once the clock passes `readyAt + 604800` (`EXPIRATION_SECONDS`) on an open page, the action falls back to `schedule` with "The scheduled operation expired. Schedule it again." The next access read gets `get_schedule = 0` and the view shows the plain `schedule` state; the served pending-operations row carries the expired state.
 - `no-role` (`immediate: false, delay: 0`, for example Trustee-only): the page renders read-only with the per-action copy, the button is disabled, chip "Risk Council only".
 
 Chain state is read through `useRiskCouncilLoanState` (`["risk-council-loan", chainId, loanId]`, `staleTime` 15 s) and shown raw through `formatChainAmount`; nothing is computed client-side. Mutations invalidate `risk-council-access`, `risk-council-loan`, `risk-council-inspectors`, `loan-book`, `loan-financials`, `loan-security` and `audit-log` immediately and again at 5 s and 15 s.

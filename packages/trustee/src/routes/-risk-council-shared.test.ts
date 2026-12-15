@@ -1,5 +1,5 @@
 // spec: docs/frontend/trustee-flows.md#risk-council-actions
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EXPIRATION_SECONDS } from "@/lib/accessManagerAction";
 import { useRiskCouncilActionView } from "./-risk-council-shared";
@@ -31,7 +31,7 @@ vi.mock("@/lib/targetChains", () => ({
   riskCouncilChainReason: () => null,
 }));
 
-function view() {
+function mounted() {
   mocks.access.mockReturnValue(accessResult(SCHEDULED));
   mocks.relay.mockReturnValue(relayResult());
   return renderHook(() =>
@@ -43,7 +43,11 @@ function view() {
       labels: { now: "Now", schedule: "Schedule", execute: "Execute" },
       enabled: true,
     }),
-  ).result.current;
+  ).result;
+}
+
+function view() {
+  return mounted().current;
 }
 
 describe("useRiskCouncilActionView clock gate", () => {
@@ -70,5 +74,18 @@ describe("useRiskCouncilActionView clock gate", () => {
     expect(v.action).toBe("schedule");
     expect(v.disabled).toBe(false);
     expect(v.roleLine).toContain("expired");
+  });
+
+  it("moves an open page through readyAt and expiry on its own clock", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime((READY_AT - 2) * 1000);
+    const result = mounted();
+    expect(result.current.disabled).toBe(true);
+    act(() => vi.advanceTimersByTime(3_000));
+    expect(result.current.action).toBe("execute-scheduled");
+    expect(result.current.disabled).toBe(false);
+    act(() => vi.advanceTimersByTime(EXPIRATION_SECONDS * 1000));
+    expect(result.current.action).toBe("schedule");
+    expect(result.current.roleLine).toContain("expired");
   });
 });

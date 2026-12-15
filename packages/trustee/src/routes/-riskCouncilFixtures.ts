@@ -13,7 +13,6 @@ export const EVM = 560048;
 export const OTHER_CHAIN = 1;
 export const READY_AT = 1_800_000_000;
 
-// The shared view gates Execute on the clock; put it just after READY_AT.
 export function clockAt(sec: number) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(sec * 1000);
