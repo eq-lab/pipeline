@@ -191,7 +191,8 @@ const journey: Journey = {
         const spec = await (await fetch(`${API}/api-docs/openapi.json`)).json();
         const param = (spec.paths?.["/v1/lps"]?.get?.parameters ?? []).find((p: { name: string }) => p.name === "payment_details");
         const assay = await http("POST", `/v1/loan-book/999999999/assay?${CHAIN}`, {
-          token: w.trusteeToken,
+          // Assay is security_agent / inspection_operator / risk_council (#2797): the council's session reaches validation.
+          token: w.councilToken,
           body: { assay_status: "Provisional", assays: [{ metal: "gold", grade_g_per_t: "1e1000" }], effective_at: Math.floor(Date.now() / 1000) },
         });
         recorded["knownBugs"] = { lpsPaymentDetailsIn: param?.in ?? null, assayHugeExponentStatus: assay.status };

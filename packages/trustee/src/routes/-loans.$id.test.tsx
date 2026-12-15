@@ -16,6 +16,7 @@ import {
 } from "./-loanDetailStatic";
 
 const mockNavigate = vi.fn();
+vi.mock("@/auth/useCanAct", () => ({ useCanAct: () => true }));
 vi.mock("@tanstack/react-router", async () => {
   const actual = await vi.importActual<typeof import("@tanstack/react-router")>(
     "@tanstack/react-router",

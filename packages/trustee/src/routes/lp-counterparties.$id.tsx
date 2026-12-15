@@ -1,6 +1,7 @@
 // spec: docs/frontend/trustee-flows.md#lp-counterparties
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Button, IconButton, InlineError } from "@pipeline/ui";
+import { useCanAct } from "@/auth/useCanAct";
 import { DocumentIcon } from "@/components/DocumentIcon";
 import { AddressChip } from "@/components/detail/AddressChip";
 import { BankAccountRows } from "@/components/detail/BankAccountRows";
@@ -56,6 +57,8 @@ function LpCounterpartyDetailContent({
 }) {
   const navigate = useNavigate();
   const detail = useLpCounterpartyDetail(id);
+  const mayDecide = useCanAct("decideKyb");
+  const canReview = mayDecide && detail.canReview;
   const { lp } = detail;
   const status = lp ? mapKybStatus(lp.kyb_status) : null;
   const settlementRows = lp ? settlementAddressRows(lp) : [];
@@ -225,7 +228,7 @@ function LpCounterpartyDetailContent({
             <div className="flex flex-wrap items-center justify-between gap-[12px]">
               <CardTitle id="lp-documents-heading">KYB documents</CardTitle>
               <div className="flex flex-wrap items-center gap-[8px]">
-                {detail.canReview ? (
+                {canReview ? (
                   <>
                     <BandButton
                       band="negative"
@@ -253,11 +256,11 @@ function LpCounterpartyDetailContent({
                       </BandButton>
                     )}
                   </>
-                ) : (
+                ) : mayDecide ? (
                   <span className={NOTE_CLASS} style={{ color: INK_MUTED }}>
                     {GATING_NOTE}
                   </span>
-                )}
+                ) : null}
                 <IconButton
                   icon={<RefreshIcon />}
                   label="Refresh documents"
@@ -267,7 +270,7 @@ function LpCounterpartyDetailContent({
                 />
               </div>
             </div>
-            {detail.canReview && !detail.canPass && (
+            {canReview && !detail.canPass && (
               <p className={NOTE_CLASS} style={{ color: INK_MUTED }}>
                 Verify every submitted document before confirming KYB passed.
               </p>
@@ -330,7 +333,7 @@ function LpCounterpartyDetailContent({
                             Download unavailable. Refresh to retry.
                           </span>
                         )}
-                        {detail.canReview && document.status === "Provided" && (
+                        {canReview && document.status === "Provided" && (
                           <>
                             <BandButton
                               band="positive"

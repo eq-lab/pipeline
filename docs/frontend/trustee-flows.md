@@ -3394,8 +3394,21 @@ AccessManager stays the last word on chain.
 | Audit Log | everyone | — |
 
 `TrusteeNavItem.roles` (`lib/nav.ts`) is the any-of list per section; `navItemsFor(roles)` filters
-the sidebar. Shortcut: the buttons of Cash Management and Loans are not yet hidden by role (the
-API refuses them with `403 role_required`); only the Origination review buttons are.
+the sidebar. The buttons ask one table, `ACTION_ROLES` in `lib/actionRoles.ts`, through
+`useCanAct(action)`; a button the session's roles do not allow is not rendered:
+
+- Origination: Approve / Reject / Request changes → `reviewSubmission` (`risk_council`).
+- LP counterparty: KYB and document decisions → `decideKyb` (`trustee`); Record deposit →
+  `recordBankDeposit` (`cash_reporter`, `trustee`).
+- Cash Management: ramp Approve / Reject → `reviewRampEvent` (`trustee`); Book income →
+  `recordIncome` (`cash_reporter`). Wire-outs, escrowed wires, conversions and the withdrawal
+  top-up stay visible to everyone who sees the section; their on-chain `can_call` gates them.
+- Loans: Register debt token, Disburse and Complete off-ramp → `disburse` (`trustee`); Record
+  coupon, Close loan, the past-due Record payment and Repayment recovery → `repayment`
+  (`cash_reporter`); Set price → `revalue` (`trustee`); Enter inspection and the security
+  actions card → `securityRecords` (`security_agent`, `inspection_operator`); Roll over and the
+  scheduled rollover's Execute → `terms` (`risk_council`). Update lifecycle and Escalate to Risk
+  Council are not in the matrix and stay visible.
 
 Figma → token mapping: card white surface, border matches `--color-pipeline-line`, `rounded-[24px]`
 (no existing radius token is 24px — `--radius-pipeline-card-lg` is 16px — a documented one-off),

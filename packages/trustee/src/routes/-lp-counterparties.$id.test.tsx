@@ -3,6 +3,7 @@ import { render, screen, within, fireEvent } from "@testing-library/react";
 import type { LpDetail, LpDocument } from "@/api/useLp";
 
 const mockNavigate = vi.hoisted(() => vi.fn());
+vi.mock("@/auth/useCanAct", () => ({ useCanAct: () => true }));
 vi.mock("@tanstack/react-router", async () => {
   const actual = await vi.importActual<typeof import("@tanstack/react-router")>(
     "@tanstack/react-router",
