@@ -61,9 +61,18 @@ pub async fn run_fordefi_role_sync_job(
     interval: Duration,
 ) {
     let client = FordefiClient::new(settings, None);
+    let chains = crate::fordefi_role_check::stellar_chains_from_env();
+    let roles = parse_roles(std::env::var("FORDEFI_ROLES").ok().as_deref())
+        .ok()
+        .flatten();
     let mut ticker = tokio::time::interval(interval);
     loop {
         ticker.tick().await;
+        if let Some(roles) = &roles {
+            for chain in &chains {
+                chain.check(roles).await;
+            }
+        }
         match sync_once(&client, &pool).await {
             Ok((groups, vaults)) => {
                 tracing::info!(

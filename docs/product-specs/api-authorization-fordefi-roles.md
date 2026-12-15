@@ -118,6 +118,19 @@ Example (`99000001` is the Stellar chain id):
 }
 ```
 
+## On-chain role check
+
+On every sync tick the worker simulates `can_call(vault_address, target, function)`
+for each role vault, on every Stellar chain with
+`CHAIN_<id>_STELLAR_INDEXER_ACCESS_MANAGER_ADDRESS` set. Checked: `trustee`
+`draw_loan` (LoanRegistry), `cash_reporter` `record_income` (Minter),
+`security_agent` `register` and `inspection_operator` `record_inspection`
+(SecurityRegistry), all immediate; `risk_council` `set_inspectors`
+(SecurityRegistry), delay 86400 s. A vault with no grant, another delay or an
+unreadable answer gets a `warn` log naming role, vault, chain and function; a
+role whose target is not configured is skipped. Login is never blocked: the
+chain stays the authority. No ops health signal; EVM chains are not checked.
+
 ## Data model
 
 Each table is the result of the last successful sync.
@@ -159,6 +172,12 @@ credentials (the API user must be able to list users, vault groups and vaults),
 and have each person use "First sign-in" in the trustee dashboard with the same
 email as their Fordefi user (email delivery must work on the environment for the
 OTP).
+
+Before handing the roles over, grant each role vault its AccessManager role
+(owner prerequisite). After the worker starts, check its log for
+`vault … holds no grant` or `has execution delay` warnings from the
+[on-chain role check](#on-chain-role-check); none means every configured vault
+address holds its role.
 
 ## Response shapes
 
