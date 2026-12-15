@@ -42,7 +42,7 @@ const VIEW_PRECHECK_FEE: u32 = 1_000_000;
 fn inclusion_fee(p90: Option<u64>) -> u32 {
     const MIN: u64 = 1_000;
     const CAP: u64 = 10_000;
-    p90.map_or(CAP, |p| (p.saturating_mul(3) / 2).max(MIN).min(CAP)) as u32
+    p90.map_or(CAP, |p| (p.saturating_mul(3) / 2).clamp(MIN, CAP)) as u32
 }
 
 /// Stellar/Soroban whitelister — issues `access_manager.execute(set_authorized)`
