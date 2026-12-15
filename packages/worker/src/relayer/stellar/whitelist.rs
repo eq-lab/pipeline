@@ -37,6 +37,14 @@ const POLL_MAX_ATTEMPTS: u32 = 30;
 /// require a real tx). Any value works; pick a reasonable one for clarity.
 const VIEW_PRECHECK_FEE: u32 = 1_000_000;
 
+/// Inclusion bid in stroops, as the frontend's `chooseInclusionFee`: min(cap, max(1000, p90 × 1.5)),
+/// 10000 when getFeeStats failed (`None`).
+fn inclusion_fee(p90: Option<u64>) -> u32 {
+    const MIN: u64 = 1_000;
+    const CAP: u64 = 10_000;
+    p90.map_or(CAP, |p| (p.saturating_mul(3) / 2).clamp(MIN, CAP)) as u32
+}
+
 /// Stellar/Soroban whitelister — issues `access_manager.execute(set_authorized)`
 /// transactions on behalf of the relayer signer (which must hold the `executor`
 /// role on the access-manager — granted out-of-band via `just grant-executor`).
@@ -149,9 +157,9 @@ impl StellarWhitelister {
             .context("signer account does not exist on the network — fund it first")?;
         let seq_num = current_seq.checked_add(1).context("seq overflow")?;
 
-        // Step 3: assemble the real envelope. Total fee = inclusion (100 stroops min)
+        // Step 3: assemble the real envelope. Total fee = inclusion bid (#2783 rule)
         // + resource fee returned by simulate.
-        let inclusion_fee: u32 = 100;
+        let inclusion_fee = inclusion_fee(self.rpc.get_soroban_inclusion_fee_p90().await.ok());
         let total_fee = inclusion_fee
             .checked_add(u32::try_from(min_fee).context("min_resource_fee > u32::MAX")?)
             .context("total fee overflow")?;
@@ -486,6 +494,14 @@ mod tests {
         assert!(!holds_authorization(PlusdAuth::NotAuthorized).unwrap());
         assert!(!holds_authorization(PlusdAuth::NoTrustline).unwrap());
         assert!(holds_authorization(PlusdAuth::Unknown).is_err());
+    }
+
+    #[test]
+    fn inclusion_fee_is_p90_with_margin_floored_and_capped_and_falls_back_on_error() {
+        assert_eq!(inclusion_fee(Some(200)), 1_000);
+        assert_eq!(inclusion_fee(Some(2_000)), 3_000);
+        assert_eq!(inclusion_fee(Some(1_000_000)), 10_000);
+        assert_eq!(inclusion_fee(None), 10_000);
     }
 
     async fn passes_run(allow_count: usize) -> Vec<&'static str> {
