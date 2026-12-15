@@ -14,6 +14,8 @@ import {
   EVM_SCHEDULER,
   IMMEDIATE,
   NO_ROLE,
+  READY_AT,
+  clockAt,
   SCHEDULED,
   STELLAR,
   accessResult,
@@ -166,6 +168,7 @@ function fillAmend(rate = "14.5", date = "2026-12-15") {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clockAt(READY_AT + 60);
   relay = relayResult();
   pendingExecute = pendingExecuteResult();
   walletState.address = SCHEDULER;
@@ -299,7 +302,7 @@ describe("Amend economics — form", () => {
     fillAmend();
     expect(
       screen.getByTestId("risk-council-reterm-amend-role"),
-    ).toHaveTextContent("Scheduled. Executable from 2027-01-15 08:00 UTC.");
+    ).toHaveTextContent("Scheduled · executable from 2027-01-15 08:00 UTC · ready to execute");
     const button = screen.getByTestId("risk-council-reterm-amend-button");
     expect(button).toHaveTextContent("Execute amendment");
     fireEvent.click(button);

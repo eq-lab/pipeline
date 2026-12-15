@@ -27,6 +27,7 @@ import {
 } from "@/api/useRiskCouncil";
 import {
   evmCouncilErrorCopy,
+  EXPIRATION_SECONDS,
   formatReadyAt,
   NO_LONGER_SCHEDULED,
   otherWalletCopy,
@@ -138,7 +139,6 @@ export function pendingTargetMismatch(
   return `This operation targets another ${contract} (${short}) than this console is configured for.`;
 }
 
-const EXPIRATION_SECONDS = 604_800;
 const U32_MAX = 4_294_967_295;
 const U64_DECIMAL = /^\d+$/;
 const SIGNED_DECIMAL = /^-?\d+$/;

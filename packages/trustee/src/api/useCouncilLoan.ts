@@ -23,7 +23,7 @@ export interface CouncilLoanView {
   loaded: boolean;
 }
 
-function useNowSec(readyAt: number): number {
+export function useNowSec(readyAt: number): number {
   const [now, setNow] = useState(() => Date.now() / 1000);
   const waiting = readyAt > now;
   useEffect(() => {

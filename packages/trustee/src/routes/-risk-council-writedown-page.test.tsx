@@ -9,6 +9,8 @@ import {
   IMMEDIATE,
   NO_ROLE,
   OTHER_CHAIN,
+  READY_AT,
+  clockAt,
   SCHEDULED,
   STELLAR,
   accessResult,
@@ -166,6 +168,7 @@ function setup({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clockAt(READY_AT + 60);
   chain = STELLAR;
   relay = relayResult();
   pendingExecute = pendingExecuteResult();
