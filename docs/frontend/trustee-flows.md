@@ -1230,7 +1230,7 @@ A "Security agent" section inside the Security actions card (Stellar loans, once
 - **Gating.** `useSecurityRegistryAccess(fn)` reads `can_call` for the selected function and the connected address. Without an immediate grant (or a wallet) the fields and the button are disabled and the section shows the no-role notice with the connected wallet and "Refresh wallet".
 - **Hashes.** Each hash field takes 64 hex characters or a file: the file's sha256 is computed in the browser (`sha256FileHex`). The file is not uploaded; only its hash goes on-chain.
 - **Release.** Allowed only while the record is pending, for insurance, at zero outstanding, or when LTV without the record stays at or below the advance ratio. The section prints that rule, and again beside a failed release: otherwise it needs the Risk Council's `release_with_consent`.
-- **After each action.** The envelope is simulated first (a contract error names the failure through `securityMarksErrorCopy`); after the transaction confirms, `loan-security` is refetched and the Security records card shows the record's status from the backend. Nothing is computed on the client.
+- **After each action.** The envelope is simulated first (a contract error is named through `securityAgentErrorCopy`: `SecurityRegistry` error name and code, with plain copy for the common ones); after the transaction confirms, `loan-security` is refetched and the Security records card shows the record's status from the backend. Nothing is computed on the client.
 
 ### Repayment recovery (#1711)
 

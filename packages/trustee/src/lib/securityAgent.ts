@@ -4,6 +4,9 @@ import type {
   SecurityAgentCall,
   SecurityAgentFn,
 } from "@pipeline/wallet-connect";
+import { toUserError, type UserFacingError } from "@/utils/userError";
+import { amErrorCode } from "./accessManagerAction";
+import { SECURITY_REGISTRY_ERROR_NAMES } from "./securityInspections";
 
 export const SECURITY_AGENT_ACTIONS: ReadonlyArray<{
   fn: SecurityAgentFn;
@@ -105,6 +108,38 @@ export function agentFormError(
     default:
       return id(form.recordId, "the record id") ?? hash(form.hash);
   }
+}
+
+export const SECURITY_AGENT_ERROR_COPY: Record<string, string> = {
+  "1": "This record does not exist on-chain.",
+  "2": "This lot does not exist on this loan.",
+  "9": "This loan is closed.",
+  "11": "The record belongs to another lot.",
+  "12": "This record's status does not allow this action.",
+  "13": "This record already holds the maximum number of documents.",
+  "14": "This loan has no security terms yet. Set them first.",
+  "19": "Releasing this record would push LTV above the advance ratio. It needs the Risk Council's release with consent.",
+  "23": "This wallet is not allowed to act as the Security agent.",
+};
+
+export function securityAgentErrorCopy(
+  err: unknown,
+  fallback: string,
+): UserFacingError {
+  const mapped = toUserError(err, fallback);
+  if (/^You cancelled the transaction/.test(mapped.message)) return mapped;
+  const code = amErrorCode(mapped.details);
+  const name = code == null ? undefined : SECURITY_REGISTRY_ERROR_NAMES[code];
+  if (code == null || name == null) return mapped;
+  const copy = SECURITY_AGENT_ERROR_COPY[code];
+  return {
+    message:
+      copy == null
+        ? `SecurityRegistry error ${name} (#${code}).`
+        : `${copy} (${name})`,
+    details: mapped.details,
+    isSpecific: true,
+  };
 }
 
 export function buildAgentCall(

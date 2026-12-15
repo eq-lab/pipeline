@@ -26,9 +26,10 @@ import {
   SECURITY_AGENT_NO_ROLE,
   agentFormError,
   buildAgentCall,
+  securityAgentErrorCopy,
   type SecurityAgentForm,
 } from "@/lib/securityAgent";
-import { accessState, securityMarksErrorCopy } from "@/lib/securityMarks";
+import { accessState } from "@/lib/securityMarks";
 import { INPUT_CLASS } from "./-WireOutsSection";
 
 const NOTE_CLASS =
@@ -279,7 +280,7 @@ export function SecurityAgentSection({
   const formError = agentFormError(fn, form);
   const pending = agent.isPending;
   const error = agent.error
-    ? securityMarksErrorCopy(
+    ? securityAgentErrorCopy(
         agent.error,
         "Could not send this action. Please try again.",
       )
