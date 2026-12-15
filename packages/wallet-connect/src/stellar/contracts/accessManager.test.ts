@@ -304,7 +304,10 @@ describe("buildRelayEnvelope", () => {
     });
     await buildRelayEnvelope({ ...base, mode: "schedule", args: OP_ARGS });
     expect(mockBuilderOptions).toHaveBeenCalledWith(
-      expect.objectContaining({ fee: "1000", networkPassphrase: PASSPHRASE }),
+      expect.objectContaining({
+        fee: "100000",
+        networkPassphrase: PASSPHRASE,
+      }),
     );
 
     mockGetFeeStats.mockResolvedValue({
@@ -313,14 +316,14 @@ describe("buildRelayEnvelope", () => {
     });
     await buildRelayEnvelope({ ...base, mode: "execute", args: OP_ARGS });
     expect(mockBuilderOptions).toHaveBeenLastCalledWith(
-      expect.objectContaining({ fee: "6000" }),
+      expect.objectContaining({ fee: "100000" }),
     );
   });
 
   it("bids the configured fallback, not BASE_FEE, when getFeeStats fails (#2783)", async () => {
     await buildRelayEnvelope({ ...base, mode: "schedule", args: OP_ARGS });
     expect(mockBuilderOptions).toHaveBeenLastCalledWith(
-      expect.objectContaining({ fee: "10000" }),
+      expect.objectContaining({ fee: "100000" }),
     );
   });
 

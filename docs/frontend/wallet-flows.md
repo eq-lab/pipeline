@@ -574,19 +574,24 @@ amount fails the token transfer in simulation. A failed simulation renders `—`
 Every Stellar write builder (trustee and LP) bids `chooseInclusionFee(server)` from `wallet-connect`
 as the transaction `fee`: `min(cap, max(MIN_INCLUSION_FEE, p90 × margin))`, where `p90` is
 `getFeeStats().sorobanInclusionFee` from the app's RPC (`inclusionFee` for the classic LP
-`changeTrust` txs, via `classicInclusionFee()`). The 1000-stroop floor keeps a tx that waits
-hours or days for a Fordefi quorum ahead of a normal surge at mining time, not just at signing.
-If the stats call fails the fee is the configured fallback, never 100; the result never goes
-below `BASE_FEE`. The resource fee still comes from simulation (+20 %). Reads and simulations keep
-`BASE_FEE`. The trustee app reads four env knobs (unset or invalid = default); the LP app uses the
-defaults:
+`changeTrust` txs, via `classicInclusionFee()`). The default bid is a flat **100,000 stroops**
+(#2815): min, cap and fallback are all 100,000, so `getFeeStats` only matters when an env raises
+the cap above the floor. Why: a Fordefi quorum can take days, Fordefi sets the sequence number
+itself, and a pushed Stellar tx cannot be cancelled or accelerated; it turns Stuck only after
+`max_time` (up to 72 h, #2609) and meanwhile blocks the vault (`txBAD_SEQ` for every later tx). A
+bid computed at build time can lose to a later surge, so the bid has to win at mining time.
+Overbidding costs nothing: the network charges the going rate, not the maximum bid (`fee_charged`
+is the resource fee plus the going rate). If the stats call fails the fee is the configured
+fallback, never 100; the result never goes below `BASE_FEE`. The resource fee still comes from
+simulation (+20 %). Reads and simulations keep `BASE_FEE`. The trustee app reads four env knobs
+(unset or invalid = default); the LP app uses the defaults:
 
 | Env | Default | Meaning |
 | --- | --- | --- |
-| `VITE_STELLAR_MIN_INCLUSION_FEE` | `1000` | `MIN_INCLUSION_FEE`, floor of the bid, stroops (0.0001 XLM) |
+| `VITE_STELLAR_MIN_INCLUSION_FEE` | `100000` | `MIN_INCLUSION_FEE`, floor of the bid, stroops (0.01 XLM) |
 | `VITE_STELLAR_INCLUSION_FEE_MARGIN` | `1.5` | multiplier on `p90` |
-| `VITE_STELLAR_INCLUSION_FEE_CAP` | `10000` | max inclusion fee, stroops |
-| `VITE_STELLAR_INCLUSION_FEE_FALLBACK` | `10000` | fee when the stats call fails, stroops |
+| `VITE_STELLAR_INCLUSION_FEE_CAP` | `100000` | max inclusion fee, stroops |
+| `VITE_STELLAR_INCLUSION_FEE_FALLBACK` | `100000` | fee when the stats call fails, stroops |
 
 ### Terms acknowledgement
 

@@ -333,7 +333,7 @@ describe("DepositManagerClient.buildRequestDeposit()", () => {
     );
     expect(mockBuilderOptions).toHaveBeenCalledTimes(1);
     expect(mockBuilderOptions).toHaveBeenCalledWith(
-      expect.objectContaining({ fee: "3000" }),
+      expect.objectContaining({ fee: "100000" }),
     );
   });
 
