@@ -13,6 +13,8 @@ import {
   useScheduleReverseRepay,
   type RecoveryRow,
 } from "@/api/useRepaymentRecovery";
+import { useNowSec } from "@/api/useCouncilLoan";
+import { EXPIRATION_SECONDS } from "@/lib/accessManagerAction";
 import { findLoanEntry } from "@/lib/loanRoute";
 import {
   isStellarTarget,
@@ -58,6 +60,7 @@ export interface RecoveryDialogView {
   action: ReverseAction | null;
   accessLoading: boolean;
   readyAt: number | null;
+  remainingSec: number;
   delaySeconds: number | null;
   reverseStage: string | null;
   reversePending: boolean;
@@ -137,10 +140,15 @@ export function useRepaymentRecoveryDialog(
     open && selectedRow !== null,
   );
   const access = accessQuery.data;
+  const found = access?.schedule ?? undefined;
+  const readyAt = found?.readyAt ?? 0;
+  const now = useNowSec(readyAt, readyAt > 0 ? readyAt + EXPIRATION_SECONDS : 0);
+  const expired = readyAt > 0 && now >= readyAt + EXPIRATION_SECONDS;
   const action = reverseAction(
     access?.canReverse,
-    access?.schedule ?? undefined,
+    expired && found ? { ...found, readyAt: 0 } : found,
   );
+  const remainingSec = Math.max(0, Math.ceil(readyAt - now));
 
   const schedule = useScheduleReverseRepay();
   const execute = useExecuteReverseRepay();
@@ -209,7 +217,8 @@ export function useRepaymentRecoveryDialog(
     effects: selectedRow ? reversalEffects(selectedRow.minter, chainId) : [],
     action,
     accessLoading: accessQuery.isLoading,
-    readyAt: access?.schedule?.readyAt || null,
+    readyAt: readyAt || null,
+    remainingSec,
     delaySeconds: access?.canReverse.delay ?? null,
     reverseStage: reverseMutation.stage,
     reversePending: reverseMutation.isPending,
