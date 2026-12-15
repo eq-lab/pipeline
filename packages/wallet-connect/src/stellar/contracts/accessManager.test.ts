@@ -23,6 +23,8 @@ const {
   mockFromXDR,
   mockAddOperation,
   mockSetTimeout,
+  mockBuilderOptions,
+  mockGetFeeStats,
 } = vi.hoisted(() => {
   const mockBuild = vi
     .fn()
@@ -44,6 +46,8 @@ const {
     mockFromXDR: vi.fn().mockReturnValue("signed-tx"),
     mockAddOperation,
     mockSetTimeout,
+    mockBuilderOptions: vi.fn(),
+    mockGetFeeStats: vi.fn(),
   };
 });
 
@@ -69,12 +73,17 @@ vi.mock("@stellar/stellar-sdk", () => {
     pollTransaction(...args: unknown[]) {
       return mockPollTransaction(...args);
     }
+    getFeeStats() {
+      return mockGetFeeStats();
+    }
   }
   class MockTransactionBuilder {
     constructor(
       public _account: unknown,
       public _opts: unknown,
-    ) {}
+    ) {
+      mockBuilderOptions(_opts);
+    }
     addOperation(op: unknown) {
       return mockAddOperation(op);
     }
@@ -160,6 +169,7 @@ beforeEach(() => {
   mockSimulateTransaction.mockResolvedValue({ result: { retval: "retval" } });
   mockSendTransaction.mockResolvedValue({ status: "PENDING", hash: "tx-hash" });
   mockPollTransaction.mockResolvedValue({ status: "SUCCESS" });
+  mockGetFeeStats.mockRejectedValue(new Error("no fee stats"));
 });
 
 describe("readCanCall", () => {
@@ -283,6 +293,35 @@ describe("buildRelayEnvelope", () => {
     } finally {
       setStellarTxValiditySeconds("");
     }
+  });
+
+  // #2783: the RC «Schedule draw» bid 100 (BASE_FEE) and never landed under
+  // surge pricing (Soroban p90 200); the relay tx bids chooseInclusionFee.
+  it("bids the inclusion fee from getFeeStats, not BASE_FEE (#2783)", async () => {
+    mockGetFeeStats.mockResolvedValue({
+      sorobanInclusionFee: { p90: "200" },
+      inclusionFee: { p90: "100" },
+    });
+    await buildRelayEnvelope({ ...base, mode: "schedule", args: OP_ARGS });
+    expect(mockBuilderOptions).toHaveBeenCalledWith(
+      expect.objectContaining({ fee: "1000", networkPassphrase: PASSPHRASE }),
+    );
+
+    mockGetFeeStats.mockResolvedValue({
+      sorobanInclusionFee: { p90: "4000" },
+      inclusionFee: { p90: "100" },
+    });
+    await buildRelayEnvelope({ ...base, mode: "execute", args: OP_ARGS });
+    expect(mockBuilderOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ fee: "6000" }),
+    );
+  });
+
+  it("bids the configured fallback, not BASE_FEE, when getFeeStats fails (#2783)", async () => {
+    await buildRelayEnvelope({ ...base, mode: "schedule", args: OP_ARGS });
+    expect(mockBuilderOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ fee: "10000" }),
+    );
   });
 
   it("names the mode in the simulation error", async () => {
