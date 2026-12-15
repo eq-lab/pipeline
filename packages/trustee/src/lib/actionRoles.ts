@@ -9,8 +9,8 @@ export const ACTION_ROLES = {
   disburse: ["trustee"],
   revalue: ["trustee"],
   repayment: ["cash_reporter"],
-  // `close_loan` is the TRUSTEE role in AccessManager, not CASH_REPORTER.
-  closeLoan: ["trustee"],
+  // "Close loan" opens Record Repayment: the principal `repay` is CASH_REPORTER, `close_loan` TRUSTEE.
+  closeLoan: ["cash_reporter", "trustee"],
   // Recovery step 1 `reverse_repay` is RISK_COUNCIL, step 2 `repay` CASH_REPORTER.
   repaymentRecovery: ["cash_reporter", "risk_council"],
   securityRecords: ["security_agent", "inspection_operator"],

@@ -3390,7 +3390,7 @@ AccessManager stays the last word on chain.
 | Risk Council | `risk_council` | — |
 | Cash Management | `cash_reporter`, `trustee` | each role its own (bank deposit: `cash_reporter`, `trustee`) |
 | LP Counterparties / KYB | `trustee` | KYB and document decisions: `trustee` |
-| Loans | everyone | disburse, revalue and close loan `trustee`; repayment and coupon `cash_reporter`; security records `security_agent` / `inspection_operator`; terms `risk_council` |
+| Loans | everyone | disburse and revalue `trustee`; repayment and coupon `cash_reporter`; close loan (principal repayment, then close) `cash_reporter`, `trustee`; security records `security_agent` / `inspection_operator`; terms `risk_council` |
 | Audit Log | everyone | — |
 
 `TrusteeNavItem.roles` (`lib/nav.ts`) is the any-of list per section; `navItemsFor(roles)` filters
@@ -3405,7 +3405,8 @@ the sidebar. The buttons ask one table, `ACTION_ROLES` in `lib/actionRoles.ts`, 
   top-up stay visible to everyone who sees the section; their on-chain `can_call` gates them.
 - Loans: Register debt token, Disburse and Complete off-ramp → `disburse` (`trustee`); Record
   coupon and the past-due Record payment → `repayment` (`cash_reporter`); Close loan →
-  `closeLoan` (`trustee`, as `close_loan` in AccessManager); Repayment recovery →
+  `closeLoan` (`cash_reporter`, `trustee`: it opens Record Repayment, whose principal `repay` is the
+  Cash reporter's and `close_loan` the Trustee's, each gated on chain); Repayment recovery →
   `repaymentRecovery` (`cash_reporter`, `risk_council`: step 1 `reverse_repay` is the Risk
   Council's, step 2 `repay` the Cash reporter's); Set price → `revalue` (`trustee`); Enter inspection and the security
   actions card → `securityRecords` (`security_agent`, `inspection_operator`); Roll over and the
