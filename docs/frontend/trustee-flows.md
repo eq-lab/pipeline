@@ -3389,7 +3389,7 @@ AccessManager stays the last word on chain.
 | Origination | everyone | Approve, Reject, Request changes: `risk_council` |
 | Risk Council | `risk_council` | — |
 | Cash Management | `cash_reporter`, `trustee` | each role its own (bank deposit: `cash_reporter`, `trustee`) |
-| LP Counterparties / KYB | `trustee` | KYB and document decisions: `trustee` |
+| LP Counterparties / KYB | `cash_reporter`, `trustee` (#2803: Record deposit sits on the LP page) | KYB and document decisions: `trustee`; Record deposit: `cash_reporter`, `trustee` |
 | Loans | everyone | disburse and revalue `trustee`; repayment and coupon `cash_reporter`; close loan (principal repayment, then close) `cash_reporter`, `trustee`; security records `security_agent` / `inspection_operator`; terms `risk_council` |
 | Audit Log | everyone | — |
 

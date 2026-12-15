@@ -61,7 +61,7 @@ export const TRUSTEE_NAV_ITEMS: readonly TrusteeNavItem[] = [
     path: "/lp-counterparties",
     navLabel: "LP Counterparties",
     heading: "LP Counterparties",
-    roles: ["trustee"],
+    roles: ["cash_reporter", "trustee"],
     description: "Registered LP counterparties and their KYB status.",
   },
   {
