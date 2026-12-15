@@ -33,6 +33,7 @@ setWalletConnectConfig({
 });
 setStellarTxValiditySeconds(ENV.STELLAR_TX_VALIDITY_SECONDS);
 setStellarInclusionFeeConfig({
+  min: ENV.STELLAR_MIN_INCLUSION_FEE,
   margin: ENV.STELLAR_INCLUSION_FEE_MARGIN,
   cap: ENV.STELLAR_INCLUSION_FEE_CAP,
   fallback: ENV.STELLAR_INCLUSION_FEE_FALLBACK,

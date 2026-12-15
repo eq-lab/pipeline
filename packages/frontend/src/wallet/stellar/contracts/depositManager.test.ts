@@ -313,11 +313,11 @@ describe("DepositManagerClient.buildRequestDeposit()", () => {
   });
 
   // #2783: the deposit bids chooseInclusionFee from the RPC's Soroban fee
-  // stats (p90 200 × margin 1.5), not BASE_FEE.
+  // stats (p90 2000 × margin 1.5), not BASE_FEE.
   it("bids the inclusion fee from getFeeStats, not BASE_FEE", async () => {
     mockBuilderOptions.mockClear();
     mockGetFeeStats.mockResolvedValueOnce({
-      sorobanInclusionFee: { p90: "200" },
+      sorobanInclusionFee: { p90: "2000" },
       inclusionFee: { p90: "100" },
     });
     const client = new DepositManagerClient(CONTRACT_ID);
@@ -333,7 +333,7 @@ describe("DepositManagerClient.buildRequestDeposit()", () => {
     );
     expect(mockBuilderOptions).toHaveBeenCalledTimes(1);
     expect(mockBuilderOptions).toHaveBeenCalledWith(
-      expect.objectContaining({ fee: "300" }),
+      expect.objectContaining({ fee: "3000" }),
     );
   });
 
