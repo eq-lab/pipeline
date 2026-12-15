@@ -15,4 +15,10 @@ describe("canAct", () => {
     expect(canAct(["staff", "inspection_operator"], "reviewSubmission")).toBe(false);
     expect(canAct(["staff", "risk_council"], "reviewSubmission")).toBe(true);
   });
+
+  it("shows Submit a loan only to the originator", () => {
+    expect(canAct(["staff", "originator"], "submitLoan")).toBe(true);
+    expect(canAct(["staff", "risk_council"], "submitLoan")).toBe(false);
+    expect(canAct(["staff"], "submitLoan")).toBe(false);
+  });
 });

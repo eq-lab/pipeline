@@ -47,6 +47,11 @@ vi.mock("./-useOriginationTable", async () => {
   };
 });
 
+const session = vi.hoisted(() => ({ roles: ["staff", "originator"] }));
+vi.mock("@/auth/TrusteeSessionProvider", () => ({
+  useTrusteeSession: () => ({ roles: session.roles }),
+}));
+
 function mockTable(result: UseOriginationTableResult) {
   vi.mocked(useOriginationTable).mockReturnValue(result);
 }
@@ -232,6 +237,20 @@ describe("Origination route", () => {
     const link = await screen.findByTestId("origination-submit-loan");
     expect(link).toHaveTextContent("Submit a loan");
     expect(link).toHaveAttribute("href", "/origination/new");
+  });
+
+  it("hides Submit a loan from a session without the originator role (#2821)", async () => {
+    session.roles = ["staff", "risk_council"];
+    mockTable({
+      state: "empty",
+      errorMessage: null,
+      errorDetails: null,
+      rows: [],
+    });
+    renderRoute();
+    await screen.findByRole("heading", { name: "Origination" });
+    expect(screen.queryByTestId("origination-submit-loan")).toBeNull();
+    session.roles = ["staff", "originator"];
   });
 
   it("does not render the Figma footer note (deliberately omitted)", async () => {

@@ -62,7 +62,7 @@ fn a_wallet_token_never_carries_staff_or_a_signing_role() {
         .expect("issue token");
 
     let claims = keys.decode_token(&token).expect("decode token");
-    assert_eq!(claims.roles, ["originator"]);
+    assert!(claims.roles.is_empty());
 }
 
 #[test]

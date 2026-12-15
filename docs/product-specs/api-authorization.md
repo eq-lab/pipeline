@@ -16,12 +16,11 @@ credential *of* an account, not an identity in its own right, and one human may
 hold both credentials on one account. Every issued token carries `account_id`,
 and **authorization keys off that claim** — never off the wallet pair.
 
-A wallet token's roles are manually assigned in `auth_users`, except `staff` and the signing roles (`risk_council`, `trustee`, `cash_reporter`, `security_agent`, `inspection_operator`):
-a wallet token never carries them, even when the row lists them (#2650, #2797). An email token's
-roles come only from Fordefi vault-group permissions, resolved on every request
+A wallet token's roles are manually assigned in `auth_users`, except `staff`, `originator` and the signing roles (`risk_council`, `trustee`, `cash_reporter`, `security_agent`, `inspection_operator`):
+a wallet token never carries them, even when the row lists them (#2650, #2797, #2821). An email token's
+roles come only from Fordefi group permissions, resolved on every request
 (see [api-authorization-fordefi-roles.md](./api-authorization-fordefi-roles.md)).
-Nothing self-serve can grant a role, so registering an account confers no
-privilege beyond starting KYB.
+Nothing self-serve can grant a role, so registering an account confers no privilege beyond starting KYB.
 
 ## Behavior
 
@@ -101,11 +100,12 @@ A second challenge kind proves an LP controls the wallet it names as a settlemen
 | `POST` | `/v1/auth/verify-otp` | none | Body `{ email, code }`. Returns `{ token, expires_in }`. `401` for every failure mode, with one shared message. |
 | `POST` | `/v1/auth/resend-otp` | none | Body `{ email, captcha_token }`. Always `202` — inside the 60-second cooldown the send is skipped silently. `403`/`503` per the captcha. |
 | `POST` | `/v1/auth/login` | none | Body `{ email, password }`. Returns `{ token, expires_in }`. `401` for an unknown address or a wrong password (indistinguishable, in body and in timing), `403 email_not_verified` for an unverified account, `403 account_suspended` for a suspended one, `429` past the attempt limit. |
-| `GET`  | `/v1/auth/me` | bearer | The session's claims with the roles in force now: a wallet token's `auth_users` roles minus `staff` and the signing roles, or an email token's Fordefi-derived roles (`staff` plus the account's signing roles) resolved at this request. `401`/`403 account_suspended` as for any protected endpoint. |
+| `GET`  | `/v1/auth/me` | bearer | The session's claims with the roles in force now: a wallet token's `auth_users` roles minus `staff`, `originator` and the signing roles, or an email token's Fordefi-derived roles (`staff` plus the account's signing roles) resolved at this request. `401`/`403 account_suspended` as for any protected endpoint. |
 | `POST` | `/v1/auth/forgot-password` | none | Body `{ email, captcha_token }`. Always `202`; a reset link is mailed only to a verified, active account, at most once per 60 seconds. `403`/`503` per the captcha, `429` past 10 requests per hour per client address. See [api-authorization-password-reset.md](./api-authorization-password-reset.md). |
 | `POST` | `/v1/auth/reset-password` | none | Body `{ token, password }`. `204` on success, with no token issued; every token the account held before is rejected from then on. `400` for a password failing the policy, `401` for every link failure, with one shared message. |
 | `POST` | `/v1/loan-book/loan?chain_id` | bearer + `originator` role | Submit a loan application (the `draw_loan` inputs, `data_room_id` optional for now; see [Loan submission](./api-authorization-loan-submission.md)). Required `chain_id` is the target chain (missing, malformed or not in `CHAINS` → `400`, checked before the token). Validated against the on-chain `draw_loan` invariants, then persisted as `InReview`. `201 { id, draw_loan }` on success (`draw_loan`: contract-ready args with `borrower_ref` and `missing_inputs`; `null` for an unconfigured target chain), `400` on validation failure, `401` without a valid token, `403` without the `originator` role. |
 | `GET`  | `/v1/loan-book/submissions?status&chain_id` | none (public) | List submissions, newest first. Optional `status` filter (`InReview`/`Approved`/`Rejected`/`ChangesRequested`); omit for all. Optional `chain_id` filters by target chain; omitted returns all submissions, a configured id filters by target, a well-formed id not in `CHAINS` is `200` with an empty list. `400` on an unknown status value or a malformed/repeated `chain_id`. Each item carries `target_chain_id`, the nullable drawn `chain_id` / `loan_id`, and `draw_loan` (contract-ready `draw_loan` args with `borrower_ref` and `missing_inputs`; `null` for an unconfigured target chain). |
+| `GET`  | `/v1/loan-book/submissions/mine` | bearer + `originator` role | The caller's own submissions (same owner rule as resubmit), newest first, same item shape as `GET /v1/loan-book/submissions`. `401` without a valid token, `403` without the `originator` role. |
 | `POST` | `/v1/loan-book/submissions/{id}/review` | bearer + `risk_council` role | Apply a Risk Council decision (Approve is the on-chain draw, `RISK_COUNCIL`). Body `{ decision: "Approved"｜"Rejected"｜"ChangesRequested", reason? }`; a rejection or a changes-requested decision requires a non-empty `reason`, an approval must omit it. `200` on success, `400` on a malformed decision, `404` if the id is unknown, `403 role_required` without it, `409` if the submission is already `Approved`/`Rejected` (terminal). |
 | `POST` | `/v1/loan-book/submissions/{id}/resubmit` | bearer + `originator` role | Resubmit a `ChangesRequested` submission with a corrected payload (same body as `/v1/loan-book/loan`), reopening it for review. Full replace: overwrites `loan_data` plus the valuation anchor and fee schedule, resets `status` to `InReview`, and clears `reason`; the target chain is kept. `200 { id, draw_loan }` on success (`draw_loan` is served for Stellar and EVM targets, money at 7 and 6 dp respectively; `null` only for an unconfigured chain, #1573), `400` on validation failure, `401` without a valid token, `403` without the `originator` role, `404` if the id is unknown, `409` if the submission is not in `ChangesRequested` or the new `metadata_uri` collides with another undrawn submission. |
 
@@ -151,7 +151,7 @@ reads (LP lists and detail, cash book, LP ledger, attention counts, loan transfe
 |--------|------|-------|
 | `chain_id` | `BIGINT` | part of the primary key |
 | `address` | `TEXT` | part of the primary key; EVM lowercased `0x…`, Stellar `G…` Strkey verbatim |
-| `roles` | `TEXT[]` | granted roles, copied into the JWT `roles` claim (never `staff` or a signing role, #2650, #2797) |
+| `roles` | `TEXT[]` | granted roles, copied into the JWT `roles` claim (never `staff`, `originator` or a signing role, #2650, #2797, #2821) |
 | `nonce` | `TEXT` | current outstanding challenge GUID; `NULL` until first challenge and after each successful verify |
 | `account_id` | `UUID` | the account this wallet credential belongs to |
 | `created_at` / `updated_at` | `TIMESTAMPTZ` | bookkeeping |

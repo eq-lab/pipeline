@@ -21,7 +21,7 @@ static TABLE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 const CONFIG: &str = r#"{
   "trustee": { "group": "pipeline-trustee", "app_roles": ["staff", "trustee"],
                "vaults": { "99000001": { "vault_id": "v", "vault_address": "G" } } },
-  "originator": { "group": "pipeline-originator", "app_roles": ["originator"] }
+  "originator": { "group": "pipeline-originator", "app_roles": ["staff", "originator"] }
 }"#;
 
 fn config(vars: &[(&str, &str)]) -> Option<FordefiRoles> {
@@ -65,7 +65,7 @@ fn absent_or_broken_config_disables_roles_and_extra_keys_are_ignored() {
     assert_eq!(c.app_roles(&access(&[], &["v"])), ["staff", "trustee"]);
     assert_eq!(
         c.app_roles(&access(&[("id2", "pipeline-originator")], &["other"])),
-        ["originator"]
+        ["originator", "staff"]
     );
 }
 

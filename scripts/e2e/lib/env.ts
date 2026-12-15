@@ -100,6 +100,7 @@ export function generateEnv({ ports: p, jwt, stellar, evm, network, intercepta, 
       { group: t.group, app_roles: ["staff", t.role], vaults: stellar?.accounts.usdcIssuer ? { [net.id]: { vault_id: t.vaultId, vault_address: t.vault.publicKey() } } : {} },
     ]),
   );
+  roles.originator = { group: FORDEFI.originator.group, app_roles: ["staff", "originator"], vaults: {} };
   const fordefi: Record<string, string> =
     realFordefi ??
     (evm || stellar?.accounts.usdcIssuer

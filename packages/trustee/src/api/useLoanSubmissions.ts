@@ -7,7 +7,9 @@
  * (conventions, TD-42 duplication).
  */
 import { useQuery } from "@tanstack/react-query";
+import { useTrusteeSession } from "@/auth/TrusteeSessionProvider";
 import { ENV } from "@/lib/env";
+import { isOriginatorOnly } from "@/lib/nav";
 import { apiFetch } from "./client";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -198,11 +200,14 @@ export function useLoanSubmissions(
   options?: UseLoanSubmissionsOptions,
 ): UseLoanSubmissionsResult {
   const status = options?.status;
+  const mine = isOriginatorOnly(useTrusteeSession().roles);
   const query = useQuery<SubmissionView[], Error>({
-    queryKey: ["loan-submissions", status ?? "all"],
+    queryKey: ["loan-submissions", mine ? "mine" : (status ?? "all")],
     queryFn: () =>
       apiFetch<SubmissionView[]>(
-        `/v1/loan-book/submissions${status ? `?status=${status}` : ""}`,
+        mine
+          ? "/v1/loan-book/submissions/mine"
+          : `/v1/loan-book/submissions${status ? `?status=${status}` : ""}`,
       ),
     // The endpoint has no chain filter; with EVM off (#2711) drop EVM-targeted submissions here.
     select: ENV.EVM_DISABLED ? stellarSubmissionsOnly : undefined,

@@ -14,22 +14,23 @@ group**, which is limited to specific user groups and users. A person holds a
 vault role while Fordefi permits them on a vault group of the role's vault,
 directly or through a permitted user group. The name of their user group does
 not count for a vault role. A role without a vault (`originator`) comes from
-membership of its user group. Losing the permission revokes the role within one
+membership of its user group (chosen over an access-only vault: the originator
+signs nothing, so a vault would be a Fordefi object that exists only to carry
+access). Losing the permission revokes the role within one
 sync interval, on the same session, without signing in again.
 
 The trustee dashboard signs in by email only (#2710); a wallet there only signs
-actions. A wallet login never carries `staff` or a signing role (#2650, ported in
-#2710, widened in #2797): `POST /v1/auth/verify` leaves them out of the token even
-when the `auth_users` row lists them, and `AuthClaims` drops them from older
-wallet tokens, so they come only from an email session plus Fordefi. Other
-`auth_users` roles (`originator`) still work by wallet.
+actions. A wallet login never carries `staff`, `originator` or a signing role (#2650,
+ported in #2710, widened in #2797, #2821): `POST /v1/auth/verify` leaves them out of
+the token even when the `auth_users` row lists them, and `AuthClaims` drops them from
+older wallet tokens, so they come only from an email session plus Fordefi.
 
 **App roles (#2797).** `staff` is the dashboard pass: anyone holding any role
 vault gets it. The signing roles are named as in AccessManager: `risk_council`,
 `trustee`, `cash_reporter`, `security_agent`, `inspection_operator`. A person gets
 the role of every vault they can access, and roles add up. An old email token that
 still carries `trustee` changes nothing: the roles are replaced on every request.
-`originator` stays by group. LP signup and login, and deposit routing, are unchanged.
+`originator` comes by user group and also gets `staff` (#2821). LP signup and login, and deposit routing, are unchanged.
 `GET /v1/auth/me` returns the claims with the roles in force at that request;
 the dashboard reads its roles there.
 
@@ -121,7 +122,7 @@ Example (`99000001` is the Stellar chain id):
   "risk_council":         { "app_roles": ["staff", "risk_council"],        "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
   "security_agent":       { "app_roles": ["staff", "security_agent"],      "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
   "inspection_operator":  { "app_roles": ["staff", "inspection_operator"], "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
-  "originator":           { "group": "pipeline-originator", "app_roles": ["originator"] }
+  "originator":           { "group": "pipeline-originator", "app_roles": ["staff", "originator"] }
 }
 ```
 
@@ -172,7 +173,7 @@ dedicated user group.
 | `pipeline-risk-council` | risk-council vault | `staff`, `risk_council` |
 | `pipeline-security-agent` | security-agent vault | `staff`, `security_agent` |
 | `pipeline-inspection-operator` | inspection-operator vault | `staff`, `inspection_operator` |
-| `pipeline-originator` | none (`group` in `FORDEFI_ROLES`) | `originator` |
+| `pipeline-originator` | none (`group` in `FORDEFI_ROLES`) | `staff`, `originator` |
 
 Then set `FORDEFI_ROLES` on the API and the same value on the worker (it
 invites only users that hold one of the roles), make sure the worker has the Fordefi API

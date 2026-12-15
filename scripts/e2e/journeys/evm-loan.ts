@@ -3,14 +3,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { parseAbi, stringToHex, type Address, type Hex } from "viem";
-import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import type { Journey } from "../lib/journey";
 import { PORTS } from "../lib/env";
 import { EVM_CHAIN_ID } from "../lib/guard";
 import { readJson, stackDir } from "../lib/stack";
 import { anvil, EVM_CHAIN, read, send, views } from "../lib/evm-world";
 import { FORDEFI } from "../lib/fordefi";
-import { http, minioPut, ok, psql, trusteeSession, until } from "../lib/stellar-world";
+import { http, minioPut, ok, trusteeSession, until } from "../lib/stellar-world";
 import { EVM_ROLES } from "../stack";
 import { minterRecoveryAbi } from "../../../packages/wallet-connect/src/evm/contracts/minter";
 import { check, need, same, units, verdict } from "./stellar-lp";
@@ -97,16 +96,6 @@ const pick = (o: Entry, keys: string[]) => Object.fromEntries(keys.map((k) => [k
 const events = async (address: Address, eventName: "MarginCall" | "CashRepaid" | "PaymentRecorded", args?: Entry) =>
   (await anvil.getContractEvents({ address, abi, eventName, args, fromBlock: 0n } as never)).map((e) => (e as { args: Entry }).args);
 
-/** An operator wallet on 31337 with `roles`, signed in by personal_sign challenge. */
-async function operator(tag: string, roleSet: string): Promise<string> {
-  const key = privateKeyToAccount(generatePrivateKey());
-  const address = key.address.toLowerCase();
-  psql(tag, `WITH a AS (INSERT INTO accounts (id) VALUES (gen_random_uuid()) RETURNING id) INSERT INTO auth_users (chain_id, address, roles, account_id) SELECT ${EVM_CHAIN_ID}, '${address}', '${roleSet}', id FROM a;`);
-  const { message } = ok(await http("GET", `/v1/auth/challenge?${EVM_CHAIN}&address=${address}`), "operator challenge");
-  const body = { chain_id: Number(EVM_CHAIN_ID), address, signature: await key.signMessage({ message }) };
-  return ok(await http("POST", "/v1/auth/verify", { body }), "operator verify").token;
-}
-
 function pin(tag: string, body: string): string {
   const cid = `e2e${sha256(body)}`;
   minioPut(tag, `ipfs/${cid}`, body);
@@ -150,7 +139,7 @@ const journey: Journey = {
         if (!found?.[`${C}_INDEXER_LOAN_REGISTRY_ADDRESS`]) throw new Error(`no EVM chain in ${stackDir(tag)}/env.json: bring the stack up with --chains evm`);
         env = found;
         roles = (await anvil.request({ method: "eth_accounts" } as never)) as Address[];
-        [trusteeToken, councilToken, originatorToken] = [(await trusteeSession(tag)).token, (await trusteeSession(tag, undefined, FORDEFI.riskCouncil)).token, await operator(tag, "{originator}")];
+        [trusteeToken, councilToken, originatorToken] = [(await trusteeSession(tag)).token, (await trusteeSession(tag, undefined, FORDEFI.riskCouncil)).token, (await trusteeSession(tag, undefined, FORDEFI.originator)).token];
       },
     },
     {

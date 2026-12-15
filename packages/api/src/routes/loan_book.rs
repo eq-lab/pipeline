@@ -738,6 +738,7 @@ pub struct ReviewRequest {
         submit_loan,
         resubmit_loan,
         list_submissions,
+        my_submissions,
         review_submission,
         complete_disbursement
     ),
@@ -776,6 +777,7 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/loan-book/loan", post(submit_loan))
         .route("/loan-book/submissions/{id}/resubmit", post(resubmit_loan))
         .route("/loan-book/submissions", get(list_submissions))
+        .route("/loan-book/submissions/mine", get(my_submissions))
         .route(
             "/loan-book/submissions/{id}/review",
             post(review_submission),
@@ -1057,7 +1059,40 @@ async fn list_submissions(
     };
 
     let rows = state.submitted_loan_repo.list(status, target_chain).await?;
+    submission_views(&state, rows).await
+}
 
+/// The caller's own submissions (by account, or by address for pre-#2721 rows), newest
+/// first. `originator` only.
+#[utoipa::path(
+    get,
+    path = "/v1/loan-book/submissions/mine",
+    responses(
+        (status = 200, description = "The caller's submissions", body = [SubmissionView]),
+        (status = 401, description = "Missing, invalid, or expired token"),
+        (status = 403, description = "Caller lacks the `originator` role"),
+    ),
+    security(("bearer_auth" = [])),
+    tag = "LoanBook"
+)]
+async fn my_submissions(
+    AuthClaims(claims): AuthClaims,
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Vec<SubmissionView>>, ApiError> {
+    if !claims.has_role(ORIGINATOR_ROLE) {
+        return Err(ApiError::Forbidden(format!(
+            "this endpoint requires the `{ORIGINATOR_ROLE}` role"
+        )));
+    }
+    let mut rows = state.submitted_loan_repo.list(None, None).await?;
+    rows.retain(|r| r.is_owned_by(claims.account_id, &claims.sub));
+    submission_views(&state, rows).await
+}
+
+async fn submission_views(
+    state: &AppState,
+    rows: Vec<SubmittedLoanRow>,
+) -> Result<Json<Vec<SubmissionView>>, ApiError> {
     // Weak bridge: a drawn submission's live status lives in `contract_logs`, not on
     // the submission row (whose stored `status` is frozen at the review outcome). Derive
     // it at read time — group the drawn rows by chain, fetch each loan's latest on-chain
@@ -1074,7 +1109,7 @@ async fn list_submissions(
     let mut onchain_status: HashMap<(i64, String), String> = HashMap::new();
     for (chain_id, loan_ids) in &ids_by_chain {
         // A historical chain_id that is no longer configured keeps its stored status.
-        let Ok(registry) = loan_registry_address(&state, *chain_id) else {
+        let Ok(registry) = loan_registry_address(state, *chain_id) else {
             continue;
         };
         for (loan_id, status) in state
