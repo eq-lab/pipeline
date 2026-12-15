@@ -26,7 +26,6 @@ pub trait CanCallSource: Send + Sync {
 /// Contracts a role function lives on (the chain's indexer addresses).
 #[derive(Debug, Clone, Default)]
 pub struct Targets {
-    pub loan_registry: Option<String>,
     pub minter: Option<String>,
     pub security_registry: Option<String>,
 }
@@ -35,7 +34,8 @@ pub struct Targets {
 /// shortcut: one function per role and a fixed delay (Risk Council 24 h, others immediate);
 /// upgrade to per-function delays when a role's functions differ.
 const CHECKS: [(&str, &str, &str, u32); 5] = [
-    ("trustee", "loan_registry", "draw_loan", 0),
+    // Not draw_loan: on Stellar it belongs to RISK_COUNCIL (contracts #47, trustee-flows.md#2713).
+    ("trustee", "minter", "disburse", 0),
     ("cash_reporter", "minter", "record_income", 0),
     (
         "risk_council",
@@ -65,7 +65,6 @@ pub async fn mismatches(
             continue;
         };
         let target = match target_key {
-            "loan_registry" => &targets.loan_registry,
             "minter" => &targets.minter,
             _ => &targets.security_registry,
         };
@@ -137,7 +136,6 @@ fn stellar_chain(s: StellarIndexerSettings) -> Option<StellarChain> {
     Some(StellarChain {
         chain_id: s.chain_id,
         targets: Targets {
-            loan_registry: s.loan_registry_id,
             minter: s.minter_id,
             security_registry: s.security_registry_id,
         },
@@ -203,7 +201,6 @@ mod tests {
         .unwrap()
         .unwrap();
         let t = Targets {
-            loan_registry: Some("lr".into()),
             minter: Some("m".into()),
             security_registry: Some("sr".into()),
         };
@@ -214,6 +211,6 @@ mod tests {
             .any(|m| m.contains("security_agent") && m.contains("holds no grant")));
         assert!(got
             .iter()
-            .any(|m| m.contains("trustee") && m.contains("delay 60s")));
+            .any(|m| m.contains("trustee") && m.contains("disburse") && m.contains("delay 60s")));
     }
 }

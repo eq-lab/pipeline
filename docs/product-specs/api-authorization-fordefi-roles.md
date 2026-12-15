@@ -123,10 +123,11 @@ Example (`99000001` is the Stellar chain id):
 On every sync tick the worker simulates `can_call(vault_address, target, function)`
 for each role vault, on every Stellar chain with
 `CHAIN_<id>_STELLAR_INDEXER_ACCESS_MANAGER_ADDRESS` set. Checked: `trustee`
-`draw_loan` (LoanRegistry), `cash_reporter` `record_income` (Minter),
+`disburse` and `cash_reporter` `record_income` (Minter),
 `security_agent` `register` and `inspection_operator` `record_inspection`
 (SecurityRegistry), all immediate; `risk_council` `set_inspectors`
-(SecurityRegistry), delay 86400 s. A vault with no grant, another delay or an
+(SecurityRegistry), delay 86400 s. Not `draw_loan`: on Stellar it belongs to
+`RISK_COUNCIL` ([trustee-flows](../frontend/trustee-flows.md#risk-council-draw-and-rollover-2713)). A vault with no grant, another delay or an
 unreadable answer gets a `warn` log naming role, vault, chain and function; a
 role whose target is not configured is skipped. Login is never blocked: the
 chain stays the authority. No ops health signal; EVM chains are not checked.
