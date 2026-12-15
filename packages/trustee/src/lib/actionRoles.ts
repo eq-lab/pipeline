@@ -2,6 +2,7 @@
 // spec: docs/frontend/trustee-flows.md#roles-and-menu-by-role-2797
 export const ACTION_ROLES = {
   reviewSubmission: ["risk_council"],
+  submitLoan: ["originator"],
   decideKyb: ["trustee"],
   recordBankDeposit: ["cash_reporter", "trustee"],
   reviewRampEvent: ["trustee"],

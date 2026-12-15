@@ -208,6 +208,7 @@ function signedBy(body: string, ts: unknown, sig: unknown): boolean {
 
 const fordefiUsers = new Map<string, string>();
 const roleVaults = [FORDEFI.trustee, FORDEFI.riskCouncil];
+const userGroups = [...roleVaults, FORDEFI.originator];
 const memberGroups = new Map<string, string[]>();
 
 /** The journeys' hand on the stand-in, as an admin would act in the console (Fordefi has no such API): `POST /fordefi/e2e/members` `{ email, groups }` makes the email an active person in exactly those user groups. */
@@ -220,7 +221,7 @@ function fordefiMembers(method: string, path: string, body: string): Reply {
   } catch {
     return fail(400, "body is not JSON");
   }
-  const known = roleVaults.map((r) => r.group);
+  const known = userGroups.map((r) => r.group);
   if (typeof m.email !== "string" || !m.email || !Array.isArray(m.groups) || m.groups.some((g) => !known.includes(g))) return fail(400, `{ email, groups } with groups among ${known.join(", ")}`);
   const id = fordefiUsers.get(m.email) ?? randomUUID();
   fordefiUsers.set(m.email, id);
@@ -239,7 +240,7 @@ function fordefiDirectory(path: string): Reply | undefined {
         user_type: "person",
         state: "active",
         email,
-        user_groups: roleVaults.filter((r) => memberGroups.get(id)?.includes(r.group)).map((r) => ({ id: r.groupId, name: r.group })),
+        user_groups: userGroups.filter((r) => memberGroups.get(id)?.includes(r.group)).map((r) => ({ id: r.groupId, name: r.group })),
       })),
     );
   }

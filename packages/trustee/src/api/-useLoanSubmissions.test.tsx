@@ -44,6 +44,11 @@ vi.mock("@/auth/sessionStore", () => ({
   getSessionToken: () => "test-token",
 }));
 
+const session = vi.hoisted(() => ({ roles: ["staff", "risk_council"] }));
+vi.mock("@/auth/TrusteeSessionProvider", () => ({
+  useTrusteeSession: () => ({ roles: session.roles }),
+}));
+
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
 const FIXTURE_SUBMISSIONS: SubmissionView[] = [
@@ -246,5 +251,24 @@ describe("useLoanSubmissions", () => {
     expect(url).toBe(
       "http://localhost:8080/v1/loan-book/submissions?status=InReview",
     );
+  });
+
+  it("(#2821) an originator-only session reads its own submissions", async () => {
+    session.roles = ["staff", "originator"];
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify(FIXTURE_SUBMISSIONS), { status: 200 }),
+    );
+
+    const { result } = renderHook(() => useLoanSubmissions(), {
+      wrapper: makeWrapper(),
+    });
+
+    await waitFor(() => {
+      expect(result.current.data).toEqual(FIXTURE_SUBMISSIONS);
+    });
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      "http://localhost:8080/v1/loan-book/submissions/mine",
+    );
+    session.roles = ["staff", "risk_council"];
   });
 });

@@ -84,6 +84,10 @@ const IN_REVIEW_SUBMISSION = {
 
 let submissionsResponse: unknown[] = [];
 
+vi.mock("@/auth/TrusteeSessionProvider", () => ({
+  useTrusteeSession: () => ({ roles: ["staff", "trustee"] }),
+}));
+
 vi.mock("@/api/client", () => ({
   apiFetch: vi.fn((url: string) => {
     if (url.includes("/v1/loan-book/submissions")) {

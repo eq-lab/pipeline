@@ -19,11 +19,22 @@ export const ROLE_LABELS: Record<string, string> = {
   cash_reporter: "Cash reporter",
   security_agent: "Security agent",
   inspection_operator: "Inspection operator",
+  originator: "Originator",
 };
 
+export function isOriginatorOnly(roles: readonly string[] | undefined) {
+  return (
+    !!roles?.includes("originator") &&
+    !Object.keys(ROLE_LABELS).some((r) => r !== "originator" && roles.includes(r))
+  );
+}
+
 export function navItemsFor(roles: readonly string[] | undefined) {
-  return TRUSTEE_NAV_ITEMS.filter(
-    (item) => !item.roles || item.roles.some((r) => roles?.includes(r)),
+  const originatorOnly = isOriginatorOnly(roles);
+  return TRUSTEE_NAV_ITEMS.filter((item) =>
+    item.roles
+      ? item.roles.some((r) => roles?.includes(r))
+      : !originatorOnly || item.path === "/origination",
   );
 }
 

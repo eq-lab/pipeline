@@ -160,6 +160,7 @@ describe("generated env", () => {
     const evmOnly = generateEnv({ ...envInput, stellar: undefined });
     assert.deepEqual(role(evmOnly, "trustee"), { group: FORDEFI.trustee.group, app_roles: ["staff", "trustee"], vaults: {} });
     assert.deepEqual(role(evmOnly, "risk_council"), { group: FORDEFI.riskCouncil.group, app_roles: ["staff", "risk_council"], vaults: {} });
+    assert.deepEqual(role(evmOnly, "originator"), { group: FORDEFI.originator.group, app_roles: ["staff", "originator"], vaults: {} });
     assert.equal(evmOnly.FORDEFI_ROLE_SYNC_INTERVAL_SECS, "5");
   });
 

@@ -204,7 +204,9 @@ async function operators(tag: string, trustee: Keypair, originator: Keypair, rec
   recorded["world.operators"] = { rows: rows.length, walletRoles, walletTrusteeStatus, emailRoles };
   recorded["world.trustee-onboarding"] = { stranger: await strangerRefused(tag), revoked: await revokedTrustee(tag) };
   const council = await trusteeSession(tag, trusteeEmail("council"), FORDEFI.riskCouncil);
-  return [session.token, council.token, await signIn(originator)];
+  // The originator's wallet row still says `originator`; only its email session in `pipeline-originator` carries the role.
+  const originatorSession = await trusteeSession(tag, trusteeEmail("originator"), FORDEFI.originator);
+  return [session.token, council.token, originatorSession.token];
 }
 
 export async function setupWorld(tag: string, recorded: Recorded): Promise<World> {

@@ -3385,19 +3385,27 @@ AccessManager stays the last word on chain.
 
 | Section | Who sees it | Buttons |
 |---|---|---|
-| Overview | everyone | — |
-| Origination | everyone | Approve, Reject, Request changes: `risk_council` |
+| Overview | everyone but an originator-only session | — |
+| Origination | everyone | Approve, Reject, Request changes: `risk_council`; Submit a loan: `originator` (#2821) |
 | Risk Council | `risk_council` | — |
 | Cash Management | `cash_reporter`, `trustee` | each role its own (bank deposit: `cash_reporter`, `trustee`) |
 | LP Counterparties / KYB | `cash_reporter`, `trustee` (#2803: Record deposit sits on the LP page) | KYB and document decisions: `trustee`; Record deposit: `cash_reporter`, `trustee` |
-| Loans | everyone | disburse and revalue `trustee`; repayment and coupon `cash_reporter`; close loan (principal repayment, then close) `cash_reporter`, `trustee`; security records `security_agent` / `inspection_operator`; terms `risk_council` |
-| Audit Log | everyone | — |
+| Loans | everyone but an originator-only session | disburse and revalue `trustee`; repayment and coupon `cash_reporter`; close loan (principal repayment, then close) `cash_reporter`, `trustee`; security records `security_agent` / `inspection_operator`; terms `risk_council` |
+| Audit Log | everyone but an originator-only session | — |
 
 `TrusteeNavItem.roles` (`lib/nav.ts`) is the any-of list per section; `navItemsFor(roles)` filters
 the sidebar. The buttons ask one table, `ACTION_ROLES` in `lib/actionRoles.ts`, through
 `useCanAct(action)`; a button the session's roles do not allow is not rendered:
 
-- Origination: Approve / Reject / Request changes → `reviewSubmission` (`risk_council`).
+- Origination: Approve / Reject / Request changes → `reviewSubmission` (`risk_council`); Submit a
+  loan → `submitLoan` (`originator`).
+- **Originator-only session (#2821):** `originator` comes from the Fordefi group `pipeline-originator`
+  with `staff`, and no signing role. `isOriginatorOnly(roles)` (`lib/nav.ts`) then shows only
+  Origination in the menu, sends Overview to `/origination`, and makes `useLoanSubmissions` read
+  `GET /v1/loan-book/submissions/mine` (the caller's own submissions) instead of the full list.
+  Their detail page shows the reviewer's reason; «Make changes and resubmit» on a
+  ChangesRequested submission is the existing `/origination/$id/edit` (the API accepts only the
+  owner). A session with the role plus a signing role keeps the full menu and list.
 - LP counterparty: KYB and document decisions → `decideKyb` (`trustee`); Record deposit →
   `recordBankDeposit` (`cash_reporter`, `trustee`).
 - Cash Management: ramp Approve / Reject → `reviewRampEvent` (`trustee`); Book income →

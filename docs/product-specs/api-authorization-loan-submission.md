@@ -38,7 +38,7 @@ to `InReview` (clearing `reason`) for another review round. Only `ChangesRequest
 submissions may be resubmitted: `InReview` is already open, and the terminal
 `Approved`/`Rejected` states return `409 Conflict`. There is no partial edit — a
 resubmission is a complete new payload. Only the account that made the submission
-may resubmit it, from a wallet or an email session (`originator_account_id` = token
+may resubmit it (`originator_account_id` = token
 `account_id`; a row written before #2721 has no account and is owned by
 `originator` = token `sub`): a submission that does not exist and one owned by
 another originator both return `404`, so ids are not confirmed to other
@@ -127,8 +127,11 @@ Stellar calls `draw_loan(metadata_uri, economics)` through `access_manager.execu
 | `chain_id` / `loan_id` | `BIGINT` / `NUMERIC(78,0)` | drawn pointer, `NULL` until the loan is drawn and linked; `chain_id` must equal `target_chain_id` when set (CHECK); unique on `(chain_id, loan_id) WHERE loan_id IS NOT NULL` |
 | `created_at` / `updated_at` | `TIMESTAMPTZ` | bookkeeping |
 
-The `originator` role is granted via `auth_users.roles` to a wallet (seeded
-manually like any other role) or by the Fordefi `originator` group to an email
-session ([api-authorization-fordefi-roles.md](./api-authorization-fordefi-roles.md)).
+The `originator` role comes only from the Fordefi `originator` group on an email
+session ([api-authorization-fordefi-roles.md](./api-authorization-fordefi-roles.md));
+a wallet token never carries it, whatever `auth_users.roles` lists (#2821).
+`GET /v1/loan-book/submissions/mine` (bearer + `originator`) lists only the
+caller's own submissions, by the same ownership as resubmit; the dashboard's
+Origination section uses it for an originator.
 
 The endpoint contract is in [api-authorization.md](./api-authorization.md#api-contract).

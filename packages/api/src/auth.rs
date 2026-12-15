@@ -39,10 +39,12 @@ const ALG: Algorithm = Algorithm::ES256;
 /// Role granted to originator addresses (loan submission).
 pub const ORIGINATOR_ROLE: &str = "originator";
 
-/// Roles a wallet login may hold: everything in `auth_users` except `staff` and the
-/// signing roles, which come only from an email session plus Fordefi (`FORDEFI_ROLES`).
+/// Roles a wallet login may hold: everything in `auth_users` except `staff`, `originator`
+/// and the signing roles, which come only from an email session plus Fordefi (`FORDEFI_ROLES`).
 fn wallet_roles(mut roles: Vec<String>) -> Vec<String> {
-    roles.retain(|r| r != STAFF_ROLE && !SIGNING_ROLES.contains(&r.as_str()));
+    roles.retain(|r| {
+        r != STAFF_ROLE && r != ORIGINATOR_ROLE && !SIGNING_ROLES.contains(&r.as_str())
+    });
     roles
 }
 
