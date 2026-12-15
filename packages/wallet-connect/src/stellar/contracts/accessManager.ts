@@ -2,7 +2,6 @@
 import {
   Contract,
   TransactionBuilder,
-  BASE_FEE,
   xdr,
   Address,
   nativeToScVal,
@@ -12,6 +11,7 @@ import {
 import { submitSigned } from "./submitSigned";
 import { simulateRead, type SimulateReadOptions } from "./simulateRead";
 import { assembleWithFeeMargin, stellarTxValiditySeconds } from "../txValidity";
+import { chooseInclusionFee } from "../inclusionFee";
 
 export type RelayStage = "awaiting-signature" | "submitting" | "confirming";
 export type RelayMode = "schedule" | "execute";
@@ -184,7 +184,7 @@ export async function buildRelayEnvelope({
   const op = new Contract(accessManagerId).call(mode, ...callArgs);
 
   const tx = new TransactionBuilder(sourceAccount, {
-    fee: BASE_FEE,
+    fee: await chooseInclusionFee(server),
     networkPassphrase,
   })
     .addOperation(op)

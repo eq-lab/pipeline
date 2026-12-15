@@ -57,7 +57,7 @@ import {
   networkPassphrase,
   horizonUrl,
 } from "./chain";
-import { INCLUSION_FEE_STROOPS } from "./inclusionFee";
+import { classicInclusionFee } from "./inclusionFee";
 import { useStellarDepositManagerAddresses } from "./useStellarDepositManagerAddresses";
 import { useStellarSacToken } from "./useStellarSacToken";
 import { pollTrustlineUntilPresent } from "./pollTrustline";
@@ -660,7 +660,7 @@ export function useChangeTrust(): UseChangeTrustResult {
         // 2. Build the changeTrust transaction.
         const asset = new Asset(plusdAsset.code, plusdAsset.issuer);
         const tx = new TransactionBuilder(account, {
-          fee: INCLUSION_FEE_STROOPS,
+          fee: await classicInclusionFee(),
           networkPassphrase: networkPassphrase as string,
         })
           .addOperation(Operation.changeTrust({ asset }))

@@ -73,6 +73,10 @@ export { StellarWalletProvider } from "./stellar/StellarWalletProvider";
 export { registerStellarE2EWallet } from "./stellar/config";
 export { setStellarTxValiditySeconds } from "./stellar/txValidity";
 export {
+  chooseInclusionFee,
+  setStellarInclusionFeeConfig,
+} from "./stellar/inclusionFee";
+export {
   useStellarWallet,
   useStellarConnectors,
   StellarAccountChangedError,

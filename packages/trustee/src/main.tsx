@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   setWalletConnectConfig,
   setStellarTxValiditySeconds,
+  setStellarInclusionFeeConfig,
   EvmWalletProvider,
   StellarWalletProvider,
   ConnectModalProvider,
@@ -31,6 +32,12 @@ setWalletConnectConfig({
   evmEnabled: !ENV.EVM_DISABLED,
 });
 setStellarTxValiditySeconds(ENV.STELLAR_TX_VALIDITY_SECONDS);
+setStellarInclusionFeeConfig({
+  min: ENV.STELLAR_MIN_INCLUSION_FEE,
+  margin: ENV.STELLAR_INCLUSION_FEE_MARGIN,
+  cap: ENV.STELLAR_INCLUSION_FEE_CAP,
+  fallback: ENV.STELLAR_INCLUSION_FEE_FALLBACK,
+});
 void loadE2EWallet();
 
 // Module-level singleton so StrictMode's double-mount doesn't create two

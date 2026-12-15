@@ -4,7 +4,6 @@
 import {
   Contract,
   TransactionBuilder,
-  BASE_FEE,
   xdr,
   Address,
   nativeToScVal,
@@ -25,6 +24,7 @@ import { submitSigned } from "./submitSigned";
 import { simulateRead, type SimulateReadOptions } from "./simulateRead";
 import { sha256Hex } from "./hash";
 import { assembleWithFeeMargin, stellarTxValiditySeconds } from "../txValidity";
+import { chooseInclusionFee } from "../inclusionFee";
 
 export type RecordWireInStage = RelayStage;
 
@@ -147,7 +147,7 @@ export async function buildRecordWireInEnvelope({
   const op = contract.call("record_wire_in", ...args);
 
   const tx = new TransactionBuilder(sourceAccount, {
-    fee: BASE_FEE,
+    fee: await chooseInclusionFee(server),
     networkPassphrase,
   })
     .addOperation(op)
@@ -347,7 +347,7 @@ export async function buildRepayEnvelope({
   const op = contract.call("repay", ...encoded);
 
   const tx = new TransactionBuilder(sourceAccount, {
-    fee: BASE_FEE,
+    fee: await chooseInclusionFee(server),
     networkPassphrase,
   })
     .addOperation(op)
@@ -518,7 +518,7 @@ export async function buildRecordIncomeEnvelope({
   const op = contract.call("record_income", ...encoded);
 
   const tx = new TransactionBuilder(sourceAccount, {
-    fee: BASE_FEE,
+    fee: await chooseInclusionFee(server),
     networkPassphrase,
   })
     .addOperation(op)
