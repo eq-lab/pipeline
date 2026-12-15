@@ -117,7 +117,7 @@ describe("RegisterDebtTokenAction", () => {
 
     setAccess(
       { immediate: false, delay: 3600 },
-      { operationId: "a", readyAt: 1_800_000_000 },
+      { operationId: "a", readyAt: Math.floor(Date.now() / 1000) + 3600 },
     );
     const waiting = renderAction();
     expect(screen.getByTestId("register-debt-token-button")).toHaveTextContent(
@@ -135,6 +135,24 @@ describe("RegisterDebtTokenAction", () => {
     );
     renderAction();
     expect(screen.getByTestId("register-debt-token-button")).toBeEnabled();
+  });
+
+  it("falls back to Schedule once the scheduled operation expired", () => {
+    setAccess(
+      { immediate: false, delay: 3600 },
+      {
+        operationId: "a",
+        readyAt: Math.floor(Date.now() / 1000) - 604_800 - 60,
+      },
+    );
+    renderAction();
+    const button = screen.getByTestId("register-debt-token-button");
+    expect(button).toHaveTextContent("Schedule registration");
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    expect(mocks.register.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: "schedule" }),
+    );
   });
 
   it("disables the action for a wallet without the role", () => {
