@@ -1,7 +1,6 @@
 // spec: docs/frontend/trustee-flows.md#risk-council-security-actions
 import {
   Address,
-  BASE_FEE,
   Contract,
   StrKey,
   TransactionBuilder,
@@ -23,6 +22,7 @@ import {
 import { hexToBytes32ScVal } from "./minter";
 import { sha256Hex } from "./hash";
 import { assembleWithFeeMargin, stellarTxValiditySeconds } from "../txValidity";
+import { chooseInclusionFee } from "../inclusionFee";
 import { operationArgsXdr } from "./scheduledOperation";
 import { scMap, u32, u64 } from "./scval";
 import { submitSigned } from "./submitSigned";
@@ -496,7 +496,7 @@ async function buildDirectEnvelope(
   });
   const sourceAccount = await server.getAccount(caller);
   const tx = new TransactionBuilder(sourceAccount, {
-    fee: BASE_FEE,
+    fee: await chooseInclusionFee(server),
     networkPassphrase,
   })
     .addOperation(new Contract(registryId).call(fn, ...args))

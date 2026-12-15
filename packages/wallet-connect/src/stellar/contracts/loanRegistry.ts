@@ -2,7 +2,6 @@
 import {
   Contract,
   TransactionBuilder,
-  BASE_FEE,
   xdr,
   Address,
   StrKey,
@@ -22,6 +21,7 @@ import { enumTag } from "./enumTag";
 import { submitSigned } from "./submitSigned";
 import { simulateRead, type SimulateReadOptions } from "./simulateRead";
 import { assembleWithFeeMargin, stellarTxValiditySeconds } from "../txValidity";
+import { chooseInclusionFee } from "../inclusionFee";
 import { scMap, u64, u128 } from "./scval";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -359,7 +359,7 @@ export async function buildUpdateMutableEnvelope({
   );
 
   const tx = new TransactionBuilder(sourceAccount, {
-    fee: BASE_FEE,
+    fee: await chooseInclusionFee(server),
     networkPassphrase,
   })
     .addOperation(op)
@@ -642,7 +642,7 @@ export async function buildCloseLoanEnvelope({
   );
 
   const tx = new TransactionBuilder(sourceAccount, {
-    fee: BASE_FEE,
+    fee: await chooseInclusionFee(server),
     networkPassphrase,
   })
     .addOperation(op)

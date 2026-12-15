@@ -569,6 +569,21 @@ gas (deposit / withdraw / stake / unstake). Disconnected, unconfigured or unreso
 1000 tokens capped at the caller's input-token balance (`feeSimulationAmount`, #2470): a larger
 amount fails the token transfer in simulation. A failed simulation renders `—`.
 
+### Stellar inclusion fee (#2783)
+
+Every Stellar write builder (trustee and LP) bids `chooseInclusionFee(server)` from `wallet-connect`
+as the transaction `fee`: `min(cap, max(BASE_FEE, p90) × margin)`, where `p90` is
+`getFeeStats().sorobanInclusionFee` from the app's RPC. If the stats call fails the fee is the
+configured fallback, never 100. The resource fee still comes from simulation (+20 %). Reads and
+simulations keep `BASE_FEE`. The trustee app reads three env knobs (unset or invalid = default);
+the LP app uses the defaults:
+
+| Env | Default | Meaning |
+| --- | --- | --- |
+| `VITE_STELLAR_INCLUSION_FEE_MARGIN` | `1.5` | multiplier on `max(BASE_FEE, p90)` |
+| `VITE_STELLAR_INCLUSION_FEE_CAP` | `10000` | max inclusion fee, stroops |
+| `VITE_STELLAR_INCLUSION_FEE_FALLBACK` | `10000` | fee when the stats call fails, stroops |
+
 ### Terms acknowledgement
 
 `useTermsAcknowledgement` gates AppKit `open()` per wallet address with the jurisdiction

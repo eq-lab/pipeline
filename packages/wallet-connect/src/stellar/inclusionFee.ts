@@ -1,0 +1,42 @@
+/** Inclusion fee of Stellar write txs from getFeeStats (#2783). spec: docs/frontend/wallet-flows.md */
+import { BASE_FEE, type rpc as SorobanRpc } from "@stellar/stellar-sdk";
+
+const DEFAULTS = { margin: 1.5, cap: 10_000, fallback: 10_000 };
+let config = { ...DEFAULTS };
+
+const positive = (raw: unknown, dflt: number): number => {
+  const n = Number(raw);
+  return raw !== "" && raw != null && Number.isFinite(n) && n > 0 ? n : dflt;
+};
+
+export function setStellarInclusionFeeConfig(raw: {
+  margin?: unknown;
+  cap?: unknown;
+  fallback?: unknown;
+}): void {
+  config = {
+    margin: positive(raw.margin, DEFAULTS.margin),
+    cap: positive(raw.cap, DEFAULTS.cap),
+    fallback: positive(raw.fallback, DEFAULTS.fallback),
+  };
+}
+
+/** Stroops as a string for `TransactionBuilder({ fee })`: min(cap, max(BASE_FEE, p90) × margin). */
+export async function chooseInclusionFee(
+  server: Pick<SorobanRpc.Server, "getFeeStats">,
+  kind: "soroban" | "classic" = "soroban",
+): Promise<string> {
+  let fee = config.fallback;
+  try {
+    const stats = await server.getFeeStats();
+    const p90 = Number(
+      (kind === "soroban" ? stats.sorobanInclusionFee : stats.inclusionFee).p90,
+    );
+    if (Number.isFinite(p90)) {
+      fee = Math.max(Number(BASE_FEE), p90) * config.margin;
+    }
+  } catch {
+    // fall back to the configured default
+  }
+  return String(Math.ceil(Math.min(fee, config.cap)));
+}
