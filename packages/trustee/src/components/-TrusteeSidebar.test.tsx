@@ -326,6 +326,8 @@ describe("TrusteeSidebar", () => {
       "Origination",
       "Loans",
       "Cash Management",
+      // #2803: cash_reporter reaches Record deposit on an LP page from the menu.
+      "LP Counterparties",
       "Audit Log",
     ]);
   });
