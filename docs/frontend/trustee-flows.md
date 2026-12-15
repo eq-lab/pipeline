@@ -3270,8 +3270,10 @@ One person often holds several trustee roles, each on its own Fordefi vault, so 
 changed without signing out. The sidebar wallet entry is display only (short address, roles one per
 line; the full address only in the hover `title`). Clicking it opens the same `⋯` `AccountMenu`
 as the `⋯` button (#2763; no separate wallet popup), whose own wallet group sits above **Sign out**
-with a divider: **Change wallet** (disconnects the Stellar wallet and reopens the picker; the
-session is kept) and **Disconnect** (session kept, the entry becomes **Connect wallet**); with no
+with a divider: **Refresh wallet** (disconnects the Stellar wallet and reopens the picker, which picks up the vault
+now selected in the extension; the session is kept; #2778: the same handler, `useRefreshWallet`, backs
+a **Refresh wallet** button after every no-role notice that names the connected wallet — the shared
+Risk Council notice and the Cash reporter notice — and the access re-reads for the new address) and **Disconnect** (session kept, the entry becomes **Connect wallet**); with no
 wallet connected the group is only **Connect wallet**. The roles after the address come from `components/useWalletRoles.ts`: Risk Council
 (`can_call(set_inspectors)`), Cash reporter (`can_call(record_income)` on the minter) and
 Inspection operator (the address is in the security registry's inspectors).

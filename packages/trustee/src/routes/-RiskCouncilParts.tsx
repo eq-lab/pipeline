@@ -2,6 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { InlineError } from "@pipeline/ui";
+import { ConnectWalletLinkFor } from "@/components/ConnectWalletLink";
 import { useChainWallet } from "@/lib/chainWallet";
 import {
   callerText,
@@ -337,7 +338,10 @@ export function ActionControls({
 
   return (
     <div className="flex flex-col gap-[10px]">
-      <Muted testId={`${prefix}-role`}>{view.roleLine}</Muted>
+      <Muted testId={`${prefix}-role`}>
+        {view.roleLine}
+        <ConnectWalletLinkFor reason={view.roleLine} />
+      </Muted>
       {view.noLongerScheduled && (
         <Muted testId={`${prefix}-no-longer`}>{view.noLongerScheduled}</Muted>
       )}

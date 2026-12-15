@@ -25,6 +25,7 @@ import {
 } from "@/lib/networkSwitcher";
 import { useNavBadgeCounts } from "@/components/useNavBadgeCounts";
 import { useWalletRoles } from "@/components/useWalletRoles";
+import { useRefreshWallet } from "@/components/useRefreshWallet";
 import { useTrusteeSession } from "@/auth/TrusteeSessionProvider";
 import {
   OverviewIcon,
@@ -259,7 +260,7 @@ function AccountMenu({
                   className={item}
                   data-testid="trustee-wallet-change"
                 >
-                  Change wallet
+                  Refresh wallet
                 </button>
                 <button
                   type="button"
@@ -370,6 +371,7 @@ function AccountChip() {
   const stellar = useStellarWallet();
   const evm = useEvmWallet();
   const { open: openConnectModal } = useConnectModal();
+  const refreshWallet = useRefreshWallet();
   const [menuOpen, setMenuOpen] = useState(false);
   const chipRef = useRef<HTMLDivElement>(null);
   // Escape and an outside click close the one menu (the wallet entry counts as inside).
@@ -448,11 +450,7 @@ function AccountChip() {
         hasWallet={Boolean(wallet)}
         open={menuOpen}
         setOpen={setMenuOpen}
-        onChangeWallet={() => {
-          if (wallet) stellar.disconnect();
-          // The app's own picker, the same one "Connect wallet" opens.
-          openConnectModal();
-        }}
+        onChangeWallet={refreshWallet}
         onDisconnect={stellar.disconnect}
         onSignOut={() => {
           void navigate({ to: "/", replace: true });
