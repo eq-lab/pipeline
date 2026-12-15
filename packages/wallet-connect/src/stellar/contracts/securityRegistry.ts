@@ -596,3 +596,211 @@ export async function recordInspection({
     inspectionId: typeof native === "number" ? native : null,
   };
 }
+
+export const SECURITY_PROTECTIONS = [
+  "EndorsedBl",
+  "WarehousePledge",
+  "CollateralManagement",
+  "AssignedReceivable",
+  "LcProceeds",
+  "CashCover",
+  "Prepayment",
+  "InsuranceLossPayee",
+] as const;
+export const SECURITY_UNITS = ["Dmt", "Mt", "Bbl", "Usd"] as const;
+export const SECURITY_CONTROL_KINDS = [
+  "Agent",
+  "CollateralManager",
+  "StockMonitor",
+  "Bank",
+] as const;
+export const SECURITY_PERFECTIONS = [
+  "Endorsement",
+  "Registration",
+  "NoticeAndAcknowledgment",
+] as const;
+export const SECURITY_DOC_KINDS = [
+  "Ebl",
+  "WarehouseReceipt",
+  "Assay",
+  "Insurance",
+  "SupplyContract",
+  "OfftakeContract",
+  "NoticeOfAssignment",
+  "LC",
+  "Inspection",
+  "LegalOpinion",
+  "Perfection",
+  "Proceeds",
+  "Other",
+] as const;
+
+export type SecurityDocKind = (typeof SECURITY_DOC_KINDS)[number];
+
+export interface NewSecurityRecordInput {
+  protection: (typeof SECURITY_PROTECTIONS)[number];
+  commodity: string;
+  unit: (typeof SECURITY_UNITS)[number];
+  referenceQuantity: string;
+  referenceGrade: string;
+  region: string;
+  siteHash: string;
+  controlKind: (typeof SECURITY_CONTROL_KINDS)[number];
+  controlReference: string;
+  perfection: (typeof SECURITY_PERFECTIONS)[number];
+  releaseCondition: string;
+  docs: Array<{ kind: SecurityDocKind; sha256: string }>;
+}
+
+export type SecurityAgentCall =
+  | {
+      fn: "register";
+      loanId: number;
+      lotId: number;
+      record: NewSecurityRecordInput;
+    }
+  | { fn: "perfect"; recordId: number; evidenceHash: string }
+  | {
+      fn: "handover";
+      fromRecordId: number;
+      toRecordId: number;
+      evidenceHash: string;
+    }
+  | { fn: "attest"; recordId: number }
+  | { fn: "add_doc"; recordId: number; kind: SecurityDocKind; sha256: string }
+  | { fn: "release"; recordId: number; reasonHash: string }
+  | { fn: "report_mandate_breach"; loanId: number; evidenceHash: string }
+  | { fn: "start_enforcement"; recordId: number }
+  | { fn: "mark_enforced"; recordId: number; proceedsHash: string };
+
+export type SecurityAgentFn = SecurityAgentCall["fn"];
+
+function enumArg<T extends string>(
+  value: T,
+  allowed: readonly T[],
+  what: string,
+): xdr.ScVal {
+  if (!allowed.includes(value)) fail(what, value);
+  return variant(value);
+}
+
+function encodeNewSecurityRecord(r: NewSecurityRecordInput): xdr.ScVal {
+  return scMap([
+    ["protection", enumArg(r.protection, SECURITY_PROTECTIONS, "protection")],
+    ["commodity", nativeToScVal(r.commodity, { type: "string" })],
+    ["unit", enumArg(r.unit, SECURITY_UNITS, "unit")],
+    [
+      "reference_quantity",
+      nativeToScVal(decimal7ToI128(r.referenceQuantity, "referenceQuantity"), {
+        type: "i128",
+      }),
+    ],
+    [
+      "reference_grade",
+      nativeToScVal(decimal7ToI128(r.referenceGrade, "referenceGrade"), {
+        type: "i128",
+      }),
+    ],
+    ["region", nativeToScVal(r.region, { type: "string" })],
+    ["site_hash", hashArg(r.siteHash, "siteHash")],
+    [
+      "control",
+      scMap([
+        ["kind", enumArg(r.controlKind, SECURITY_CONTROL_KINDS, "controlKind")],
+        ["reference", nativeToScVal(r.controlReference, { type: "string" })],
+      ]),
+    ],
+    ["perfection", enumArg(r.perfection, SECURITY_PERFECTIONS, "perfection")],
+    ["release_condition", hashArg(r.releaseCondition, "releaseCondition")],
+    [
+      "docs",
+      xdr.ScVal.scvVec(
+        r.docs.map((d) =>
+          scMap([
+            ["kind", enumArg(d.kind, SECURITY_DOC_KINDS, "doc kind")],
+            ["sha256", hashArg(d.sha256, "sha256")],
+          ]),
+        ),
+      ),
+    ],
+  ]);
+}
+
+export function encodeSecurityAgentArgs(
+  caller: string,
+  call: SecurityAgentCall,
+): xdr.ScVal[] {
+  const who = new Address(caller).toScVal();
+  const rec = (id: number) => u32Arg(id, "recordId");
+  switch (call.fn) {
+    case "register":
+      return [
+        who,
+        u32Arg(call.loanId, "loanId"),
+        u32Arg(call.lotId, "lotId"),
+        encodeNewSecurityRecord(call.record),
+      ];
+    case "perfect":
+      return [
+        who,
+        rec(call.recordId),
+        hashArg(call.evidenceHash, "evidenceHash"),
+      ];
+    case "handover":
+      return [
+        who,
+        u32Arg(call.fromRecordId, "fromRecordId"),
+        u32Arg(call.toRecordId, "toRecordId"),
+        hashArg(call.evidenceHash, "evidenceHash"),
+      ];
+    case "attest":
+    case "start_enforcement":
+      return [who, rec(call.recordId)];
+    case "add_doc":
+      return [
+        who,
+        rec(call.recordId),
+        enumArg(call.kind, SECURITY_DOC_KINDS, "doc kind"),
+        hashArg(call.sha256, "sha256"),
+      ];
+    case "release":
+      return [who, rec(call.recordId), hashArg(call.reasonHash, "reasonHash")];
+    case "report_mandate_breach":
+      return [
+        who,
+        u32Arg(call.loanId, "loanId"),
+        hashArg(call.evidenceHash, "evidenceHash"),
+      ];
+    case "mark_enforced":
+      return [
+        who,
+        rec(call.recordId),
+        hashArg(call.proceedsHash, "proceedsHash"),
+      ];
+    default:
+      throw new Error("encodeSecurityAgentArgs: unknown function");
+  }
+}
+
+export interface SecurityAgentParams {
+  registryId: string;
+  caller: string;
+  call: SecurityAgentCall;
+  rpcUrl: string;
+  networkPassphrase: string;
+  signTransaction: SignTransaction;
+  onStageChange?: (stage: RelayStage) => void;
+}
+
+export async function callSecurityAgent({
+  call,
+  ...rest
+}: SecurityAgentParams): Promise<{ hash: string; recordId: number | null }> {
+  const { hash, returnValue } = await submitDirect(call.fn, {
+    ...rest,
+    fn: call.fn,
+    args: encodeSecurityAgentArgs(rest.caller, call),
+  });
+  const native = returnValue == null ? null : scValToNative(returnValue);
+  return { hash, recordId: typeof native === "number" ? native : null };
+}

@@ -32,6 +32,9 @@ vi.mock("@/api/useSecurityMarks", () => ({
   useRecordExtensionConsent: () => mocks.consent,
   useSecurityRegistryAccess: () => mocks.access,
 }));
+vi.mock("./-SecurityAgentSection", () => ({
+  SecurityAgentSection: () => null,
+}));
 vi.mock("@/lib/env", () => ({
   ENV: { STELLAR_CHAIN_ID: 99_000_001, EVM_CHAIN_ID: 560_048 },
 }));

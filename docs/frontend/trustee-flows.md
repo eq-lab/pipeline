@@ -1211,6 +1211,27 @@ every variant today.
   gate ([Register debt token](#register-debt-token-1766), #1892). Escalate to Risk Council
   and Disbursement complete (DB-only) stay available. The Disbursement card (#1898) uses the same gate.
 
+### Security agent actions
+
+A "Security agent" section inside the Security actions card (Stellar loans, once the Security records card is ready), signed in the browser by the connected Fordefi vault. One action selector and one submit button:
+
+| Action | `SecurityRegistry` call |
+|---|---|
+| Register a record (`lot_id` 0 = new lot) | `register(caller, loan_id, lot_id, record)` → record id |
+| Perfect | `perfect(caller, record_id, evidence_hash)` |
+| Hand over | `handover(caller, from_record_id, to_record_id, evidence_hash)` |
+| Confirm | `attest(caller, record_id)` |
+| Attach a document | `add_doc(caller, record_id, kind, sha256)` |
+| Release | `release(caller, record_id, reason_hash)` |
+| Report a mandate breach | `report_mandate_breach(caller, loan_id, evidence_hash)` |
+| Enforcement | `start_enforcement(caller, record_id)`, then `mark_enforced(caller, record_id, proceeds_hash)` |
+
+- **Direct calls.** The functions take `caller` and check `can_call` themselves, so the section calls `SecurityRegistry` directly (`callSecurityAgent`, same path as `record_inspection`), not through `access_manager.execute`. SECURITY_AGENT has delay 0: no schedule step. Encoders: `encodeSecurityAgentArgs` in `packages/wallet-connect/src/stellar/contracts/securityRegistry.ts`; the e2e Stellar loan journey registers and perfects through the same encoders.
+- **Gating.** `useSecurityRegistryAccess(fn)` reads `can_call` for the selected function and the connected address. Without an immediate grant (or a wallet) the fields and the button are disabled and the section shows the no-role notice with the connected wallet and "Refresh wallet".
+- **Hashes.** Each hash field takes 64 hex characters or a file: the file's sha256 is computed in the browser (`sha256FileHex`). The file is not uploaded; only its hash goes on-chain.
+- **Release.** Allowed only while the record is pending, for insurance, at zero outstanding, or when LTV without the record stays at or below the advance ratio. The section prints that rule, and again beside a failed release: otherwise it needs the Risk Council's `release_with_consent`.
+- **After each action.** The envelope is simulated first (a contract error names the failure through `securityMarksErrorCopy`); after the transaction confirms, `loan-security` is refetched and the Security records card shows the record's status from the backend. Nothing is computed on the client.
+
 ### Repayment recovery (#1711)
 
 Procedure, roles and contract facts: [loan-repayment-recovery.md](../product-specs/loan-repayment-recovery.md). No Figma: the card and dialog reuse the loan-detail card and the shared dialog shell (`DisbursementConfirmDialog`).

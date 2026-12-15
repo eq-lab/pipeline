@@ -10,8 +10,8 @@ import { registerDealArgs } from "../../../packages/wallet-connect/src/stellar/c
 import { CHAIN, http, minioPut, ok, ONE, until, world, type World } from "../lib/stellar-world";
 import { encodeCloseLoanArgs, encodeDrawLoanArgs, readCouncilLoanSchedule, type DrawLoanArgs } from "../../../packages/wallet-connect/src/stellar/contracts/loanRegistry";
 import { encodeDisburseArgs, encodeRecordWireInArgs, encodeRepayArgs } from "../../../packages/wallet-connect/src/stellar/contracts/minter";
-import { encodeSecurityRegistryArgs } from "../../../packages/wallet-connect/src/stellar/contracts/securityRegistry";
-import { scMap, u32 } from "../../../packages/wallet-connect/src/stellar/contracts/scval";
+import { encodeSecurityAgentArgs, encodeSecurityRegistryArgs, type NewSecurityRecordInput, type SecurityAgentCall } from "../../../packages/wallet-connect/src/stellar/contracts/securityRegistry";
+import { u32 } from "../../../packages/wallet-connect/src/stellar/contracts/scval";
 import { units } from "./stellar-lp";
 
 const SENIOR = "800";
@@ -37,7 +37,6 @@ export const ids = () => ({
 const me = () => trustee.publicKey();
 export const chain = <T>(contract: string, fn: string, args: xdr.ScVal[] = []) => read<T>(me(), contract, fn, args);
 const sym = (s: string) => xdr.ScVal.scvSymbol(s);
-const variant = (s: string) => xdr.ScVal.scvVec([sym(s)]);
 const hash32 = (hex: string) => xdr.ScVal.scvBytes(Buffer.from(hex, "hex"));
 const sha256 = (b: string | Buffer) => createHash("sha256").update(b).digest("hex");
 const ref = () => randomBytes(32).toString("hex");
@@ -234,22 +233,24 @@ const journey: Journey = {
           loanId,
           terms: { ...TERMS, curePeriod: 604_800, priceStaleAfter: 0, paymentTerm: "Lc", gracePeriod: 0, defaultRate: 0, attestationInterval: 0, inspectionInterval: 0, toleranceBps: 200, gradeToleranceBps: 100 },
         }));
-        const record = scMap([
-          ["protection", variant("WarehousePledge")],
-          ["commodity", xdr.ScVal.scvString("Gold")],
-          ["unit", variant("Mt")],
-          ["reference_quantity", i128(ONE)],
-          ["reference_grade", i128(0n)],
-          ["region", xdr.ScVal.scvString("CH")],
-          ["site_hash", hash32(sha256("e2e-warehouse"))],
-          ["control", scMap([["kind", variant("CollateralManager")], ["reference", xdr.ScVal.scvString("E2E CM")]])],
-          ["perfection", variant("Registration")],
-          ["release_condition", hash32(sha256("e2e release on repayment"))],
-          ["docs", xdr.ScVal.scvVec([scMap([["kind", variant("WarehouseReceipt")], ["sha256", hash32(receipt.sha256)]])])],
-        ]);
-        // The trustee holds SECURITY_AGENT (register, perfect); the risk council key holds RISK_COUNCIL (set_terms).
-        const recordId = Number(await invoke(trustee, security, "register", [addr(me()), u32(loanId), u32(0), record]));
-        await invoke(trustee, security, "perfect", [addr(me()), u32(recordId), hash32(sha256(`perfected ${recordId}`))]);
+        const record: NewSecurityRecordInput = {
+          protection: "WarehousePledge",
+          commodity: "Gold",
+          unit: "Mt",
+          referenceQuantity: "1",
+          referenceGrade: "0",
+          region: "CH",
+          siteHash: sha256("e2e-warehouse"),
+          controlKind: "CollateralManager",
+          controlReference: "E2E CM",
+          perfection: "Registration",
+          releaseCondition: sha256("e2e release on repayment"),
+          docs: [{ kind: "WarehouseReceipt", sha256: receipt.sha256 }],
+        };
+        // The trustee holds SECURITY_AGENT (register, perfect), called through the dashboard's encoders; the risk council key holds RISK_COUNCIL (set_terms).
+        const agent = (call: SecurityAgentCall) => invoke(trustee, security, call.fn, encodeSecurityAgentArgs(me(), call));
+        const recordId = Number(await agent({ fn: "register", loanId, lotId: 0, record }));
+        await agent({ fn: "perfect", recordId, evidenceHash: sha256(`perfected ${recordId}`) });
         const revalue = (perUnit: bigint) => execute(trustee, security, "revalue", [u32(recordId), i128(perUnit), sym("XAU"), hash32(sha256(`mark ${perUnit}`))]);
         await revalue(units(PRICE, 7));
         const marked = await chainMoney();
