@@ -37,6 +37,9 @@ export interface TrusteeTransaction {
 
 export const TX_PAGE_SIZE = 50;
 
+export const isPartialHash = (hash: string) =>
+  hash.trim() !== "" && !/^[0-9a-f]{64}$/i.test(hash.trim());
+
 export function useTrusteeTransactions(
   hash: string,
   status: string,
@@ -49,6 +52,7 @@ export function useTrusteeTransactions(
   if (status) params.set("status", status);
   if (hash.trim()) params.set("hash", hash.trim().toLowerCase());
   return useQuery<{ items: TrusteeTransaction[] }, Error>({
+    enabled: !isPartialHash(hash),
     queryKey: ["trustee-transactions", params.toString()],
     queryFn: () => apiFetch(`/v1/trustee-transactions?${params.toString()}`),
   });
