@@ -24,12 +24,23 @@ describe("useTrusteeTransactions", () => {
       </QueryClientProvider>
     );
     const { result } = renderHook(
-      () => useTrusteeTransactions("  ABCdef12  ", "failed", 0),
+      () => useTrusteeTransactions(`  ${"AB".repeat(32)}  `, "failed", 0),
       { wrapper },
     );
     await waitFor(() => expect(result.current.data).toBeDefined());
     const url = new URL(String(fetchMock.mock.calls[0]?.[0]));
-    expect(url.searchParams.get("hash")).toBe("abcdef12");
+    expect(url.searchParams.get("hash")).toBe("ab".repeat(32));
     expect(url.searchParams.get("status")).toBe("failed");
+  });
+
+  it("does not request while the hash is partial", () => {
+    fetchMock.mockClear();
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={new QueryClient()}>
+        {children}
+      </QueryClientProvider>
+    );
+    renderHook(() => useTrusteeTransactions("abcdef12", "", 0), { wrapper });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

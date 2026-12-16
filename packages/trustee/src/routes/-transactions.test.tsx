@@ -8,6 +8,7 @@ const mockItems = vi.fn<() => TrusteeTransaction[]>();
 
 vi.mock("@/api/useTrusteeTransactions", () => ({
   TX_PAGE_SIZE: 50,
+  isPartialHash: () => false,
   useTrusteeTransactions: () => ({
     data: { items: mockItems() },
     isLoading: false,

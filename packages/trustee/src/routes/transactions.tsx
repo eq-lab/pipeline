@@ -4,6 +4,7 @@ import { useState } from "react";
 import { InlineError } from "@pipeline/ui";
 import {
   TX_PAGE_SIZE,
+  isPartialHash,
   useTrusteeTransactions,
   type TargetCall,
   type TrusteeTransaction,
@@ -220,6 +221,8 @@ function Transactions() {
           message={error.message}
           details={error.details ?? undefined}
         />
+      ) : isPartialHash(hash) ? (
+        <p>Enter the full 64-character transaction hash.</p>
       ) : query.isLoading ? (
         <p aria-busy="true">Loading…</p>
       ) : items.length === 0 ? (
