@@ -22,7 +22,7 @@ export class TxNotRecordedError extends Error {
 export class SignedHashMismatchError extends Error {
   constructor(recorded: string, signed: string) {
     super(
-      `The wallet signed a different transaction than the one recorded (recorded ${recorded}, signed ${signed}). It was not submitted; report this to the team.`,
+      `The wallet signed a different transaction than the one recorded (recorded ${recorded}, signed ${signed}). This page did not submit it, but a wallet that broadcasts by itself may have; report this to the team.`,
     );
     this.name = "SignedHashMismatchError";
   }
