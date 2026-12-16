@@ -46,6 +46,11 @@ change. Documented 42161 values: 10000 / 1000 / 20. `arb1.arbitrum.io` limits: 1
 multi-address `eth_getLogs`, 10 000 000 for one address; no archive state (historic `eth_getCode`
 fails).
 
+Review (2026-12-17): `eth_call` on `arb1.arbitrum.io` works ~1 800 blocks behind the head and fails
+with `missing trie node` ~10 800 blocks behind. The loan mapper reads `mutableLoanData` at the event
+block and a failure aborts `index_once`, so the documented RPC must be an archive node;
+`.env.example` and backend.md now say so instead of suggesting the public endpoint.
+
 ## Start check (Stellar plus 42161)
 
 The boot-time config parsers accept `CHAINS=99000001,42161` with the documented values:

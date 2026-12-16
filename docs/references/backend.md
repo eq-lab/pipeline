@@ -1226,7 +1226,7 @@ is recorded in [the #2835 exec plan](../exec-plans/active/issue-2835-arbitrum-on
 | Key (`CHAIN_42161_…`) | Value |
 |---|---|
 | `TYPE` | `evm` |
-| `EVM_RPC_URL` | read-only RPC, e.g. `https://arb1.arbitrum.io/rpc` |
+| `EVM_RPC_URL` | read-only **archive** RPC (see below) |
 | `EVM_START_BLOCK` | `533494738` (lowest proxy creation block: WhitelistRegistry proxy) |
 | `DM_ADDRESS`, `EVM_INDEXER_DEPOSIT_MANAGER_ADDRESS` | `0x7598E27C3cF989d670134F418EDf950C27244721` |
 | `WQ_ADDRESS`, `EVM_INDEXER_WITHDRAWAL_QUEUE_ADDRESS` | `0x7C05B00Ab08F84c3A4b72502D2132Bb98b20E89e` |
@@ -1244,6 +1244,14 @@ is recorded in [the #2835 exec plan](../exec-plans/active/issue-2835-arbitrum-on
 Not configured by any key: `PipelinePocket` `0x94879aa6A2AC3125b5D62118c954A306C31c0261`,
 `PipelineLoanRegistryReader` `0xb755a36418f501ab74371EA819D21C4A05e7E8bD`, `PipelineMinterReader`
 `0x139a42Bb2E11b3051E82f68C0a81bD65fCac6D1B` (the trustee reads the Minter reader directly).
+
+**Archive RPC required.** The EVM indexer reads `mutableLoanData` at each loan event's block
+(`LoanMapper`, `BlockHint::from_event`) and fails the whole `index_once` cycle when that read fails;
+the price-poller backfills `convertToAssets` at past blocks. Both need historical state. The public
+`arb1.arbitrum.io` keeps less than ~10 000 blocks (~40 min) of state and answers `missing trie node`
+beyond (checked 2026-12-17), so after a worker outage or any cursor rewind past that window the indexer
+would retry the same range forever. Use an archive-capable provider for `CHAIN_42161_EVM_RPC_URL`
+(and `EVM_PRICE_POLLER_RPC_URL` if set); `arb1.arbitrum.io` is fine only for read-only checks at the tip.
 
 **Indexer tuning.** Arbitrum One makes about 4 blocks/s (Hoodi made one per 12 s). The EVM poller
 sleeps `POLLING_INTERVAL_MS` after every `POLLING_BLOCK_RANGE` chunk and once more per cycle, so it
