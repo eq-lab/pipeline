@@ -41,24 +41,114 @@ pub trait CanCallSource: Send + Sync {
 pub struct Targets {
     pub minter: Option<String>,
     pub security_registry: Option<String>,
+    pub loan_registry: Option<String>,
+    pub deal_token_factory: Option<String>,
 }
 
-/// role → (target, the functions the trustee dashboard calls for it). The contract's role name
-/// is the upper-case key (`risk_council` → `RISK_COUNCIL`). Delays are read from the contract.
-const CHECKS: [(&str, &str, &[&str]); 5] = [
-    // Not draw_loan: on Stellar it belongs to RISK_COUNCIL (contracts #47, trustee-flows.md#2713).
-    ("trustee", "minter", &["disburse", "settle_wire_out"]),
+#[derive(Clone, Copy)]
+enum Target {
+    Minter,
+    SecurityRegistry,
+    LoanRegistry,
+    DealTokenFactory,
+}
+
+impl Targets {
+    fn get(&self, t: Target) -> Option<&String> {
+        match t {
+            Target::Minter => self.minter.as_ref(),
+            Target::SecurityRegistry => self.security_registry.as_ref(),
+            Target::LoanRegistry => self.loan_registry.as_ref(),
+            Target::DealTokenFactory => self.deal_token_factory.as_ref(),
+        }
+    }
+}
+
+type RoleCalls = (&'static str, &'static [(Target, &'static [&'static str])]);
+
+/// role → per target, the Stellar functions the trustee dashboard calls for it
+/// (docs/frontend/trustee-flows.md). The contract's role name is the upper-case key
+/// (`risk_council` → `RISK_COUNCIL`). Delays are read from the contract, never set here.
+const CHECKS: &[RoleCalls] = &[
+    (
+        "trustee",
+        &[
+            (
+                Target::Minter,
+                &[
+                    "disburse",
+                    "settle_wire_out",
+                    "cancel_wire_out",
+                    "assign_wire_in",
+                    "return_wire_in",
+                    "open_ramp",
+                    "close_ramp",
+                    "record_expense",
+                ],
+            ),
+            (
+                Target::SecurityRegistry,
+                &["revalue", "record_extension_consent"],
+            ),
+            (Target::DealTokenFactory, &["register_deal"]),
+        ],
+    ),
     (
         "cash_reporter",
-        "minter",
-        &["record_income", "record_wire_in", "repay"],
+        &[(
+            Target::Minter,
+            &["record_income", "record_wire_in", "repay"],
+        )],
     ),
-    ("risk_council", "security_registry", &["set_inspectors"]),
-    ("security_agent", "security_registry", &["register"]),
+    (
+        "risk_council",
+        &[
+            // draw_loan and rollover belong to RISK_COUNCIL on Stellar (trustee-flows.md#2713).
+            (
+                Target::LoanRegistry,
+                &[
+                    "draw_loan",
+                    "rollover",
+                    "set_default",
+                    "cure",
+                    "write_down",
+                    "close_defaulted",
+                    "amend_economics",
+                    "adjust_interest",
+                ],
+            ),
+            (
+                Target::SecurityRegistry,
+                &[
+                    "set_terms",
+                    "resolve_flag",
+                    "release_with_consent",
+                    "set_inspectors",
+                ],
+            ),
+            (Target::Minter, &["reverse_repay"]),
+        ],
+    ),
+    (
+        "security_agent",
+        &[(
+            Target::SecurityRegistry,
+            &[
+                "register",
+                "perfect",
+                "handover",
+                "attest",
+                "add_doc",
+                "release",
+                "report_mandate_breach",
+                "start_enforcement",
+                "mark_enforced",
+            ],
+        )],
+    ),
     (
         "inspection_operator",
-        "security_registry",
-        &["record_inspection"],
+        &[(Target::SecurityRegistry, &["record_inspection"])],
     ),
 ];
 
@@ -71,19 +161,21 @@ pub async fn check_roles(
     source: &impl CanCallSource,
 ) -> (Vec<String>, Vec<String>) {
     let (mut warns, mut infos) = (Vec::new(), Vec::new());
-    for (role, target_key, functions) in CHECKS {
+    for &(role, calls) in CHECKS {
         let Some(vault) = roles.get(role).and_then(|r| r.vaults.get(&chain_id)) else {
             continue;
         };
-        let target = match target_key {
-            "minter" => &targets.minter,
-            _ => &targets.security_registry,
-        };
-        let Some(target) = target else { continue };
         let address = &vault.vault_address;
         let want = role.to_uppercase();
         let (mut delays, mut ok) = (Vec::new(), true);
-        for function in functions {
+        // A target that is not configured on this chain is skipped.
+        let mut pairs: Vec<(&String, &str)> = Vec::new();
+        for &(t, fns) in calls {
+            if let Some(target) = targets.get(t) {
+                pairs.extend(fns.iter().map(|&f| (target, f)));
+            }
+        }
+        for (target, function) in pairs {
             let at = format!("{role} vault {address} (chain {chain_id}) on {function}");
             let problem = match source.target_function_role(target, function).await {
                 Err(e) => format!("could not read get_target_function_role: {e:#}"),
@@ -106,7 +198,8 @@ pub async fn check_roles(
             warns.push(format!("{at}: {problem}"));
             ok = false;
         }
-        if ok {
+        if ok && !delays.is_empty() {
+            delays.sort();
             delays.dedup();
             infos.push(format!(
                 "{role} vault {address} (chain {chain_id}) holds {want}: {}",
@@ -182,6 +275,8 @@ fn stellar_chain(s: StellarIndexerSettings) -> Option<StellarChain> {
         targets: Targets {
             minter: s.minter_id,
             security_registry: s.security_registry_id,
+            loan_registry: s.loan_registry_id,
+            deal_token_factory: s.deal_token_factory_id,
         },
         source: StellarCanCall {
             rpc: StellarRpc::new(&s.rpc_url),
@@ -236,13 +331,14 @@ mod tests {
         }
 
         async fn target_function_role(&self, _: &str, function: &str) -> anyhow::Result<String> {
-            Ok(match function {
-                "set_inspectors" => "RISK_COUNCIL",
-                "register" => "ADMIN",
-                "disburse" | "settle_wire_out" => "TRUSTEE",
-                _ => "CASH_REPORTER",
+            if function == "register" {
+                return Ok("ADMIN".to_owned());
             }
-            .to_owned())
+            let role = CHECKS
+                .iter()
+                .find(|(_, calls)| calls.iter().any(|(_, fns)| fns.contains(&function)))
+                .map(|(role, _)| role.to_uppercase());
+            role.ok_or_else(|| anyhow::anyhow!("unknown function {function}"))
         }
     }
 
@@ -281,16 +377,63 @@ mod tests {
         );
     }
 
-    async fn run(vault: &str, role: &str) -> (Vec<String>, Vec<String>) {
+    fn all_targets() -> Targets {
+        Targets {
+            minter: Some("m".into()),
+            security_registry: Some("sr".into()),
+            loan_registry: Some("lr".into()),
+            deal_token_factory: Some("dtf".into()),
+        }
+    }
+
+    async fn run_with(vault: &str, role: &str, t: &Targets) -> (Vec<String>, Vec<String>) {
         let json = format!(
             r#"{{"{role}":{{"app_roles":[],"vaults":{{"1":{{"vault_id":"a","vault_address":"{vault}"}}}}}}}}"#
         );
         let roles = parse_roles(Some(&json)).unwrap().unwrap();
+        check_roles(&roles, 1, t, &Stub).await
+    }
+
+    async fn run(vault: &str, role: &str) -> (Vec<String>, Vec<String>) {
+        run_with(vault, role, &all_targets()).await
+    }
+
+    #[tokio::test]
+    async fn checks_every_dashboard_function_of_the_role() {
+        let (w, i) = run("nobody", "risk_council").await;
+        assert!(i.is_empty(), "{i:?}");
+        for f in [
+            "draw_loan",
+            "rollover",
+            "set_default",
+            "write_down",
+            "set_terms",
+            "set_inspectors",
+            "reverse_repay",
+        ] {
+            assert!(
+                w.iter().any(|m| m.contains(&format!("on {f}:"))),
+                "{f} not checked: {w:?}"
+            );
+        }
+        let (w, _) = run("nobody", "trustee").await;
+        for f in ["disburse", "record_expense", "revalue", "register_deal"] {
+            assert!(
+                w.iter().any(|m| m.contains(&format!("on {f}:"))),
+                "{f} not checked: {w:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn skips_functions_on_an_unconfigured_target() {
         let t = Targets {
-            minter: Some("m".into()),
-            security_registry: Some("sr".into()),
+            loan_registry: None,
+            ..all_targets()
         };
-        check_roles(&roles, 1, &t, &Stub).await
+        let (w, _) = run_with("nobody", "risk_council", &t).await;
+        assert!(!w.is_empty());
+        assert!(!w.iter().any(|m| m.contains("on draw_loan:")), "{w:?}");
     }
 
     #[tokio::test]
@@ -305,7 +448,8 @@ mod tests {
     #[tokio::test]
     async fn warns_for_missing_grant() {
         let (w, i) = run("nobody", "risk_council").await;
-        assert!(w.len() == 1 && w[0].contains("holds no grant"), "{w:?}");
+        assert!(!w.is_empty(), "{w:?}");
+        assert!(w.iter().all(|m| m.contains("holds no grant")), "{w:?}");
         assert!(i.is_empty());
     }
 
