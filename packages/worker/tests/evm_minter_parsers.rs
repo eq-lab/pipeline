@@ -22,7 +22,7 @@ sol! {
     event WireInReturned(uint256 indexed id, uint256 amount, bytes32 refHash);
     event CashDisbursed(uint256 indexed loanId, uint256 entryId, uint256 amount, uint64 valueDate, bytes32 refHash);
     event CashDisbursementReversed(uint256 indexed loanId, uint256 entryId, uint256 originalId, uint256 amount, bytes32 refHash);
-    event CashRepaid(uint256 indexed loanId, uint256 repaymentId, uint256 saleId, uint256 cash, uint256 interestMinted, uint256 feeShares, uint64 valueDate, bytes32 refHash);
+    event CashRepaid(uint256 indexed loanId, uint256 repaymentId, uint256 saleId, uint256 cash, uint256 fees, uint64 valueDate, bytes32 refHash);
     event CashRepaymentReversed(uint256 indexed loanId, uint256 repaymentId, uint256 cash, bytes32 refHash);
     event WireOutRequested(uint256 indexed id, address indexed lp, uint256 amount);
     event WireOutSettled(uint256 indexed id, uint256 amount, uint64 valueDate, bytes32 refHash);
@@ -32,7 +32,7 @@ sol! {
     event CashRecorded(uint8 indexed reason, uint256 entryId, int256 delta, uint64 valueDate, bytes32 refHash);
     event CashCorrected(uint256 indexed originalId, uint256 entryId, int256 delta, bytes32 reasonHash);
     event MintCorrected(uint256 amount, bytes32 refHash);
-    event LossAbsorbed(uint256 requested, uint256 pulled);
+    event LossAbsorbed(uint256 requested, uint256 pulled, uint256 covered);
     event Disbursed(uint256 indexed loanId, uint256 amount, uint256 outstanding);
 }
 
@@ -102,8 +102,7 @@ fn cash_repaid_log(cash: U256) -> Log {
         repaymentId: u(4),
         saleId: u(5),
         cash,
-        interestMinted: u(7),
-        feeShares: u(8),
+        fees: u(8),
         valueDate: 1_700_000_000,
         refHash: HASH,
     }
@@ -203,7 +202,7 @@ fn cash_repaid_decodes() {
         "CashRepaid",
         json!({
             "loan_id": "3", "repayment_id": "4", "sale_id": "5", "cash": "6",
-            "interest_minted": "7", "fee_shares": "8", "value_date": "1700000000",
+            "interest_minted": "0", "fees": "8", "value_date": "1700000000",
             "ref_hash": HASH_HEX
         }),
     );
@@ -346,6 +345,7 @@ fn loss_absorbed_decodes() {
     let d = LossAbsorbed {
         requested: u(10),
         pulled: u(4),
+        covered: u(3),
     }
     .encode_data();
     let log = make_log(vec![LossAbsorbed::SIGNATURE_HASH], d);
@@ -353,7 +353,7 @@ fn loss_absorbed_decodes() {
         &log,
         parse_loss_absorbed,
         "LossAbsorbed",
-        json!({"requested": "10", "pulled": "4"}),
+        json!({"requested": "10", "pulled": "4", "covered": "3"}),
     );
 }
 
@@ -555,6 +555,7 @@ fn dispatcher_routes_every_minter_event() {
                 LossAbsorbed {
                     requested: u(1),
                     pulled: u(1),
+                    covered: u(0),
                 }
                 .encode_data(),
             ),
