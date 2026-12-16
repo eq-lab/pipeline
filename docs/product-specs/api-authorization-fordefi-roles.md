@@ -150,7 +150,7 @@ Decided later, then narrowed in the policy table:
 - Collateral assay / offtake: which of `security_agent`, `inspection_operator`, `risk_council` (today all three)?
 - Should reads be cut by role as well (today any `staff`)?
 
-The worker also simulates `can_call` for each role vault on every sync tick; see
+The worker also reads `get_target_function_role` and `can_call` for each role vault on every sync tick; see
 [the on-chain role check](./api-authorization-fordefi-sync.md#on-chain-role-check).
 
 ## Deployment note
@@ -180,9 +180,12 @@ OTP).
 
 Before handing the roles over, grant each role vault its AccessManager role
 (owner prerequisite). After the worker starts, check its log for
-`vault … holds no grant` or `has execution delay` warnings from the
+`vault … holds no grant`, `guarded by role …, expected …` or `could not read …`
+warnings from the
 [on-chain role check](./api-authorization-fordefi-sync.md#on-chain-role-check); none means every configured vault
-address holds its role.
+address holds its role. The delay is not checked against a fixed value: the
+`info` line per role shows the delay read from the contract (`immediate` or
+`delay N s`).
 
 The sync tables and the Fordefi response shapes are in
 [api-authorization-fordefi-sync.md](./api-authorization-fordefi-sync.md).
