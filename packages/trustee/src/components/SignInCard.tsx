@@ -105,7 +105,9 @@ export function SignInCard() {
           ? "The code is wrong or has expired."
           : err instanceof ApiError && err.status === 400
             ? err.message
-            : "Could not reach the sign-in service. Please try again.",
+            : err instanceof ApiError && err.status === 429
+              ? "Too many requests. Please try again later."
+              : "Could not reach the sign-in service. Please try again.",
       );
     } finally {
       setSetupBusy(false);

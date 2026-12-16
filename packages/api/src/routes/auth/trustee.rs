@@ -80,7 +80,8 @@ pub async fn request_code(
             .login_attempt_repo
             .record(
                 AttemptScope::PasswordResetIp,
-                &ip,
+                // Prefixed key: its own bucket, not shared with LP forgot-password (no new scope, so no migration).
+                &format!("trustee:{ip}"),
                 RESET_REQUEST_WINDOW_SECS,
             )
             .await?;
