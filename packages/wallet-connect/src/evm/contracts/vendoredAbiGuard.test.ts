@@ -34,8 +34,6 @@ const EXTERNAL_STANDARD = new Set(["paused()", "extsload(bytes32)"]);
 const PENDING_REMOVAL = new Set([
   // securityRegistry.ts evmSecurityRegistryTerms12Abi: the Hoodi f92d719 12-field setTerms.
   "setTerms(uint256,(uint32,uint32,uint64,uint64,uint8,uint64,uint32,uint64,uint64,uint32,uint32,uint64))",
-  // minter.ts minterRepaymentViewAbi: optional view, readEvmMinterRepayment falls back to extsload.
-  "repayment(uint256,uint256)",
 ]);
 
 function solFiles(dir: string, out: string[] = []): string[] {
