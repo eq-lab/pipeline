@@ -306,6 +306,80 @@ fn mixed_chains_each_get_their_own_loan_registry() {
     );
 }
 
+/// #2835: the API boots with Stellar plus Arbitrum One (42161) and the
+/// `.env.example` / `docs/references/backend.md` 42161 values.
+#[test]
+fn stellar_plus_arbitrum_one_boots_with_documented_keys() {
+    const ARB_LOAN_REGISTRY: &str = "0x6FEAEc68cf6deCBfb55Bea076B37FB46fDd8A8bB";
+    const ARB_PLUSD: &str = "0x3590589264022279c00532C837ce9ACf0c923dd5";
+    const ARB_SECURITY_REGISTRY: &str = "0x72d3928E9Dc1B84fF28795F8B6334F3187973ab0";
+    const ARB_SECURITY_RECORD_NFT: &str = "0x8de13B79B0E4C4581F54b2cFC73b6aA652A9FbEA";
+    const ARB_MINTER: &str = "0x29453d621F65C38fB3b6909Db4686B99E1C93DE4";
+    with_env(
+        &[
+            ("CHAINS", "99000001,42161"),
+            ("DEFAULT_CHAIN_ID", "99000001"),
+            ("CHAIN_99000001_TYPE", "stellar"),
+            ("STELLAR_VERIFIER_SECRET", STELLAR_SECRET),
+            (
+                "CHAIN_99000001_STELLAR_API_LOAN_REGISTRY_ADDRESS",
+                STELLAR_REGISTRY,
+            ),
+            ("CHAIN_42161_TYPE", "evm"),
+            (
+                "CHAIN_42161_EVM_API_LOAN_REGISTRY_ADDRESS",
+                ARB_LOAN_REGISTRY,
+            ),
+            ("CHAIN_42161_EVM_API_PLUSD_ADDRESS", ARB_PLUSD),
+            (
+                "CHAIN_42161_EVM_API_SECURITY_REGISTRY_ADDRESS",
+                ARB_SECURITY_REGISTRY,
+            ),
+            (
+                "CHAIN_42161_EVM_API_SECURITY_RECORD_NFT_ADDRESS",
+                ARB_SECURITY_RECORD_NFT,
+            ),
+            ("CHAIN_42161_EVM_API_MINTER_ADDRESS", ARB_MINTER),
+        ],
+        &[
+            "CHAIN_42161_SIGNER_KEY",
+            "CHAIN_99000001_API_STELLAR_DM_CONTRACT_ID",
+            "CHAIN_99000001_API_STELLAR_WQ_CONTRACT_ID",
+        ],
+        || {
+            let cfg = ChainsConfig::from_env().expect("from_env with Stellar and Arbitrum One");
+            assert_eq!(cfg.default_chain_id, 99_000_001);
+            assert_eq!(
+                cfg.chains,
+                vec![
+                    ConfiguredChain {
+                        chain_id: 99_000_001,
+                        kind: ChainKind::Stellar
+                    },
+                    ConfiguredChain {
+                        chain_id: 42161,
+                        kind: ChainKind::Evm
+                    },
+                ]
+            );
+            assert_eq!(cfg.loan_registry_addresses[&42161], ARB_LOAN_REGISTRY);
+            assert_eq!(cfg.loan_registry_addresses[&99_000_001], STELLAR_REGISTRY);
+            assert_eq!(cfg.plusd_addresses[&42161], ARB_PLUSD);
+            assert_eq!(
+                cfg.security_registry_addresses[&42161],
+                ARB_SECURITY_REGISTRY
+            );
+            assert_eq!(
+                cfg.security_record_nft_addresses[&42161],
+                ARB_SECURITY_RECORD_NFT
+            );
+            assert_eq!(cfg.minter_addresses[&42161], ARB_MINTER);
+            assert_eq!(cfg.asset_decimals[&42161], 6);
+            assert_eq!(cfg.asset_decimals[&99_000_001], 7);
+        },
+    );
+}
+
 #[test]
 fn chains_are_recorded_in_chains_order_with_kind() {
     with_env(
