@@ -26,6 +26,8 @@ pub struct TrusteeTxRow {
     pub ledger: Option<i64>,
     pub closed_at: Option<DateTime<Utc>>,
     pub signed_hash_mismatch: Option<String>,
+    pub rpc_covered_from: Option<DateTime<Utc>>,
+    pub rpc_covered_to: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -102,6 +104,58 @@ pub async fn set_signed_hash_mismatch(
     .bind(signed_hash)
     .fetch_optional(pool)
     .await
+}
+
+pub async fn list_by_status(
+    pool: &PgPool,
+    chain_id: i64,
+    statuses: &[&str],
+) -> Result<Vec<TrusteeTxRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT * FROM trustee_transactions WHERE chain_id = $1 AND status = ANY($2) ORDER BY id",
+    )
+    .bind(chain_id)
+    .bind(statuses)
+    .fetch_all(pool)
+    .await
+}
+
+pub async fn set_status(
+    pool: &PgPool,
+    id: i64,
+    status: &str,
+    ledger: Option<i64>,
+    closed_at: Option<DateTime<Utc>>,
+) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "UPDATE trustee_transactions SET status = $2, ledger = $3, closed_at = $4 \
+         WHERE id = $1 AND status IN ('not_on_chain', 'unknown')",
+    )
+    .bind(id)
+    .bind(status)
+    .bind(ledger)
+    .bind(closed_at)
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+pub async fn set_rpc_coverage(
+    pool: &PgPool,
+    id: i64,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE trustee_transactions SET rpc_covered_from = $2, rpc_covered_to = $3 \
+         WHERE id = $1 AND status = 'not_on_chain'",
+    )
+    .bind(id)
+    .bind(from)
+    .bind(to)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 pub async fn list(
