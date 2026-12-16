@@ -9,8 +9,22 @@ import {
   type TrusteeTransaction,
   type TxStatus,
 } from "@/api/useTrusteeTransactions";
+import { ENV } from "@/lib/env";
 import { formatIsoDateTimeUtc } from "@/utils/formatDate";
 import { toUserError } from "@/utils/userError";
+
+// Names of the Stellar contracts this build is configured with; the API
+// describes transactions against the same set (#2843).
+function contractName(address: string): string | null {
+  const configured: [string, string][] = [
+    [ENV.STELLAR_LOAN_REGISTRY_ID, "LoanRegistry"],
+    [ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID, "AccessManager"],
+    [ENV.STELLAR_YIELD_MINTER_ID, "Minter"],
+    [ENV.STELLAR_SECURITY_REGISTRY_ID, "SecurityRegistry"],
+    [ENV.STELLAR_DEAL_TOKEN_FACTORY_ID, "DealTokenFactory"],
+  ];
+  return configured.find(([id]) => id && id === address)?.[1] ?? null;
+}
 
 const STATUS_LABELS: Record<TxStatus, string> = {
   not_on_chain: "Not on chain yet (awaiting approvals or cancelled)",
@@ -97,7 +111,9 @@ function Call({
   return (
     <section className="flex flex-col gap-2">
       <h3 className="text-[16px] font-bold">{title}</h3>
-      <p className="break-all">Contract: {address}</p>
+      <p className="break-all">
+        Contract: {contractName(address) ?? "Unknown contract"} ({address})
+      </p>
       <p>
         Function: <code>{fn}</code>
       </p>

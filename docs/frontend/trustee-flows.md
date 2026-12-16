@@ -112,7 +112,7 @@ Matches the `loans.index.tsx` precedent (raw Figma literals mapped to `--color-p
 
 - Nav entry `/transactions` for every staff member (the originator-only restriction of #2797 still applies).
 - List newest first, paged by 50 (Previous / Next). Columns: time, description, initiator (email and role), status, short hash with a copy button. A hash search (trimmed, lower-cased before the request) and a status filter go to the API as query parameters.
-- Clicking a description opens the detail card from the already-listed record: description, contract, function and decoded arguments, the nested target call for AccessManager `schedule`/`execute`, initiator, created / valid-until, status, ledger and close time when landed, full hash, raw XDR in a collapsed block.
+- Clicking a description opens the detail card from the already-listed record: description, contract (name of the matching configured `VITE_STELLAR_*_ID`, else "Unknown contract", and address), function and decoded arguments, the nested target call for AccessManager `schedule`/`execute`, initiator, created / valid-until, status, ledger and close time when landed, full hash, raw XDR in a collapsed block.
 - Warnings (list and card): `known = false` (unknown contract or undescribed function) and a non-null `signed_hash_mismatch`.
 - Status labels: `not_on_chain` "Not on chain yet (awaiting approvals or cancelled)", `executed` "Executed", `failed` "Failed", `expired` "Expired", `unknown` "Unknown".
 - Not done (best effort in the issue): loan / LP names instead of ids, explorer link.
