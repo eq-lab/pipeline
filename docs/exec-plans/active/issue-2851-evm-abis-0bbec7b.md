@@ -33,8 +33,10 @@ addresses in `deployments/arbitrum-v1.json`).
 3. Decode and store `YieldBooked` (replacing `interest_minted: "0"` and its shortcut in
    `parse_cash_repaid`), `InterestSettled`, `RecordPaidDown`, `RateLimitApplied` and the setters where
    the Stellar side has the same concept.
-4. Guard test: load the vendored sources and fail when a selector or topic used by the worker, API or
-   trustee is missing from them.
+4. Guard test, trustee side: `packages/worker/tests/vendored_abi_guard.rs` covers every `sol!` event
+   and function the worker binds (the API binds none). It still lists the item-1 legacy decoders and
+   `InspectionApproved` in `PENDING_REMOVAL`; that list must end empty. The wallet-connect JSON ABIs
+   used by the trustee are not yet checked against the vendored sources.
 
 ## Follow-ups
 
