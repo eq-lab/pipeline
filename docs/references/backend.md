@@ -466,9 +466,8 @@ With an indexed `PocketOpened` the fold starts from zero, ignores any seed, and 
 
 **`complete` limitation.** Any indexed `PocketOpened` makes the fold `complete = true`; the code cannot tell whether later pocket events were missed. `complete` therefore assumes the pocket key stayed configured since the `PocketOpened` ledger. If the key was unset for a while, rewind the Stellar cursor within RPC retention so the gap is re-indexed (replays dedupe); past retention the folded totals can be short of the contract's `pocket(loan_id)` (TD-170).
 
-The CollateralRegistry's 11 business events are collected on EVM when
-`CHAIN_<id>_EVM_INDEXER_COLLATERAL_REGISTRY_ADDRESS` is set (unset ships dark) and stored as raw
-`contract_logs` rows; see [collateral-registry-events.md](./collateral-registry-events.md).
+The CollateralRegistry is not indexed on EVM: the 0bbec7b contracts have none (#2862); see
+[collateral-registry-events.md](./collateral-registry-events.md#evm-arm).
 
 **EVM Minter.** The EVM poller routes every `PipelineMinter` log (address from
 `CHAIN_<id>_EVM_INDEXER_MINTER_ADDRESS`) through `parse_minter_event`, which stores sixteen

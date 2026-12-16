@@ -27,7 +27,7 @@ import {
   SECONDS_PER_HOUR,
   secondsToUnitText,
 } from "@/utils/securityTermsUnits";
-import { isStellarTarget, riskCouncilTargetId } from "@/lib/targetChains";
+import { riskCouncilTargetId } from "@/lib/targetChains";
 import { toUserError, type UserFacingError } from "@/utils/userError";
 import { buildSecurityCard, ltvRowText } from "./-loanSecurity";
 import {
@@ -741,7 +741,7 @@ export function useResolveFlagForm({
   const reasonHash = useTextHash(reason, securityReasonHash);
   const call = buildResolveFlagCall(
     recordNumber,
-    isStellarTarget(chainId) ? inspectionId : undefined,
+    inspectionId,
     outcome,
     reasonHash,
   );

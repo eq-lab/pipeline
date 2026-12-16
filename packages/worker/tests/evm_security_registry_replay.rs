@@ -8,10 +8,9 @@ use std::str::FromStr;
 use bigdecimal::BigDecimal;
 use evm_security_support::*;
 use pipeline_worker::indexer::security_registry_parsers::dispatch_security_registry;
-use pipeline_worker::indexer::security_registry_views::{decode_coverage_detail, decode_terms};
 use shared::security_registry::{
-    fold_loan_report, valuation_row, DocView, InspectionView, LoanMoneyView, LoanProjection,
-    LoanView, MarkView, RecordRow, RecordView, Snapshot, TermsView, EVM_SECURITY_PARAMS, ZERO_HASH,
+    fold_loan_report, DocView, InspectionView, LoanProjection, LoanView, MarkView, RecordRow,
+    RecordView, Snapshot, TermsView, EVM_SECURITY_PARAMS, ZERO_HASH,
 };
 
 const WAREHOUSE: u8 = 1;
@@ -199,7 +198,7 @@ fn main_flow() -> Vec<Ev> {
         perfected(1, 2, 0x63, 103, t(3), 4),
         doc_added(1, 2, DOC_ASSAY, 0x21, 104, t(4), 5),
         inspection_recorded(1, 2, 1, 2, LOADING_TALLY, 105, t(5), 6),
-        inspection_approved(1, 2, 1, true, 106, t(6), 7),
+        record_flagged(1, 2, 1, 106, t(6), 7),
         flag_resolved(1, 2, 1, ACCEPTED, 107, t(7), 8),
         revalued(1, 2, 5_000_000, 108, t(8), 9),
         margin_call(1, 9000, cure_by, 109, t(9), 10),
@@ -251,7 +250,7 @@ fn main_flow_with_the_inspection_snapshot_covers_every_evm_rule() {
 
     let insp = &p.inspections[0];
     assert_eq!(insp.inspector, INSPECTOR_TEXT);
-    assert_eq!(insp.approved_by.as_deref(), Some(APPROVER_TEXT));
+    assert_eq!(insp.approved_by, None);
     assert_eq!(insp.flagged, Some(true));
     assert_eq!(insp.variance_reference_bps, Some(-250));
     assert_eq!(insp.resolution.as_deref(), Some("Accepted"));
@@ -313,82 +312,16 @@ fn default_breach_sets_the_event_timestamp_until_it_is_cleared() {
     assert_eq!(terms.default_breach_at, Some(BigDecimal::from(t(2))));
 }
 
-const HOODI_TERMS: &str = "00000000000000000000000000000000000000000000000000000000000017700000000000000000000000000000000000000000000000000000000000001d4c000000000000000000000000000000000000000000000000000000000003f4800000000000000000000000000000000000000000000000000000000000015180000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000697800000000000000000000000000000000000000000000000000000000000004e200000000000000000000000000000000000000000000000000000000000093a800000000000000000000000000000000000000000000000000000000000278d0000000000000000000000000000000000000000000000000000000000000001f400000000000000000000000000000000000000000000000000000000000000c80000000000000000000000000000000000000000000000000000000000000000";
-const HOODI_COVERAGE: &str = "000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000074a5ed5200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001400000000000000000000000000000000000000000000000000000000000000000";
-
-fn assert_f92d719_terms(p: &LoanProjection) {
-    let terms = p.terms.as_ref().unwrap();
-    assert_eq!(terms.advance_ratio_bps, 6000);
-    assert_eq!(terms.margin_call_ratio_bps, 7500);
-    assert_eq!(terms.cure_period, bd("259200"));
-    assert_eq!(terms.price_stale_after, bd("86400"));
-    assert_eq!(terms.payment_term, "Dp");
-    assert_eq!(terms.grace_period, bd("432000"));
-    assert_eq!(terms.default_rate, 20_000);
-    assert_eq!(terms.attestation_interval, bd("604800"));
-    assert_eq!(terms.inspection_interval, bd("2592000"));
-    assert_eq!(terms.tolerance_bps, 500);
-    assert_eq!(terms.grade_tolerance_bps, 200);
-    assert_eq!(terms.default_ratio_bps, None);
-    assert_eq!(terms.originator_fee_rate, None);
-    assert_eq!(terms.default_breach_at, None);
-}
-
 #[test]
-fn f92d719_terms_fold_to_null_extras() {
-    let events = vec![
-        terms_set_f92d719(1, 0, 100, t(0), 1),
-        margin_call(1, 7600, 700_000, 101, t(1), 2),
-        cured(1, 7000, 102, t(2), 3),
-    ];
-    let p = replay(events, vec![], vec![], None);
-    assert_f92d719_terms(&p);
-    let kinds: Vec<&str> = p.margin_events.iter().map(|m| m.kind.as_str()).collect();
-    assert_eq!(kinds.len(), 2);
-    assert!(
-        kinds.iter().all(|k| !k.contains("default_breach")),
-        "{kinds:?}"
-    );
-
-    let view = decode_terms(&hex::decode(HOODI_TERMS).unwrap()).unwrap();
-    let loan = Snapshot {
-        as_of_ledger: 100,
-        view: LoanView {
-            terms: Some(view),
-            terms_ledger: 100,
-            consents: vec![],
-            consents_ledger: 100,
-        },
-    };
+fn f92d719_terms_set_never_sets_terms() {
+    // #2851: a Hoodi 12-field TermsSet log is not decoded, so it never sets terms.
     let p = replay(
         vec![terms_set_f92d719(1, 0, 100, t(0), 1)],
         vec![],
         vec![],
-        Some(loan),
+        None,
     );
-    assert_f92d719_terms(&p);
-}
-
-#[test]
-fn f92d719_coverage_gives_a_valuation_without_default_breach() {
-    let detail = Snapshot {
-        as_of_ledger: 100,
-        view: decode_coverage_detail(&hex::decode(HOODI_COVERAGE).unwrap()).unwrap(),
-    };
-    let money = Snapshot {
-        as_of_ledger: 100,
-        view: LoanMoneyView {
-            disbursed: "0".into(),
-            repaid: "0".into(),
-            written_down: "0".into(),
-            outstanding: "0".into(),
-            accrued_interest: "0".into(),
-            carved_out: false,
-        },
-    };
-    let row = valuation_row(1, &detail, &money, "0x0", 1).unwrap();
-    assert_eq!(row.default_breach_at, None);
-    assert_eq!(row.debt, bd("501000000000"));
+    assert!(p.terms.is_none());
 }
 
 #[test]
@@ -570,7 +503,7 @@ fn flag_flow(outcome: u8, kind: u8, kind_name: &str, grade: &str) -> LoanProject
     let events = vec![
         registered(1, 1, 1, WAREHOUSE, 100, t(0), 1),
         inspection_recorded(1, 1, 1, 1, kind, 101, t(1), 2),
-        inspection_approved(1, 1, 1, true, 102, t(2), 3),
+        record_flagged(1, 1, 1, 102, t(2), 3),
         flag_resolved(1, 1, 1, outcome, 103, t(3), 4),
     ];
     let insp = inspection_view(1, 1, 1, kind_name, "100", "900000", grade);
@@ -578,18 +511,18 @@ fn flag_flow(outcome: u8, kind: u8, kind_name: &str, grade: &str) -> LoanProject
 }
 
 #[test]
-fn flagged_approval_sets_the_flag_and_accept_adopts_the_measured_reference() {
+fn record_flagged_sets_the_flag_and_accept_adopts_the_measured_reference() {
     let events = vec![
         registered(1, 1, 1, WAREHOUSE, 100, t(0), 1),
         inspection_recorded(1, 1, 1, 1, LOADING_TALLY, 101, t(1), 2),
-        inspection_approved(1, 1, 1, true, 102, t(2), 3),
+        record_flagged(1, 1, 1, 101, t(1), 3),
     ];
     let insp = inspection_view(1, 1, 1, "LoadingTally", "100", "900000", "0");
     let p = replay(events, vec![], vec![(1, 101, insp)], None);
     assert_eq!(rec(&p, 1).flagged_by, Some(1));
     let i = &p.inspections[0];
     assert_eq!(i.flagged, Some(true));
-    assert_eq!(i.approved_ledger, Some(102));
+    assert_eq!(i.approved_ledger, None);
     assert!(i.complete);
 
     let p = flag_flow(ACCEPTED, LOADING_TALLY, "LoadingTally", "5000000");
@@ -624,7 +557,7 @@ fn accept_without_the_inspection_snapshot_needs_a_view() {
     let events = vec![
         registered(1, 1, 1, WAREHOUSE, 100, t(0), 1),
         inspection_recorded(1, 1, 1, 1, LOADING_TALLY, 101, t(1), 2),
-        inspection_approved(1, 1, 1, true, 102, t(2), 3),
+        record_flagged(1, 1, 1, 102, t(2), 3),
         flag_resolved(1, 1, 1, ACCEPTED, 103, t(3), 4),
     ];
     let p = replay(events, vec![], vec![], None);
@@ -636,16 +569,15 @@ fn accept_without_the_inspection_snapshot_needs_a_view() {
 }
 
 #[test]
-fn lot_latest_excludes_assays_and_prefers_the_later_approval_on_a_tie() {
+fn lot_latest_counts_recorded_inspections_excludes_assays_and_prefers_the_later_recording_on_a_tie()
+{
+    // 0bbec7b has no approval step: a recorded inspection is final for the lot.
     let events = vec![
         registered(1, 1, 1, WAREHOUSE, 100, t(0), 1),
         registered(1, 2, 1, COLLATERAL_MGMT, 100, t(0), 2),
         inspection_recorded(1, 1, 1, 1, LOADING_TALLY, 101, t(1), 3),
         inspection_recorded(1, 1, 2, 1, SAMPLING_ASSAY, 101, t(1), 4),
         inspection_recorded(1, 2, 3, 1, STOCK_COUNT, 101, t(1), 5),
-        inspection_approved(1, 1, 1, false, 102, t(2), 6),
-        inspection_approved(1, 1, 2, false, 103, t(3), 7),
-        inspection_approved(1, 2, 3, false, 104, t(4), 8),
     ];
     let inspections = vec![
         (
@@ -673,11 +605,10 @@ fn lot_latest_excludes_assays_and_prefers_the_later_approval_on_a_tie() {
 }
 
 #[test]
-fn lot_latest_is_incomplete_while_an_approved_inspection_lacks_its_snapshot() {
+fn lot_latest_is_incomplete_while_a_recorded_inspection_lacks_its_snapshot() {
     let events = vec![
         registered(1, 1, 1, WAREHOUSE, 100, t(0), 1),
         inspection_recorded(1, 1, 1, 1, LOADING_TALLY, 101, t(1), 2),
-        inspection_approved(1, 1, 1, false, 102, t(2), 3),
     ];
     let p = replay(events, vec![], vec![], None);
     assert!(!p.lots[0].complete);
@@ -786,9 +717,10 @@ fn the_registry_and_nft_streams_order_by_block_and_log_index() {
     let events = vec![
         registered(1, 1, 1, WAREHOUSE, 100, t(0), 1),
         inspection_recorded(1, 1, 1, 1, LOADING_TALLY, 100, t(0), 2),
-        inspection_approved(1, 1, 1, false, 100, t(0), 3),
+        record_flagged(1, 1, 1, 100, t(0), 3),
     ];
     let p = replay(events, vec![], vec![], None);
     assert_eq!(p.inspections.len(), 1);
     assert_eq!(p.inspections[0].recorded_ledger, Some(100));
+    assert_eq!(rec(&p, 1).flagged_by, Some(1));
 }

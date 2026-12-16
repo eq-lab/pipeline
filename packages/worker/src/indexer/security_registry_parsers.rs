@@ -1,6 +1,4 @@
 // spec: docs/references/security-registry-events.md#event-table
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use alloy::primitives::{Address, B256};
 use alloy::rpc::types::Log;
 use alloy::sol_types::SolEvent;
@@ -9,7 +7,6 @@ use serde_json::{json, Value};
 
 use shared::events::ContractLog;
 
-use crate::indexer::collateral_registry_parsers::benchmark_string;
 use crate::indexer::parsers::extract_log_meta;
 pub use crate::indexer::security_registry_sync::SecurityTopic;
 
@@ -55,8 +52,8 @@ pub mod sr {
         event Paused(address account);
         event Unpaused(address account);
         event DocAdded(uint256 indexed loanId, uint256 indexed recordId, uint8 kind, bytes32 hash);
-        event InspectionRecorded(uint256 indexed loanId, uint256 indexed recordId, uint256 indexed inspectionId, uint256 lotId, address inspector, uint8 kind);
-        event InspectionApproved(uint256 indexed loanId, uint256 indexed recordId, uint256 indexed inspectionId, address approvedBy, int32 varianceReferenceBps, int32 variancePreviousBps, int32 varianceGradeBps, bool flagged);
+        event InspectionRecorded(uint256 indexed loanId, uint256 indexed recordId, uint256 indexed inspectionId, uint256 lotId, address inspector, uint8 kind, int32 varianceReferenceBps, int32 variancePreviousBps, int32 varianceGradeBps, bool outOfTolerance);
+        event RecordFlagged(uint256 indexed loanId, uint256 indexed recordId, uint256 inspectionId);
         event InspectorsSet(address[] inspectors);
         event Initialized(uint64 version);
         event Upgraded(address indexed implementation);
@@ -65,27 +62,6 @@ pub mod sr {
         event Transfer(address indexed from, address indexed to, uint256 indexed tokenId);
         event Approval(address indexed owner, address indexed approved, uint256 indexed tokenId);
         event ApprovalForAll(address indexed owner, address indexed operator, bool approved);
-    }
-}
-
-pub mod sr_f92d719 {
-    use alloy::sol;
-    sol! {
-        struct Terms {
-            uint32 advanceRatioBps;
-            uint32 marginCallRatioBps;
-            uint64 curePeriod;
-            uint64 priceStaleAfter;
-            uint8 paymentTerm;
-            uint64 gracePeriod;
-            uint32 defaultRate;
-            uint64 attestationInterval;
-            uint64 inspectionInterval;
-            uint32 toleranceBps;
-            uint32 gradeToleranceBps;
-            uint64 marginCallAt;
-        }
-        event TermsSet(uint256 indexed loanId, Terms terms);
     }
 }
 
@@ -198,6 +174,17 @@ pub fn inspection_kind_name(v: u8) -> &'static str {
     }
 }
 
+pub fn benchmark_string(b: &B256) -> String {
+    let bytes = b.as_slice();
+    let end = bytes.iter().rposition(|&c| c != 0).map_or(0, |i| i + 1);
+    let trimmed = &bytes[..end];
+    if !trimmed.is_empty() && trimmed.iter().all(|c| (0x20..=0x7e).contains(c)) {
+        String::from_utf8_lossy(trimmed).into_owned()
+    } else {
+        hex::encode(bytes)
+    }
+}
+
 type Decode = fn(&Log) -> Option<Value>;
 
 struct Spec {
@@ -260,12 +247,12 @@ fn shared_terms_keys(loan_id: alloy::primitives::U256, t: SharedTerms) -> Value 
 const REGISTRY: SecurityEmitter = SecurityEmitter::Registry;
 const NFT: SecurityEmitter = SecurityEmitter::RecordNft;
 
-pub const SECURITY_REGISTRY_EVENT_TOPICS: [(SecurityEmitter, B256, &str); 26] = derive_topics();
+pub const SECURITY_REGISTRY_EVENT_TOPICS: [(SecurityEmitter, B256, &str); 25] = derive_topics();
 
-const fn derive_topics() -> [(SecurityEmitter, B256, &'static str); 26] {
-    let mut out = [(REGISTRY, B256::ZERO, ""); 26];
+const fn derive_topics() -> [(SecurityEmitter, B256, &'static str); 25] {
+    let mut out = [(REGISTRY, B256::ZERO, ""); 25];
     let mut i = 0;
-    while i < 26 {
+    while i < 25 {
         out[i] = (SPECS[i].emitter, SPECS[i].topic, SPECS[i].name);
         i += 1;
     }
@@ -285,7 +272,7 @@ pub const SECURITY_REGISTRY_ALLOW_LISTED_TOPICS: [(SecurityEmitter, B256); 10] =
     (NFT, sr::ApprovalForAll::SIGNATURE_HASH),
 ];
 
-const SPECS: [Spec; 26] = [
+const SPECS: [Spec; 25] = [
     Spec {
         emitter: REGISTRY,
         topic: sr::RecordRegistered::SIGNATURE_HASH,
@@ -441,32 +428,6 @@ const SPECS: [Spec; 26] = [
     },
     Spec {
         emitter: REGISTRY,
-        topic: sr_f92d719::TermsSet::SIGNATURE_HASH,
-        name: "SecurityTermsSet",
-        decode: |log| {
-            let d = dec::<sr_f92d719::TermsSet>(log)?;
-            let t = d.terms;
-            Some(shared_terms_keys(
-                d.loanId,
-                SharedTerms {
-                    advance_ratio_bps: t.advanceRatioBps,
-                    margin_call_ratio_bps: t.marginCallRatioBps,
-                    default_rate: t.defaultRate,
-                    tolerance_bps: t.toleranceBps,
-                    grade_tolerance_bps: t.gradeToleranceBps,
-                    cure_period: t.curePeriod,
-                    price_stale_after: t.priceStaleAfter,
-                    grace_period: t.gracePeriod,
-                    attestation_interval: t.attestationInterval,
-                    inspection_interval: t.inspectionInterval,
-                    margin_call_at: t.marginCallAt,
-                    payment_term: t.paymentTerm,
-                },
-            ))
-        },
-    },
-    Spec {
-        emitter: REGISTRY,
         topic: sr::Revalued::SIGNATURE_HASH,
         name: "SecurityRevalued",
         decode: |log| {
@@ -564,24 +525,23 @@ const SPECS: [Spec; 26] = [
                 "lot_id": id(d.lotId),
                 "inspector": addr(&d.inspector),
                 "kind": inspection_kind_name(d.kind),
+                "variance_reference_bps": d.varianceReferenceBps,
+                "variance_previous_bps": d.variancePreviousBps,
+                "variance_grade_bps": d.varianceGradeBps,
+                "out_of_tolerance": d.outOfTolerance,
             }))
         },
     },
     Spec {
         emitter: NFT,
-        topic: sr::InspectionApproved::SIGNATURE_HASH,
-        name: "SecurityInspectionApproved",
+        topic: sr::RecordFlagged::SIGNATURE_HASH,
+        name: "SecurityRecordFlagged",
         decode: |log| {
-            let d = dec::<sr::InspectionApproved>(log)?;
+            let d = dec::<sr::RecordFlagged>(log)?;
             Some(json!({
                 "loan_id": id(d.loanId),
                 "record_id": id(d.recordId),
                 "inspection_id": id(d.inspectionId),
-                "approved_by": addr(&d.approvedBy),
-                "variance_reference_bps": d.varianceReferenceBps,
-                "variance_previous_bps": d.variancePreviousBps,
-                "variance_grade_bps": d.varianceGradeBps,
-                "flagged": d.flagged,
             }))
         },
     },
@@ -717,35 +677,6 @@ pub fn dispatch_security_registry(
             );
             None
         }
-    }
-}
-
-static TRAP_WARNED: AtomicBool = AtomicBool::new(false);
-
-pub fn is_security_only_topic(topic0: &B256) -> bool {
-    SPECS.iter().any(|s| {
-        s.topic == *topic0
-            && !matches!(
-                s.name,
-                "SecurityRevalued"
-                    | "SecurityDocAdded"
-                    | "SecurityLoanRegistrySet"
-                    | "SecurityRegistryPaused"
-                    | "SecurityRegistryUnpaused"
-            )
-    })
-}
-
-pub fn warn_if_security_registry_topic(log: &Log) {
-    let Some(topic0) = log.topic0() else {
-        return;
-    };
-    if is_security_only_topic(topic0) && !TRAP_WARNED.swap(true, Ordering::Relaxed) {
-        tracing::warn!(
-            contract_address = %log.address(),
-            topic0 = %topic0,
-            "legacy CollateralRegistry address emits a SecurityRegistry-only topic; this address looks like a SecurityRegistry and belongs in CHAIN_<id>_EVM_INDEXER_SECURITY_REGISTRY_ADDRESS"
-        );
     }
 }
 

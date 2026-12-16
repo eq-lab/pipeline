@@ -83,7 +83,7 @@ export function useBankIncome() {
 
   const openReason =
     kind === "evm"
-      ? `Booking bank income on ${chainLabel} is not available in the Trustee app yet.`
+      ? `Booking bank income is not offered on ${chainLabel}: the deployed contracts have no recordIncome.`
       : null;
 
   const submitReason =

@@ -234,7 +234,10 @@ pub struct SaleRepaymentDto {
     pub repayment_id: String,
     pub cash: String,
     pub interest_minted: String,
-    pub fee_shares: String,
+    /// Stellar Minter `CashRepaid.fee_shares`; absent on EVM (0bbec7b emits `fees` instead).
+    pub fee_shares: Option<String>,
+    /// EVM Minter (0bbec7b) `CashRepaid.fees` in USDC; absent on Stellar.
+    pub fees: Option<String>,
     pub value_date: String,
     pub ref_hash: Option<String>,
     pub tx_hash: String,
@@ -434,12 +437,24 @@ fn parse_counted(value: &Value) -> Option<(HashMap<u32, CountedEntry>, bool)> {
 
 fn repayment_dto(r: &SaleRepaymentRow, decimals: u32) -> Option<SaleRepaymentDto> {
     let p = &r.params;
+    let optional = |key: &str| -> Option<Option<String>> {
+        match p.get(key) {
+            None | Some(serde_json::Value::Null) => Some(None),
+            Some(_) => Some(Some(format_dp(&p_dec(p, key)?, decimals)?)),
+        }
+    };
     let dto = (|| {
+        let fee_shares = optional("fee_shares")?;
+        let fees = optional("fees")?;
+        if fee_shares.is_none() && fees.is_none() {
+            return None;
+        }
         Some(SaleRepaymentDto {
             repayment_id: p_i64(p, "repayment_id")?.to_string(),
             cash: format_dp(&p_dec(p, "cash")?, decimals)?,
             interest_minted: format_dp(&p_dec(p, "interest_minted")?, decimals)?,
-            fee_shares: format_dp(&p_dec(p, "fee_shares")?, decimals)?,
+            fee_shares,
+            fees,
             value_date: p_i64(p, "value_date")?.to_string(),
             ref_hash: p_str(p, "ref_hash"),
             tx_hash: r.tx_hash.clone(),
