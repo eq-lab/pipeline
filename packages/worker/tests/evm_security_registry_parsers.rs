@@ -6,13 +6,13 @@ use alloy::primitives::{Address, B256, U256};
 use alloy::rpc::types::Log;
 use alloy::sol_types::SolEvent;
 use evm_security_support::*;
-use pipeline_worker::indexer::collateral_registry_parsers::parse_collateral_registry_log;
 use pipeline_worker::indexer::parsers::*;
 use pipeline_worker::indexer::security_registry_parsers::*;
 use serde_json::{json, Value};
 use shared::events::ContractLog;
 use shared::security_registry::{
     is_security_registry_event, SECURITY_CONTRACT_EVENT_NAMES, SECURITY_LOAN_EVENT_NAMES,
+    SECURITY_STELLAR_ONLY_EVENT_NAMES,
 };
 
 fn check(ev: &Ev, emitter: Address, name: &str, params: Value) {
@@ -295,15 +295,10 @@ fn inspection_events_decode_with_negative_variances() {
         }),
     );
     check(
-        &inspection_approved(7, 12, 4, true, 100, 0, 2),
+        &record_flagged(7, 12, 4, 100, 0, 2),
         NFT,
-        "SecurityInspectionApproved",
-        json!({
-            "loan_id": "7", "record_id": "12", "inspection_id": "4",
-            "approved_by": APPROVER_TEXT,
-            "variance_reference_bps": -250, "variance_previous_bps": 0, "variance_grade_bps": 0,
-            "flagged": true
-        }),
+        "SecurityRecordFlagged",
+        json!({"loan_id": "7", "record_id": "12", "inspection_id": "4"}),
     );
     check(
         &flag_resolved(7, 12, 4, 1, 100, 0, 3),
@@ -555,7 +550,7 @@ fn an_out_of_range_enum_is_stored_as_unknown() {
     );
 }
 
-const FORGE_TOPICS: [(&str, &str); 25] = [
+const FORGE_TOPICS: [(&str, &str); 24] = [
     (
         "SecurityRecordRegistered",
         "0x51c795991f7e40cbfd5cc4ff1e0ff1230b1d6b9494f2d5411d062ea15e2dd14f",
@@ -630,10 +625,6 @@ const FORGE_TOPICS: [(&str, &str); 25] = [
         "0xa579d12e258414b99b770a12032efa1b32e980955a9a749dfdda82a0f0680f38",
     ),
     (
-        "SecurityInspectionApproved",
-        "0x40cf2919d1a1046bb4a7323bfd0173912bbcf75ac67b37d9569d4f62b28a2abb",
-    ),
-    (
         "SecurityFlagResolved",
         "0xcec9e6c524244045a86f2240eb5b553d2d9a13f2ad17606857c4dec804a08113",
     ),
@@ -691,7 +682,7 @@ fn topic_hashes_match_forge_inspect_at_both_commits() {
 
 #[test]
 fn topic_table_matches_the_shared_names() {
-    assert_eq!(SECURITY_REGISTRY_EVENT_TOPICS.len(), 26);
+    assert_eq!(SECURITY_REGISTRY_EVENT_TOPICS.len(), 25);
     for (_, _, name) in SECURITY_REGISTRY_EVENT_TOPICS {
         assert!(is_security_registry_event(name), "{name}");
     }
@@ -703,7 +694,8 @@ fn topic_table_matches_the_shared_names() {
         .iter()
         .chain(SECURITY_CONTRACT_EVENT_NAMES.iter())
     {
-        assert!(stored.contains(name), "{name}");
+        let stellar_only = SECURITY_STELLAR_ONLY_EVENT_NAMES.contains(name);
+        assert_eq!(stored.contains(name), !stellar_only, "{name}");
     }
     let nft: Vec<&str> = SECURITY_REGISTRY_EVENT_TOPICS
         .iter()
@@ -716,7 +708,6 @@ fn topic_table_matches_the_shared_names() {
             "SecurityDocAdded",
             "SecurityInspectionRecorded",
             "SecurityRecordFlagged",
-            "SecurityInspectionApproved",
             "SecurityInspectorsSet"
         ]
     );
@@ -731,7 +722,7 @@ fn no_topic_is_duplicated() {
         .collect();
     topics.sort();
     topics.dedup();
-    assert_eq!(topics.len(), 26);
+    assert_eq!(topics.len(), 25);
     let mut names: Vec<&str> = SECURITY_REGISTRY_EVENT_TOPICS
         .iter()
         .map(|(_, _, n)| *n)
@@ -739,7 +730,7 @@ fn no_topic_is_duplicated() {
     names.sort_unstable();
     let total = names.len();
     names.dedup();
-    assert_eq!(names.len(), 26);
+    assert_eq!(names.len(), 25);
     assert_eq!(total, names.len());
 }
 
@@ -759,7 +750,7 @@ fn all_logs() -> Vec<Log> {
         default_breach_price_stale(7, 1, 100, 0, 12).log,
         default_breach_cleared(7, 1, 100, 0, 13).log,
         inspection_recorded(7, 12, 4, 3, 0, 100, 0, 14).log,
-        inspection_approved(7, 12, 4, false, 100, 0, 15).log,
+        record_flagged(7, 12, 4, 100, 0, 15).log,
         flag_resolved(7, 12, 4, 0, 100, 0, 16).log,
         extension_consent(7, 1, 1, 100, 0, 17).log,
         log_of(NFT, &sr::InspectorsSet { inspectors: vec![] }, 100, 18),
@@ -802,46 +793,6 @@ fn the_unfiltered_evm_parsers_decode_none_of_the_security_topics() {
         for parser in parsers {
             assert!(parser(&log).is_none(), "{:?}", log.topic0());
         }
-    }
-}
-
-#[test]
-fn the_legacy_collateral_parser_ignores_security_only_topics_and_keeps_legacy_ones() {
-    for log in all_logs() {
-        let is_shared = matches!(
-            dispatch_security_registry(&log, REGISTRY, NFT)
-                .map(|l| l.event_name)
-                .as_deref(),
-            Some("SecurityRevalued" | "SecurityDocAdded")
-        );
-        let parsed = parse_collateral_registry_log(&log);
-        assert_eq!(parsed.is_some(), is_shared, "{:?}", log.topic0());
-    }
-}
-
-#[test]
-fn the_security_only_trap_warns_without_panicking() {
-    for log in all_logs() {
-        warn_if_security_registry_topic(&log);
-    }
-    warn_if_security_registry_topic(&topic_only(OTHER, B256::repeat_byte(0x01)));
-    let mut no_topics = perfected(1, 1, 1, 1, 0, 1).log;
-    no_topics.inner.data = alloy::primitives::LogData::new_unchecked(vec![], vec![].into());
-    warn_if_security_registry_topic(&no_topics);
-}
-
-#[test]
-fn the_security_only_trap_excludes_topics_shared_with_the_legacy_registry() {
-    for (topic, expected) in [
-        (sr::Revalued::SIGNATURE_HASH, false),
-        (sr::DocAdded::SIGNATURE_HASH, false),
-        (sr::LoanRegistrySet::SIGNATURE_HASH, false),
-        (sr::Paused::SIGNATURE_HASH, false),
-        (sr::Unpaused::SIGNATURE_HASH, false),
-        (sr::TermsSet::SIGNATURE_HASH, true),
-        (sr_f92d719::TermsSet::SIGNATURE_HASH, false),
-    ] {
-        assert_eq!(is_security_only_topic(&topic), expected, "{topic}");
     }
 }
 

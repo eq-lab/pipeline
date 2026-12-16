@@ -8,7 +8,6 @@ use alloy::{
 use shared::{contract_logs_repo::ContractLogsRepo, db::EventRepo};
 
 use super::{
-    collateral_registry_parsers::parse_collateral_registry_log,
     deal_token_parsers::{parse_deal_registered, parse_deal_token_transfer, parse_debt_synced},
     deal_tokens::DealTokenRegistry,
     loan_mapper::{LoanEvent, LoanEventMapper},
@@ -33,7 +32,6 @@ pub struct EvmContractAddresses {
     pub splusd_contracts: Vec<Address>,
     pub loan_registry_contracts: Vec<Address>,
     pub yield_minter_contracts: Vec<Address>,
-    pub collateral_registry_contracts: Vec<Address>,
     pub security_registry: Option<(Address, Address)>,
 }
 
@@ -74,9 +72,7 @@ pub fn register_evm_handlers(
     let splusd_repo = repos.repo.clone();
     let loan_event_repo = repos.repo.clone();
     let minter_repo = repos.repo.clone();
-    let cr_repo = repos.repo.clone();
     let minter_addrs = contracts.yield_minter_contracts.clone();
-    let cr_addrs = contracts.collateral_registry_contracts.clone();
     let splusd_addrs = contracts.splusd_contracts.clone();
 
     let contract_logs_repo = repos.contract_logs_repo;
@@ -170,15 +166,6 @@ pub fn register_evm_handlers(
             }
             parse_minter_event(log).map(|ev| {
                 Box::new(ContractLogMapper::new(ev, chain_id, minter_repo.clone()))
-                    as Box<dyn shared::log_mapper::LogMapper>
-            })
-        })
-        .add_event_handler(contracts.collateral_registry_contracts, move |log| {
-            if !is_emitted_by(log, &cr_addrs) {
-                return None;
-            }
-            parse_collateral_registry_log(log).map(|ev| {
-                Box::new(ContractLogMapper::new(ev, chain_id, cr_repo.clone()))
                     as Box<dyn shared::log_mapper::LogMapper>
             })
         });

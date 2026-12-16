@@ -17,10 +17,9 @@ use shared::security_registry::{
     RecordView, TermsView,
 };
 
-use crate::indexer::collateral_registry_parsers::benchmark_string;
 use crate::indexer::security_registry_parsers::{
-    control_kind_name, doc_kind_name, inspection_kind_name, payment_term_name, perfection_name,
-    protection_name, record_status_name, unit_name,
+    benchmark_string, control_kind_name, doc_kind_name, inspection_kind_name, payment_term_name,
+    perfection_name, protection_name, record_status_name, unit_name,
 };
 pub use crate::indexer::security_registry_sync::SecurityViewSource;
 

@@ -199,7 +199,7 @@ fn main_flow() -> Vec<Ev> {
         perfected(1, 2, 0x63, 103, t(3), 4),
         doc_added(1, 2, DOC_ASSAY, 0x21, 104, t(4), 5),
         inspection_recorded(1, 2, 1, 2, LOADING_TALLY, 105, t(5), 6),
-        inspection_approved(1, 2, 1, true, 106, t(6), 7),
+        record_flagged(1, 2, 1, 106, t(6), 7),
         flag_resolved(1, 2, 1, ACCEPTED, 107, t(7), 8),
         revalued(1, 2, 5_000_000, 108, t(8), 9),
         margin_call(1, 9000, cure_by, 109, t(9), 10),
@@ -251,7 +251,7 @@ fn main_flow_with_the_inspection_snapshot_covers_every_evm_rule() {
 
     let insp = &p.inspections[0];
     assert_eq!(insp.inspector, INSPECTOR_TEXT);
-    assert_eq!(insp.approved_by.as_deref(), Some(APPROVER_TEXT));
+    assert_eq!(insp.approved_by, None);
     assert_eq!(insp.flagged, Some(true));
     assert_eq!(insp.variance_reference_bps, Some(-250));
     assert_eq!(insp.resolution.as_deref(), Some("Accepted"));
@@ -565,7 +565,7 @@ fn flag_flow(outcome: u8, kind: u8, kind_name: &str, grade: &str) -> LoanProject
     let events = vec![
         registered(1, 1, 1, WAREHOUSE, 100, t(0), 1),
         inspection_recorded(1, 1, 1, 1, kind, 101, t(1), 2),
-        inspection_approved(1, 1, 1, true, 102, t(2), 3),
+        record_flagged(1, 1, 1, 102, t(2), 3),
         flag_resolved(1, 1, 1, outcome, 103, t(3), 4),
     ];
     let insp = inspection_view(1, 1, 1, kind_name, "100", "900000", grade);
@@ -573,18 +573,18 @@ fn flag_flow(outcome: u8, kind: u8, kind_name: &str, grade: &str) -> LoanProject
 }
 
 #[test]
-fn flagged_approval_sets_the_flag_and_accept_adopts_the_measured_reference() {
+fn record_flagged_sets_the_flag_and_accept_adopts_the_measured_reference() {
     let events = vec![
         registered(1, 1, 1, WAREHOUSE, 100, t(0), 1),
         inspection_recorded(1, 1, 1, 1, LOADING_TALLY, 101, t(1), 2),
-        inspection_approved(1, 1, 1, true, 102, t(2), 3),
+        record_flagged(1, 1, 1, 101, t(1), 3),
     ];
     let insp = inspection_view(1, 1, 1, "LoadingTally", "100", "900000", "0");
     let p = replay(events, vec![], vec![(1, 101, insp)], None);
     assert_eq!(rec(&p, 1).flagged_by, Some(1));
     let i = &p.inspections[0];
     assert_eq!(i.flagged, Some(true));
-    assert_eq!(i.approved_ledger, Some(102));
+    assert_eq!(i.approved_ledger, None);
     assert!(i.complete);
 
     let p = flag_flow(ACCEPTED, LOADING_TALLY, "LoadingTally", "5000000");
@@ -619,7 +619,7 @@ fn accept_without_the_inspection_snapshot_needs_a_view() {
     let events = vec![
         registered(1, 1, 1, WAREHOUSE, 100, t(0), 1),
         inspection_recorded(1, 1, 1, 1, LOADING_TALLY, 101, t(1), 2),
-        inspection_approved(1, 1, 1, true, 102, t(2), 3),
+        record_flagged(1, 1, 1, 102, t(2), 3),
         flag_resolved(1, 1, 1, ACCEPTED, 103, t(3), 4),
     ];
     let p = replay(events, vec![], vec![], None);
@@ -779,9 +779,10 @@ fn the_registry_and_nft_streams_order_by_block_and_log_index() {
     let events = vec![
         registered(1, 1, 1, WAREHOUSE, 100, t(0), 1),
         inspection_recorded(1, 1, 1, 1, LOADING_TALLY, 100, t(0), 2),
-        inspection_approved(1, 1, 1, false, 100, t(0), 3),
+        record_flagged(1, 1, 1, 100, t(0), 3),
     ];
     let p = replay(events, vec![], vec![], None);
     assert_eq!(p.inspections.len(), 1);
     assert_eq!(p.inspections[0].recorded_ledger, Some(100));
+    assert_eq!(rec(&p, 1).flagged_by, Some(1));
 }

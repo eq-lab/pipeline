@@ -362,26 +362,13 @@ pub fn inspection_recorded(
     )
 }
 
-pub fn inspection_approved(
-    loan: u64,
-    rec: u64,
-    insp: u64,
-    flagged: bool,
-    block: u64,
-    ts: i64,
-    seq: u64,
-) -> Ev {
+pub fn record_flagged(loan: u64, rec: u64, insp: u64, block: u64, ts: i64, seq: u64) -> Ev {
     ev(
         NFT,
-        &sr::InspectionApproved {
+        &sr::RecordFlagged {
             loanId: u(loan),
             recordId: u(rec),
             inspectionId: u(insp),
-            approvedBy: APPROVER,
-            varianceReferenceBps: -250,
-            variancePreviousBps: 0,
-            varianceGradeBps: 0,
-            flagged,
         },
         block,
         ts,

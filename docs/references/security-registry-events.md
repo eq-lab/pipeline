@@ -10,7 +10,7 @@ EVM source of truth: `pipeline-contracts@150631a`; the deployed Hoodi SecurityRe
 
 | # | Area | Stellar | EVM |
 |---|---|---|---|
-| D1 | Emitters and keys | one contract, one key | three contracts, three keys set together: the registry (21 topics), the RecordNft (`DocAdded`, `InspectionRecorded`, `InspectionApproved`, `InspectorsSet`; it also holds `inspection`, `inspectors` and the record details) and the Reader (the coverage and combined record views) |
+| D1 | Emitters and keys | one contract, one key | three contracts, three keys set together: the registry (21 topics), the RecordNft (`DocAdded`, `InspectionRecorded`, `RecordFlagged`, `InspectorsSet`; it also holds `inspection`, `inspectors` and the record details) and the Reader (the coverage and combined record views) |
 | D2 | `contract_logs.contract_address` of RecordNft events | the registry id | the RecordNft address; worker queries take the list of log addresses (`[registry]` on Stellar, `[registry, nft]` on EVM); projection tables stay keyed by the registry |
 | D3 | View height | `simulateTransaction.latestLedger` | `eth_blockNumber − LOG_CONFIRMATIONS_DELAY`, named in the `eth_call` and returned as the height |
 | D4 | "Not found" | `Error(Contract, #1 / #14 / #25)` in the message | the 4-byte selectors of `SecurityRegistryNonExistentRecord()`, `SecurityRegistryNoTerms()` and `SecurityRecordNftNonExistentInspection()` in the revert data |
@@ -109,15 +109,15 @@ The parser is table-driven (`security_registry_parsers.rs`): one spec per topic 
 | `DefaultBreach(loanId, ltvBps, defaultRatioBps)` | registry | `SecurityDefaultBreach` | EVM only: `loan_id`, `ltv_bps`, `default_ratio_bps` |
 | `DefaultBreachPriceStale(loanId, ltvBps, defaultRatioBps)` | registry | `SecurityDefaultBreachPriceStale` | EVM only: `loan_id`, `ltv_bps`, `default_ratio_bps` |
 | `DefaultBreachCleared(loanId, ltvBps)` | registry | `SecurityDefaultBreachCleared` | EVM only: `loan_id`, `ltv_bps` |
-| `InspectionRecorded(loanId, recordId, inspectionId, lotId, inspector, InspectionKind)` | RecordNft | `SecurityInspectionRecorded` | |
-| `InspectionApproved(loanId, recordId, inspectionId, approvedBy, 3 × int32, flagged)` | RecordNft | `SecurityInspectionApproved` | |
+| `InspectionRecorded(loanId, recordId, inspectionId, lotId, inspector, InspectionKind, 3 × int32, outOfTolerance)` | RecordNft | `SecurityInspectionRecorded` | 0bbec7b: variances and `out_of_tolerance` are set at recording; there is no approval step and no `InspectionApproved` on EVM |
+| `RecordFlagged(loanId, recordId, inspectionId)` | RecordNft | `SecurityRecordFlagged` | EVM only: sets `flagged_by` on the record |
 | `FlagResolved(loanId, recordId, inspectionId, FlagOutcome, reasonHash)` | registry | `SecurityFlagResolved` | |
 | `ExtensionConsent(loanId, newMaturity, consentHash)` | registry | `SecurityExtensionConsent` | |
 | `InspectorsSet(address[])` | RecordNft | `SecurityInspectorsSet` | |
 | `LoanRegistrySet(address)` | registry | `SecurityLoanRegistrySet` | |
 | `Paused(address)` / `Unpaused(address)` | registry | `SecurityRegistryPaused` / `SecurityRegistryUnpaused` | `{}` (the account is not stored) |
 
-That is 26 decoders and 25 stored names (`SecurityTermsSet` has two decoders, one per `Terms` shape): 21 names from the registry and 4 from the RecordNft. `DefaultBreachPriceStale` carries `defaultRatioBps` on chain, so it is stored with it (the history row keeps `default_ratio_bps`). Two topic0s are shared with the legacy EVM CollateralRegistry (`Revalued`, `DocAdded`), so the handler checks `log.address()` and is registered first.
+That is 25 decoders and 25 stored names: 21 from the registry and 4 from the RecordNft (`DocAdded`, `InspectionRecorded`, `RecordFlagged`, `InspectorsSet`). The `f92d719` `TermsSet` row above is no longer decoded (#2851). `DefaultBreachPriceStale` carries `defaultRatioBps` on chain, so it is stored with it (the history row keeps `default_ratio_bps`). The handler checks `log.address()`.
 
 ### Deployed versions
 
@@ -135,8 +135,6 @@ Hoodi runs the SecurityRegistry and Reader from `pipeline-contracts@f92d719`; `1
 **EVM.** The RecordNft's ERC-721 `Transfer`, `Approval` and `ApprovalForAll` and `SecurityRegistrySet`, and on both contracts `Initialized`, `Upgraded` and `AuthorityUpdated`, are dropped silently. Any other topic from the registry or the RecordNft address logs "SecurityRegistry emitted an unrecognised topic; dropped" (fields `contract_address`, `topic0`, `tx_hash`); a recognised topic that fails to decode logs "SecurityRegistry event failed to decode; dropped". The ERC-721 `Transfer` shares its topic0 with the ERC-20 `Transfer`, which is why the handler checks the emitting address.
 
 The legacy CollateralRegistry dispatcher warns once per process when it sees a topic that exists only on the SecurityRegistry (`record_registered`, `terms_set`, `inspection_recorded`, …); this means the id was configured under the legacy key by mistake. Its return values and stored rows are unchanged.
-
-**EVM.** The legacy EVM CollateralRegistry parser warns once per process, with the same meaning, when a log it could not parse carries a topic0 that only the SecurityRegistry or RecordNft emits (`TermsSet`, `RecordRegistered`, `InspectionRecorded`, …). `Revalued`, `DocAdded`, `LoanRegistrySet` and `Paused` / `Unpaused` are excluded because their topic0s are shared with the legacy CollateralRegistry or other contracts. The text names `CHAIN_<id>_EVM_INDEXER_SECURITY_REGISTRY_ADDRESS`.
 
 ## State without its own event
 

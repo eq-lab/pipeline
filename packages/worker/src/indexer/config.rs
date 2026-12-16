@@ -407,7 +407,6 @@ pub struct IndexerJobSettings {
     pub loan_registry_address: String,
     /// The Minter contract (`PipelineMinter`, successor to `PipelineYieldMinter`); indexes its wire, cash, ramp, and mint-correction events (#1434, #1483).
     pub minter_address: String,
-    pub collateral_registry_address: Option<String>,
     pub deal_token_factory_address: Option<String>,
     pub plusd_address: Option<Address>,
     pub access_manager_address: Option<Address>,
@@ -434,10 +433,6 @@ impl IndexerJobSettings {
             staked_plusd_address: env_require(&format!("{ip}STAKED_PLUSD_ADDRESS"))?,
             loan_registry_address: env_require(&format!("{ip}LOAN_REGISTRY_ADDRESS"))?,
             minter_address: env_require(&format!("{ip}MINTER_ADDRESS"))?,
-            collateral_registry_address: env::var(format!("{ip}COLLATERAL_REGISTRY_ADDRESS"))
-                .ok()
-                .map(|v| v.trim().to_owned())
-                .filter(|v| !v.is_empty()),
             deal_token_factory_address: match env::var(format!("{ip}DEAL_TOKEN_FACTORY_ADDRESS")) {
                 Ok(raw) if !raw.trim().is_empty() => Some(raw.trim().to_owned()),
                 _ => None,

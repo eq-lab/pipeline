@@ -45,24 +45,6 @@ const EXTERNAL_STANDARD: &[&str] = &[
     "paused()",
 ];
 
-/// Hoodi-era decoders the worker still carries and that are absent from the vendored sources.
-/// Removing them is open work on #2851 (exec plan, "Open" item 1); the guard fails if any other
-/// signature is missing, and fails when one of these is no longer bound so the list only shrinks.
-const PENDING_REMOVAL: &[&str] = &[
-    // security_registry_parsers.rs: the Hoodi approval step.
-    "InspectionApproved(uint256,uint256,uint256,address,int32,int32,int32,bool)",
-    // collateral_registry_parsers.rs: Hoodi collateral registry.
-    "Pledged(uint256,uint256)",
-    "HaircutSet(uint256,uint256,uint32)",
-    "FloorSet(uint256,uint32)",
-    "StageUpdated(uint256,uint256,uint8,bool,(uint8,string,string))",
-    "ControlUpdated(uint256,uint256,(uint8,string))",
-    "QuantityAdjusted(uint256,uint256,uint256,uint256,string,bytes32)",
-    "Released(uint256,uint256,uint256,uint8,bytes32)",
-    "Liquidated(uint256,uint256,uint256,uint256)",
-    "MarginCall(uint256,uint32,uint32)",
-];
-
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -305,9 +287,7 @@ fn every_worker_signature_exists_in_the_vendored_0bbec7b_sources() {
     let missing: Vec<String> = used
         .iter()
         .filter(|(sig, _)| {
-            !vendored.contains(sig.as_str())
-                && !EXTERNAL_STANDARD.contains(&sig.as_str())
-                && !PENDING_REMOVAL.contains(&sig.as_str())
+            !vendored.contains(sig.as_str()) && !EXTERNAL_STANDARD.contains(&sig.as_str())
         })
         .map(|(sig, file)| format!("{sig} ({file})"))
         .collect();
@@ -315,14 +295,5 @@ fn every_worker_signature_exists_in_the_vendored_0bbec7b_sources() {
         missing.is_empty(),
         "signatures missing from pipeline-contracts@0bbec7b:\n{}",
         missing.join("\n")
-    );
-
-    let stale: Vec<&&str> = PENDING_REMOVAL
-        .iter()
-        .filter(|sig| !used.contains_key(**sig))
-        .collect();
-    assert!(
-        stale.is_empty(),
-        "no longer bound, drop from PENDING_REMOVAL: {stale:?}"
     );
 }

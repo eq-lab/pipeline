@@ -45,6 +45,8 @@ pub const SECURITY_EVM_ONLY_EVENT_NAMES: [&str; 4] = [
     "SecurityRecordFlagged",
 ];
 
+pub const SECURITY_STELLAR_ONLY_EVENT_NAMES: [&str; 1] = ["SecurityInspectionApproved"];
+
 pub const SECURITY_CONTRACT_EVENT_NAMES: [&str; 4] = [
     "SecurityInspectorsSet",
     "SecurityLoanRegistrySet",
