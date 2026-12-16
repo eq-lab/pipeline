@@ -9,6 +9,7 @@ const mockDisconnect = vi.fn();
 vi.mock("@pipeline/wallet-connect", () => ({
   useConnectModal: () => ({ open: mockOpen }),
   useStellarWallet: () => ({ isConnected: true, disconnect: mockDisconnect }),
+  useEvmWallet: () => ({ isConnected: false, disconnect: vi.fn() }),
 }));
 
 describe("ConnectWalletLinkFor — Refresh wallet (#2778)", () => {

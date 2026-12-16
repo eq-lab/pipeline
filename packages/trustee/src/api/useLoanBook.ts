@@ -6,7 +6,7 @@
  * registry-sourced amount scaling, resolved Open Questions).
  */
 import { useQuery } from "@tanstack/react-query";
-import { ENV } from "@/lib/env";
+import { useActiveChainId } from "@/lib/activeNetwork";
 import { apiFetch } from "./client";
 import type { PendingOperation } from "./pendingOperations";
 
@@ -195,8 +195,8 @@ export interface UseLoanBookResult {
  *   (`docs/FRONTEND.md`).
  */
 export function useLoanBook(filter?: number | null): UseLoanBookResult {
-  // With EVM off (#2711) "every chain" means Stellar only, so no EVM loan reaches a page.
-  const chainId = filter ?? (ENV.EVM_DISABLED ? ENV.STELLAR_CHAIN_ID : null);
+  const activeChainId = useActiveChainId();
+  const chainId = filter ?? activeChainId;
   const query = useQuery<LoanBookResponse, Error>({
     queryKey: ["loan-book", chainId ?? "all"],
     queryFn: () =>

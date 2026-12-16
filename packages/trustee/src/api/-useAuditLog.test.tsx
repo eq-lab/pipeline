@@ -1,4 +1,4 @@
-// spec: docs/frontend/trustee-flows.md#audit-log (all-chains feed: no chain_id query, #1599).
+// spec: docs/frontend/trustee-flows.md#audit-log (the active network's feed, #2837).
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import React from "react";
 import { renderHook, waitFor } from "@testing-library/react";
@@ -68,7 +68,7 @@ afterEach(() => {
 });
 
 describe("useAuditLog", () => {
-  it("fetches /v1/audit-log with no chain_id (every configured chain) and serves the merged feed", async () => {
+  it("fetches /v1/audit-log for the active network's chain (#2837)", async () => {
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify(FIXTURE), { status: 200 }),
     );
@@ -82,8 +82,7 @@ describe("useAuditLog", () => {
     });
 
     const url = String(fetchMock.mock.calls[0]?.[0] ?? "");
-    expect(url).toMatch(/\/v1\/audit-log$/);
-    expect(url).not.toContain("chain_id");
+    expect(url).toMatch(/\/v1\/audit-log\?chain_id=99000001$/);
     expect(result.current.data?.items.map((item) => item.chain_id)).toEqual([
       560048, 99_000_001,
     ]);

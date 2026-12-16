@@ -59,6 +59,7 @@ const IN_REVIEW_SUBMISSION = {
   id: 1,
   status: "InReview",
   reason: null,
+  target_chain_id: 99_000_001,
   created_at: "2026-06-18T10:00:00Z",
   updated_at: "2026-06-18T10:00:00Z",
   documents: [],
