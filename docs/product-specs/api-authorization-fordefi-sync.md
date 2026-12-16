@@ -34,8 +34,24 @@ can call it neither immediately nor with a delay (no grant), or when an answer i
 unreadable. A role with no problem gets one `info` line with the delays read
 (`immediate` or `delay N s`). Functions on a target that is not configured for the
 chain (`CHAIN_<id>_STELLAR_INDEXER_*` contract address unset) are skipped.
-Login is never blocked: the chain stays the authority. No ops health signal; EVM
-chains are not checked.
+Login is never blocked: the chain stays the authority. No ops health signal.
+
+**EVM (#2836).** On every EVM chain with `CHAIN_<id>_EVM_INDEXER_ACCESS_MANAGER_ADDRESS`
+set (Arbitrum One `42161`), the worker reads the OpenZeppelin AccessManager with
+`eth_call` only: `getTargetFunctionRole(target, selector)` and
+`canCall(vault_address, target, selector)` for each role vault of that chain id. Selectors
+come from the vendored `pipeline-contracts@0bbec7b` ABIs by function name. The call set
+is in code (`EVM_CHECKS`) and is the Stellar one in Solidity names, except that
+`record_income` is not checked because 0bbec7b has no `recordIncome`. Also,
+`setInspectors`, `addDoc` and `recordInspection` live on the record NFT
+(`…_SECURITY_RECORD_NFT_ADDRESS`), and `registerDeal` on the DealTokenFactory.
+EVM roles are numeric ids, and no id per role is configured. The expected id of a
+role is therefore the one that guards most of that role's functions. `0` (`ADMIN_ROLE`)
+and `2^64-1` (`PUBLIC_ROLE`) never count. A function guarded by another id warns
+`guarded by role <found>, expected <id>`. When only `0` or `PUBLIC_ROLE` guard the role's
+functions, every function warns `guarded by role <found>, not a signing role`. The grant,
+delay and `info` rules are the Stellar ones (the `info` line names the id). Targets that
+are not configured are skipped.
 
 ## Data model
 
