@@ -125,6 +125,7 @@ pub const AUDIT_EVENT_NAMES: &[&str] = &[
     "SecurityMarginCallCured",
     "SecurityInspectionRecorded",
     "SecurityInspectionApproved",
+    "SecurityRecordFlagged",
     "SecurityFlagResolved",
     "SecurityExtensionConsent",
     "SecurityInspectorsSet",
@@ -1382,6 +1383,17 @@ fn render_security(
             details["variance_grade_pct"] = json!(bps_pct(params, "variance_grade_bps"));
             details["flagged"] = json!(flagged);
             (action, details)
+        }
+
+        // EVM 0bbec7b: the record NFT flags a record when an inspection is out of tolerance.
+        "SecurityRecordFlagged" => {
+            let action = match (&record, &inspection) {
+                (Some(r), Some(i)) => {
+                    format!("Security record #{r} flagged — inspection #{i} out of tolerance")
+                }
+                _ => "Security record flagged".to_owned(),
+            };
+            (action, pass(params, &["record_id", "inspection_id"]))
         }
 
         "SecurityFlagResolved" => {

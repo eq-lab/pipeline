@@ -20,7 +20,7 @@ const INSPECTOR_A: &str = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 const INSPECTOR_B: &str = "GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
 const INSPECTOR_C: &str = "GCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC";
 
-const SECURITY_NAMES: [&str; 24] = [
+const SECURITY_NAMES: [&str; 25] = [
     "SecurityRecordRegistered",
     "SecurityRecordPerfected",
     "SecurityRecordHandedOver",
@@ -37,6 +37,7 @@ const SECURITY_NAMES: [&str; 24] = [
     "SecurityMarginCallCured",
     "SecurityInspectionRecorded",
     "SecurityInspectionApproved",
+    "SecurityRecordFlagged",
     "SecurityFlagResolved",
     "SecurityExtensionConsent",
     "SecurityInspectorsSet",
@@ -695,6 +696,7 @@ fn missing_fields_degrade_to_bare_labels() {
         ("SecurityMarginCallCured", "Margin call cured"),
         ("SecurityInspectionRecorded", "Inspection recorded"),
         ("SecurityInspectionApproved", "Inspection approved"),
+        ("SecurityRecordFlagged", "Security record flagged"),
         ("SecurityFlagResolved", "Inspection flag resolved"),
         ("SecurityExtensionConsent", "Buyer extension consent"),
         ("SecurityInspectorsSet", "Inspector panel set"),
