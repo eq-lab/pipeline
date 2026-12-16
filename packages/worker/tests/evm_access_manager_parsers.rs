@@ -4,10 +4,10 @@ mod evm_access_manager_support;
 use alloy::primitives::{address, keccak256, Address, B256};
 use evm_access_manager_support::*;
 use pipeline_worker::indexer::access_manager_evm_parsers::{
-    classify_access_manager_topic, decode_call, loan_ref, parse_access_manager_log, EvmExecutedRow,
+    classify_access_manager_topic, decode_call, parse_access_manager_log, EvmExecutedRow,
     EvmScheduledRow, EvmTargets, ACCESS_MANAGER_EVM_ALLOW_LISTED_TOPICS,
 };
-use pipeline_worker::indexer::access_manager_sync::{AmTopic, CanceledRow, LoanRef};
+use pipeline_worker::indexer::access_manager_sync::{AmTopic, CanceledRow};
 use serde_json::json;
 
 fn sig(s: &str) -> B256 {
@@ -115,7 +115,7 @@ fn function_selectors_equal_the_contract_signatures() {
         ("reverseRepay(uint256,uint256,bytes32)", "0x0cff7536"),
         ("reverseDisburse(uint256,uint256,bytes32,uint256)", "0x68b77843"),
         ("releaseWithConsent(uint256,bytes32)", "0x115f901f"),
-        ("resolveFlag(uint256,uint8,bytes32)", "0xdf84b5b3"),
+        ("resolveFlag(uint256,uint256,uint8,bytes32)", "0xa74e813c"),
         ("setInspectors(address[])", "0xa84489a4"),
         ("upgradeToAndCall(address,bytes)", "0x4f1ef286"),
         ("setTerms(uint256,(uint32,uint32,uint32,uint64,uint64,uint8,uint64,uint32,uint32,uint64,uint64,uint32,uint32,uint64,uint64))", "0x45f225f5"),
@@ -289,7 +289,18 @@ fn risk_council_functions_decode_to_name_and_args() {
 
     let d = decode_call(SECURITY, &resolve_flag_data(3, 1), &t);
     assert_eq!(d.function, "resolveFlag");
-    assert_eq!(d.args_json, Some(json!(["3", 1, "ab".repeat(32)])));
+    assert_eq!(d.args_json, Some(json!(["3", "2", 1, "ab".repeat(32)])));
+
+    let d = decode_call(SECURITY, &apply_inspection_data(3, 5), &t);
+    assert_eq!(d.function, "applyInspection");
+    assert_eq!(
+        d.args_json,
+        Some(json!(["3", "4", "1800000000", "950", true, false, "5"]))
+    );
+
+    let d = decode_call(SECURITY, &pay_down_data(3), &t);
+    assert_eq!(d.function, "payDown");
+    assert_eq!(d.args_json, Some(json!(["3", "400", "0e".repeat(32)])));
 
     let d = decode_call(SECURITY, &release_with_consent_data(3), &t);
     assert_eq!(d.function, "releaseWithConsent");
@@ -326,28 +337,33 @@ fn set_terms_decodes_to_an_object_of_all_fifteen_fields() {
 }
 
 #[test]
-fn set_terms_selectors_are_pinned() {
-    let old = "setTerms(uint256,(uint32,uint32,uint64,uint64,uint8,uint64,uint32,uint64,uint64,uint32,uint32,uint64))";
-    assert_eq!(selector(old), "0x36b14cd2");
-    let data = set_terms_f92d719_data(7);
-    assert_eq!(hex_data(&data[..4]), "0x36b14cd2");
+fn set_terms_selector_is_pinned() {
     assert_eq!(hex_data(&set_terms_data(7)[..4]), "0x45f225f5");
 }
 
 #[test]
-fn f92d719_set_terms_calldata_decodes() {
+fn selectors_absent_from_0bbec7b_stay_raw() {
     let t = targets();
-    let d = decode_call(SECURITY, &set_terms_f92d719_data(7), &t);
-    assert_eq!(d.function, "setTerms");
-    let json = d.args_json.expect("args");
-    assert_eq!(json[0], "7");
-    let terms = json[1].as_object().expect("tuple is an object");
-    assert_eq!(terms.len(), 12);
-    assert_eq!(terms["advanceRatioBps"], 6000);
-    assert_eq!(terms["paymentTerm"], 1);
-    assert!(!terms.contains_key("defaultRatioBps"));
-    let args = d.args.expect("dyn args");
-    assert_eq!(loan_ref(SECURITY, "setTerms", &args, &t), LoanRef::Loan(7));
+    let old = "setTerms(uint256,(uint32,uint32,uint64,uint64,uint8,uint64,uint32,uint64,uint64,uint32,uint32,uint64))";
+    assert_eq!(selector(old), "0x36b14cd2");
+    let hoodi_set_terms = decode_call(SECURITY, &set_terms_hoodi_selector_data(), &t);
+    assert_eq!(hoodi_set_terms.function, "0x36b14cd2");
+    let gone = [
+        (SECURITY, "resolveFlag(uint256,uint8,bytes32)"),
+        (
+            SECURITY,
+            "applyInspection(uint256,uint256,uint64,uint256,bool,bool)",
+        ),
+        (MINTER, "cancelYield(uint256,uint256,bytes32)"),
+        (MINTER, "recordIncome(uint256,uint64,bytes32)"),
+        (RECORD_NFT, "approveInspection(uint256)"),
+    ];
+    for (target, signature) in gone {
+        let sel = selector(signature);
+        let d = decode_call(target, &data_bytes(&sel), &t);
+        assert_eq!(d.function, sel, "{signature}");
+        assert_eq!(d.args, None, "{signature}");
+    }
 }
 
 #[test]
@@ -389,7 +405,7 @@ fn unknown_selectors_and_targets_give_the_raw_selector() {
         ..t
     };
     let unset = decode_call(SECURITY, &resolve_flag_data(3, 1), &no_security);
-    assert_eq!(unset.function, "0xdf84b5b3");
+    assert_eq!(unset.function, "0xa74e813c");
     assert_eq!(unset.args_json, None);
 }
 
