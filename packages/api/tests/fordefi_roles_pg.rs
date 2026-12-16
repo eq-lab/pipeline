@@ -534,6 +534,57 @@ async fn an_invited_trustee_sets_a_first_password_and_everyone_else_is_refused()
     );
 }
 
+async fn request_code(app: &axum::Router, ip: &str) -> StatusCode {
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/auth/trustee/code")
+        .header("content-type", "application/json")
+        .header("x-forwarded-for", ip)
+        .body(Body::from(
+            serde_json::json!({ "email": "nobody@example.com" }).to_string(),
+        ))
+        .unwrap();
+    app.clone().oneshot(req).await.unwrap().status()
+}
+
+async fn exhaust(pool: &PgPool, key: &str) {
+    sqlx::query(
+        "INSERT INTO login_attempts (scope, key, window_start, attempts) \
+         VALUES ('password_reset_ip', $1, now(), 1000) \
+         ON CONFLICT (scope, key) DO UPDATE SET window_start = now(), attempts = 1000",
+    )
+    .bind(key)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+// #2741: the trustee code request has its own per-IP bucket, so LP forgot-password traffic
+// from the same address does not lock trustees out, and the trustee limit still applies.
+#[tokio::test]
+async fn trustee_code_requests_do_not_share_the_lp_reset_bucket() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let _table = TABLE.lock().await;
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let ip = format!("test-{}", Uuid::new_v4().simple());
+    let app = pipeline_api::routes::auth::trustee::router().with_state(Arc::new(state(
+        pool.clone(),
+        config(&[("FORDEFI_ROLES", CONFIG)]),
+    )));
+
+    exhaust(&pool, &ip).await;
+    assert_eq!(
+        request_code(&app, &ip).await,
+        StatusCode::ACCEPTED,
+        "an exhausted LP forgot-password bucket does not block the trustee code request"
+    );
+    exhaust(&pool, &format!("trustee:{ip}")).await;
+    assert_eq!(request_code(&app, &ip).await, StatusCode::TOO_MANY_REQUESTS);
+}
+
 const SIGNING_CONFIG: &str = r#"{
   "risk_council": { "app_roles": ["staff", "risk_council"],
                     "vaults": { "99000001": { "vault_id": "rc", "vault_address": "G1" } } },
