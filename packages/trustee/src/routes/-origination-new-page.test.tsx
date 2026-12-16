@@ -2,8 +2,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 
-const { mockNavigate, mockSubmit } = vi.hoisted(() => ({
+const { mockNavigate, mockSubmit, mockSession } = vi.hoisted(() => ({
   mockNavigate: vi.fn(),
+  mockSession: {
+    roles: ["staff", "originator"] as string[] | undefined,
+    rolesUnavailable: false,
+  },
   mockSubmit: {
     mutate: vi.fn(),
     mutateAsync: vi.fn<(input: unknown) => Promise<{ id: number }>>(() =>
@@ -23,6 +27,7 @@ vi.mock("@tanstack/react-router", async () => {
   return {
     ...actual,
     useNavigate: () => mockNavigate,
+    Navigate: ({ to }: { to: string }) => <div data-testid="redirect" data-to={to} />,
     Link: ({
       children,
       to,
@@ -34,6 +39,10 @@ vi.mock("@tanstack/react-router", async () => {
     ),
   };
 });
+
+vi.mock("@/auth/TrusteeSessionProvider", () => ({
+  useTrusteeSession: () => mockSession,
+}));
 
 vi.mock("@/api/useSubmitLoan", async () => {
   const actual = await vi.importActual<typeof import("@/api/useSubmitLoan")>(
@@ -116,6 +125,21 @@ beforeEach(() => {
   mockSubmit.reset = vi.fn();
   mockSubmit.isPending = false;
   mockSubmit.error = null;
+  mockSession.roles = ["staff", "originator"];
+});
+
+describe("Submit a loan page — route guard (#2825)", () => {
+  it("redirects to /origination without the originator role and shows no form", () => {
+    mockSession.roles = ["staff", "risk_council"];
+    renderRoute();
+    expect(screen.getByTestId("redirect")).toHaveAttribute(
+      "data-to",
+      "/origination",
+    );
+    expect(
+      screen.queryByRole("heading", { name: "Submit a loan" }),
+    ).not.toBeInTheDocument();
+  });
 });
 
 describe("Submit a loan page — shell", () => {

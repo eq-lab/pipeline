@@ -2,6 +2,7 @@
 import { createFileRoute, Link, useLocation } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { InlineError } from "@pipeline/ui";
+import { RequireOriginator } from "@/auth/RequireOriginator";
 import type { SubmissionView } from "@/api/useLoanSubmissions";
 import { useOriginationEdit, useResubmitForm } from "./-origination-edit";
 import { ATTENTION_FILL, LINE_COLOR, SubmissionForm } from "./-SubmissionForm";
@@ -189,5 +190,9 @@ function OriginationEdit() {
 }
 
 export const Route = createFileRoute("/origination/$id_/edit")({
-  component: OriginationEdit,
+  component: () => (
+    <RequireOriginator>
+      <OriginationEdit />
+    </RequireOriginator>
+  ),
 });

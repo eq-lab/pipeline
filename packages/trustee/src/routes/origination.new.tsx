@@ -12,6 +12,7 @@ import {
   SECONDARY_BUTTON_CLASS,
   SubmissionForm,
 } from "./-SubmissionForm";
+import { RequireOriginator } from "@/auth/RequireOriginator";
 import { useServedTargetChains } from "@/api/useChains";
 import { useSubmitLoan } from "@/api/useSubmitLoan";
 import { toUserError } from "@/utils/userError";
@@ -109,5 +110,9 @@ function OriginationNew() {
 }
 
 export const Route = createFileRoute("/origination/new")({
-  component: OriginationNew,
+  component: () => (
+    <RequireOriginator>
+      <OriginationNew />
+    </RequireOriginator>
+  ),
 });

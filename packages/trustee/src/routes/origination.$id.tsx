@@ -5,6 +5,7 @@ import { RejectReasonDialog } from "./-RejectReasonDialog";
 import { RequestChangesDialog } from "./-RequestChangesDialog";
 import { ApproveMintDialog } from "./-ApproveMintDialog";
 import { useCanAct } from "@/auth/useCanAct";
+import { useOwnsSubmission } from "@/auth/useOwnsSubmission";
 import { CouncilSchedule } from "@/components/CouncilSchedule";
 import { ConnectWalletLinkFor } from "@/components/ConnectWalletLink";
 import { DocumentIcon } from "@/components/DocumentIcon";
@@ -419,6 +420,7 @@ function DetailFooter({
   errorMessage: string | null;
   errorDetails: string | null;
 }) {
+  const ownsSubmission = useOwnsSubmission(Number(submissionId));
   if (statusKind === "approved") {
     return (
       <ApprovedBanner
@@ -435,14 +437,16 @@ function DetailFooter({
     return (
       <div className="flex flex-col items-start gap-[20px]">
         <ChangesRequestedBanner date={reviewedDate} reason={rejectionReason} />
-        <Link
-          to="/origination/$id/edit"
-          params={{ id: submissionId }}
-          data-testid="origination-detail-amend"
-          className="flex h-[40px] items-center rounded-[4px] bg-[#000080] px-[17px] font-[family-name:var(--font-body)] text-[16px] text-white no-underline"
-        >
-          Make changes and resubmit
-        </Link>
+        {ownsSubmission && (
+          <Link
+            to="/origination/$id/edit"
+            params={{ id: submissionId }}
+            data-testid="origination-detail-amend"
+            className="flex h-[40px] items-center rounded-[4px] bg-[#000080] px-[17px] font-[family-name:var(--font-body)] text-[16px] text-white no-underline"
+          >
+            Make changes and resubmit
+          </Link>
+        )}
       </div>
     );
   }
