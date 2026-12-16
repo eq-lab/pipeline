@@ -8,7 +8,7 @@
  *     no-op (immediate proceed) when no provider is mounted.
  *   - Added `signMessage` (net-new, #791): SEP-0053 message signing via
  *     `StellarWalletsKit.signMessage`, returning the base64 `signedMessage`
- *     for the backend `/v1/auth/verify` contract.
+ *     for the settlement-address link contract.
  *
  * Returns `{ address, isConnected, connect, disconnect, signTransaction,
  * signMessage }` backed by the @creit.tech/stellar-wallets-kit v2.x singleton

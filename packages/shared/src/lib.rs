@@ -5,7 +5,6 @@
 
 pub mod access_manager_repo;
 pub mod account_repo;
-pub mod auth_user_repo;
 pub mod bank_account;
 pub mod bitgo;
 pub mod book_weighting;

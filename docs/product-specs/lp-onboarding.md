@@ -95,9 +95,9 @@ Complex cases (PEPs, large entities with complex UBO chains, high-confidence ind
 
 ### Operator Account Onboarding (Trustees, Originators, Team)
 
-Operators authenticate by **wallet signature**, the opposite way round from a lender. A Trustee, Originator, or team member signs a server-issued challenge with a key recorded in the `auth_users` allow-list, and that row's `roles` are what the issued token carries. The email-and-password credential belongs to lenders: a token minted from it is role-less by construction, so it can never reach an operator endpoint whatever the person behind it does.
+Operators sign in by **email**, and their roles come only from Fordefi group permissions, resolved on every request ([api-authorization-fordefi-roles.md](./api-authorization-fordefi-roles.md)). There is no wallet login and no `auth_users` allow-list (#2828). A token for a lender's account carries no roles, so it can never reach an operator endpoint whatever the person behind it does.
 
-An operator therefore comes into existence by a row being added to that allow-list. It is populated by hand — the table documents itself as a "manually-populated allow-list" with no admin endpoint — so adding or removing an operator is a deliberate act performed directly against the database.
+An operator therefore comes into existence by being granted access in Fordefi: adding or removing one is a Fordefi permission change, not a database edit.
 
 **Open design question.** The controls below were specified against an email signup flow operators do not use, and nothing implements them today. They are recorded rather than deleted because the second is a real control and its absence is a gap, not a decision:
 
@@ -182,7 +182,7 @@ The compliance review queue, KYT reason codes, and audit log live in the Operati
 
 - **A compromised lender wallet** grants the attacker the ability to deposit and (after a Relayer-signed claim attestation) claim PLUSD to that address, and to initiate withdrawals from it. The withdrawal claim still re-checks `isAllowed`, so a wallet compromise during a sanctions event does not unlock funds.
 
-- **Self-serve email registration is open by design, so the account is not a trust signal.** Anyone can create and verify one; it grants no roles and confers nothing beyond the ability to start KYB. Every privileged action stays gated on roles assigned manually in `auth_users` or on KYB status. Abuse of the endpoint itself (signup floods burning email quota, address enumeration) is handled at the API — see `api-authorization.md`.
+- **Self-serve email registration is open by design, so the account is not a trust signal.** Anyone can create and verify one; it grants no roles and confers nothing beyond the ability to start KYB. Every privileged action stays gated on roles granted in Fordefi or on KYB status. Abuse of the endpoint itself (signup floods burning email quota, address enumeration) is handled at the API — see `api-authorization.md`.
 
 - **Email sessions cannot currently be revoked.** Tokens are stateless and live 24 hours, so a password reset does not end an attacker's existing session. Tracked as TD-80. Suspension is different: `accounts.status` is read on every authenticated request, so suspending an account — whether via a terminal KYB refusal or an operator action — now takes effect on the account's very next request, for both wallet and email credentials.
 

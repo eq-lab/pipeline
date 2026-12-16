@@ -81,7 +81,6 @@ fn make_test_state(chain_id: i64, with_evm_signer: bool) -> AppState {
         plusd_addresses: HashMap::new(),
         security_marks: shared::security_marks::MarkSettings::default(),
         screening: shared::screening::ScreeningConfig::default(),
-        auth_user_repo: shared::auth_user_repo::AuthUserRepo::new(pool.clone()),
         submitted_loan_repo: shared::submitted_loan_repo::SubmittedLoanRepo::new(pool.clone()),
         loan_metadata_fetcher: std::sync::Arc::new(
             shared::loan_metadata::HttpLoanMetadataFetcher::new(

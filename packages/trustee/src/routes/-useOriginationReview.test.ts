@@ -135,7 +135,6 @@ function makeSubmission(
     id: 7,
     status: "InReview",
     reason: null,
-    originator: "GORIGINATOR00000000000000000000000000000000000000000000000",
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-02T00:00:00Z",
     documents: [],

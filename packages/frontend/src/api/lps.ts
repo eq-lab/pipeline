@@ -51,8 +51,6 @@ export interface LpResponse {
   notify_on_review: boolean;
   settlement_bank_account: SettlementBankAccountSummary | null;
   owner_account_id: string;
-  owner_chain_id: number | null;
-  owner_address: string | null;
   created_at: string;
   documents: LpDocument[];
 }

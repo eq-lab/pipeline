@@ -27,7 +27,6 @@ use std::sync::Arc;
 
 use alloy::signers::local::PrivateKeySigner;
 use shared::account_repo::AccountRepo;
-use shared::auth_user_repo::AuthUserRepo;
 use shared::collateral_valuation_repo::CollateralValuationRepo;
 use shared::contract_logs_repo::ContractLogsRepo;
 use shared::eip712::Eip712Domain;
@@ -98,8 +97,6 @@ pub struct AppState {
     pub security_marks: shared::security_marks::MarkSettings,
     /// Per-chain AML/KYT config, read like the worker's; decides the voucher and feed KYT gates.
     pub screening: shared::screening::ScreeningConfig,
-    /// Allow-list of addresses authorized to authenticate (signature-based login).
-    pub auth_user_repo: AuthUserRepo,
     /// Originator-submitted loan applications awaiting trustee review.
     pub submitted_loan_repo: SubmittedLoanRepo,
     /// Fetches the off-chain document at a submission's `metadata_uri` so `submit_loan`

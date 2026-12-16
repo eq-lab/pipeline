@@ -4,8 +4,7 @@
 //! `tests/`, feature-named, no inline `#[cfg(test)]` in `src/`). Pure unit tests —
 //! no `DATABASE_URL` / Postgres connection, no network, no server bound.
 //!
-//! `routes::auth::router` merges two sub-routers since the module was split into
-//! `wallet` + `password`. axum panics on a path collision at merge time and
+//! `routes::auth::router` merges several sub-routers. axum panics on a path collision at merge time and
 //! utoipa on a duplicate operation, so both failures surface only when the
 //! objects are actually built — never from the handler unit tests.
 
@@ -24,8 +23,6 @@ fn the_auth_openapi_bundle_builds_and_documents_every_route() {
     let documented: Vec<&str> = doc.paths.paths.keys().map(String::as_str).collect();
 
     for expected in [
-        "/v1/auth/challenge",
-        "/v1/auth/verify",
         "/v1/auth/signup",
         "/v1/auth/verify-otp",
         "/v1/auth/resend-otp",

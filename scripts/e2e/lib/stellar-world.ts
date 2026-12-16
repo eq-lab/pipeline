@@ -137,7 +137,7 @@ async function fordefiMember(email: string, groups: string[]): Promise<void> {
 
 const trusteeEmail = (kind: string) => `${kind}-${Date.now()}-${randomBytes(4).toString("hex")}@example.com`;
 
-/** A trustee session as the dashboard signs in, never touching the LP signup: the Fordefi stand-in puts a fresh email in `pipeline-trustee`, the role sync invites it, "First sign-in" (`/v1/auth/trustee/code` + `/v1/auth/trustee/password`) sets the password, then `POST /v1/auth/login` (wallet tokens never carry the role, #2650). */
+/** A trustee session as the dashboard signs in, never touching the LP signup: the Fordefi stand-in puts a fresh email in `pipeline-trustee`, the role sync invites it, "First sign-in" (`/v1/auth/trustee/code` + `/v1/auth/trustee/password`) sets the password, then `POST /v1/auth/login`. */
 export async function trusteeSession(tag: string, email = trusteeEmail("trustee"), vault: { group: string } = FORDEFI.trustee): Promise<{ email: string; password: string; token: string }> {
   const password = `E2e-${randomBytes(8).toString("hex")}!1`;
   await fordefiMember(email, [vault.group]);
@@ -176,35 +176,14 @@ async function revokedTrustee(tag: string): Promise<{ before: string[]; after: s
   return { before, after };
 }
 
-async function signIn(kp: Keypair): Promise<string> {
-  const { message } = ok(await http("GET", `/v1/auth/challenge?${CHAIN}&address=${kp.publicKey()}`), "operator challenge");
-  const body = { chain_id: Number(STELLAR_CHAIN_ID), address: kp.publicKey(), signature: signMessage(kp, message) };
-  return ok(await http("POST", "/v1/auth/verify", { body }), "operator verify").token;
-}
-
-async function operators(tag: string, trustee: Keypair, originator: Keypair, recorded: Recorded): Promise<[string, string, string]> {
-  // shortcut: there is no `team` role in the API (only trustee and originator), so the team member is an operator row without roles; give it one when the API grows it.
-  const rows: [string, string][] = [
-    [trustee.publicKey(), "{trustee}"],
-    [originator.publicKey(), "{originator}"],
-    [Keypair.random().publicKey(), "{}"],
-  ];
-  for (const [address, roles] of rows)
-    psql(
-      tag,
-      `WITH a AS (INSERT INTO accounts (id) SELECT gen_random_uuid() WHERE NOT EXISTS (SELECT 1 FROM auth_users WHERE chain_id=${STELLAR_CHAIN_ID} AND address='${address}') RETURNING id)
-       INSERT INTO auth_users (chain_id, address, roles, account_id) SELECT ${STELLAR_CHAIN_ID}, '${address}', '${roles}', id FROM a;`,
-    );
-  // The trustee wallet's row still says `trustee`; its challenge token must not carry it, nor reach a trustee endpoint.
-  const walletToken = await signIn(trustee);
-  const walletRoles = ok(await http("GET", "/v1/auth/me", { token: walletToken }), "trustee wallet me").roles as string[];
-  const walletTrusteeStatus = (await http("GET", "/v1/lp-ledger?lp_id=-1", { token: walletToken })).status;
+async function operators(tag: string, recorded: Recorded): Promise<[string, string, string]> {
   const session = await trusteeSession(tag);
   const emailRoles = ok(await http("GET", "/v1/auth/me", { token: session.token }), "trustee email me").roles as string[];
-  recorded["world.operators"] = { rows: rows.length, walletRoles, walletTrusteeStatus, emailRoles };
+  const challengeStatus = (await http("GET", `/v1/auth/challenge?${CHAIN}&address=${stackKey(tag, "trustee").publicKey()}`)).status;
+  const verifyStatus = (await http("POST", "/v1/auth/verify", { body: { chain_id: Number(STELLAR_CHAIN_ID), address: stackKey(tag, "trustee").publicKey(), signature: "00" } })).status;
+  recorded["world.operators"] = { emailRoles, challengeStatus, verifyStatus };
   recorded["world.trustee-onboarding"] = { stranger: await strangerRefused(tag), revoked: await revokedTrustee(tag) };
   const council = await trusteeSession(tag, trusteeEmail("council"), FORDEFI.riskCouncil);
-  // The originator's wallet row still says `originator`; only its email session in `pipeline-originator` carries the role.
   const originatorSession = await trusteeSession(tag, trusteeEmail("originator"), FORDEFI.originator);
   return [session.token, council.token, originatorSession.token];
 }
@@ -227,7 +206,7 @@ export async function setupWorld(tag: string, recorded: Recorded): Promise<World
   recorded["world.accounts"] = { lp: lp.publicKey(), usdc: LP_USDC.toString() };
 
   const lpToken = await signupLp(tag, { chainId: STELLAR_CHAIN_ID, address: lp.publicKey(), sign: (m) => signMessage(lp, m) }, recorded);
-  const [trusteeToken, councilToken, originatorToken] = await operators(tag, stackKey(tag, "trustee"), Keypair.random(), recorded);
+  const [trusteeToken, councilToken, originatorToken] = await operators(tag, recorded);
   return { tag, env, lp, lpToken, trusteeToken, councilToken, originatorToken, deployer, capital, usdc, plusd };
 }
 

@@ -13,7 +13,6 @@ const IN_REVIEW_SUBMISSION: SubmissionView = {
   id: 1,
   status: "InReview",
   reason: null,
-  originator: "0xSubmitterAddress",
   created_at: "2026-06-18T10:00:00Z",
   updated_at: "2026-06-18T10:00:00Z",
   documents: [],
@@ -62,11 +61,6 @@ describe("mapSubmissionToNeedsAttentionRow", () => {
       "Copper Concentrate · PE → CN · submitted 18 Jun",
     );
     expect(row.subtitle).not.toContain("Missing insurance certificate");
-  });
-
-  it("does NOT use the top-level SubmissionView.originator (submitter address) for the title", () => {
-    const row = mapSubmissionToNeedsAttentionRow(IN_REVIEW_SUBMISSION);
-    expect(row.title).not.toContain("0xSubmitterAddress");
   });
 
   it("builds the subtitle as commodity · corridor (arrow) · submitted <date>", () => {

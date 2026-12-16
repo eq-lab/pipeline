@@ -144,10 +144,6 @@ pub struct LpResponse {
     /// The account that registered this LP — the authorization key.
     #[schema(value_type = String)]
     pub owner_account_id: Uuid,
-    /// The registering caller's wallet identity, when it registered by wallet.
-    /// Both are `null` for an email signup — see the module doc.
-    pub owner_chain_id: Option<i64>,
-    pub owner_address: Option<String>,
     /// ISO-8601 UTC.
     pub created_at: String,
     pub documents: Vec<DocumentResponse>,
@@ -261,8 +257,6 @@ impl LpResponse {
             kyb_decided_at: row.kyb_decided_at.as_ref().map(iso_utc),
             kyb_decision_reason: row.kyb_decision_reason,
             owner_account_id: row.owner_account_id,
-            owner_chain_id: row.owner_chain_id,
-            owner_address: row.owner_address,
             created_at: iso_utc(&row.created_at),
             documents,
             pending_bank_deposits,
@@ -882,8 +876,6 @@ async fn upsert_my_lp(
             profile.country,
             profile.contact_email,
             claims.account_id,
-            claims.chain_id,
-            claims.chain_id.map(|_| claims.sub.as_str()),
             req.notify_on_review,
             profile.bank_account.as_ref(),
         )

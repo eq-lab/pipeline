@@ -8,7 +8,7 @@ Issue #2709 (ported from epic #2611: #2612, #2622, #2648, #2654, #2662). Related
 
 A trustee-dashboard user signs in with a Pipeline account (email + password,
 verified by the signup OTP). The app roles of that email session come from
-**what Fordefi permits the person**, not from `auth_users`. Each signing role is
+**what Fordefi permits the person**. Each signing role is
 a Fordefi vault; Fordefi grants vault access through the vault's **vault
 group**, which is limited to specific user groups and users. A person holds a
 vault role while Fordefi permits them on a vault group of the role's vault,
@@ -19,11 +19,10 @@ signs nothing, so a vault would be a Fordefi object that exists only to carry
 access). Losing the permission revokes the role within one
 sync interval, on the same session, without signing in again.
 
-The trustee dashboard signs in by email only (#2710); a wallet there only signs
-actions. A wallet login never carries `staff`, `originator` or a signing role (#2650,
-ported in #2710, widened in #2797, #2821): `POST /v1/auth/verify` leaves them out of
-the token even when the `auth_users` row lists them, and `AuthClaims` drops them from
-older wallet tokens, so they come only from an email session plus Fordefi.
+The trustee dashboard signs in by email only (#2710), and every on-chain action is
+signed through Fordefi. There is no wallet login (#2828) and no `auth_users`: roles
+come only from an email session plus Fordefi, on Stellar and EVM alike. The role vaults
+per chain are the `vaults` of `FORDEFI_ROLES`, keyed by chain id.
 
 **App roles (#2797).** `staff` is the dashboard pass: anyone holding any role
 vault gets it. The signing roles are named as in AccessManager: `risk_council`,
@@ -63,8 +62,7 @@ the dashboard reads its roles there.
    `fordefi_unrestricted_vaults` and `fordefi_listed_vaults`, stamped
    `synced_at = now()`. A failed or partial read (any page missing, a shape that
    does not decode) writes nothing, so the previous rows age out.
-2. **Resolve (API).** For an **email-login token** (`chain_id` is `null`) the
-   `AuthClaims` extractor replaces the token's `roles` on every request with the
+2. **Resolve (API).** The `AuthClaims` extractor replaces the token's `roles` on every request with the
    app roles the account holds through rows younger than the staleness bound,
    mapped through `FORDEFI_ROLES`: a role with `vaults` is held when the account
    has access to one of them; a role without `vaults` when the account is in its
@@ -73,8 +71,6 @@ the dashboard reads its roles there.
    no fresh listed row (not in any listed vault group, a vault listing without
    `vault_groups[]`, a vault the API user cannot see, or no fresh sync) grants
    nothing either, and the API logs a warning naming the role and the vault.
-   Wallet tokens keep their `auth_users` roles except `staff` and the signing
-   roles, which the extractor drops.
 3. **Fail closed.** No row younger than the bound (worker down, Fordefi
    unreachable, credentials missing) → no Fordefi-derived roles. The API keeps
    running; the endpoints answer `403` for the role they require.

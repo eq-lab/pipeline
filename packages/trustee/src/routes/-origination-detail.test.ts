@@ -61,7 +61,6 @@ const FULL_SUBMISSION: SubmissionView = {
   id: 7,
   status: "InReview",
   reason: null,
-  originator: "GAMF...", // authenticated submitter address (#813 field)
   created_at: "2026-06-18T10:00:00Z",
   updated_at: "2026-06-18T10:00:00Z",
   documents: [{ name: "Offtake agreement.pdf", uri: "ipfs://doc1" }],
