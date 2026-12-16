@@ -25,10 +25,11 @@ use utoipa::{OpenApi, ToSchema};
 
 use shared::contract_logs_repo::AssetTransferRow;
 
-use crate::auth::{AuthClaims, SecurityAddon, TRUSTEE_ROLE};
+use crate::auth::{AuthClaims, SecurityAddon};
 use crate::config::TransferAddressSets;
 use crate::error::ApiError;
 use crate::formatting::base6_to_decimal_string;
+use crate::policy::{require, Action};
 use crate::routes::capital_allocation::normalize_to_canonical;
 use crate::routes::common::{LenientChainFilter, RequiredChain};
 use crate::AppState;
@@ -201,7 +202,7 @@ async fn list_ramp_events(
         (status = 200, description = "Decision recorded"),
         (status = 400, description = "Reject without a reason, approve with one, or the id is not a ramp-boundary (on-ramp/off-ramp) transfer"),
         (status = 401, description = "Missing, invalid, or expired token"),
-        (status = 403, description = "Caller lacks the `trustee` role"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
         (status = 404, description = "No AssetTransfer event with this id"),
         (status = 409, description = "This event has already been reviewed"),
     ),
@@ -214,11 +215,7 @@ async fn review_ramp_event(
     Path(id): Path<i64>,
     Json(req): Json<RampReviewRequest>,
 ) -> Result<StatusCode, ApiError> {
-    if !claims.has_role(TRUSTEE_ROLE) {
-        return Err(ApiError::Forbidden(format!(
-            "this endpoint requires the `{TRUSTEE_ROLE}` role"
-        )));
-    }
+    require(&claims, Action::ReviewRampEvent)?;
 
     let (decision, reason) = resolve_ramp_review(&req).map_err(ApiError::BadRequest)?;
 

@@ -10,6 +10,8 @@ import {
   IMMEDIATE,
   NO_ROLE,
   OTHER_CHAIN,
+  READY_AT,
+  clockAt,
   SCHEDULED,
   SCHEDULER,
   STELLAR,
@@ -170,6 +172,7 @@ function setup({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clockAt(READY_AT + 60);
   chain = STELLAR;
   relay = relayResult();
   pendingExecute = pendingExecuteResult();
@@ -328,7 +331,7 @@ describe("Escalate to Default — role-driven action", () => {
     setup({ access: SCHEDULED });
     renderRoute();
     expect(screen.getByTestId("risk-council-escalate-role")).toHaveTextContent(
-      "Scheduled. Executable from 2027-01-15 08:00 UTC.",
+      "Scheduled · executable from 2027-01-15 08:00 UTC · ready to execute",
     );
     const button = screen.getByTestId("risk-council-escalate-button");
     expect(button).toHaveTextContent("Execute default");

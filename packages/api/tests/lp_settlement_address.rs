@@ -13,7 +13,6 @@ use chrono::{DateTime, TimeZone, Utc};
 use ed25519_dalek::{Signer, SigningKey};
 use pipeline_api::config::{ConfiguredChain, KybLimits};
 use pipeline_api::error::ApiError;
-use pipeline_api::routes::auth::wallet::{challenge_message, CHALLENGE_TTL_SECS};
 use pipeline_api::routes::lp_settlement_address::{
     issue_link_challenge, link_challenge_message, link_refusal, resolve_link_target, verify_link,
     LinkTarget, LpSettlementAddressDoc, LINK_CHALLENGE_TTL_SECS, LINK_PROOF_FAILED,
@@ -128,8 +127,6 @@ fn lp(status: &str, stellar: Option<&str>, evm: Option<&str>) -> LpRow {
         kyb_decision_reason: None,
         notify_on_review: false,
         owner_account_id: Uuid::nil(),
-        owner_chain_id: None,
-        owner_address: None,
         created_at: t(0),
         updated_at: t(0),
         settlement_bank_account: None,
@@ -333,7 +330,6 @@ fn the_message_is_byte_exact_to_the_template() {
 #[test]
 fn issued_at_is_expiry_minus_one_hour_and_the_message_is_deterministic() {
     assert_eq!(LINK_CHALLENGE_TTL_SECS, 3600);
-    assert_eq!(CHALLENGE_TTL_SECS, 300);
     let m = message(t(4200));
     assert!(m.contains("Issued At: 2027-01-15T08:10:00Z"));
     assert!(m.contains("Expiration Time: 2027-01-15T09:10:00Z"));
@@ -387,14 +383,6 @@ fn the_message_changes_with_every_bound_field() {
     for variant in variants {
         assert_ne!(base, variant);
     }
-}
-
-#[test]
-fn the_message_differs_from_the_sign_in_message() {
-    let link = link_challenge_message(DOMAIN, LP_ID, 99_000_001, "GADDR", "GADDR", "n-1", t(300));
-    let sign_in = challenge_message(DOMAIN, "GADDR", 99_000_001, "n-1", t(300));
-    assert_ne!(link, sign_in);
-    assert!(!link.contains("sign in with your wallet"));
 }
 
 // ── resolve_link_target ──────────────────────────────────────────────────────
@@ -684,23 +672,6 @@ async fn a_replay_after_success_is_a_proof_failure() {
         .unwrap_err();
     assert!(is_proof_failed(&err));
     assert_eq!(store.links().len(), 1);
-}
-
-#[tokio::test]
-async fn a_sign_in_signature_is_a_proof_failure() {
-    let store = FakeLinkStore::new();
-    let key = stellar_key(7);
-    let g = g_of(&key);
-    let tgt = target(ChainKind::Stellar, &g, None);
-    issue(&store, STELLAR, &tgt).await;
-    let sign_in = challenge_message(DOMAIN, &g, STELLAR.chain_id, "n-1", t(300));
-    let sig = hex::encode(sep53(&key, &sign_in));
-    let err = verify_link(&store, &open_lp(), STELLAR, &tgt, &sig, DOMAIN, ACCOUNT)
-        .await
-        .unwrap_err();
-    assert!(is_proof_failed(&err));
-    assert!(store.challenge_present());
-    assert!(store.links().is_empty());
 }
 
 #[tokio::test]
@@ -1127,7 +1098,6 @@ fn test_state() -> AppState {
         plusd_addresses: HashMap::new(),
         security_marks: shared::security_marks::MarkSettings::default(),
         screening: shared::screening::ScreeningConfig::default(),
-        auth_user_repo: shared::auth_user_repo::AuthUserRepo::new(pool.clone()),
         submitted_loan_repo: shared::submitted_loan_repo::SubmittedLoanRepo::new(pool.clone()),
         loan_metadata_fetcher: std::sync::Arc::new(
             shared::loan_metadata::HttpLoanMetadataFetcher::new(
@@ -1180,6 +1150,7 @@ fn test_state() -> AppState {
             app_base_url: pipeline_api::password_reset::DEV_APP_BASE_URL.to_owned(),
             ttl_minutes: pipeline_api::password_reset::DEFAULT_PASSWORD_RESET_TTL_MINUTES,
         },
+        fordefi_roles: None,
     }
 }
 

@@ -18,8 +18,9 @@ use utoipa::{OpenApi, ToSchema};
 
 use shared::lp_ledger_repo::LpLedgerSummaryRow;
 
-use crate::auth::{AuthClaims, SecurityAddon, TRUSTEE_ROLE};
+use crate::auth::{AuthClaims, SecurityAddon};
 use crate::error::ApiError;
+use crate::policy::{require, Action};
 use crate::AppState;
 
 // ── DTOs ─────────────────────────────────────────────────────────────────────
@@ -86,7 +87,7 @@ pub fn router() -> Router<Arc<AppState>> {
     responses(
         (status = 200, description = "Committed/repaid/balance per LP", body = LpLedgerSummariesResponse),
         (status = 401, description = "Missing, invalid, or expired token"),
-        (status = 403, description = "Caller lacks the `trustee` role"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
         (status = 404, description = "lp_id given but no such LP"),
     ),
     security(("bearer_auth" = [])),
@@ -97,11 +98,7 @@ async fn get_lp_ledger(
     State(state): State<Arc<AppState>>,
     Query(query): Query<LpLedgerQuery>,
 ) -> Result<Json<LpLedgerSummariesResponse>, ApiError> {
-    if !claims.has_role(TRUSTEE_ROLE) {
-        return Err(ApiError::Forbidden(format!(
-            "this endpoint requires the `{TRUSTEE_ROLE}` role"
-        )));
-    }
+    require(&claims, Action::StaffRead)?;
 
     if let Some(lp_id) = query.lp_id {
         state

@@ -14,6 +14,8 @@
  */
 import { useState } from "react";
 import { useReviewSubmission } from "@/api/useReviewSubmission";
+import type { DrawLoanArgs, RelayMode } from "@pipeline/wallet-connect";
+import { useCouncilLoan } from "@/api/useCouncilLoan";
 import { useDrawLoan, type DrawLoanStage } from "@/api/useDrawLoan";
 import { drawChainReason } from "@/lib/targetChains";
 import { useLoanSubmissions } from "@/api/useLoanSubmissions";
@@ -85,7 +87,17 @@ export interface UseOriginationReviewResult {
    * idempotency marker).
    */
   mintedLoanId: number | null;
+  approveHidden: boolean;
+  approveConfirmLabel: string | null;
+  drawSchedule: { readyAt: number; remainingSec: number } | null;
+  executeDraw: () => void;
+  executeDisabled: boolean;
 }
+
+export const DRAW_NO_ROLE =
+  "Approving draws the loan on-chain, which belongs to the Risk Council.";
+export const DRAW_SCHEDULED =
+  "The draw is scheduled — execute it below once it is ready.";
 
 /**
  * Maps a thrown `useDrawLoan` (on-chain mint) error to user-facing copy.
@@ -175,7 +187,18 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
     !!submission &&
     submission.status === "InReview" &&
     submission.loan_id != null;
-  const reviewOnly = drawLoanMutation.isSuccess || alreadyDrawn;
+  const drawn = drawLoanMutation.isSuccess && drawLoanMutation.mode === "execute";
+  const reviewOnly = drawn || alreadyDrawn;
+  const drawArgs =
+    submission?.status === "InReview" && !reviewOnly
+      ? readyDrawLoanArgs(submission.draw_loan)
+      : null;
+  const council = useCouncilLoan(
+    submission?.target_chain_id,
+    "draw_loan",
+    drawArgs ? { fn: "draw_loan", args: drawArgs } : null,
+  );
+  const scheduled = !reviewOnly && council.readyAt > 0;
   const approveReviewOnlyNotice = reviewOnly
     ? "Already on-chain — confirm to record the review."
     : null;
@@ -183,7 +206,9 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
     !submission || reviewOnly
       ? null
       : (drawChainReason(submission.target_chain_id) ??
-        drawLoanBlockedReason(submission.draw_loan));
+        drawLoanBlockedReason(submission.draw_loan) ??
+        (scheduled ? DRAW_SCHEDULED : null) ??
+        (council.action === "no-role" ? DRAW_NO_ROLE : council.waitingReason));
 
   // Fires the review call and, on success, closes the approve dialog (issue
   // #838) — the footer then flips to the Approved banner via the existing
@@ -206,22 +231,28 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
       fireApprovalReview();
       return;
     }
-    if (approveBlockedReason) return;
+    if (approveBlockedReason || !drawArgs) return;
+    const mode = council.action === "schedule" ? "schedule" : "execute";
+    draw(drawArgs, mode, () =>
+      mode === "schedule" ? setApproveOpen(false) : fireApprovalReview(),
+    );
+  }
 
-    const args = readyDrawLoanArgs(submission.draw_loan);
-    if (!args) return;
-    void (async () => {
-      try {
-        await drawLoanMutation.mutateAsync({
-          args,
-          chainId: submission.target_chain_id,
-        });
-      } catch {
-        // Mint failed / wallet rejected — stay InReview, no review call.
-        return;
-      }
-      fireApprovalReview();
-    })();
+  function draw(
+    args: DrawLoanArgs,
+    mode: RelayMode,
+    onDone: () => void,
+  ): void {
+    drawLoanMutation
+      .mutateAsync({ args, chainId: submission?.target_chain_id, mode })
+      .then(onDone)
+      .catch(() => {});
+  }
+
+  function executeDraw() {
+    if (!scheduled || council.remainingSec > 0 || !drawArgs) return;
+    reviewMutation.reset();
+    draw(drawArgs, "execute", fireApprovalReview);
   }
 
   function openApprove() {
@@ -235,7 +266,7 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
   function cancelApprove() {
     setApproveOpen(false);
     reviewMutation.reset();
-    if (!drawLoanMutation.isSuccess) {
+    if (!drawn) {
       drawLoanMutation.reset();
     }
   }
@@ -284,7 +315,7 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
   const mappedError: UserFacingError | null = drawLoanMutation.error
     ? mapMintError(drawLoanMutation.error)
     : reviewMutation.error
-      ? drawLoanMutation.isSuccess
+      ? drawn
         ? {
             message:
               "The loan was drawn on-chain, but marking it Approved failed. Click Approve again — it only records the review and does not draw the loan again.",
@@ -296,7 +327,7 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
 
   const mintingLabel = drawLoanMutation.isPending
     ? mintStageLabel(drawLoanMutation.stage)
-    : drawLoanMutation.isSuccess && reviewMutation.isPending
+    : drawn && reviewMutation.isPending
       ? "Finalizing approval…"
       : null;
 
@@ -320,5 +351,14 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
     rejectOpen,
     requestChangesOpen,
     mintedLoanId: drawLoanMutation.mintedLoanId,
+    approveHidden: !reviewOnly && council.action === "no-role",
+    approveConfirmLabel:
+      council.action === "schedule" && !reviewOnly ? "Schedule draw" : null,
+    drawSchedule: scheduled
+      ? { readyAt: council.readyAt, remainingSec: council.remainingSec }
+      : null,
+    executeDraw,
+    executeDisabled:
+      !scheduled || council.remainingSec > 0 || drawLoanMutation.isPending,
   };
 }

@@ -8,6 +8,7 @@ pub mod auth;
 pub mod captcha;
 pub mod config;
 pub mod error;
+pub mod fordefi_roles;
 pub mod formatting;
 pub mod intervals;
 mod middleware;
@@ -16,6 +17,7 @@ pub mod otp;
 pub mod password;
 pub mod password_reset;
 pub mod pending_operations;
+pub mod policy;
 pub mod routes;
 pub mod security_state;
 pub mod total_balance;
@@ -25,7 +27,6 @@ use std::sync::Arc;
 
 use alloy::signers::local::PrivateKeySigner;
 use shared::account_repo::AccountRepo;
-use shared::auth_user_repo::AuthUserRepo;
 use shared::collateral_valuation_repo::CollateralValuationRepo;
 use shared::contract_logs_repo::ContractLogsRepo;
 use shared::eip712::Eip712Domain;
@@ -96,8 +97,6 @@ pub struct AppState {
     pub security_marks: shared::security_marks::MarkSettings,
     /// Per-chain AML/KYT config, read like the worker's; decides the voucher and feed KYT gates.
     pub screening: shared::screening::ScreeningConfig,
-    /// Allow-list of addresses authorized to authenticate (signature-based login).
-    pub auth_user_repo: AuthUserRepo,
     /// Originator-submitted loan applications awaiting trustee review.
     pub submitted_loan_repo: SubmittedLoanRepo,
     /// Fetches the off-chain document at a submission's `metadata_uri` so `submit_loan`
@@ -153,4 +152,5 @@ pub struct AppState {
     /// it carries no captcha.
     pub login_attempt_repo: LoginAttemptRepo,
     pub password_reset: PasswordResetConfig,
+    pub fordefi_roles: Option<crate::fordefi_roles::FordefiRoles>,
 }

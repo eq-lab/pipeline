@@ -124,9 +124,8 @@ fn inspection_unapproved_and_approved() {
     assert_eq!(v.variance_grade_bps, 12);
 }
 
-#[test]
-fn terms_decode() {
-    let v = decode_terms(&map_val(vec![
+fn terms12() -> Vec<(&'static str, ScVal)> {
+    vec![
         ("advance_ratio_bps", ScVal::U32(8000)),
         ("margin_call_ratio_bps", ScVal::U32(8500)),
         ("cure_period", ScVal::U64(604_800)),
@@ -139,12 +138,31 @@ fn terms_decode() {
         ("tolerance_bps", ScVal::U32(50)),
         ("grade_tolerance_bps", ScVal::U32(100)),
         ("margin_call_at", ScVal::U64(0)),
-    ]))
-    .unwrap();
+    ]
+}
+
+#[test]
+fn terms_decode() {
+    let v = decode_terms(&map_val(terms12())).unwrap();
     assert_eq!(v.payment_term, "OpenAccount");
     assert_eq!(v.cure_period, "604800");
     assert_eq!(v.default_rate, 200_000);
     assert_eq!(v.margin_call_at, "0");
+    assert_eq!(v.default_ratio_bps, None);
+    assert_eq!(v.originator_fee_rate, None);
+    assert_eq!(v.default_breach_at, None);
+}
+
+#[test]
+fn terms15_decode_reads_the_extras() {
+    let mut fields = terms12();
+    fields.push(("default_ratio_bps", ScVal::U32(9500)));
+    fields.push(("originator_fee_rate", ScVal::U32(25_000)));
+    fields.push(("default_breach_at", ScVal::U64(1_790_000_009)));
+    let v = decode_terms(&map_val(fields)).unwrap();
+    assert_eq!(v.default_ratio_bps, Some(9500));
+    assert_eq!(v.originator_fee_rate, Some(25_000));
+    assert_eq!(v.default_breach_at.as_deref(), Some("1790000009"));
 }
 
 fn u128_val(v: u128) -> ScVal {

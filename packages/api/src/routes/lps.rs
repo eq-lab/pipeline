@@ -92,7 +92,7 @@ use crate::auth::{AuthClaims, Claims, SecurityAddon};
 use crate::config::KybLimits;
 use crate::error::ApiError;
 use crate::formatting::{iso_utc, pending_bank_deposits_field};
-use crate::routes::common::require_trustee;
+use crate::policy::{require, Action};
 use crate::routes::lp_bank_deposits::lp_id_for_payment_details;
 use crate::AppState;
 
@@ -144,10 +144,6 @@ pub struct LpResponse {
     /// The account that registered this LP — the authorization key.
     #[schema(value_type = String)]
     pub owner_account_id: Uuid,
-    /// The registering caller's wallet identity, when it registered by wallet.
-    /// Both are `null` for an email signup — see the module doc.
-    pub owner_chain_id: Option<i64>,
-    pub owner_address: Option<String>,
     /// ISO-8601 UTC.
     pub created_at: String,
     pub documents: Vec<DocumentResponse>,
@@ -261,8 +257,6 @@ impl LpResponse {
             kyb_decided_at: row.kyb_decided_at.as_ref().map(iso_utc),
             kyb_decision_reason: row.kyb_decision_reason,
             owner_account_id: row.owner_account_id,
-            owner_chain_id: row.owner_chain_id,
-            owner_address: row.owner_address,
             created_at: iso_utc(&row.created_at),
             documents,
             pending_bank_deposits,
@@ -554,7 +548,7 @@ pub struct LpsQuery {
         (status = 200, description = "All registered LPs, newest first; with a non-blank `payment_details`, only the LP that reference was issued to", body = LpsResponse),
         (status = 400, description = "Malformed `payment_details`"),
         (status = 401, description = "Missing, invalid, or expired token"),
-        (status = 403, description = "Caller lacks the `trustee` role"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
     ),
     security(("bearer_auth" = [])),
     tag = "Lps"
@@ -564,7 +558,7 @@ async fn list_lps(
     State(state): State<Arc<AppState>>,
     Query(query): Query<LpsQuery>,
 ) -> Result<Json<LpsResponse>, ApiError> {
-    require_trustee(&claims)?;
+    require(&claims, Action::StaffRead)?;
     let lps = match query
         .payment_details
         .as_deref()
@@ -592,7 +586,7 @@ async fn list_lps(
     responses(
         (status = 200, description = "The LP and its documents", body = LpResponse),
         (status = 401, description = "Missing, invalid, or expired token"),
-        (status = 403, description = "Caller lacks the `trustee` role"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
         (status = 404, description = "No LP with this id"),
     ),
     security(("bearer_auth" = [])),
@@ -603,7 +597,7 @@ async fn get_lp(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
 ) -> Result<Json<LpResponse>, ApiError> {
-    require_trustee(&claims)?;
+    require(&claims, Action::StaffRead)?;
     let lp = state
         .lp_repo
         .find(id)
@@ -632,7 +626,7 @@ async fn get_lp(
         (status = 200, description = "Decision recorded"),
         (status = 400, description = "Reject without a reason, or verify with one"),
         (status = 401, description = "Missing, invalid, or expired token"),
-        (status = 403, description = "Caller lacks the `trustee` role"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
         (status = 404, description = "No such document for this LP"),
         (status = 409, description = "Document is not awaiting review, or the LP is not UnderReview"),
     ),
@@ -645,7 +639,7 @@ async fn review_document(
     Path((id, doc)): Path<(i64, i64)>,
     Json(req): Json<DocumentReviewRequest>,
 ) -> Result<StatusCode, ApiError> {
-    require_trustee(&claims)?;
+    require(&claims, Action::ReviewDocument)?;
 
     let (status, reason) = resolve_document_review(&req).map_err(ApiError::BadRequest)?;
 
@@ -703,7 +697,7 @@ async fn review_document(
         (status = 200, description = "Verdict recorded", body = LpResponse),
         (status = 400, description = "Malformed body, or reason exceeds the length limit"),
         (status = 401, description = "Missing, invalid, or expired token"),
-        (status = 403, description = "Caller lacks the `trustee` role"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
         (status = 404, description = "No LP with this id"),
         (status = 409, description = "The LP is not UnderReview, or Passed was requested with an unverified document"),
     ),
@@ -716,7 +710,7 @@ async fn decide_kyb(
     Path(id): Path<i64>,
     Json(req): Json<KybDecisionRequest>,
 ) -> Result<Json<LpResponse>, ApiError> {
-    require_trustee(&claims)?;
+    require(&claims, Action::DecideKyb)?;
 
     let (decision, reason) = resolve_kyb_decision(&req).map_err(ApiError::BadRequest)?;
 
@@ -882,8 +876,6 @@ async fn upsert_my_lp(
             profile.country,
             profile.contact_email,
             claims.account_id,
-            claims.chain_id,
-            claims.chain_id.map(|_| claims.sub.as_str()),
             req.notify_on_review,
             profile.bank_account.as_ref(),
         )

@@ -28,6 +28,7 @@ export interface ApproveMintDialogProps {
   blockedReason?: string | null;
   /** Shown when Confirm only records the review (loan already on-chain), or `null`. */
   notice?: string | null;
+  confirmLabel?: string | null;
   preview: TransactionPreviewDisplay;
 }
 
@@ -44,6 +45,7 @@ export function ApproveMintDialog({
   errorDetails,
   blockedReason = null,
   notice = null,
+  confirmLabel = null,
   preview,
 }: ApproveMintDialogProps) {
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -96,7 +98,7 @@ export function ApproveMintDialog({
           Approve & draw loan
         </h2>
         <p className="font-[family-name:var(--font-body)] text-[14px] leading-[19.6px] text-[rgba(56,55,53,0.6)]">
-          Transaction preview — sent from your Trustee key.
+          Transaction preview — sent from your Risk Council key.
         </p>
 
         <div
@@ -171,7 +173,8 @@ export function ApproveMintDialog({
             onClick={onConfirm}
             className="h-[40px] rounded-[4px] bg-[#000080] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {mintingLabel ?? (notice ? "Record approval" : "Draw loan")}
+            {mintingLabel ??
+              (notice ? "Record approval" : (confirmLabel ?? "Draw loan"))}
           </button>
         </div>
       </div>

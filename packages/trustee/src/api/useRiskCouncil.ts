@@ -34,6 +34,7 @@ import {
   readSecurityInspectors,
   readScheduledOperation,
   readSecurityRegistrySchedule,
+  readStellarSecurityTermsShape,
   relayRiskCouncil,
   relayEvmRiskCouncil,
   relayEvmSecurityRegistry,
@@ -52,6 +53,7 @@ import {
   type RiskCouncilCall,
   type RiskCouncilClosureReason,
   type SecurityRegistryCall,
+  type SecurityTermsShape,
 } from "@pipeline/wallet-connect";
 import type { PendingTargetKind } from "@/api/pendingOperations";
 import { otherWalletCopy } from "@/lib/accessManagerAction";
@@ -84,6 +86,8 @@ export type {
 export interface RiskCouncilAccess {
   canCall: CanCall;
   schedule: OperationSchedule | null;
+  /** The wallet address these permissions were read for (#2755). */
+  address?: string;
 }
 
 export interface RiskCouncilRelayInput {
@@ -222,11 +226,32 @@ export function evmSecurityTermsShapeQuery() {
   });
 }
 
-export function useEvmSecurityTermsShape(chainId: number | null | undefined) {
+function stellarSecurityTermsShapeQuery() {
+  return queryOptions<SecurityTermsShape, Error>({
+    queryKey: [
+      "stellar-security-terms-shape",
+      ENV.STELLAR_SECURITY_REGISTRY_ID,
+    ],
+    queryFn: () => {
+      const registryId = ENV.STELLAR_SECURITY_REGISTRY_ID;
+      if (!registryId) throw new Error(SECURITY_NOT_CONFIGURED);
+      return readStellarSecurityTermsShape({
+        registryId,
+        rpcUrl: ENV.STELLAR_RPC_URL,
+      });
+    },
+    staleTime: Infinity,
+    gcTime: Infinity,
+    retry: 2,
+  });
+}
+
+export function useSecurityTermsShape(chainId: number | null | undefined) {
   return useQuery({
-    ...evmSecurityTermsShapeQuery(),
-    enabled:
-      !isStellarTarget(chainId) && riskCouncilChainReason(chainId) === null,
+    ...(isStellarTarget(chainId)
+      ? stellarSecurityTermsShapeQuery()
+      : evmSecurityTermsShapeQuery()),
+    enabled: riskCouncilChainReason(chainId) === null,
   });
 }
 
@@ -375,7 +400,7 @@ export function useRiskCouncilAccess(
         if (!canCall.immediate && canCall.delay > 0 && call !== null) {
           schedule = await readEvmScheduleFor(evm, call, address, termsShape);
         }
-        return { canCall, schedule };
+        return { canCall, schedule, address };
       }
       const cfg = riskCouncilConfig(target);
       if (!cfg) throw new Error(notConfiguredFor(target));
@@ -400,7 +425,7 @@ export function useRiskCouncilAccess(
           ...base,
         });
       }
-      return { canCall, schedule };
+      return { canCall, schedule, address };
     },
   });
 }

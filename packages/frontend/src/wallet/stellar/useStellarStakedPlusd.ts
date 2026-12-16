@@ -76,7 +76,7 @@ import {
   networkPassphrase,
   horizonUrl,
 } from "./chain";
-import { INCLUSION_FEE_STROOPS } from "./inclusionFee";
+import { classicInclusionFee } from "./inclusionFee";
 import { pollUntilFinal } from "./contracts/submitRequest";
 import { useStellarSacToken, SAC_DECIMALS } from "./useStellarSacToken";
 import { pollTrustlineUntilPresent } from "./pollTrustline";
@@ -915,7 +915,7 @@ export function useStellarChangeTrustStakedPlusd(): UseStellarChangeTrustStakedP
         // 2. Build the changeTrust transaction for sPLUSD.
         const asset = new Asset(shareAsset.code, shareAsset.issuer);
         const tx = new TransactionBuilder(account, {
-          fee: INCLUSION_FEE_STROOPS,
+          fee: await classicInclusionFee(),
           networkPassphrase: networkPassphrase as string,
         })
           .addOperation(Operation.changeTrust({ asset }))

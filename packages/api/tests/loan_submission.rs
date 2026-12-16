@@ -631,13 +631,32 @@ fn row(chain_id: Option<i64>, loan_id: Option<&str>) -> SubmittedLoanRow {
         loan_data: serde_json::json!({}),
         status: "InReview".to_owned(),
         reason: None,
-        originator: "GORIGINATOR".to_owned(),
+        originator_account_id: None,
         target_chain_id: 7,
         chain_id,
         loan_id: loan_id.map(|l| l.parse().unwrap()),
         created_at: chrono::Utc::now(),
         updated_at: chrono::Utc::now(),
     }
+}
+
+#[test]
+fn submission_ownership_is_by_account_only() {
+    let me = uuid::Uuid::new_v4();
+    let other = uuid::Uuid::new_v4();
+
+    assert!(!row(None, None).is_owned_by(me));
+
+    let owned = SubmittedLoanRow {
+        originator_account_id: Some(me),
+        ..row(None, None)
+    };
+    assert!(owned.is_owned_by(me));
+    assert!(!owned.is_owned_by(other));
+
+    let v = serde_json::to_value(SubmissionView::from_row(owned, None)).unwrap();
+    assert!(v.get("originator").is_none());
+    assert!(v.get("originator_account_id").is_none());
 }
 
 #[test]

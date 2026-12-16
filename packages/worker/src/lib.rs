@@ -5,6 +5,8 @@
 
 pub mod asset_price_collector;
 pub mod evm_http;
+pub mod fordefi_role_check;
+pub mod fordefi_role_sync;
 pub mod indexer;
 pub mod kyc;
 pub mod price_poller;

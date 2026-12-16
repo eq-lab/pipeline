@@ -5,6 +5,8 @@ import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   setWalletConnectConfig,
+  setStellarTxValiditySeconds,
+  setStellarInclusionFeeConfig,
   EvmWalletProvider,
   StellarWalletProvider,
   ConnectModalProvider,
@@ -12,6 +14,7 @@ import {
 import { routeTree } from "./routeTree.gen";
 import { ENV } from "@/lib/env";
 import { AppErrorBoundary, AppErrorView } from "@/components/AppErrorBoundary";
+import { ConnectWalletOnDemand } from "@/components/ConnectWalletOnDemand";
 import { installGlobalErrorReporting } from "@/lib/diagnostics";
 import { loadE2EWallet } from "@/lib/e2eWallet";
 
@@ -25,6 +28,15 @@ setWalletConnectConfig({
   appName: "Pipeline Trustee",
   appDescription: "Pipeline Trustee Admin Panel",
   extraWallets: ["fordefi"],
+  wallets: "fordefi-only",
+  evmEnabled: !ENV.EVM_DISABLED,
+});
+setStellarTxValiditySeconds(ENV.STELLAR_TX_VALIDITY_SECONDS);
+setStellarInclusionFeeConfig({
+  min: ENV.STELLAR_MIN_INCLUSION_FEE,
+  margin: ENV.STELLAR_INCLUSION_FEE_MARGIN,
+  cap: ENV.STELLAR_INCLUSION_FEE_CAP,
+  fallback: ENV.STELLAR_INCLUSION_FEE_FALLBACK,
 });
 void loadE2EWallet();
 
@@ -55,7 +67,8 @@ createRoot(rootElement).render(
     <QueryClientProvider client={queryClient}>
       <EvmWalletProvider>
         <StellarWalletProvider>
-          <ConnectModalProvider signMessageOnly>
+          <ConnectModalProvider>
+            <ConnectWalletOnDemand />
             <AppErrorBoundary router={router}>
               <RouterProvider router={router} />
             </AppErrorBoundary>

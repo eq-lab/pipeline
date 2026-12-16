@@ -123,6 +123,15 @@ impl StellarRpc {
         Ok(seq)
     }
 
+    /// `getFeeStats().sorobanInclusionFee.p90` in stroops (the RPC sends it as a string).
+    pub async fn get_soroban_inclusion_fee_p90(&self) -> Result<u64> {
+        let resp: Value = self.call("getFeeStats", json!({})).await?;
+        resp.pointer("/sorobanInclusionFee/p90")
+            .and_then(Value::as_str)
+            .and_then(|p| p.parse().ok())
+            .context("getFeeStats response missing 'sorobanInclusionFee.p90'")
+    }
+
     pub async fn get_events(
         &self,
         start_ledger: u64,

@@ -13,7 +13,7 @@ Shortcuts, structural gaps, and deferred cleanup. Log here, don't fix inline.
 - **Suggested fix:** approach when we address it
 ```
 
-**Next free number: TD-207.**
+**Next free number: TD-209.**
 
 The whole file is one `TD-<N>` sequence: a new entry takes the next free number and bumps this
 line, whichever section it lands in.
@@ -21,6 +21,22 @@ line, whichever section it lands in.
 ---
 
 ## Known Gaps
+
+### TD-208: E2E remaps draw_loan and rollover to RISK_COUNCIL after deploy-all
+
+- **Date:** 2026-12-11
+- **Location:** `scripts/e2e/stack.ts` (`deployContracts`, after `just deploy-all`) — Issue #2713.
+- **Gap:** The pinned Stellar contracts ref (`e9881ac`) maps `draw_loan` and `rollover` to `TRUSTEE`; the deployed AccessManager (contracts #47, `acd296d`) maps them to `RISK_COUNCIL`, so the stack remaps them with one `set_target_function_role`.
+- **Impact:** Any other role change after the pin is not in e2e until the pin moves.
+- **Suggested fix:** move `E2E_STELLAR_CONTRACTS_REF` to a ref that includes #47 and drop the remap.
+
+### TD-207: A scheduled Stellar rollover is found again only in the same browser
+
+- **Date:** 2026-12-11
+- **Location:** `packages/trustee/src/api/useRollover.ts` (`useRolloverCouncil`) — Issue #2713.
+- **Gap:** The worker does not attach `rollover` operations to a loan (`LOAN_REGISTRY_FUNCTIONS` in `access_manager_parsers.rs`), so the dashboard keeps the scheduled terms in `localStorage` and re-reads the schedule from chain with them.
+- **Impact:** In another browser, or after the storage is cleared, the Matured card offers a new Roll over instead of Execute for the schedule already on chain.
+- **Suggested fix:** add `rollover` to `LOAN_REGISTRY_FUNCTIONS` so pending operations carry the loan id, then read the scheduled terms from `/v1/pending-operations` and drop the `localStorage` entry.
 
 ### TD-206: Deposit routing thresholds are constants and `unknown` rows need a manual fix
 
@@ -1925,6 +1941,7 @@ line, whichever section it lands in.
 - **Gap:** `lp_owner_guard` now authorizes on `owner_account_id`. The original owner pair is still written on wallet registration and still exposed in `LpResponse`, but nothing reads it for a decision, and it is `NULL` for every email signup.
 - **Impact:** Two columns that look like authorization state and are not. A future reader may reintroduce a check against them, which would silently fail open for email-registered LPs (both columns `NULL`).
 - **Suggested fix:** Once no consumer reads them, drop both columns and the `lps_owner_fk` constraint. Until then they are history only — the migration comment and the module doc both say so.
+- **Closed (#2828):** migration `20261216000001_drop_wallet_login.sql` drops both columns, the constraint and the API fields.
 
 ### TD-83: A fresh signup passcode resets the OTP attempt cap
 
@@ -1941,6 +1958,7 @@ line, whichever section it lands in.
 - **Gap:** `accounts` is now the principal, but `roles` still lives on `auth_users` — a *credential* table. Wallet login issues `user.roles`; email login issues `Vec::new()` unconditionally. The same account therefore carries different privileges depending on which credential it authenticated with.
 - **Impact:** Harmless today, because every role-holder (trustee, originator) signs in by wallet and no role-holder has a password. It stops being harmless the moment one of them sets one: they would authenticate successfully and then be silently unauthorized, which reads as a broken permission system rather than a missing role. It also means "grant this person the trustee role" has no answer for an email-only account.
 - **Suggested fix:** Move `roles` to `accounts` and have both paths read it from there, leaving `auth_users` as pure credential material. The migration is mechanical (`accounts.roles TEXT[]`, backfilled as the union of the account's `auth_users` rows); the work is auditing the `has_role` call sites. Do this before issuing a password to anyone holding a role.
+- **Closed (#2828):** `auth_users` and wallet login are gone; every session's roles come from Fordefi (`resolve_email_roles`).
 
 ### TD-85: A signed-in user cannot change their password
 

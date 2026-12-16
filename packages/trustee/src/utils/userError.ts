@@ -81,9 +81,16 @@ function isWalletRejection(raw: string): boolean {
 // dump — so "not configured" is rendered as-is; "not connected" is
 // translated to the same copy `mapMintError` already ships for that case.
 
+export function isWalletNotConnectedError(err: unknown): boolean {
+  return err instanceof Error && /wallet not connected/i.test(err.message);
+}
+
 function matchPreflightGuard(raw: string): string | null {
   if (/not configured for this environment/i.test(raw)) return raw;
-  if (/wallet not connected/i.test(raw)) {
+  // #2755: StellarAccountChangedError — another account picked in the wallet.
+  const changed = raw.match(/Wallet account changed:.*/);
+  if (changed) return changed[0];
+  if (isWalletNotConnectedError(new Error(raw))) {
     return "Connect your trustee wallet to approve on-chain.";
   }
   return null;

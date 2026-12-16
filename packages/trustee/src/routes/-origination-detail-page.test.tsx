@@ -1,43 +1,4 @@
-/**
- * Tests for the Origination details / review route component
- * (`origination.$id.tsx`, issue #821). Mocks `useOriginationDetail` (the
- * view-model hook) so the view is exercised as a pure render function, per
- * `docs/FRONTEND.md` rule 2. Also mocks `useLocation`/`Route.useParams` from
- * `@tanstack/react-router` since the route isn't mounted in a real router
- * tree for these unit tests.
- *
- * Critically asserts the ABSENCE of the collateral-valuation card / waterfall
- * / CCR / mint-invariants / signature-verified banner — the Figma's
- * valuation card is incorrect and must not exist in this component at all
- * (issue #821 supersedes the closed #816, which had it).
- *
- * Also covers the status-conditional detail footer (issue #823, copy
- * amended by #829, restored by #831): InReview renders the Reject/Approve
- * action buttons (WIRED — issue #829, chain-first mint added by #831,
- * gated behind a confirmation dialog by #838); Approved renders the green
- * "Approved & minted · <date>" banner (restored — #829 dropped "& minted"
- * pending the real mint, #831 shipped it) and NO "funded from batch" text —
- * that segment is deliberately omitted, no backing field; Rejected renders
- * the red "Rejected · <date> — <reason>" banner; both banner cases assert
- * the action buttons are ABSENT. Backend merged/lifecycle statuses normalize
- * to Approved in the presenter (#892). The inert "Request changes" button
- * #838 removed is back as a WIRED control (#1017): it opens the
- * `RequestChangesDialog` (`review.openRequestChanges`), whose Cancel/Submit
- * call the mocked `cancelRequestChanges`/`submitRequestChanges`.
- *
- * Approve/Reject wiring (issue #829, extended by #831, gated behind
- * confirmation dialogs by #838): `useOriginationReview` is mocked (like
- * `useOriginationDetail`) so these are pure render-layer tests — clicking
- * Approve OPENS the `ApproveMintDialog` (`review.openApprove`), clicking
- * Reject opens `RejectReasonDialog` (`review.openReject`); pending disables
- * both page-level buttons; the mapped error renders inline near the buttons
- * only when NEITHER dialog is open, otherwise inside whichever dialog is
- * open. Neither dialog component is mocked — `RejectReasonDialog`'s own
- * behavior is covered by `-RejectReasonDialog.test.tsx` and
- * `ApproveMintDialog`'s by `-ApproveMintDialog.test.tsx`; here both are
- * exercised as real integration points (Cancel/Confirm/Submit call the
- * mocked `cancelApprove`/`approve`/`cancelReject`/`submitReject`).
- */
+// spec: docs/frontend/trustee-flows.md#origination--review
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -91,6 +52,13 @@ vi.mock("./-origination-detail", async () => {
 });
 
 const mockUseOriginationReview = vi.fn<() => UseOriginationReviewResult>();
+vi.mock("@/auth/TrusteeSessionProvider", () => ({
+  useTrusteeSession: () => ({ roles: ["staff", "risk_council"] }),
+}));
+const mockOwns = vi.hoisted(() => ({ value: true }));
+vi.mock("@/auth/useOwnsSubmission", () => ({
+  useOwnsSubmission: () => mockOwns.value,
+}));
 vi.mock("./-useOriginationReview", () => ({
   useOriginationReview: () => mockUseOriginationReview(),
 }));
@@ -143,6 +111,11 @@ function mockReview(overrides?: Partial<UseOriginationReviewResult>) {
     mintedLoanId: null,
     approveBlockedReason: null,
     approveReviewOnlyNotice: null,
+    approveHidden: false,
+    approveConfirmLabel: null,
+    drawSchedule: null,
+    executeDraw: vi.fn(),
+    executeDisabled: true,
     ...overrides,
   });
 }
@@ -543,6 +516,23 @@ describe("Origination details route", () => {
       const amend = screen.getByTestId("origination-detail-amend");
       expect(amend).toHaveTextContent("Make changes and resubmit");
       expect(amend).toHaveAttribute("href", "/origination/7/edit");
+    });
+
+    it("ChangesRequested: hides the Make changes and resubmit link from a non-owner (#2825)", () => {
+      mockOwns.value = false;
+      mockDetail({
+        ...READY_RESULT,
+        statusChip: { kind: "changes-requested", label: "Changes requested" },
+        statusKind: "changes-requested",
+      });
+      renderRoute();
+      expect(
+        screen.getByTestId("origination-detail-changes-requested-banner"),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByTestId("origination-detail-amend"),
+      ).not.toBeInTheDocument();
+      mockOwns.value = true;
     });
 
     it.each([

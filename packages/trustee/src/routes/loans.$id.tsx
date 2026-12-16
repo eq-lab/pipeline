@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useCompleteDisbursement } from "@/api/useCompleteDisbursement";
-import { useRollover } from "@/api/useRollover";
+import { useCanAct } from "@/auth/useCanAct";
+import { useRolloverCouncil, type RolloverCouncil } from "@/api/useRollover";
+import { CouncilSchedule } from "@/components/CouncilSchedule";
 import { percentToBps } from "@/utils/rateUnits";
-import { dateInputToUnixUtc } from "@/utils/formatDate";
+import { dateInputToUnixUtc, formatMaturityDate } from "@/utils/formatDate";
+import { formatBpsRate } from "@/utils/formatUsd";
 import {
   useLoanMutableState,
   useUpdateLifecycle,
@@ -58,6 +61,9 @@ const ON_CHAIN_ACTIONS: ReadonlySet<string> = new Set([
   "Record coupon",
   "Close loan",
 ]);
+
+/** Other actions shown only to a `repayment` role (#2797). */
+const REPAYMENT_ACTIONS: ReadonlySet<string> = new Set(["Record coupon"]);
 
 /** Minimal mapped-error shape shared by the three on-chain action dialogs below. */
 interface DialogError {
@@ -787,13 +793,19 @@ function MaturedRolloverCard({
   maturityDate,
   blockedReason,
   onRollover,
+  council,
+  mayAct,
 }: {
   rollover: RolloverCardData;
   maturityDate: string | null;
   blockedReason: string | null;
   /** Opens the rollover confirmation modal (#870). */
   onRollover: () => void;
+  council: RolloverCouncil;
+  /** The session holds a `terms` role; otherwise no rollover button is shown. */
+  mayAct: boolean;
 }) {
+  const scheduled = council.scheduled;
   const title =
     maturityDate != null
       ? `Matured ${maturityDate} without full repayment`
@@ -817,16 +829,46 @@ function MaturedRolloverCard({
       <p className="max-w-[640px] font-[family-name:var(--font-body)] text-[15px] leading-[22px] text-[#262524]">
         {rollover.body}
       </p>
-      <button
-        type="button"
-        data-testid="loan-detail-rollover-action"
-        disabled={blockedReason !== null}
-        onClick={onRollover}
-        className="inline-flex h-[40px] w-fit items-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-[0.32]"
-        style={{ backgroundColor: BRAND }}
-      >
-        {rollover.actionLabel}
-      </button>
+      {!mayAct ? null : scheduled ? (
+        <CouncilSchedule
+          testId="loan-detail-rollover"
+          readyAt={scheduled.readyAt}
+          remainingSec={scheduled.remainingSec}
+          detail={`Rollover to ${formatBpsRate(scheduled.newRateBps)}, maturity ${formatMaturityDate(scheduled.newMaturity)}`}
+          label={
+            council.mutation.isPending ? "Executing…" : "Execute rollover"
+          }
+          disabled={
+            scheduled.remainingSec > 0 ||
+            council.mutation.isPending ||
+            blockedReason !== null
+          }
+          onExecute={council.execute}
+        />
+      ) : (
+        !council.hidden && (
+          <button
+            type="button"
+            data-testid="loan-detail-rollover-action"
+            disabled={blockedReason !== null}
+            onClick={onRollover}
+            className="inline-flex h-[40px] w-fit items-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-[0.32]"
+            style={{ backgroundColor: BRAND }}
+          >
+            {rollover.actionLabel}
+          </button>
+        )
+      )}
+      {scheduled && council.mutation.error && (
+        <InlineError
+          message={
+            toUserError(council.mutation.error, "Failed to roll over this loan.")
+              .message
+          }
+          details={council.mutation.error.message}
+          className="block text-[13px]"
+        />
+      )}
     </div>
   );
 }
@@ -840,6 +882,7 @@ function RolloverDialog({
   onConfirm,
   pending,
   error,
+  scheduleMode,
 }: {
   open: boolean;
   loanName: string;
@@ -848,6 +891,7 @@ function RolloverDialog({
   onConfirm: (newRateBps: number, newMaturityUnix: number) => void;
   pending: boolean;
   error: DialogError | null;
+  scheduleMode: boolean;
 }) {
   const [ratePercent, setRatePercent] = useState("");
   const [maturity, setMaturity] = useState("");
@@ -900,7 +944,9 @@ function RolloverDialog({
           Rollover — {loanName}
         </h2>
         <p className="font-[family-name:var(--font-body)] text-[14px] leading-[19.6px] text-[rgba(56,55,53,0.6)]">
-          LoanRegistry.rollover · your key · appends an epoch from the prior
+          LoanRegistry.rollover · Risk Council
+          {scheduleMode ? " · scheduled, then executed after the delay" : ""} ·
+          appends an epoch from the prior
           maturity, sets currentMaturityDate, returns status to Active. Raises
           the mint ceiling only — mints nothing.
         </p>
@@ -1003,7 +1049,11 @@ function RolloverDialog({
             className="h-[40px] rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50"
             style={{ backgroundColor: BRAND }}
           >
-            {pending ? "Rolling over…" : "Roll over loan"}
+            {pending
+              ? "Rolling over…"
+              : scheduleMode
+                ? "Schedule rollover"
+                : "Roll over loan"}
           </button>
         </div>
       </div>
@@ -1202,7 +1252,8 @@ function PastDueNotice({
   onRecord,
   onEscalate,
 }: {
-  onRecord: () => void;
+  /** Absent when the session may not record payments (`repayment`). */
+  onRecord?: () => void;
   onEscalate: () => void;
 }) {
   return (
@@ -1230,15 +1281,17 @@ function PastDueNotice({
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-[10px]">
-        <button
-          type="button"
-          data-testid="loan-detail-past-due-record"
-          onClick={onRecord}
-          className="h-[40px] rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[15px] text-white"
-          style={{ backgroundColor: BRAND }}
-        >
-          Record payment
-        </button>
+        {onRecord && (
+          <button
+            type="button"
+            data-testid="loan-detail-past-due-record"
+            onClick={onRecord}
+            className="h-[40px] rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[15px] text-white"
+            style={{ backgroundColor: BRAND }}
+          >
+            Record payment
+          </button>
+        )}
         <button
           type="button"
           data-testid="loan-detail-past-due-escalate"
@@ -1263,8 +1316,26 @@ function LoanDetail() {
   const debtLoanId = /^\d+$/.test(id) ? Number(id) : null;
   const completeDisbursement = useCompleteDisbursement();
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const rolloverMutation = useRollover();
+  const rollover = useRolloverCouncil(chain, Number(id));
+  const rolloverMutation = rollover.mutation;
   const [rolloverOpen, setRolloverOpen] = useState(false);
+  const mayDisburse = useCanAct("disburse");
+  const mayRepay = useCanAct("repayment");
+  const mayClose = useCanAct("closeLoan");
+  const mayRecover = useCanAct("repaymentRecovery");
+  const mayTerms = useCanAct("terms");
+  const maySecurity = useCanAct("securityRecords");
+  // A scheduled rollover is executed from its own card; a second dialog would send unscheduled terms.
+  const hideRollover = rollover.hidden || rollover.scheduled || !mayTerms;
+  const otherActions = {
+    ...detail.otherActions,
+    actions: detail.otherActions.actions.filter(
+      (a) =>
+        !(a === "Roll over" && hideRollover) &&
+        !(a === "Close loan" && !mayClose) &&
+        !(REPAYMENT_ACTIONS.has(a) && !mayRepay),
+    ),
+  };
   const updateLifecycle = useUpdateLifecycle();
   const [updateOpen, setUpdateOpen] = useState(false);
   const mutableState = useLoanMutableState(chain, Number(id), updateOpen);
@@ -1349,40 +1420,50 @@ function LoanDetail() {
             chainId={chain}
             loanId={id}
           />
-          <SecurityActionsCard
-            view={detail.securityActions}
-            chainId={chain}
-            loanId={debtLoanId}
-          />
+          {maySecurity && (
+            <SecurityActionsCard
+              view={detail.securityActions}
+              chainId={chain}
+              loanId={debtLoanId}
+            />
+          )}
           {detail.currentStage && (
             <CurrentStageCard stage={detail.currentStage} />
           )}
-          <RegisterDebtTokenAction
-            chainId={chain}
-            loanId={debtLoanId}
-            variant="card"
-          />
-          <DisburseAction
-            chainId={chain}
-            loanId={debtLoanId}
-            loanName={detail.hero.title}
-          />
+          {mayDisburse && (
+            <>
+              <RegisterDebtTokenAction
+                chainId={chain}
+                loanId={debtLoanId}
+                variant="card"
+              />
+              <DisburseAction
+                chainId={chain}
+                loanId={debtLoanId}
+                loanName={detail.hero.title}
+              />
+            </>
+          )}
           <DocumentsCard documents={detail.documents} />
           <OtherActionsCard
-            otherActions={detail.otherActions}
+            otherActions={otherActions}
             blockedReason={detail.onChainBlockedReason}
             onAction={onOtherAction}
           />
-          <RepaymentRecoveryCard
-            card={recoveryCard}
-            onOpen={() => setRecoveryOpen(true)}
-          />
+          {mayRecover && (
+            <RepaymentRecoveryCard
+              card={recoveryCard}
+              onOpen={() => setRecoveryOpen(true)}
+            />
+          )}
         </>
       ) : detail.variant === "matured" ? (
         <>
           <Hero hero={detail.hero} />
           <PastDueNotice
-            onRecord={() => onOtherAction("Record coupon")}
+            onRecord={
+              mayRepay ? () => onOtherAction("Record coupon") : undefined
+            }
             onEscalate={() => onOtherAction("Escalate to Risk Council")}
           />
           <SummaryTiles tiles={detail.tiles} />
@@ -1397,6 +1478,8 @@ function LoanDetail() {
                   rolloverMutation.reset();
                   setRolloverOpen(true);
                 }}
+                council={rollover}
+                mayAct={mayTerms}
               />
             )}
           </div>
@@ -1405,24 +1488,30 @@ function LoanDetail() {
             chainId={chain}
             loanId={id}
           />
-          <SecurityActionsCard
-            view={detail.securityActions}
-            chainId={chain}
-            loanId={debtLoanId}
-          />
-          <RegisterDebtTokenAction
-            chainId={chain}
-            loanId={debtLoanId}
-            variant="card"
-          />
-          <DisburseAction
-            chainId={chain}
-            loanId={debtLoanId}
-            loanName={detail.hero.title}
-          />
+          {maySecurity && (
+            <SecurityActionsCard
+              view={detail.securityActions}
+              chainId={chain}
+              loanId={debtLoanId}
+            />
+          )}
+          {mayDisburse && (
+            <>
+              <RegisterDebtTokenAction
+                chainId={chain}
+                loanId={debtLoanId}
+                variant="card"
+              />
+              <DisburseAction
+                chainId={chain}
+                loanId={debtLoanId}
+                loanName={detail.hero.title}
+              />
+            </>
+          )}
           <DocumentsCard documents={detail.documents} />
           <OtherActionsCard
-            otherActions={detail.otherActions}
+            otherActions={otherActions}
             blockedReason={detail.onChainBlockedReason}
             onAction={onOtherAction}
           />
@@ -1439,15 +1528,11 @@ function LoanDetail() {
                   )
                 : null
             }
+            scheduleMode={rollover.scheduleMode}
             onClose={() => setRolloverOpen(false)}
             onConfirm={(newRateBps, newMaturity) => {
-              void rolloverMutation
-                .mutateAsync({
-                  loanId: Number(id),
-                  newRateBps,
-                  newMaturity,
-                  chainId: chain,
-                })
+              void rollover
+                .submit({ newRateBps, newMaturity })
                 .then(() => setRolloverOpen(false))
                 .catch(() => {});
             }}
@@ -1467,12 +1552,14 @@ function LoanDetail() {
             chainId={chain}
             loanId={id}
           />
-          <SecurityActionsCard
-            view={detail.securityActions}
-            chainId={chain}
-            loanId={debtLoanId}
-          />
-          {detail.variant === "disbursing" && (
+          {maySecurity && (
+            <SecurityActionsCard
+              view={detail.securityActions}
+              chainId={chain}
+              loanId={debtLoanId}
+            />
+          )}
+          {detail.variant === "disbursing" && mayDisburse && (
             <DisbursementActionCard
               loanName={detail.hero.title}
               onRequestComplete={() => {
@@ -1481,26 +1568,32 @@ function LoanDetail() {
               }}
             />
           )}
-          <RegisterDebtTokenAction
-            chainId={chain}
-            loanId={debtLoanId}
-            variant="card"
-          />
-          <DisburseAction
-            chainId={chain}
-            loanId={debtLoanId}
-            loanName={detail.hero.title}
-          />
+          {mayDisburse && (
+            <>
+              <RegisterDebtTokenAction
+                chainId={chain}
+                loanId={debtLoanId}
+                variant="card"
+              />
+              <DisburseAction
+                chainId={chain}
+                loanId={debtLoanId}
+                loanName={detail.hero.title}
+              />
+            </>
+          )}
           <DocumentsCard documents={detail.documents} />
           <OtherActionsCard
-            otherActions={detail.otherActions}
+            otherActions={otherActions}
             blockedReason={detail.onChainBlockedReason}
             onAction={onOtherAction}
           />
-          <RepaymentRecoveryCard
-            card={recoveryCard}
-            onOpen={() => setRecoveryOpen(true)}
-          />
+          {mayRecover && (
+            <RepaymentRecoveryCard
+              card={recoveryCard}
+              onOpen={() => setRecoveryOpen(true)}
+            />
+          )}
           <DisbursementConfirmDialog
             open={confirmOpen}
             loanName={detail.hero.title}

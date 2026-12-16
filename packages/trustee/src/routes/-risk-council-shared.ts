@@ -8,8 +8,11 @@ import {
   type CouncilCall,
   type RiskCouncilLoanState,
 } from "@/api/useRiskCouncil";
+import { useNowSec } from "@/api/useCouncilLoan";
+import { scheduleText } from "@/components/CouncilSchedule";
 import {
   accessAction,
+  EXPIRATION_SECONDS,
   evmCouncilErrorCopy,
   formatDelayHours,
   NO_LONGER_SCHEDULED,
@@ -20,6 +23,7 @@ import {
   type AccessAction,
 } from "@/lib/accessManagerAction";
 import { findLoanEntry } from "@/lib/loanRoute";
+import { truncateAddress } from "@/lib/truncateAddress";
 import { councilTarget, useScheduledOp } from "@/lib/riskCouncilOps";
 import { isStellarTarget, riskCouncilChainReason } from "@/lib/targetChains";
 import { toUserError, type UserFacingError } from "@/utils/userError";
@@ -214,10 +218,18 @@ export function useRiskCouncilActionView({
   const canCall = access.data?.canCall;
   const delayedWithoutCall =
     call === null && canCall != null && !canCall.immediate && canCall.delay > 0;
-  const schedule = delayedWithoutCall
+  const found = delayedWithoutCall
     ? { operationId: "", readyAt: 0 }
     : (access.data?.schedule ?? undefined);
+  const readyAt = found?.readyAt ?? 0;
+  const now = useNowSec(
+    readyAt,
+    readyAt > 0 ? readyAt + EXPIRATION_SECONDS : 0,
+  );
+  const expired = readyAt > 0 && now >= readyAt + EXPIRATION_SECONDS;
+  const schedule = expired && found ? { ...found, readyAt: 0 } : found;
   const action = accessAction(canCall, schedule);
+  const remainingSec = Math.max(0, Math.ceil(readyAt - now));
   const mode =
     action === "execute-now" || action === "execute-scheduled"
       ? "execute"
@@ -232,6 +244,7 @@ export function useRiskCouncilActionView({
     mode === null ||
     call === null ||
     gate !== null ||
+    (action === "execute-scheduled" && remainingSec > 0) ||
     relay.isPending;
 
   const buttonLabel =
@@ -252,6 +265,7 @@ export function useRiskCouncilActionView({
     op != null &&
     !op.executedHere &&
     action === "schedule" &&
+    !expired &&
     !delayedWithoutCall &&
     access.dataUpdatedAt - op.scheduledAt > LATENCY_GRACE_MS;
 
@@ -259,12 +273,19 @@ export function useRiskCouncilActionView({
     action,
     roleLine:
       blockedReason ??
-      riskCouncilRoleLine(
-        action,
-        canCall?.delay ?? null,
-        access.data?.schedule?.readyAt ?? null,
-        noRoleCopy,
-      ),
+      (action === "execute-scheduled"
+        ? scheduleText(readyAt, remainingSec)
+        : expired && action === "schedule"
+          ? "The scheduled operation expired. Schedule it again."
+          : riskCouncilRoleLine(
+              action,
+              canCall?.delay ?? null,
+              readyAt || null,
+              // Name the address so a wrong vault reads as such (#2755).
+              access.data?.address
+                ? `${noRoleCopy} Connected wallet: ${truncateAddress(access.data.address)}.`
+                : noRoleCopy,
+            )),
     buttonLabel,
     disabled,
     notice: blockedReason ?? gate,

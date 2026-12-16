@@ -20,7 +20,8 @@ use crate::minter_cash_book::{
     build_ramps, build_wire_ins, build_wire_outs, fold_cash, to_base6_string, CashBookFold,
     CashBookWireOut, WireOutStatus,
 };
-use crate::routes::common::{parse_required_chain, require_trustee, stellar_minter, RequiredChain};
+use crate::policy::{require, Action};
+use crate::routes::common::{parse_required_chain, stellar_minter, RequiredChain};
 use crate::routes::lps::SettlementBankAccountDetails;
 use crate::AppState;
 
@@ -132,7 +133,7 @@ pub fn router() -> Router<Arc<AppState>> {
         (status = 200, description = "Cash-book summary, wire-ins, wire-outs and ramps of the chain's minter", body = CashBookResponse),
         (status = 400, description = "Missing, malformed, or unknown chain_id"),
         (status = 401, description = "Missing, invalid, or expired token"),
-        (status = 403, description = "Caller lacks the `trustee` role"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
         (status = 404, description = "The chain has no minter configured (`minter_not_configured`)"),
         (status = 500, description = "Internal error"),
     ),
@@ -183,7 +184,7 @@ pub fn authorize<'a, S: std::hash::BuildHasher>(
     chains: &[ConfiguredChain],
     minter_addresses: &'a HashMap<i64, String, S>,
 ) -> Result<(ConfiguredChain, &'a str), ApiError> {
-    require_trustee(claims)?;
+    require(claims, Action::StaffRead)?;
     let chain = parse_required_chain(uri, chains)?;
     let minter = resolve_minter(chain, minter_addresses)?;
     Ok((chain, minter))

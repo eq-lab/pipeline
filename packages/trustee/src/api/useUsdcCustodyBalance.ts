@@ -25,7 +25,7 @@ export function useUsdcCustodyBalance(
   const arm =
     chainId === ENV.STELLAR_CHAIN_ID
       ? "stellar"
-      : chainId === ENV.EVM_CHAIN_ID
+      : !ENV.EVM_DISABLED && chainId === ENV.EVM_CHAIN_ID
         ? "evm"
         : null;
   const rpcUrl = arm === "evm" ? ENV.EVM_RPC_URL : ENV.STELLAR_RPC_URL;

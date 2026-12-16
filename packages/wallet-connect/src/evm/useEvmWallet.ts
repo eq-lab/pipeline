@@ -11,7 +11,7 @@
  *     mounts none and connects directly.
  *   - Added `signMessage` (net-new, #791): EIP-191 `personal_sign` via wagmi's
  *     `signMessage` action, returning a hex signature for the backend
- *     `/v1/auth/verify` contract.
+ *     settlement-address link contract.
  *
  * Each hook consults the `pipeline.mock.wallet.*` localStorage layer first.
  * When a mock key is present the real wagmi/viem call is skipped entirely

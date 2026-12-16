@@ -37,12 +37,13 @@ use shared::price_provider::{is_known_provider, known_provider_keys};
 use shared::security_registry_repo::SecurityRegistryRepo;
 use shared::submitted_loan_repo::{SubmissionStatus, SubmittedLoanRepo, SubmittedLoanRow};
 
-use crate::auth::{AuthClaims, SecurityAddon, ORIGINATOR_ROLE, TRUSTEE_ROLE};
+use crate::auth::{AuthClaims, SecurityAddon, ORIGINATOR_ROLE};
 use crate::error::ApiError;
 use crate::formatting::base6_to_decimal_string;
 use crate::pending_operations::{
     chain_scope, group_by_loan, PendingOperation, PendingOperationState, PendingTargetKind,
 };
+use crate::policy::{require, Action};
 use crate::routes::common::{
     chain_kind, loan_registry_address, trustee_indexed_loan_guard, ChainScope, LenientChainFilter,
     RequiredChain,
@@ -647,8 +648,6 @@ pub struct SubmissionView {
     /// Rejection/feedback reason; present iff the (stored review) status is
     /// `Rejected` or `ChangesRequested`.
     pub reason: Option<String>,
-    /// The submitter (authenticated address).
-    pub originator: String,
     pub target_chain_id: i64,
     /// Chain the linked loan was drawn on; `null` while pre-drawn.
     pub chain_id: Option<i64>,
@@ -692,7 +691,6 @@ impl SubmissionView {
             id: r.id,
             status: r.status,
             reason: r.reason,
-            originator: r.originator,
             target_chain_id: r.target_chain_id,
             chain_id: r.chain_id,
             loan_id: r.loan_id.map(|id| loan_key(&id)),
@@ -737,6 +735,7 @@ pub struct ReviewRequest {
         submit_loan,
         resubmit_loan,
         list_submissions,
+        my_submissions,
         review_submission,
         complete_disbursement
     ),
@@ -775,6 +774,7 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/loan-book/loan", post(submit_loan))
         .route("/loan-book/submissions/{id}/resubmit", post(resubmit_loan))
         .route("/loan-book/submissions", get(list_submissions))
+        .route("/loan-book/submissions/mine", get(my_submissions))
         .route(
             "/loan-book/submissions/{id}/review",
             post(review_submission),
@@ -808,12 +808,11 @@ async fn get_loan_book(
 }
 
 /// Submit loan data. Restricted to callers holding the `originator` role
-/// (authenticate via `POST /v1/auth/verify`, then send the JWT as
-/// `Authorization: Bearer <token>`).
+/// (sign in by email, then send the JWT as `Authorization: Bearer <token>`).
 ///
 /// Validates the payload against the same invariants `draw_loan` enforces (`data_room_id`
 /// is optional for now), then persists it as an `InReview` submission for trustee review.
-/// The submitter's authenticated address (JWT `sub`) is recorded as the originator. The
+/// The submitting account is recorded as the owner. The
 /// response carries the contract-ready `draw_loan` args for a Stellar target.
 #[utoipa::path(
     post,
@@ -860,7 +859,8 @@ async fn submit_loan(
     // together or not at all.
     let mut tx = state.pool.begin().await?;
 
-    let id = SubmittedLoanRepo::insert(&mut tx, &loan_data, &claims.sub, chain.chain_id).await?;
+    let id =
+        SubmittedLoanRepo::insert(&mut tx, &loan_data, claims.account_id, chain.chain_id).await?;
     insert_valuation_and_fee_rows(&mut tx, id, &payload).await?;
 
     tx.commit().await?;
@@ -972,7 +972,7 @@ async fn resubmit_loan(
         .submitted_loan_repo
         .find(id)
         .await?
-        .filter(|row| row.originator == claims.sub)
+        .filter(|row| row.is_owned_by(claims.account_id))
         .ok_or_else(|| ApiError::NotFound(format!("no submission with id {id}")))?;
 
     let loan_data = serde_json::to_value(&payload)
@@ -985,7 +985,7 @@ async fn resubmit_loan(
     // A unique violation here means the new `metadata_uri` collides with another undrawn
     // submission (partial unique index `submitted_loans_metadata_uri_unlinked_uk`) —
     // surface it as a 409, not a 500.
-    let reopened = SubmittedLoanRepo::resubmit(&mut tx, id, &loan_data, &claims.sub)
+    let reopened = SubmittedLoanRepo::resubmit(&mut tx, id, &loan_data, claims.account_id)
         .await
         .map_err(|e| match e {
             sqlx::Error::Database(ref db) if db.code().as_deref() == Some("23505") => {
@@ -1046,7 +1046,40 @@ async fn list_submissions(
     };
 
     let rows = state.submitted_loan_repo.list(status, target_chain).await?;
+    submission_views(&state, rows).await
+}
 
+/// The caller's own submissions (by account), newest
+/// first. `originator` only.
+#[utoipa::path(
+    get,
+    path = "/v1/loan-book/submissions/mine",
+    responses(
+        (status = 200, description = "The caller's submissions", body = [SubmissionView]),
+        (status = 401, description = "Missing, invalid, or expired token"),
+        (status = 403, description = "Caller lacks the `originator` role"),
+    ),
+    security(("bearer_auth" = [])),
+    tag = "LoanBook"
+)]
+async fn my_submissions(
+    AuthClaims(claims): AuthClaims,
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Vec<SubmissionView>>, ApiError> {
+    if !claims.has_role(ORIGINATOR_ROLE) {
+        return Err(ApiError::Forbidden(format!(
+            "this endpoint requires the `{ORIGINATOR_ROLE}` role"
+        )));
+    }
+    let mut rows = state.submitted_loan_repo.list(None, None).await?;
+    rows.retain(|r| r.is_owned_by(claims.account_id));
+    submission_views(&state, rows).await
+}
+
+async fn submission_views(
+    state: &AppState,
+    rows: Vec<SubmittedLoanRow>,
+) -> Result<Json<Vec<SubmissionView>>, ApiError> {
     // Weak bridge: a drawn submission's live status lives in `contract_logs`, not on
     // the submission row (whose stored `status` is frozen at the review outcome). Derive
     // it at read time — group the drawn rows by chain, fetch each loan's latest on-chain
@@ -1063,7 +1096,7 @@ async fn list_submissions(
     let mut onchain_status: HashMap<(i64, String), String> = HashMap::new();
     for (chain_id, loan_ids) in &ids_by_chain {
         // A historical chain_id that is no longer configured keeps its stored status.
-        let Ok(registry) = loan_registry_address(&state, *chain_id) else {
+        let Ok(registry) = loan_registry_address(state, *chain_id) else {
             continue;
         };
         for (loan_id, status) in state
@@ -1108,7 +1141,7 @@ async fn list_submissions(
         (status = 200, description = "Decision applied (Approved/Rejected are terminal; ChangesRequested remains open for another review)"),
         (status = 400, description = "Reject/ChangesRequested without a reason, or approve with one"),
         (status = 401, description = "Missing, invalid, or expired token"),
-        (status = 403, description = "Caller lacks the `trustee` role"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
         (status = 404, description = "No submission with that id"),
         (status = 409, description = "Submission is already Approved or Rejected (terminal)"),
     ),
@@ -1121,11 +1154,7 @@ async fn review_submission(
     Path(id): Path<i64>,
     Json(req): Json<ReviewRequest>,
 ) -> Result<StatusCode, ApiError> {
-    if !claims.has_role(TRUSTEE_ROLE) {
-        return Err(ApiError::Forbidden(format!(
-            "this endpoint requires the `{TRUSTEE_ROLE}` role"
-        )));
-    }
+    require(&claims, Action::ReviewSubmission)?;
 
     let (new_status, reason) = resolve_review(&req).map_err(ApiError::BadRequest)?;
 
@@ -1163,7 +1192,7 @@ async fn review_submission(
         (status = 200, description = "Off-ramp marked complete"),
         (status = 400, description = "Missing, malformed, or unknown chain_id; or malformed loan id"),
         (status = 401, description = "Missing, invalid, or expired token"),
-        (status = 403, description = "Caller lacks the `trustee` role"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
         (status = 404, description = "Loan not indexed on this chain"),
     ),
     security(("bearer_auth" = [])),
@@ -1178,7 +1207,14 @@ async fn complete_disbursement(
     // Trustee 403 / malformed-id 400 / not-indexed 404 — shared with
     // `routes::loan_transfers` so the guard semantics cannot drift (#1027).
     let chain_id = chain.chain_id;
-    let loan_id = trustee_indexed_loan_guard(&claims, &state, chain_id, &loan_id).await?;
+    let loan_id = trustee_indexed_loan_guard(
+        &claims,
+        Action::CompleteDisbursement,
+        &state,
+        chain_id,
+        &loan_id,
+    )
+    .await?;
 
     state
         .loan_disbursement_repo

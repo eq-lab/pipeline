@@ -1,24 +1,4 @@
-/**
- * Tests for `ApproveMintDialog` (issue #838, Figma `4116:13943`).
- *
- * Covers:
- *   - Renders nothing when `open` is false.
- *   - Renders the title/subtitle/preview and Cancel/Mint loan when open.
- *   - Cancel fires `onCancel`; backdrop click and Escape do too — UNLESS
- *     `isSubmitting`, in which case all three are locked (see the module
- *     docblock — this dialog cannot be dismissed mid-mint).
- *   - Clicking inside the dialog does not fire `onCancel`.
- *   - "Mint loan" calls `onConfirm`.
- *   - The "Mint loan" label swaps to `mintingLabel` and the buttons disable
- *     while `isSubmitting`.
- *   - `errorMessage` renders inside the dialog via `InlineError`; with
- *     `errorDetails` set, "View details" opens `ErrorDetailsDialog` with the
- *     raw text; Escape/backdrop-click on that nested dialog leave this
- *     parent dialog open (#1037 D4 — the capture-phase Escape fix).
- *   - The green mint-invariant checklist strings are NOT present (no
- *     backing data — issue #838 explicitly omits them).
- *   - Accessibility attributes are present.
- */
+// spec: docs/frontend/trustee-flows.md#approve--mint-confirmation-dialog-838-figma-node-411613943
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -82,7 +62,7 @@ describe("ApproveMintDialog", () => {
       screen.getByRole("heading", { name: "Approve & draw loan" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Transaction preview — sent from your Trustee key."),
+      screen.getByText("Transaction preview — sent from your Risk Council key."),
     ).toBeInTheDocument();
     const preview = screen.getByTestId("approve-mint-preview");
     expect(preview).toHaveTextContent("LoanRegistry.draw_loan");

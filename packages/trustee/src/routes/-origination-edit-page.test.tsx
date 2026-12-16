@@ -4,8 +4,12 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ApiError } from "@/api/client";
 import type { SubmissionView } from "@/api/useLoanSubmissions";
 
-const { mockNavigate, mockResubmit, mockLocation } = vi.hoisted(() => ({
+const { mockNavigate, mockResubmit, mockLocation, mockSession } = vi.hoisted(() => ({
   mockNavigate: vi.fn(),
+  mockSession: {
+    roles: ["staff", "originator"] as string[] | undefined,
+    rolesUnavailable: false,
+  },
   mockResubmit: {
     mutateAsync: vi.fn<(input: unknown) => Promise<{ id: number }>>(() =>
       Promise.resolve({ id: 7 }),
@@ -26,6 +30,7 @@ vi.mock("@tanstack/react-router", async () => {
     ...actual,
     useNavigate: () => mockNavigate,
     useLocation: () => mockLocation,
+    Navigate: ({ to }: { to: string }) => <div data-testid="redirect" data-to={to} />,
     Link: ({
       children,
       to,
@@ -50,6 +55,10 @@ vi.mock("@tanstack/react-router", async () => {
     },
   };
 });
+
+vi.mock("@/auth/TrusteeSessionProvider", () => ({
+  useTrusteeSession: () => mockSession,
+}));
 
 vi.mock("@/api/useResubmitLoan", () => ({
   useResubmitLoan: () => mockResubmit,
@@ -110,7 +119,6 @@ function row(
     id: 7,
     status: "ChangesRequested",
     reason: "Attach the amended agreement",
-    originator: "GABC",
     target_chain_id: 99000001,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-02T00:00:00Z",
@@ -146,7 +154,20 @@ beforeEach(() => {
   mockResubmit.isSuccess = false;
   mockResubmit.error = null;
   mockLocation.state = {};
+  mockSession.roles = ["staff", "originator"];
   mockList([row()]);
+});
+
+describe("origination.$id_.edit route guard (#2825)", () => {
+  it("redirects to /origination without the originator role and shows no form", () => {
+    mockSession.roles = ["staff", "risk_council"];
+    renderRoute();
+    expect(screen.getByTestId("redirect")).toHaveAttribute(
+      "data-to",
+      "/origination",
+    );
+    expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
+  });
 });
 
 describe("origination.$id_.edit (#1913)", () => {

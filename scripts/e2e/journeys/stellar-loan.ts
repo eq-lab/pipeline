@@ -5,13 +5,13 @@ import { AuthClawbackEnabledFlag, AuthRevocableFlag, type AuthFlag, xdr } from "
 import type { Check, Journey, Recorded } from "../lib/journey";
 import { PORTS } from "../lib/env";
 import { STANDALONE_PASSPHRASE } from "../lib/guard";
-import { addr, Asset, classic, i128, invoke, Operation, read, stackKey, submit, trust, type Keypair } from "../lib/stellar";
+import { addr, Asset, classic, contractError, i128, invoke, Operation, read, stackKey, submit, trust, type Keypair } from "../lib/stellar";
 import { registerDealArgs } from "../../../packages/wallet-connect/src/stellar/contracts/dealTokenFactory";
 import { CHAIN, http, minioPut, ok, ONE, until, world, type World } from "../lib/stellar-world";
-import { encodeCloseLoanArgs, encodeDrawLoanArgs, type DrawLoanArgs } from "../../../packages/wallet-connect/src/stellar/contracts/loanRegistry";
+import { encodeCloseLoanArgs, encodeDrawLoanArgs, readCouncilLoanSchedule, type DrawLoanArgs } from "../../../packages/wallet-connect/src/stellar/contracts/loanRegistry";
 import { encodeDisburseArgs, encodeRecordWireInArgs, encodeRepayArgs } from "../../../packages/wallet-connect/src/stellar/contracts/minter";
-import { encodeSecurityRegistryArgs } from "../../../packages/wallet-connect/src/stellar/contracts/securityRegistry";
-import { scMap, u32 } from "../../../packages/wallet-connect/src/stellar/contracts/scval";
+import { encodeSecurityAgentArgs, encodeSecurityRegistryArgs, type NewSecurityRecordInput, type SecurityAgentCall } from "../../../packages/wallet-connect/src/stellar/contracts/securityRegistry";
+import { u32 } from "../../../packages/wallet-connect/src/stellar/contracts/scval";
 import { units } from "./stellar-lp";
 
 const SENIOR = "800";
@@ -25,6 +25,7 @@ const GATEWAY = `http://localhost:${PORTS.fakes}/ipfs`;
 let w: World;
 let trustee: Keypair;
 let council: Keypair;
+let delayedCouncil: Keypair;
 let loanId = 0;
 export const ids = () => ({
   am: w.env.VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
@@ -36,7 +37,6 @@ export const ids = () => ({
 const me = () => trustee.publicKey();
 export const chain = <T>(contract: string, fn: string, args: xdr.ScVal[] = []) => read<T>(me(), contract, fn, args);
 const sym = (s: string) => xdr.ScVal.scvSymbol(s);
-const variant = (s: string) => xdr.ScVal.scvVec([sym(s)]);
 const hash32 = (hex: string) => xdr.ScVal.scvBytes(Buffer.from(hex, "hex"));
 const sha256 = (b: string | Buffer) => createHash("sha256").update(b).digest("hex");
 const ref = () => randomBytes(32).toString("hex");
@@ -44,6 +44,11 @@ const now = () => Math.floor(Date.now() / 1000);
 /** A privileged call relayed by the AccessManager, as the apps' `relay(mode: "execute")` does. */
 export const execute = (signer: Keypair, target: string, fn: string, args: xdr.ScVal[]) =>
   invoke(signer, ids().am, "execute", [addr(target), sym(fn), xdr.ScVal.scvVec(args), addr(signer.publicKey())]);
+/** A delayed member's call scheduled on the AccessManager, as the apps' `relay(mode: "schedule")` does (when 0 = as soon as the delay allows). */
+const schedule = (signer: Keypair, target: string, fn: string, args: xdr.ScVal[]) =>
+  invoke(signer, ids().am, "schedule", [addr(target), sym(fn), xdr.ScVal.scvVec(args), xdr.ScVal.scvU64(new xdr.Uint64(0n)), addr(signer.publicKey())]);
+const canCall = (who: Keypair, target: string, fn: string) => chain<Entry>(ids().am, "can_call", [addr(who.publicKey()), addr(target), sym(fn)]);
+const RPC = { rpcUrl: `http://localhost:${PORTS.stellar}/rpc`, networkPassphrase: STANDALONE_PASSPHRASE };
 const str = (o: Record<string, unknown>) => JSON.parse(JSON.stringify(o, (_, v) => (typeof v === "bigint" ? v.toString() : v)));
 const usd6 = (raw: bigint) => raw / 10n;
 
@@ -95,6 +100,7 @@ const journey: Journey = {
         w = await world(tag, recorded);
         trustee = stackKey(tag, "trustee");
         council = stackKey(tag, "risk-council");
+        delayedCouncil = stackKey(tag, "risk-council-delayed");
       },
     },
     {
@@ -131,7 +137,7 @@ const journey: Journey = {
         };
         const submitted = ok(await http("POST", `/v1/loan-book/loan?${CHAIN}`, { token: w.originatorToken, body }), "submit loan");
         const before = (ok(await http("GET", `/v1/loan-book/submissions?${CHAIN}`), "submissions") as Entry[]).find((s) => s.id === submitted.id);
-        ok(await http("POST", `/v1/loan-book/submissions/${submitted.id}/review`, { token: w.trusteeToken, body: { decision: "Approved" } }), "approve");
+        ok(await http("POST", `/v1/loan-book/submissions/${submitted.id}/review`, { token: w.councilToken, body: { decision: "Approved" } }), "approve");
         const after = (ok(await http("GET", `/v1/loan-book/submissions?status=Approved&${CHAIN}`), "approved submissions") as Entry[]).find((s) => s.id === submitted.id);
         const served = await Promise.all(docs.map(async (d) => sha256(Buffer.from(await (await fetch(`${GATEWAY}/${d.uri.slice("ipfs://".length)}`)).arrayBuffer()))));
         recorded["loan.submission"] = {
@@ -150,7 +156,25 @@ const journey: Journey = {
         const sub = recorded["loan.submission"] as Entry;
         const args = sub.drawLoan as DrawLoanArgs & { missing_inputs: string[] };
         if (!args || args.missing_inputs.length) throw new Error(`draw_loan args from the API: ${JSON.stringify(args)}`);
-        loanId = Number(await execute(trustee, ids().registry, "draw_loan", encodeDrawLoanArgs(args)));
+        const { am, registry } = ids();
+        const roles = {
+          trustee: { draw: await canCall(trustee, registry, "draw_loan"), rollover: await canCall(trustee, registry, "rollover") },
+          council: { draw: await canCall(delayedCouncil, registry, "draw_loan"), rollover: await canCall(delayedCouncil, registry, "rollover") },
+        };
+        // The Risk Council's draw, as the trustee dashboard runs it (#2713): schedule, read the schedule back as a reload does, execute once ready.
+        const encoded = encodeDrawLoanArgs(args);
+        const readSchedule = () => readCouncilLoanSchedule({ ...RPC, call: { fn: "draw_loan", args }, accessManagerId: am, registryId: registry, caller: delayedCouncil.publicKey() });
+        await schedule(delayedCouncil, registry, "draw_loan", encoded);
+        const scheduled = await readSchedule();
+        const early = await execute(delayedCouncil, registry, "draw_loan", encoded).then(
+          (id) => ((loanId = Number(id)), "executed"),
+          (e: Error) => contractError(e.message) ?? e.message,
+        );
+        if (early !== "executed") {
+          await new Promise((r) => setTimeout(r, Math.max(0, scheduled.readyAt + 2 - now()) * 1000));
+          loanId = Number(await execute(delayedCouncil, registry, "draw_loan", encoded));
+        }
+        const drawCouncil = { roles, readyAt: scheduled.readyAt, early, readyAtAfter: (await readSchedule()).readyAt };
         const immutable = await chain<Entry>(ids().registry, "immutable_loan_data", [u32(loanId)]);
         const linked = await until("the API to link the submission to the drawn loan", async () => {
           const s = (ok(await http("GET", `/v1/loan-book/submissions?${CHAIN}`), "submissions") as Entry[]).find((x) => x.id === sub.id);
@@ -163,6 +187,7 @@ const journey: Journey = {
           apiArgs: args.economics,
           linkedLoanId: linked.loan_id,
           linkedStatus: linked.status,
+          council: drawCouncil,
         });
       },
     },
@@ -208,22 +233,24 @@ const journey: Journey = {
           loanId,
           terms: { ...TERMS, curePeriod: 604_800, priceStaleAfter: 0, paymentTerm: "Lc", gracePeriod: 0, defaultRate: 0, attestationInterval: 0, inspectionInterval: 0, toleranceBps: 200, gradeToleranceBps: 100 },
         }));
-        const record = scMap([
-          ["protection", variant("WarehousePledge")],
-          ["commodity", xdr.ScVal.scvString("Gold")],
-          ["unit", variant("Mt")],
-          ["reference_quantity", i128(ONE)],
-          ["reference_grade", i128(0n)],
-          ["region", xdr.ScVal.scvString("CH")],
-          ["site_hash", hash32(sha256("e2e-warehouse"))],
-          ["control", scMap([["kind", variant("CollateralManager")], ["reference", xdr.ScVal.scvString("E2E CM")]])],
-          ["perfection", variant("Registration")],
-          ["release_condition", hash32(sha256("e2e release on repayment"))],
-          ["docs", xdr.ScVal.scvVec([scMap([["kind", variant("WarehouseReceipt")], ["sha256", hash32(receipt.sha256)]])])],
-        ]);
-        // The trustee holds SECURITY_AGENT (register, perfect); the risk council key holds RISK_COUNCIL (set_terms).
-        const recordId = Number(await invoke(trustee, security, "register", [addr(me()), u32(loanId), u32(0), record]));
-        await invoke(trustee, security, "perfect", [addr(me()), u32(recordId), hash32(sha256(`perfected ${recordId}`))]);
+        const record: NewSecurityRecordInput = {
+          protection: "WarehousePledge",
+          commodity: "Gold",
+          unit: "Mt",
+          referenceQuantity: "1",
+          referenceGrade: "0",
+          region: "CH",
+          siteHash: sha256("e2e-warehouse"),
+          controlKind: "CollateralManager",
+          controlReference: "E2E CM",
+          perfection: "Registration",
+          releaseCondition: sha256("e2e release on repayment"),
+          docs: [{ kind: "WarehouseReceipt", sha256: receipt.sha256 }],
+        };
+        // The trustee holds SECURITY_AGENT (register, perfect), called through the dashboard's encoders; the risk council key holds RISK_COUNCIL (set_terms).
+        const agent = (call: SecurityAgentCall) => invoke(trustee, security, call.fn, encodeSecurityAgentArgs(me(), call));
+        const recordId = Number(await agent({ fn: "register", loanId, lotId: 0, record }));
+        await agent({ fn: "perfect", recordId, evidenceHash: sha256(`perfected ${recordId}`) });
         const revalue = (perUnit: bigint) => execute(trustee, security, "revalue", [u32(recordId), i128(perUnit), sym("XAU"), hash32(sha256(`mark ${perUnit}`))]);
         await revalue(units(PRICE, 7));
         const marked = await chainMoney();
@@ -378,10 +405,17 @@ journey.checks = [
     const inBook = docs.every((d) => listed?.some((l) => l.name === d.name && l.uri === d.uri));
     return verdict(docs.length > 0 && served && inBook, `stored ${JSON.stringify(docs)}; loan book ${JSON.stringify(listed)}`);
   }),
-  check("stellar.loan.draw", "draw_loan through the AccessManager mints the loan as Approved with the submitted economics, and the API links the submission", (r) => {
+  check("stellar.loan.draw", "The Risk Council's draw_loan through the AccessManager mints the loan as Approved with the submitted economics, and the API links the submission", (r) => {
     const d = need(r, "loan.draw");
     const econ = d.immutable.senior === d.apiArgs.original_senior_tranche && d.immutable.equity === d.apiArgs.original_equity_tranche && Number(d.immutable.rate) === d.apiArgs.senior_interest_rate;
     return verdict(d.status?.[0] === "Approved" && econ && d.linkedLoanId === String(d.loanId), JSON.stringify(d));
+  }),
+  check("stellar.loan.draw-schedule", "draw_loan and rollover belong to the Risk Council, not the trustee: a delayed member's scheduled draw is found on chain, refused before its delay and executed after it (#2713)", (r) => {
+    const c = need(r, "loan.draw").council;
+    const none = (x: Rec) => x.immediate === false && Number(x.delay) === 0;
+    const delayed = (x: Rec) => x.immediate === false && Number(x.delay) > 0;
+    const roles = none(c.roles.trustee.draw) && none(c.roles.trustee.rollover) && delayed(c.roles.council.draw) && delayed(c.roles.council.rollover);
+    return verdict(roles && c.readyAt > 0 && c.early !== "executed" && c.readyAtAfter === 0, JSON.stringify(c));
   }),
   check("stellar.loan.disburse", "The loan's debt token is registered; the Cash reporter's record_wire_in books the cash; disburse draws the senior tranche and the loan turns Performing", (r) => {
     const t = need(r, "loan.debtToken");

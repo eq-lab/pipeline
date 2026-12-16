@@ -8,7 +8,7 @@
  *     no-op (immediate proceed) when no provider is mounted.
  *   - Added `signMessage` (net-new, #791): SEP-0053 message signing via
  *     `StellarWalletsKit.signMessage`, returning the base64 `signedMessage`
- *     for the backend `/v1/auth/verify` contract.
+ *     for the settlement-address link contract.
  *
  * Returns `{ address, isConnected, connect, disconnect, signTransaction,
  * signMessage }` backed by the @creit.tech/stellar-wallets-kit v2.x singleton
@@ -25,12 +25,14 @@
 import { useCallback, useEffect } from "react";
 import {
   StellarWalletsKit,
+  KitEventType,
   LOBSTR_ID,
   FREIGHTER_ID,
   XBULL_ID,
   HANA_ID,
   ALBEDO_ID,
   RABET_ID,
+  FORDEFI_ID,
   getStellarE2EWalletId,
 } from "./config";
 import { getNetworkPassphrase } from "./chain";
@@ -89,6 +91,29 @@ export interface StellarWalletState {
   signMessage(message: string): Promise<{ signature: string }>;
 }
 
+/**
+ * Thrown by `signTransaction` when the wallet signed with another account than
+ * the connected one (#2755). The shared store already holds the new account.
+ */
+export class StellarAccountChangedError extends Error {
+  constructor(
+    readonly expected: string,
+    readonly signer: string,
+  ) {
+    super(
+      `Wallet account changed: the wallet now uses ${short(signer)}, not ${short(expected)}. ` +
+        "The app switched to the new account. Check its role and try again.",
+    );
+    this.name = "StellarAccountChangedError";
+  }
+}
+
+function short(address: string): string {
+  return address.length <= 12
+    ? address
+    : `${address.slice(0, 6)}…${address.slice(-4)}`;
+}
+
 // ── Hook ──────────────────────────────────────────────────────────────────────
 
 export function useStellarWallet(): StellarWalletState {
@@ -106,6 +131,14 @@ export function useStellarWallet(): StellarWalletState {
   useEffect(() => {
     if (isStellarConnectionHydrated()) return;
     markStellarConnectionHydrated();
+
+    // Mirror the kit's active address (#2755). The kit updates it only on its
+    // own connect/fetch calls, not when the account is switched inside the
+    // extension; that case is caught at signing (StellarAccountChangedError).
+    // Page-lifetime subscription, like the hydration flag above.
+    StellarWalletsKit.on?.(KitEventType.STATE_UPDATED, ({ payload }) => {
+      if (payload.address) setStellarConnectionAddress(payload.address);
+    });
 
     void (async () => {
       try {
@@ -177,10 +210,23 @@ export function useStellarWallet(): StellarWalletState {
         );
       }
 
+      const expected = opts?.address ?? address;
       const result = await StellarWalletsKit.signTransaction(xdrStr, {
         networkPassphrase: opts?.networkPassphrase ?? getNetworkPassphrase(),
-        address: opts?.address ?? address,
+        address: expected,
       });
+      // #2755: the kit never learns about an account switched inside the
+      // extension (e.g. another Fordefi vault), so the signer is the first
+      // place a mismatch shows. Follow the wallet's account and refuse this
+      // signature: it was made for a transaction built for the old address.
+      if (
+        result.signerAddress &&
+        expected &&
+        result.signerAddress !== expected
+      ) {
+        setStellarConnectionAddress(result.signerAddress);
+        throw new StellarAccountChangedError(expected, result.signerAddress);
+      }
       return result;
     },
     [mockAddress, address],
@@ -196,10 +242,17 @@ export function useStellarWallet(): StellarWalletState {
         );
       }
 
-      const { signedMessage } = await StellarWalletsKit.signMessage(message, {
-        networkPassphrase: getNetworkPassphrase(),
-        address,
-      });
+      const { signedMessage, signerAddress } =
+        await StellarWalletsKit.signMessage(message, {
+          networkPassphrase: getNetworkPassphrase(),
+          address,
+        });
+      // Same check as signTransaction: a challenge signed by another account
+      // would only fail later in verify with a generic error.
+      if (signerAddress && address && signerAddress !== address) {
+        setStellarConnectionAddress(signerAddress);
+        throw new StellarAccountChangedError(address, signerAddress);
+      }
       return { signature: signedMessage };
     },
     [mockAddress, address],
@@ -241,6 +294,8 @@ export interface UseStellarConnectorsResult {
    * should handle errors (e.g. open the wallet's website in a new tab).
    */
   connectWallet(walletId: string, onUnavailable?: () => void): Promise<void>;
+  /** Connects Fordefi with no list; `onMissing` runs when the extension is absent. */
+  connectFordefi(onMissing: () => void): Promise<void>;
   /** The e2e test wallet's id when the app registered it (`registerStellarE2EWallet`). */
   e2eWalletId: string | undefined;
 }
@@ -268,5 +323,24 @@ export function useStellarConnectors(): UseStellarConnectorsResult {
     [mockAddress],
   );
 
-  return { connectWallet, e2eWalletId: getStellarE2EWalletId() };
+  // #2759: Fordefi-only apps skip the wallet list. The kit asks the extension
+  // for the vault itself; a missing extension is reported apart from a
+  // declined connect, so the caller can show the install link.
+  const connectFordefi = useCallback(
+    async (onMissing: () => void): Promise<void> => {
+      if (mockAddress !== undefined) return;
+      StellarWalletsKit.setWallet(FORDEFI_ID);
+      if (!(await StellarWalletsKit.selectedModule.isAvailable())) {
+        return onMissing();
+      }
+      await connectWallet(FORDEFI_ID);
+    },
+    [mockAddress, connectWallet],
+  );
+
+  return {
+    connectWallet,
+    connectFordefi,
+    e2eWalletId: getStellarE2EWalletId(),
+  };
 }

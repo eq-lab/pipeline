@@ -291,12 +291,20 @@ describe("RepaymentRecoveryDialog step 1", () => {
 
     setAccess(
       { immediate: false, delay: 86400 },
-      { operationId: "ab", readyAt: 1_800_000_000 },
+      { operationId: "ab", readyAt: Math.floor(Date.now() / 1000) + 3600 },
+    );
+    const waiting = renderDialog();
+    expect(screen.getByTestId("repayment-recovery-role")).toHaveTextContent(
+      /Scheduled · executable from .* UTC · .* left/,
+    );
+    expect(screen.getByTestId("repayment-recovery-reverse")).toBeDisabled();
+    waiting.unmount();
+
+    setAccess(
+      { immediate: false, delay: 86400 },
+      { operationId: "ab", readyAt: Math.floor(Date.now() / 1000) - 60 },
     );
     renderDialog();
-    expect(screen.getByTestId("repayment-recovery-role")).toHaveTextContent(
-      "Scheduled. Executable from 2027-01-15 08:00 UTC.",
-    );
     const execute = screen.getByTestId("repayment-recovery-reverse");
     expect(execute).toHaveTextContent("Execute reversal");
     fireEvent.click(execute);
@@ -305,6 +313,23 @@ describe("RepaymentRecoveryDialog step 1", () => {
       repaymentId: 1,
       chainId: CHAIN,
     });
+  });
+
+  it("delayed path: an expired schedule falls back to Schedule, not Execute", () => {
+    setAccess(
+      { immediate: false, delay: 86400 },
+      {
+        operationId: "ab",
+        readyAt: Math.floor(Date.now() / 1000) - 604_800 - 60,
+      },
+    );
+    renderDialog();
+    const button = screen.getByTestId("repayment-recovery-reverse");
+    expect(button).toHaveTextContent("Schedule reversal");
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    expect(sched().mutateAsync).toHaveBeenCalled();
+    expect(exec().mutateAsync).not.toHaveBeenCalled();
   });
 
   it("a Trustee-only wallet sees the Risk Council line and a disabled reverse button", () => {

@@ -5,9 +5,10 @@ use std::sync::Arc;
 use axum::body::{to_bytes, Body};
 use axum::http::{Method, Request, StatusCode};
 use axum::Router;
-use pipeline_api::auth::{Claims, TRUSTEE_ROLE};
+use pipeline_api::auth::Claims;
 use pipeline_api::config::ConfiguredChain;
 use pipeline_api::error::ApiError;
+use pipeline_api::policy::Action;
 use pipeline_api::routes::common::trustee_loan_precheck;
 use pipeline_api::routes::{
     ccr_history, collateral_valuation, loan_book, loan_financials, loan_transfers, waterfall,
@@ -66,7 +67,6 @@ fn make_test_state() -> AppState {
         plusd_addresses: HashMap::new(),
         security_marks: shared::security_marks::MarkSettings::default(),
         screening: shared::screening::ScreeningConfig::default(),
-        auth_user_repo: shared::auth_user_repo::AuthUserRepo::new(pool.clone()),
         submitted_loan_repo: shared::submitted_loan_repo::SubmittedLoanRepo::new(pool.clone()),
         loan_metadata_fetcher: std::sync::Arc::new(
             shared::loan_metadata::HttpLoanMetadataFetcher::new(
@@ -122,13 +122,13 @@ fn make_test_state() -> AppState {
             app_base_url: pipeline_api::password_reset::DEV_APP_BASE_URL.to_owned(),
             ttl_minutes: pipeline_api::password_reset::DEFAULT_PASSWORD_RESET_TTL_MINUTES,
         },
+        fordefi_roles: None,
     }
 }
 
 fn claims(roles: &[&str]) -> Claims {
     Claims {
         sub: "0xabc".to_owned(),
-        chain_id: Some(1),
         account_id: Uuid::nil(),
         roles: roles.iter().map(|r| (*r).to_owned()).collect(),
         iat: 0,
@@ -276,16 +276,20 @@ async fn trustee_routes_without_token_are_401_before_chain_validation() {
 
 // ── Guard pre-check: each chain's own registry for the same loan_id ─────────
 
+const TRUSTEE_ROLE: &str = "trustee";
+const ACTION: Action = Action::CompleteDisbursement;
+
 #[tokio::test]
 async fn precheck_returns_each_chains_own_registry_for_the_same_loan() {
     let state = make_test_state();
     let trustee = claims(&[TRUSTEE_ROLE]);
 
-    let (loan, registry) = trustee_loan_precheck(&trustee, &state, 1, "7").unwrap();
+    let (loan, registry) = trustee_loan_precheck(&trustee, ACTION, &state, 1, "7").unwrap();
     assert_eq!(loan.to_string(), "7");
     assert_eq!(registry, EVM_REGISTRY);
 
-    let (loan, registry) = trustee_loan_precheck(&trustee, &state, 99_000_001, "7").unwrap();
+    let (loan, registry) =
+        trustee_loan_precheck(&trustee, ACTION, &state, 99_000_001, "7").unwrap();
     assert_eq!(loan.to_string(), "7");
     assert_eq!(registry, STELLAR_REGISTRY);
 }
@@ -293,31 +297,30 @@ async fn precheck_returns_each_chains_own_registry_for_the_same_loan() {
 #[tokio::test]
 async fn precheck_non_trustee_is_forbidden() {
     let state = make_test_state();
-    let err = trustee_loan_precheck(&claims(&[]), &state, 1, "7").unwrap_err();
-    assert!(matches!(
-        err,
-        ApiError::Forbidden(m) if m == format!("this endpoint requires the `{TRUSTEE_ROLE}` role")
-    ));
+    let err = trustee_loan_precheck(&claims(&[]), ACTION, &state, 1, "7").unwrap_err();
+    assert!(matches!(err, ApiError::RoleRequired(r) if r == [TRUSTEE_ROLE]));
 }
 
 #[tokio::test]
 async fn precheck_checks_role_before_loan_id() {
     let state = make_test_state();
-    let err = trustee_loan_precheck(&claims(&[]), &state, 1, "abc").unwrap_err();
-    assert!(matches!(err, ApiError::Forbidden(_)));
+    let err = trustee_loan_precheck(&claims(&[]), ACTION, &state, 1, "abc").unwrap_err();
+    assert!(matches!(err, ApiError::RoleRequired(_)));
 }
 
 #[tokio::test]
 async fn precheck_rejects_malformed_loan_id() {
     let state = make_test_state();
-    let err = trustee_loan_precheck(&claims(&[TRUSTEE_ROLE]), &state, 1, "abc").unwrap_err();
+    let err =
+        trustee_loan_precheck(&claims(&[TRUSTEE_ROLE]), ACTION, &state, 1, "abc").unwrap_err();
     assert!(matches!(err, ApiError::BadRequest(m) if m == "invalid loan_id: abc"));
 }
 
 #[tokio::test]
 async fn precheck_trims_loan_id() {
     let state = make_test_state();
-    let (loan, _) = trustee_loan_precheck(&claims(&[TRUSTEE_ROLE]), &state, 1, " 7 ").unwrap();
+    let (loan, _) =
+        trustee_loan_precheck(&claims(&[TRUSTEE_ROLE]), ACTION, &state, 1, " 7 ").unwrap();
     assert_eq!(loan.to_string(), "7");
 }
 

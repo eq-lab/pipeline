@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import type { RampDirection } from "@pipeline/wallet-connect";
 import { Button, InlineError } from "@pipeline/ui";
+import { ConnectWalletLinkFor } from "@/components/ConnectWalletLink";
 import { KeyValueRow } from "@/components/detail/KeyValueRow";
 import { StatusChip } from "@/components/detail/StatusChip";
 import {
@@ -219,6 +220,7 @@ function ActionButton({
           style={{ color: INK_MUTED }}
         >
           {reason}
+          <ConnectWalletLinkFor reason={reason} />
         </span>
       )}
     </div>
@@ -506,6 +508,7 @@ function RampTableRow({
                 style={{ color: INK_MUTED }}
               >
                 {reason}
+                <ConnectWalletLinkFor reason={reason} />
               </span>
             )}
           </div>

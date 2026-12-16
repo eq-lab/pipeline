@@ -1214,8 +1214,6 @@ fn lp_response(audience: LpAudience) -> LpResponse {
         kyb_decided_at: None,
         kyb_decision_reason: None,
         owner_account_id: uuid::Uuid::nil(),
-        owner_chain_id: None,
-        owner_address: None,
         created_at: "2026-01-01T00:00:00Z".to_owned(),
         documents: vec![],
         pending_bank_deposits: None,

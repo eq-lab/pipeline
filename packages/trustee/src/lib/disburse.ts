@@ -4,6 +4,7 @@ import {
   REUSED_BANK_REFERENCE_COPY,
   WIRE_OUT_REFERENCE_MAX,
 } from "@/lib/wireOut";
+import { formatDelayHours } from "@/lib/accessManagerAction";
 import { loanActionChainReason } from "@/lib/targetChains";
 import {
   parseExactAmount,
@@ -120,7 +121,7 @@ export function disburseView(input: DisburseViewInput): DisburseView {
   if (access.data.immediate) return { kind: "ready" };
   if (access.data.delay > 0) {
     return blocked(
-      `This wallet holds the Trustee role with a ${access.data.delay / 3600} h delay; the app does not schedule disbursements.`,
+      `This wallet holds the Trustee role with a ${formatDelayHours(access.data.delay)} delay; the app does not schedule disbursements.`,
     );
   }
   return blocked(DISBURSE_NO_ROLE);

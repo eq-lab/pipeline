@@ -1,10 +1,10 @@
 // spec: docs/frontend/trustee-flows.md#risk-council-security-actions
 import {
   Address,
-  BASE_FEE,
   Contract,
   StrKey,
   TransactionBuilder,
+  contract,
   nativeToScVal,
   rpc as SorobanRpc,
   scValToNative,
@@ -21,8 +21,11 @@ import {
 } from "./accessManager";
 import { hexToBytes32ScVal } from "./minter";
 import { sha256Hex } from "./hash";
+import { assembleWithFeeMargin, stellarTxValiditySeconds } from "../txValidity";
+import { chooseInclusionFee } from "../inclusionFee";
 import { operationArgsXdr } from "./scheduledOperation";
 import { scMap, u32, u64 } from "./scval";
+import { submitSigned } from "./submitSigned";
 import { simulateRead, type SimulateReadOptions } from "./simulateRead";
 
 export type SecurityPaymentTerm = "Lc" | "Dp" | "Da" | "OpenAccount";
@@ -90,6 +93,7 @@ export type SecurityRegistryCall =
   | {
       fn: "resolve_flag";
       recordId: number;
+      inspectionId?: number;
       outcome: FlagOutcome;
       reasonHash: string;
     }
@@ -157,11 +161,9 @@ function variant(name: string): xdr.ScVal {
 }
 
 function encodeTerms(terms: SecurityTermsInput): xdr.ScVal {
-  if (terms.defaultRatioBps !== undefined) {
-    fail("defaultRatioBps (EVM only)", terms.defaultRatioBps);
-  }
-  if (terms.originatorFeeRate !== undefined) {
-    fail("originatorFeeRate (EVM only)", terms.originatorFeeRate);
+  const full = terms.defaultRatioBps !== undefined;
+  if (full !== (terms.originatorFeeRate !== undefined)) {
+    fail("terms (defaultRatioBps and originatorFeeRate go together)", full);
   }
   if (terms.marginCallRatioBps < terms.advanceRatioBps) {
     fail(
@@ -172,7 +174,7 @@ function encodeTerms(terms: SecurityTermsInput): xdr.ScVal {
   if (!SECURITY_PAYMENT_TERMS.includes(terms.paymentTerm)) {
     fail("paymentTerm", terms.paymentTerm);
   }
-  return scMap([
+  const entries: Array<[string, xdr.ScVal]> = [
     ["advance_ratio_bps", u32Arg(terms.advanceRatioBps, "advanceRatioBps")],
     [
       "attestation_interval",
@@ -197,7 +199,21 @@ function encodeTerms(terms: SecurityTermsInput): xdr.ScVal {
     ["payment_term", variant(terms.paymentTerm)],
     ["price_stale_after", u64Arg(terms.priceStaleAfter, "priceStaleAfter")],
     ["tolerance_bps", u32Arg(terms.toleranceBps, "toleranceBps")],
-  ]);
+  ];
+  if (full) {
+    if (terms.defaultRatioBps! < terms.marginCallRatioBps) {
+      fail("defaultRatioBps (below marginCallRatioBps)", terms.defaultRatioBps);
+    }
+    entries.push(
+      ["default_breach_at", u64(0n)],
+      ["default_ratio_bps", u32Arg(terms.defaultRatioBps!, "defaultRatioBps")],
+      [
+        "originator_fee_rate",
+        u32Arg(terms.originatorFeeRate!, "originatorFeeRate"),
+      ],
+    );
+  }
+  return scMap(entries);
 }
 
 export function isInspectorAddress(value: string): boolean {
@@ -240,13 +256,6 @@ export function encodeRecordInspectionArgs(
   ];
 }
 
-export function encodeApproveInspectionArgs(
-  caller: string,
-  inspectionId: number,
-): xdr.ScVal[] {
-  return [new Address(caller).toScVal(), u32Arg(inspectionId, "inspectionId")];
-}
-
 export function encodeSecurityRegistryArgs(
   call: SecurityRegistryCall,
 ): xdr.ScVal[] {
@@ -255,8 +264,12 @@ export function encodeSecurityRegistryArgs(
       return [u32Arg(call.loanId, "loanId"), encodeTerms(call.terms)];
     case "resolve_flag": {
       if (!FLAG_OUTCOMES.includes(call.outcome)) fail("outcome", call.outcome);
+      if (call.inspectionId === undefined) {
+        fail("inspectionId", call.inspectionId);
+      }
       return [
         u32Arg(call.recordId, "recordId"),
+        u32Arg(call.inspectionId, "inspectionId"),
         variant(call.outcome),
         hashArg(call.reasonHash, "reasonHash"),
       ];
@@ -372,6 +385,67 @@ export async function readSecurityInspectors({
   return data.map(String);
 }
 
+export type SecurityTermsShape = "terms15" | "terms12";
+
+const TERMS12_FIELDS = [
+  "advance_ratio_bps",
+  "attestation_interval",
+  "cure_period",
+  "default_rate",
+  "grace_period",
+  "grade_tolerance_bps",
+  "inspection_interval",
+  "margin_call_at",
+  "margin_call_ratio_bps",
+  "payment_term",
+  "price_stale_after",
+  "tolerance_bps",
+];
+const TERMS15_FIELDS = [
+  ...TERMS12_FIELDS,
+  "default_breach_at",
+  "default_ratio_bps",
+  "originator_fee_rate",
+].sort();
+
+export function securityTermsShapeFromWasm(wasm: Buffer): SecurityTermsShape {
+  const entry = contract.Spec.fromWasm(wasm).findEntry("Terms");
+  const fields =
+    entry.switch() === xdr.ScSpecEntryKind.scSpecEntryUdtStructV0()
+      ? entry
+          .udtStructV0()
+          .fields()
+          .map((f) => f.name().toString())
+          .sort()
+          .join()
+      : "";
+  if (fields === TERMS15_FIELDS.join()) return "terms15";
+  if (fields === TERMS12_FIELDS.join()) return "terms12";
+  throw new Error(
+    `Unrecognised SecurityRegistry build: Terms is neither the 15- nor the 12-field shape (${fields})`,
+  );
+}
+
+export async function readStellarSecurityTermsShape({
+  registryId,
+  rpcUrl,
+}: {
+  registryId: string;
+  rpcUrl: string;
+}): Promise<SecurityTermsShape> {
+  if (!registryId) {
+    throw new Error(
+      "readStellarSecurityTermsShape: registryId must not be empty",
+    );
+  }
+  const server = new SorobanRpc.Server(rpcUrl, {
+    allowHttp: rpcUrl.startsWith("http://"),
+  });
+  return securityTermsShapeFromWasm(
+    await server.getContractWasmByContractId(registryId),
+  );
+}
+
 export interface BuildCheckCoverageEnvelopeParams {
   registryId: string;
   loanId: number;
@@ -422,17 +496,17 @@ async function buildDirectEnvelope(
   });
   const sourceAccount = await server.getAccount(caller);
   const tx = new TransactionBuilder(sourceAccount, {
-    fee: BASE_FEE,
+    fee: await chooseInclusionFee(server),
     networkPassphrase,
   })
     .addOperation(new Contract(registryId).call(fn, ...args))
-    .setTimeout(30)
+    .setTimeout(stellarTxValiditySeconds())
     .build();
   const simResult = await server.simulateTransaction(tx);
   if (SorobanRpc.Api.isSimulationError(simResult)) {
     throw new Error(`${label} simulation error: ${simResult.error}`);
   }
-  return SorobanRpc.assembleTransaction(tx, simResult).build().toXDR();
+  return assembleWithFeeMargin(tx, simResult).build().toXDR();
 }
 
 async function submitDirect(
@@ -457,21 +531,14 @@ async function submitDirect(
     signedTxXdr,
     call.networkPassphrase,
   );
-  const sendResult = await server.sendTransaction(signedTx as Transaction);
-  if (sendResult.status === "ERROR") {
-    throw new Error(
-      `${label}: sendTransaction failed: status=ERROR hash=${sendResult.hash}`,
-    );
-  }
   onStageChange?.("confirming");
-  const finalResult = await server.pollTransaction(sendResult.hash);
-  if (finalResult.status !== SorobanRpc.Api.GetTransactionStatus.SUCCESS) {
-    throw new Error(
-      `${label}: transaction ${sendResult.hash} failed with status ${finalResult.status}`,
-    );
-  }
+  const { hash, finalResult } = await submitSigned(
+    server,
+    signedTx as Transaction,
+    label,
+  );
   return {
-    hash: sendResult.hash,
+    hash,
     returnValue: (finalResult as { returnValue?: xdr.ScVal }).returnValue,
   };
 }
@@ -510,16 +577,6 @@ export interface RecordInspectionParams {
   onStageChange?: (stage: RelayStage) => void;
 }
 
-export interface ApproveInspectionParams {
-  registryId: string;
-  caller: string;
-  inspectionId: number;
-  rpcUrl: string;
-  networkPassphrase: string;
-  signTransaction: SignTransaction;
-  onStageChange?: (stage: RelayStage) => void;
-}
-
 export async function recordInspection({
   recordId,
   inspection,
@@ -540,14 +597,210 @@ export async function recordInspection({
   };
 }
 
-export async function approveInspection({
-  inspectionId,
+export const SECURITY_PROTECTIONS = [
+  "EndorsedBl",
+  "WarehousePledge",
+  "CollateralManagement",
+  "AssignedReceivable",
+  "LcProceeds",
+  "CashCover",
+  "Prepayment",
+  "InsuranceLossPayee",
+] as const;
+export const SECURITY_UNITS = ["Dmt", "Mt", "Bbl", "Usd"] as const;
+export const SECURITY_CONTROL_KINDS = [
+  "Agent",
+  "CollateralManager",
+  "StockMonitor",
+  "Bank",
+] as const;
+export const SECURITY_PERFECTIONS = [
+  "Endorsement",
+  "Registration",
+  "NoticeAndAcknowledgment",
+] as const;
+export const SECURITY_DOC_KINDS = [
+  "Ebl",
+  "WarehouseReceipt",
+  "Assay",
+  "Insurance",
+  "SupplyContract",
+  "OfftakeContract",
+  "NoticeOfAssignment",
+  "LC",
+  "Inspection",
+  "LegalOpinion",
+  "Perfection",
+  "Proceeds",
+  "Other",
+] as const;
+
+export type SecurityDocKind = (typeof SECURITY_DOC_KINDS)[number];
+
+export interface NewSecurityRecordInput {
+  protection: (typeof SECURITY_PROTECTIONS)[number];
+  commodity: string;
+  unit: (typeof SECURITY_UNITS)[number];
+  referenceQuantity: string;
+  referenceGrade: string;
+  region: string;
+  siteHash: string;
+  controlKind: (typeof SECURITY_CONTROL_KINDS)[number];
+  controlReference: string;
+  perfection: (typeof SECURITY_PERFECTIONS)[number];
+  releaseCondition: string;
+  docs: Array<{ kind: SecurityDocKind; sha256: string }>;
+}
+
+export type SecurityAgentCall =
+  | {
+      fn: "register";
+      loanId: number;
+      lotId: number;
+      record: NewSecurityRecordInput;
+    }
+  | { fn: "perfect"; recordId: number; evidenceHash: string }
+  | {
+      fn: "handover";
+      fromRecordId: number;
+      toRecordId: number;
+      evidenceHash: string;
+    }
+  | { fn: "attest"; recordId: number }
+  | { fn: "add_doc"; recordId: number; kind: SecurityDocKind; sha256: string }
+  | { fn: "release"; recordId: number; reasonHash: string }
+  | { fn: "report_mandate_breach"; loanId: number; evidenceHash: string }
+  | { fn: "start_enforcement"; recordId: number }
+  | { fn: "mark_enforced"; recordId: number; proceedsHash: string };
+
+export type SecurityAgentFn = SecurityAgentCall["fn"];
+
+function enumArg<T extends string>(
+  value: T,
+  allowed: readonly T[],
+  what: string,
+): xdr.ScVal {
+  if (!allowed.includes(value)) fail(what, value);
+  return variant(value);
+}
+
+function encodeNewSecurityRecord(r: NewSecurityRecordInput): xdr.ScVal {
+  return scMap([
+    ["protection", enumArg(r.protection, SECURITY_PROTECTIONS, "protection")],
+    ["commodity", nativeToScVal(r.commodity, { type: "string" })],
+    ["unit", enumArg(r.unit, SECURITY_UNITS, "unit")],
+    [
+      "reference_quantity",
+      nativeToScVal(decimal7ToI128(r.referenceQuantity, "referenceQuantity"), {
+        type: "i128",
+      }),
+    ],
+    [
+      "reference_grade",
+      nativeToScVal(decimal7ToI128(r.referenceGrade, "referenceGrade"), {
+        type: "i128",
+      }),
+    ],
+    ["region", nativeToScVal(r.region, { type: "string" })],
+    ["site_hash", hashArg(r.siteHash, "siteHash")],
+    [
+      "control",
+      scMap([
+        ["kind", enumArg(r.controlKind, SECURITY_CONTROL_KINDS, "controlKind")],
+        ["reference", nativeToScVal(r.controlReference, { type: "string" })],
+      ]),
+    ],
+    ["perfection", enumArg(r.perfection, SECURITY_PERFECTIONS, "perfection")],
+    ["release_condition", hashArg(r.releaseCondition, "releaseCondition")],
+    [
+      "docs",
+      xdr.ScVal.scvVec(
+        r.docs.map((d) =>
+          scMap([
+            ["kind", enumArg(d.kind, SECURITY_DOC_KINDS, "doc kind")],
+            ["sha256", hashArg(d.sha256, "sha256")],
+          ]),
+        ),
+      ),
+    ],
+  ]);
+}
+
+export function encodeSecurityAgentArgs(
+  caller: string,
+  call: SecurityAgentCall,
+): xdr.ScVal[] {
+  const who = new Address(caller).toScVal();
+  const rec = (id: number) => u32Arg(id, "recordId");
+  switch (call.fn) {
+    case "register":
+      return [
+        who,
+        u32Arg(call.loanId, "loanId"),
+        u32Arg(call.lotId, "lotId"),
+        encodeNewSecurityRecord(call.record),
+      ];
+    case "perfect":
+      return [
+        who,
+        rec(call.recordId),
+        hashArg(call.evidenceHash, "evidenceHash"),
+      ];
+    case "handover":
+      return [
+        who,
+        u32Arg(call.fromRecordId, "fromRecordId"),
+        u32Arg(call.toRecordId, "toRecordId"),
+        hashArg(call.evidenceHash, "evidenceHash"),
+      ];
+    case "attest":
+    case "start_enforcement":
+      return [who, rec(call.recordId)];
+    case "add_doc":
+      return [
+        who,
+        rec(call.recordId),
+        enumArg(call.kind, SECURITY_DOC_KINDS, "doc kind"),
+        hashArg(call.sha256, "sha256"),
+      ];
+    case "release":
+      return [who, rec(call.recordId), hashArg(call.reasonHash, "reasonHash")];
+    case "report_mandate_breach":
+      return [
+        who,
+        u32Arg(call.loanId, "loanId"),
+        hashArg(call.evidenceHash, "evidenceHash"),
+      ];
+    case "mark_enforced":
+      return [
+        who,
+        rec(call.recordId),
+        hashArg(call.proceedsHash, "proceedsHash"),
+      ];
+    default:
+      throw new Error("encodeSecurityAgentArgs: unknown function");
+  }
+}
+
+export interface SecurityAgentParams {
+  registryId: string;
+  caller: string;
+  call: SecurityAgentCall;
+  rpcUrl: string;
+  networkPassphrase: string;
+  signTransaction: SignTransaction;
+  onStageChange?: (stage: RelayStage) => void;
+}
+
+export async function callSecurityAgent({
+  call,
   ...rest
-}: ApproveInspectionParams): Promise<{ hash: string }> {
-  const { hash } = await submitDirect("approveInspection", {
+}: SecurityAgentParams): Promise<{ hash: string; recordId: number | null }> {
+  const { hash, returnValue } = await submitDirect(call.fn, {
     ...rest,
-    fn: "approve_inspection",
-    args: encodeApproveInspectionArgs(rest.caller, inspectionId),
+    fn: call.fn,
+    args: encodeSecurityAgentArgs(rest.caller, call),
   });
-  return { hash };
+  const native = returnValue == null ? null : scValToNative(returnValue);
+  return { hash, recordId: typeof native === "number" ? native : null };
 }

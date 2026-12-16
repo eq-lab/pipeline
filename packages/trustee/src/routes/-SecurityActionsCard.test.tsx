@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("@pipeline/wallet-connect", () => ({
   useStellarWallet: () => mocks.wallet,
+  useConnectModal: () => ({ open: vi.fn() }),
   securityReasonHash: async (text: string) => `hash:${text.trim()}`,
 }));
 vi.mock("@/api/useSecurityMarks", () => ({
@@ -30,6 +31,9 @@ vi.mock("@/api/useSecurityMarks", () => ({
   useCheckCoverage: () => mocks.coverage,
   useRecordExtensionConsent: () => mocks.consent,
   useSecurityRegistryAccess: () => mocks.access,
+}));
+vi.mock("./-SecurityAgentSection", () => ({
+  SecurityAgentSection: () => null,
 }));
 vi.mock("@/lib/env", () => ({
   ENV: { STELLAR_CHAIN_ID: 99_000_001, EVM_CHAIN_ID: 560_048 },

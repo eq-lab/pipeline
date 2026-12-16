@@ -15,10 +15,16 @@ const EVM_CHAIN_NAMES: Readonly<Record<number, string>> = {
 
 export const TARGET_CHAINS: ReadonlyArray<TargetChainOption> = [
   { id: ENV.STELLAR_CHAIN_ID, label: "Stellar" },
-  {
-    id: ENV.EVM_CHAIN_ID,
-    label: EVM_CHAIN_NAMES[ENV.EVM_CHAIN_ID] ?? `EVM chain ${ENV.EVM_CHAIN_ID}`,
-  },
+  ...(ENV.EVM_DISABLED
+    ? []
+    : [
+        {
+          id: ENV.EVM_CHAIN_ID,
+          label:
+            EVM_CHAIN_NAMES[ENV.EVM_CHAIN_ID] ??
+            `EVM chain ${ENV.EVM_CHAIN_ID}`,
+        },
+      ]),
 ];
 
 export const DEFAULT_TARGET_CHAIN_ID: number = ENV.STELLAR_CHAIN_ID;
@@ -43,7 +49,10 @@ export function stellarOnlyActionReason(
 }
 
 function isSignableChain(chainId: number | null | undefined): boolean {
-  return isStellarTarget(chainId) || chainId === ENV.EVM_CHAIN_ID;
+  return (
+    isStellarTarget(chainId) ||
+    (!ENV.EVM_DISABLED && chainId === ENV.EVM_CHAIN_ID)
+  );
 }
 
 export function loanActionChainReason(

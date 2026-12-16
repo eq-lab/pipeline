@@ -16,7 +16,7 @@
  *   - Multiple call sites share the single modal instance (no duplicates).
  *   - Injecting a `WalletGateContext.Provider` intercepts `open()` (decoupling proof).
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -24,6 +24,7 @@ import { renderHook, act } from "@testing-library/react";
 import { ConnectModalProvider } from "./ConnectModalProvider";
 import { useConnectModal } from "./ConnectModalContext";
 import { WalletGateContext } from "./WalletGateContext";
+import { getWalletConnectConfig, setWalletConnectConfig } from "./config";
 
 // ── Mock ConnectWalletModal ──────────────────────────────────────────────────
 // Avoid pulling in the full ConnectWalletModal rendering machinery (wagmi, appkit,
@@ -45,6 +46,16 @@ vi.mock("./ConnectWalletModal", () => ({
         <button onClick={onDismiss}>Close</button>
       </div>
     ) : null,
+}));
+
+// The provider reads the Stellar connectors; keep the real kit modules out.
+const connectors = vi.hoisted(() => ({
+  connectWallet: vi.fn(),
+  connectFordefi: vi.fn(),
+  e2eWalletId: undefined as string | undefined,
+}));
+vi.mock("./stellar/useStellarWallet", () => ({
+  useStellarConnectors: () => connectors,
 }));
 
 // ── Tests: no-op outside provider ────────────────────────────────────────────
@@ -248,5 +259,81 @@ describe("ConnectModalProvider — renderHook integration", () => {
 
     expect(result.current.open).toBe(open1);
     expect(result.current.close).toBe(close1);
+  });
+});
+
+// ── Tests: wallets "fordefi-only" routing (#2759) ────────────────────────────
+
+describe("ConnectModalProvider — fordefi-only open() routing (#2759)", () => {
+  const baseConfig = getWalletConnectConfig();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    connectors.e2eWalletId = undefined;
+  });
+  afterEach(() => setWalletConnectConfig(baseConfig));
+
+  it("connects Fordefi directly instead of opening the list", async () => {
+    setWalletConnectConfig({ ...baseConfig, wallets: "fordefi-only" });
+    const user = userEvent.setup();
+    render(
+      <ConnectModalProvider>
+        <ConsumerButton />
+      </ConnectModalProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Open Modal" }));
+
+    expect(connectors.connectFordefi).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByTestId("connect-wallet-modal"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("opens the modal when connectFordefi reports a missing extension", async () => {
+    setWalletConnectConfig({ ...baseConfig, wallets: "fordefi-only" });
+    connectors.connectFordefi.mockImplementationOnce(
+      async (onMissing: () => void) => onMissing(),
+    );
+    const user = userEvent.setup();
+    render(
+      <ConnectModalProvider>
+        <ConsumerButton />
+      </ConnectModalProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Open Modal" }));
+
+    await screen.findByTestId("connect-wallet-modal");
+  });
+
+  it("keeps the list in an e2e build with the test wallet registered", async () => {
+    setWalletConnectConfig({ ...baseConfig, wallets: "fordefi-only" });
+    connectors.e2eWalletId = "e2e-wallet";
+    const user = userEvent.setup();
+    render(
+      <ConnectModalProvider>
+        <ConsumerButton />
+      </ConnectModalProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Open Modal" }));
+
+    await screen.findByTestId("connect-wallet-modal");
+    expect(connectors.connectFordefi).not.toHaveBeenCalled();
+  });
+
+  it("keeps the list without the option (LP app)", async () => {
+    const user = userEvent.setup();
+    render(
+      <ConnectModalProvider>
+        <ConsumerButton />
+      </ConnectModalProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Open Modal" }));
+
+    await screen.findByTestId("connect-wallet-modal");
+    expect(connectors.connectFordefi).not.toHaveBeenCalled();
   });
 });

@@ -443,7 +443,9 @@ isolates everything else (a fresh page load, a wallet that must reconnect on the
      classes, each mount owns visibility and spacing.
    - Trustee: the account chip's `trustee-network-badge` pill (white-tint for testnet, amber-tint
      for mainnet on the navy sidebar); switch rows live in the `⋯` `AccountMenu` popover above
-     "Sign out".
+     "Sign out". The same menu holds the wallet group (**Refresh wallet** / **Disconnect**, or only
+     **Connect wallet** with no wallet) between the switch rows and "Sign out", each group divided;
+     the sidebar wallet entry only opens this menu (#2763), no second popover, no full address.
    - The testnet pill dot is green (LP) / muted (menus); the mainnet dot uses the amber
      `--color-pipeline-warning` token rather than the literal brand navy, since a navy dot would
      be invisible against these apps' navy/dark-ink surfaces.
@@ -520,6 +522,15 @@ at the first failure, surfacing it on the hook's `error`.
 3. **Receipt.** `isPending` runs from broadcast until the receipt is mined; `isSuccess` is true only
    for receipt status `success`.
 
+### Trustee wallet: signs actions only (#2710)
+
+In the Trustee app a wallet never signs anyone in: the session is an email login and the roles come
+from the API ([trustee-flows.md](trustee-flows.md#email-sign-in-2710)). The wallet is connected on
+demand, from the sidebar's Connect wallet link or when an action needs a signature, and it is not
+tied to the session; sign-out disconnects it. The Trustee mounts `ConnectModalProvider` without
+`signMessageOnly`, since no message is signed any more. Transaction building and signing in
+`@pipeline/wallet-connect` are unchanged ([trustee-flows.md](trustee-flows.md#wallet-on-demand)).
+
 ### Trustee EVM contract client
 
 `@pipeline/wallet-connect` carries a plain-async EVM write client (`src/evm/contracts/write.ts`, #1942), the EVM counterpart of the Stellar `relay`. It has no React and runs on the memoised wagmi `Config` from `initEvmWalletConnect()`; the LP hooks above keep their own pipeline and are not migrated. Reusers: the Trustee Risk Council (#1942), the Risk Council hub and pages and the repayment-recovery step 1 (#1943: `riskCouncil.ts`, the recovery part of `minter.ts`, `logs.ts`), the EVM draw (#1573: `loanRegistry.ts`), the lifecycle writes, repay and Disburse (#1574: `loanRegistry.ts`, `minter.ts`, `dealTokenFactory.ts`), and Register debt token (#1892: `dealTokenFactory.ts`: `relayEvmRegisterDeal`, `encodeEvmRegisterDealCalldata`, `evmRegisterDealSelector`, `evmRegisterDealErrorAbi`).
@@ -553,10 +564,34 @@ gas (deposit / withdraw / stake / unstake). Disconnected, unconfigured or unreso
 `feeEth: undefined` (rendered `—`). Refreshes every 60 s. No USD figure (#506, #542).
 
 `useStellarNetworkFeeEstimate(direction, inputBalance?)` returns `~0.0052 XLM`: the total fee
-(the `INCLUSION_FEE_STROOPS` bid plus the simulated resource fee) of the assembled
+(the `chooseInclusionFee` bid plus the simulated resource fee) of the assembled
 `request_deposit` / `request_withdrawal` / vault `deposit` / `redeem` call. The simulated amount is
 1000 tokens capped at the caller's input-token balance (`feeSimulationAmount`, #2470): a larger
 amount fails the token transfer in simulation. A failed simulation renders `—`.
+
+### Stellar inclusion fee (#2783)
+
+Every Stellar write builder (trustee and LP) bids `chooseInclusionFee(server)` from `wallet-connect`
+as the transaction `fee`: `min(cap, max(MIN_INCLUSION_FEE, p90 × margin))`, where `p90` is
+`getFeeStats().sorobanInclusionFee` from the app's RPC (`inclusionFee` for the classic LP
+`changeTrust` txs, via `classicInclusionFee()`). The default bid is a flat **100,000 stroops**
+(#2815): min, cap and fallback are all 100,000, so `getFeeStats` only matters when an env raises
+the cap above the floor. Why: a Fordefi quorum can take days, Fordefi sets the sequence number
+itself, and a pushed Stellar tx cannot be cancelled or accelerated; it turns Stuck only after
+`max_time` (up to 72 h, #2609) and meanwhile blocks the vault (`txBAD_SEQ` for every later tx). A
+bid computed at build time can lose to a later surge, so the bid has to win at mining time.
+Overbidding costs nothing: the network charges the going rate, not the maximum bid (`fee_charged`
+is the resource fee plus the going rate). If the stats call fails the fee is the configured
+fallback, never 100; the result never goes below `BASE_FEE`. The resource fee still comes from
+simulation (+20 %). Reads and simulations keep `BASE_FEE`. The trustee app reads four env knobs
+(unset or invalid = default); the LP app uses the defaults:
+
+| Env | Default | Meaning |
+| --- | --- | --- |
+| `VITE_STELLAR_MIN_INCLUSION_FEE` | `100000` | `MIN_INCLUSION_FEE`, floor of the bid, stroops (0.01 XLM) |
+| `VITE_STELLAR_INCLUSION_FEE_MARGIN` | `1.5` | multiplier on `p90` |
+| `VITE_STELLAR_INCLUSION_FEE_CAP` | `100000` | max inclusion fee, stroops |
+| `VITE_STELLAR_INCLUSION_FEE_FALLBACK` | `100000` | fee when the stats call fails, stroops |
 
 ### Terms acknowledgement
 

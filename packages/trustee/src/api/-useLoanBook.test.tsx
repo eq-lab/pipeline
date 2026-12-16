@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import React from "react";
 import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ENV } from "@/lib/env";
 import { useLoanBook } from "./useLoanBook";
 import type { LoanBookResponse } from "./useLoanBook";
 
@@ -113,6 +114,28 @@ describe("useLoanBook", () => {
 
     const url = String(fetchMock.mock.calls[0]?.[0] ?? "");
     expect(url).toContain("/v1/loan-book?chain_id=560048");
+  });
+
+  it("asks for the Stellar chain only when EVM is off (#2711)", async () => {
+    Object.assign(ENV, { EVM_DISABLED: true });
+    try {
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify(FIXTURE), { status: 200 }),
+      );
+
+      const { result } = renderHook(() => useLoanBook(), {
+        wrapper: makeWrapper(),
+      });
+
+      await waitFor(() => {
+        expect(result.current.data).toEqual(FIXTURE);
+      });
+
+      const url = String(fetchMock.mock.calls[0]?.[0] ?? "");
+      expect(url).toContain("/v1/loan-book?chain_id=99000001");
+    } finally {
+      Object.assign(ENV, { EVM_DISABLED: false });
+    }
   });
 
   it("attaches the Authorization bearer header", async () => {

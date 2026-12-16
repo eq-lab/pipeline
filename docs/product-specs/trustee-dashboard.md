@@ -16,11 +16,9 @@ Trustee needs to decide and act.
 
 ## Sign-in & session
 
-Resolved by #791 against the backend signature-auth contract (`docs/product-specs/api-authorization.md`):
-wallet connect → `GET /v1/auth/challenge` → sign (EVM `personal_sign` / Stellar SEP-0053) →
-`POST /v1/auth/verify` → client-held JWT bearer session (`sessionStorage`). Authorization is a
-server-side allow-list; `401` renders as a "not authorized" card error, no client-side role
-read. Sign-out is client-side (no server logout endpoint). Auth is a render-level gate: unauthenticated visitors see the
+Email only (`docs/product-specs/api-authorization.md`; the wallet login of #791 was removed in #2828):
+first sign-in or `POST /v1/auth/login` → client-held JWT bearer session (`sessionStorage`). Roles come
+from Fordefi per request (`GET /v1/auth/me`); a wallet only signs actions. Sign-out is client-side (no server logout endpoint). Auth is a render-level gate: unauthenticated visitors see the
 sign-in overlay on the current URL; no session change navigates (#1749).
 
 ---

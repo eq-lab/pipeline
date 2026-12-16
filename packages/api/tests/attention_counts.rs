@@ -70,7 +70,6 @@ fn make_test_state() -> AppState {
         security_record_nft_addresses: HashMap::new(),
         plusd_addresses: HashMap::new(),
         screening: shared::screening::ScreeningConfig::default(),
-        auth_user_repo: shared::auth_user_repo::AuthUserRepo::new(pool.clone()),
         submitted_loan_repo: shared::submitted_loan_repo::SubmittedLoanRepo::new(pool.clone()),
         loan_metadata_fetcher: std::sync::Arc::new(
             shared::loan_metadata::HttpLoanMetadataFetcher::new(
@@ -123,6 +122,7 @@ fn make_test_state() -> AppState {
             app_base_url: pipeline_api::password_reset::DEV_APP_BASE_URL.to_owned(),
             ttl_minutes: pipeline_api::password_reset::DEFAULT_PASSWORD_RESET_TTL_MINUTES,
         },
+        fordefi_roles: None,
     }
 }
 
@@ -690,7 +690,6 @@ fn the_json_shape_has_exact_keys_and_explicit_nulls() {
 fn claims(roles: &[&str]) -> Claims {
     Claims {
         sub: "sub".to_owned(),
-        chain_id: None,
         account_id: uuid::Uuid::nil(),
         roles: roles.iter().map(|r| (*r).to_owned()).collect(),
         exp: 0,
@@ -707,7 +706,7 @@ fn a_non_trustee_gets_403_with_or_without_a_chain_id() {
     let chains = [EVM, STELLAR];
     for q in ["", "?chain_id=99000001", "?chain_id=abc", "?chain_id=5"] {
         let err = authorize(&claims(&[]), &uri(q), &chains).unwrap_err();
-        assert!(matches!(err, ApiError::Forbidden(_)), "{q}: {err:?}");
+        assert!(matches!(err, ApiError::RoleRequired(_)), "{q}: {err:?}");
     }
 }
 
@@ -715,7 +714,7 @@ fn a_non_trustee_gets_403_with_or_without_a_chain_id() {
 fn a_trustee_with_a_malformed_or_repeated_chain_id_gets_400() {
     let chains = [EVM, STELLAR];
     for q in ["?chain_id=abc", "?chain_id=1&chain_id=2", "?chain_id="] {
-        let err = authorize(&claims(&["trustee"]), &uri(q), &chains).unwrap_err();
+        let err = authorize(&claims(&["staff"]), &uri(q), &chains).unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)), "{q}: {err:?}");
     }
 }
@@ -723,7 +722,7 @@ fn a_trustee_with_a_malformed_or_repeated_chain_id_gets_400() {
 #[test]
 fn scope_resolves_all_one_and_unconfigured() {
     let chains = [EVM, STELLAR];
-    let t = claims(&["trustee"]);
+    let t = claims(&["staff"]);
     assert_eq!(authorize(&t, &uri(""), &chains).unwrap(), ChainScope::All);
     assert_eq!(
         authorize(&t, &uri("?chain_id=99000001"), &chains).unwrap(),

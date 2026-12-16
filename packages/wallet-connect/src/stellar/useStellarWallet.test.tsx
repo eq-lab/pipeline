@@ -1,7 +1,11 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import React from "react";
 import { renderHook, act, waitFor } from "@testing-library/react";
-import { useStellarWallet, useStellarConnectors } from "./useStellarWallet";
+import {
+  useStellarWallet,
+  useStellarConnectors,
+  StellarAccountChangedError,
+} from "./useStellarWallet";
 import {
   _resetStellarConnectionStoreForTests,
   markStellarConnectionHydrated,
@@ -230,6 +234,23 @@ describe("useStellarWallet — signTransaction()", () => {
     });
   });
 
+  it("signer differs from the connected account: follows it and rejects (#2755)", async () => {
+    mockAuthModal.mockResolvedValue({ address: STELLAR_ADDR });
+    mockSignTransactionKit.mockResolvedValue({
+      signedTxXdr: "signed-xdr",
+      signerAddress: STELLAR_ADDR2,
+    });
+
+    const { result } = renderHook(() => useStellarWallet(), { wrapper });
+    act(() => result.current.connect());
+    await waitFor(() => expect(result.current.address).toBe(STELLAR_ADDR));
+
+    await expect(
+      act(() => result.current.signTransaction("unsigned-xdr")),
+    ).rejects.toBeInstanceOf(StellarAccountChangedError);
+    await waitFor(() => expect(result.current.address).toBe(STELLAR_ADDR2));
+  });
+
   it("mock path: signTransaction rejects with the documented mock error", async () => {
     localStorage.setItem("pipeline.mock.wallet.stellar.address", STELLAR_ADDR);
 
@@ -279,6 +300,23 @@ describe("useStellarWallet — signMessage()", () => {
       expect.objectContaining({ address: STELLAR_ADDR }),
     );
     expect(signResult).toEqual({ signature: "base64signature==" });
+  });
+
+  it("signer differs from the connected account: follows it and rejects (#2757)", async () => {
+    mockAuthModal.mockResolvedValue({ address: STELLAR_ADDR });
+    mockSignMessageKit.mockResolvedValue({
+      signedMessage: "sig",
+      signerAddress: STELLAR_ADDR2,
+    });
+
+    const { result } = renderHook(() => useStellarWallet(), { wrapper });
+    act(() => result.current.connect());
+    await waitFor(() => expect(result.current.address).toBe(STELLAR_ADDR));
+
+    await expect(
+      act(() => result.current.signMessage("hello")),
+    ).rejects.toBeInstanceOf(StellarAccountChangedError);
+    await waitFor(() => expect(result.current.address).toBe(STELLAR_ADDR2));
   });
 
   it("mock path: signMessage rejects with the documented mock error", async () => {

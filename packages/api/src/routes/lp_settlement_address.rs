@@ -21,7 +21,6 @@ use crate::auth::{AuthClaims, SecurityAddon};
 use crate::config::ConfiguredChain;
 use crate::error::ApiError;
 use crate::formatting::iso_utc;
-use crate::routes::auth::wallet::{challenge_domain, ChallengeResponse};
 use crate::routes::common::{require_chain_id, RequiredChain};
 use crate::routes::lps::{my_lp, with_documents, LpAudience, LpResponse};
 use crate::AppState;
@@ -63,6 +62,27 @@ pub fn router() -> Router<Arc<AppState>> {
 }
 
 // ── Pure helpers ─────────────────────────────────────────────────────────────
+
+/// Response for `GET /v1/lps/me/link-address/challenge`.
+#[derive(Debug, serde::Serialize, ToSchema)]
+pub struct ChallengeResponse {
+    /// The exact message the wallet must sign (raw UTF-8 bytes).
+    pub message: String,
+    /// The single-use nonce embedded in `message` (also persisted server-side).
+    pub nonce: String,
+}
+
+pub fn challenge_domain(app_base_url: &str) -> String {
+    reqwest::Url::parse(app_base_url)
+        .ok()
+        .and_then(|u| {
+            u.host_str().map(|h| {
+                u.port()
+                    .map_or_else(|| h.to_owned(), |p| format!("{h}:{p}"))
+            })
+        })
+        .unwrap_or_else(|| app_base_url.to_owned())
+}
 
 pub const LINK_PROOF_FAILED: &str = "settlement address proof failed";
 pub const LINK_CHALLENGE_TTL_SECS: i64 = 60 * 60;

@@ -21,9 +21,9 @@ use crate::error::ApiError;
 use crate::minter_cash_book::{
     build_ramps, build_wire_ins, build_wire_outs, RampStatus, WireInStatus, WireOutStatus,
 };
+use crate::policy::{require, Action};
 use crate::routes::common::{
-    loan_registry_address, parse_chain_scope, require_trustee, stellar_minter, ChainScope,
-    LenientChainFilter,
+    loan_registry_address, parse_chain_scope, stellar_minter, ChainScope, LenientChainFilter,
 };
 use crate::routes::loan_book::{display_status, loan_key, STATUS_DISBURSING, STATUS_PAST_DUE};
 use crate::routes::ramp::{filter_pending_ramp_events, RampEvent};
@@ -103,7 +103,7 @@ pub fn router() -> Router<Arc<AppState>> {
         (status = 200, description = "Origination, Loans and Cash Management pending counts over the in-scope chains, with a per-chain breakdown", body = AttentionCountsResponse),
         (status = 400, description = "Malformed or repeated chain_id"),
         (status = 401, description = "Missing, invalid, or expired token"),
-        (status = 403, description = "Caller lacks the `trustee` role"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
         (status = 500, description = "Internal error"),
     ),
     security(("bearer_auth" = [])),
@@ -233,7 +233,7 @@ pub fn authorize(
     uri: &Uri,
     chains: &[ConfiguredChain],
 ) -> Result<ChainScope, ApiError> {
-    require_trustee(claims)?;
+    require(claims, Action::StaffRead)?;
     parse_chain_scope(uri, chains)
 }
 

@@ -33,7 +33,7 @@ import {
   READ_SIMULATION_SOURCE,
 } from "../chain";
 import { WALLET_TX_TIMEOUT_SECONDS } from "../txTimeout";
-import { INCLUSION_FEE_STROOPS } from "../inclusionFee";
+import { chooseInclusionFee } from "@pipeline/wallet-connect";
 import { widenRequestFootprint } from "./requestFootprint";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -209,7 +209,7 @@ export class WithdrawalQueueClient {
     );
 
     const tx = new TransactionBuilder(sourceAccount, {
-      fee: INCLUSION_FEE_STROOPS,
+      fee: await chooseInclusionFee(this.server),
       networkPassphrase,
     })
       .addOperation(op)
@@ -267,7 +267,7 @@ export class WithdrawalQueueClient {
     );
 
     const tx = new TransactionBuilder(sourceAccount, {
-      fee: INCLUSION_FEE_STROOPS,
+      fee: await chooseInclusionFee(this.server),
       networkPassphrase,
     })
       .addOperation(op)

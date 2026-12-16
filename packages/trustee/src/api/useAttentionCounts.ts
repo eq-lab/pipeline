@@ -1,5 +1,6 @@
 // spec: docs/product-specs/trustee-attention-counts.md#api-contract
 import { useQuery } from "@tanstack/react-query";
+import { ENV } from "@/lib/env";
 import { apiFetch, ApiError } from "./client";
 
 export interface OriginationCounts {
@@ -44,9 +45,17 @@ export interface AttentionCountsResponse {
 export const attentionCountsKey = ["attention-counts"] as const;
 
 export function useAttentionCounts() {
+  // With EVM off (#2711) the badges count the Stellar chain only, not EVM loans no list shows.
+  const chainId = ENV.EVM_DISABLED ? ENV.STELLAR_CHAIN_ID : null;
   return useQuery<AttentionCountsResponse, Error>({
-    queryKey: attentionCountsKey,
-    queryFn: () => apiFetch<AttentionCountsResponse>("/v1/attention-counts"),
+    queryKey:
+      chainId == null ? attentionCountsKey : [...attentionCountsKey, chainId],
+    queryFn: () =>
+      apiFetch<AttentionCountsResponse>(
+        chainId == null
+          ? "/v1/attention-counts"
+          : `/v1/attention-counts?chain_id=${chainId}`,
+      ),
     refetchInterval: 30_000,
     retry: (count, error) =>
       !(

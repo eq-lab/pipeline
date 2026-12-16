@@ -40,7 +40,7 @@ import {
 import { chainKindOf } from "./-settlementAddresses";
 import { formatIsoDateTimeUtc } from "@/utils/formatDate";
 import { formatUsdExact } from "@/utils/formatUsd";
-import type { UserFacingError } from "@/utils/userError";
+import { toError, type UserFacingError } from "@/utils/userError";
 
 export const ESCROW_REFETCH_MS = 30_000;
 export const ESCROW_PENDING_REFETCH_MS = 5_000;
@@ -144,7 +144,7 @@ export function lpOptions(lps: LpSummary[] | undefined): LpSummary[] {
 function readFailure(message: string, error: unknown): UserFacingError {
   return {
     message,
-    details: error instanceof Error ? error.message : String(error),
+    details: toError(error).message,
     isSpecific: true,
   };
 }

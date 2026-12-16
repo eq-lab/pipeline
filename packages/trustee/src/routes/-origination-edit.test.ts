@@ -24,7 +24,6 @@ function row(status: string, reason: string | null = "Fix it"): SubmissionView {
     id: 7,
     status,
     reason,
-    originator: "GABC",
     target_chain_id: 99000001,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-02T00:00:00Z",

@@ -138,8 +138,6 @@ export interface SubmissionView {
     | (string & Record<never, never>);
   /** Reviewer reason; present iff `status` is `"Rejected"` or `"ChangesRequested"`. */
   reason: string | null;
-  /** The submitter (authenticated address). */
-  originator: string;
   /** Chain the submission is meant to be drawn on (#1529). */
   target_chain_id: number;
   /** Chain the linked loan was drawn on; `null` while pre-drawn. */

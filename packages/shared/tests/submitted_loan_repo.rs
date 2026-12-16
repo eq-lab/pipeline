@@ -50,7 +50,7 @@ fn list_sql_filters_optionally_and_never_restricts_to_configured_chains() {
 #[test]
 fn insert_sql_writes_target_chain() {
     let sql = flat(INSERT_SUBMISSION_SQL);
-    assert!(sql.contains("(loan_data, originator, target_chain_id) VALUES ($1, $2, $3)"));
+    assert!(sql.contains("(loan_data, originator_account_id, target_chain_id) VALUES ($1, $2, $3)"));
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn resubmit_sql_keeps_target_chain() {
 
 #[test]
 fn resubmit_sql_filters_on_originator() {
-    assert!(flat(RESUBMIT_SQL).contains("AND originator = $3"));
+    assert!(flat(RESUBMIT_SQL).contains("AND originator_account_id = $3"));
 }
 
 #[test]

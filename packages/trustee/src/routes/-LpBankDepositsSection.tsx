@@ -1,6 +1,8 @@
 // spec: docs/frontend/trustee-flows.md#lp-bank-deposits
 import { Link } from "@tanstack/react-router";
 import { Button, InlineError } from "@pipeline/ui";
+import { useCanAct } from "@/auth/useCanAct";
+import { ConnectWalletLinkFor } from "@/components/ConnectWalletLink";
 import { AddressChip } from "@/components/detail/AddressChip";
 import { AddressText } from "@/components/detail/AddressText";
 import { CardTitle, DetailCard } from "@/components/detail/DetailCard";
@@ -59,6 +61,7 @@ export function LpBankDepositsSection({
     initialPaymentDetails,
     onPrefillConsumed,
   );
+  const mayRecord = useCanAct("recordBankDeposit");
   return (
     <DetailCard
       className="gap-[16px] p-[26px]"
@@ -66,14 +69,16 @@ export function LpBankDepositsSection({
     >
       <div className="flex flex-wrap items-baseline justify-between gap-[8px]">
         <CardTitle id="lp-deposits-heading">Bank deposits</CardTitle>
-        <Button
-          variant="primary-blue"
-          size="m"
-          onClick={() => section.openDialog()}
-          disabled={section.busy}
-        >
-          Record deposit
-        </Button>
+        {mayRecord && (
+          <Button
+            variant="primary-blue"
+            size="m"
+            onClick={() => section.openDialog()}
+            disabled={section.busy}
+          >
+            Record deposit
+          </Button>
+        )}
       </div>
       <MintScopeLine section={section} />
       {section.state === "loading" && (
@@ -270,6 +275,7 @@ function PlusdCell({ row, section }: { row: DepositRow; section: Section }) {
       {reason && (
         <span id={hintId} className={HINT_CLASS} style={{ color: INK_MUTED }}>
           {reason}
+          <ConnectWalletLinkFor reason={reason} />
         </span>
       )}
     </div>

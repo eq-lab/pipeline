@@ -31,6 +31,7 @@ use shared::loan_capital_transfers_repo::{LoanCapitalTransfersRow, LoanCapitalTr
 use crate::auth::{AuthClaims, SecurityAddon};
 use crate::error::ApiError;
 use crate::formatting::iso_utc;
+use crate::policy::Action;
 use crate::routes::common::{trustee_indexed_loan_guard, RequiredChain};
 use crate::AppState;
 
@@ -139,7 +140,7 @@ pub fn router() -> Router<Arc<AppState>> {
         (status = 200, description = "The loan's capital-transfers record (defaults when nothing recorded yet)", body = LoanTransfersResponse),
         (status = 400, description = "Missing, malformed, or unknown chain_id; or malformed loan id"),
         (status = 401, description = "Missing, invalid, or expired token"),
-        (status = 403, description = "Caller lacks the `trustee` role"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
         (status = 404, description = "Loan not indexed on this chain"),
     ),
     security(("bearer_auth" = [])),
@@ -152,7 +153,8 @@ async fn get_loan_transfers(
     RequiredChain(chain): RequiredChain,
 ) -> Result<Json<LoanTransfersResponse>, ApiError> {
     let chain_id = chain.chain_id;
-    let loan_id = trustee_indexed_loan_guard(&claims, &state, chain_id, &loan_id).await?;
+    let loan_id =
+        trustee_indexed_loan_guard(&claims, Action::StaffRead, &state, chain_id, &loan_id).await?;
 
     let row = state
         .loan_capital_transfers_repo
@@ -177,7 +179,7 @@ async fn get_loan_transfers(
         (status = 200, description = "Record created or replaced; the stored record", body = LoanTransfersResponse),
         (status = 400, description = "Missing, malformed, or unknown chain_id; malformed loan id; or payload failed validation"),
         (status = 401, description = "Missing, invalid, or expired token"),
-        (status = 403, description = "Caller lacks the `trustee` role"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
         (status = 404, description = "Loan not indexed on this chain"),
     ),
     security(("bearer_auth" = [])),
@@ -191,7 +193,14 @@ async fn upsert_loan_transfers(
     Json(payload): Json<UpsertLoanTransfersRequest>,
 ) -> Result<Json<LoanTransfersResponse>, ApiError> {
     let chain_id = chain.chain_id;
-    let loan_id = trustee_indexed_loan_guard(&claims, &state, chain_id, &loan_id).await?;
+    let loan_id = trustee_indexed_loan_guard(
+        &claims,
+        Action::LoanTransfersWrite,
+        &state,
+        chain_id,
+        &loan_id,
+    )
+    .await?;
 
     let values = validate_loan_transfers(&payload).map_err(ApiError::BadRequest)?;
 

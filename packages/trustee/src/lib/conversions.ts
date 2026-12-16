@@ -6,6 +6,7 @@ import {
   type RampDirection,
 } from "@pipeline/wallet-connect";
 import type { ConversionFn } from "@/api/useConversions";
+import { formatDelayHours } from "@/lib/accessManagerAction";
 import {
   REUSED_BANK_REFERENCE_COPY,
   WIRE_OUT_REFERENCE_MAX,
@@ -58,7 +59,7 @@ export function conversionAccessReason(
   if (isPending) return "Checking this wallet's Trustee role…";
   if (isError || !access) return "Could not verify this wallet's Trustee role.";
   if (access.delay > 0) {
-    return `This wallet holds the Trustee role with a ${access.delay / 3600} h delay; the app does not schedule cash-book bookings.`;
+    return `This wallet holds the Trustee role with a ${formatDelayHours(access.delay)} delay; the app does not schedule cash-book bookings.`;
   }
   return ROLE_COPY[fn];
 }

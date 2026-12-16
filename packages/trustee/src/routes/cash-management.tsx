@@ -10,6 +10,7 @@ import {
   type WithdrawalQueueView,
 } from "./-cash-management-withdrawals";
 import { InlineError } from "@pipeline/ui";
+import { useCanAct } from "@/auth/useCanAct";
 import { ConversionsSection } from "./-ConversionsSection";
 import { EscrowedWiresSection } from "./-EscrowedWiresSection";
 import { WireOutsSection } from "./-WireOutsSection";
@@ -103,9 +104,11 @@ function ReviewButtons({
   pending: boolean;
   onReview: (decision: "Approved" | "Rejected", reason?: string) => void;
 }) {
+  const mayReview = useCanAct("reviewRampEvent");
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
 
+  if (!mayReview) return null;
   if (rejecting) {
     return (
       <div className="flex flex-col items-end gap-[8px]">
@@ -582,6 +585,7 @@ function CashManagement() {
   const view = useCashManagement();
   const withdrawals = useWithdrawalQueueView();
   const income = useBankIncome();
+  const mayBookIncome = useCanAct("recordIncome");
 
   const onReview = (
     id: number,
@@ -777,16 +781,18 @@ function CashManagement() {
                 </span>
               )}
             </div>
-            <button
-              type="button"
-              data-testid="cash-management-income-open"
-              disabled={income.openReason !== null}
-              onClick={income.openDialog}
-              className="flex h-[44px] items-center justify-center rounded-[4px] px-[20px] font-[family-name:var(--font-body)] text-[15px] text-white disabled:cursor-not-allowed disabled:opacity-50"
-              style={{ backgroundColor: BRAND }}
-            >
-              Book income
-            </button>
+            {mayBookIncome && (
+              <button
+                type="button"
+                data-testid="cash-management-income-open"
+                disabled={income.openReason !== null}
+                onClick={income.openDialog}
+                className="flex h-[44px] items-center justify-center rounded-[4px] px-[20px] font-[family-name:var(--font-body)] text-[15px] text-white disabled:cursor-not-allowed disabled:opacity-50"
+                style={{ backgroundColor: BRAND }}
+              >
+                Book income
+              </button>
+            )}
           </div>
           {income.lastBooked && (
             <p

@@ -7,6 +7,7 @@ import {
   useRegisterDealAccess,
 } from "@/api/useDealToken";
 import { useChainWallet } from "@/lib/chainWallet";
+import { ConnectWalletLink } from "@/components/ConnectWalletLink";
 import { CardTitle } from "@/components/detail/DetailCard";
 import {
   BRAND,
@@ -15,13 +16,17 @@ import {
   cardStyle,
 } from "@/components/detail/detailTokens";
 import {
+  DEBT_TOKEN_CONNECT_WALLET,
   DEBT_TOKEN_NO_ROLE,
   debtTokenView,
   registerDealAccessReason,
   registerDealError,
 } from "@/lib/dealToken";
+import { useNowSec } from "@/api/useCouncilLoan";
+import { scheduleText } from "@/components/CouncilSchedule";
 import {
   accessAction,
+  EXPIRATION_SECONDS,
   riskCouncilRoleLine,
   stageLabel,
 } from "@/lib/accessManagerAction";
@@ -55,6 +60,11 @@ export function RegisterDebtTokenAction({
     view.kind === "unregistered",
   );
   const register = useRegisterDeal();
+  const found = access.data?.schedule ?? undefined;
+  const readyAt = found?.readyAt ?? 0;
+  const now = useNowSec(readyAt, readyAt > 0 ? readyAt + EXPIRATION_SECONDS : 0);
+  const expired = readyAt > 0 && now >= readyAt + EXPIRATION_SECONDS;
+  const remainingSec = Math.max(0, Math.ceil(readyAt - now));
 
   if (view.kind === "hidden") return null;
   if (view.kind === "registered") {
@@ -71,7 +81,7 @@ export function RegisterDebtTokenAction({
 
   const action = accessAction(
     access.data?.canCall,
-    access.data?.schedule ?? undefined,
+    expired && found ? { ...found, readyAt: 0 } : found,
   );
   const accessReason =
     view.kind === "blocked"
@@ -86,15 +96,18 @@ export function RegisterDebtTokenAction({
     action === "schedule" ? "schedule" : ("execute" as "schedule" | "execute");
   const roleLine =
     view.kind === "unregistered" && accessReason === null
-      ? riskCouncilRoleLine(
-          action,
-          access.data?.canCall.delay ?? null,
-          access.data?.schedule?.readyAt ?? null,
-          DEBT_TOKEN_NO_ROLE,
-        )
+      ? action === "execute-scheduled"
+        ? scheduleText(readyAt, remainingSec)
+        : riskCouncilRoleLine(
+            action,
+            access.data?.canCall.delay ?? null,
+            null,
+            DEBT_TOKEN_NO_ROLE,
+          )
       : null;
   const disabled =
     accessReason !== null ||
+    (action === "execute-scheduled" && remainingSec > 0) ||
     action === null ||
     action === "no-role" ||
     register.isPending ||
@@ -117,7 +130,8 @@ export function RegisterDebtTokenAction({
           className={NOTE_CLASS}
           style={{ color: INK_MUTED }}
         >
-          {accessReason ?? roleLine}
+          {accessReason ?? roleLine}{" "}
+          {accessReason === DEBT_TOKEN_CONNECT_WALLET && <ConnectWalletLink />}
         </p>
       )}
       {view.kind === "unregistered" && (

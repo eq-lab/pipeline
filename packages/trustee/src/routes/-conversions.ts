@@ -47,7 +47,7 @@ import {
 import { chainKindOf } from "./-settlementAddresses";
 import { formatIsoDateTimeUtc } from "@/utils/formatDate";
 import { formatUsdExact } from "@/utils/formatUsd";
-import type { UserFacingError } from "@/utils/userError";
+import { toError, type UserFacingError } from "@/utils/userError";
 
 export const CONVERSION_REFETCH_MS = 30_000;
 export const CONVERSION_PENDING_REFETCH_MS = 5_000;
@@ -458,7 +458,7 @@ export function useConversionsSection() {
         phase: "read-error",
         error: failure(
           "Could not read this conversion on-chain.",
-          error instanceof Error ? error.message : String(error),
+          toError(error).message,
         ),
       });
     }

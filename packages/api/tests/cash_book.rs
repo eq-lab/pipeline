@@ -65,7 +65,6 @@ fn make_test_state() -> AppState {
         plusd_addresses: HashMap::new(),
         security_marks: shared::security_marks::MarkSettings::default(),
         screening: shared::screening::ScreeningConfig::default(),
-        auth_user_repo: shared::auth_user_repo::AuthUserRepo::new(pool.clone()),
         submitted_loan_repo: shared::submitted_loan_repo::SubmittedLoanRepo::new(pool.clone()),
         loan_metadata_fetcher: std::sync::Arc::new(
             shared::loan_metadata::HttpLoanMetadataFetcher::new(
@@ -118,6 +117,7 @@ fn make_test_state() -> AppState {
             app_base_url: pipeline_api::password_reset::DEV_APP_BASE_URL.to_owned(),
             ttl_minutes: pipeline_api::password_reset::DEFAULT_PASSWORD_RESET_TTL_MINUTES,
         },
+        fordefi_roles: None,
     }
 }
 
@@ -152,7 +152,7 @@ fn an_evm_chain_with_the_minter_key_set_still_has_no_cash_book() {
     assert_eq!(not_found_message(err), "minter_not_configured");
     let chains = [EVM, STELLAR];
     let err = authorize(
-        &claims(&["trustee"]),
+        &claims(&["staff"]),
         &uri("?chain_id=1"),
         &chains,
         &minters_with_evm(),
@@ -328,7 +328,6 @@ fn as_of_ledger_is_the_cursor_minus_one() {
 fn claims(roles: &[&str]) -> Claims {
     Claims {
         sub: "sub".to_owned(),
-        chain_id: None,
         account_id: uuid::Uuid::nil(),
         roles: roles.iter().map(|r| (*r).to_owned()).collect(),
         exp: 0,
@@ -345,14 +344,14 @@ fn a_non_trustee_gets_403_with_or_without_a_chain_id() {
     let chains = [EVM, STELLAR];
     for q in ["", "?chain_id=99000001", "?chain_id=abc", "?chain_id=5"] {
         let err = authorize(&claims(&[]), &uri(q), &chains, &minters()).unwrap_err();
-        assert!(matches!(err, ApiError::Forbidden(_)), "{q}: {err:?}");
+        assert!(matches!(err, ApiError::RoleRequired(_)), "{q}: {err:?}");
     }
 }
 
 #[test]
 fn a_trustee_is_checked_for_chain_then_minter() {
     let chains = [EVM, STELLAR];
-    let trustee = claims(&["trustee"]);
+    let trustee = claims(&["staff"]);
     assert!(matches!(
         authorize(&trustee, &uri(""), &chains, &minters()).unwrap_err(),
         ApiError::BadRequest(_)

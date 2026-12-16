@@ -57,6 +57,9 @@ export const ENV = Object.freeze({
   /** Base URL for the Pipeline Relayer REST API. Defaults to the API crate's default port. */
   API_BASE_URL: readString("VITE_API_BASE_URL", "http://localhost:8080"),
 
+  /** Inverse of `VITE_EVM_ENABLED` (default off); gate EVM branches on `!ENV.EVM_DISABLED`. */
+  EVM_DISABLED: readString("VITE_EVM_ENABLED", "false") !== "true",
+
   /** EVM chain id — defaults to Hoodi testnet (560048). */
   EVM_CHAIN_ID: readNumber("VITE_EVM_CHAIN_ID", 560048),
 
@@ -151,6 +154,19 @@ export const ENV = Object.freeze({
 
   STELLAR_SECURITY_REGISTRY_ID: readString(
     "VITE_STELLAR_SECURITY_REGISTRY_ID",
+    "",
+  ),
+
+  STELLAR_TX_VALIDITY_SECONDS: readString("VITE_STELLAR_TX_VALIDITY_SECONDS", ""),
+
+  STELLAR_MIN_INCLUSION_FEE: readString("VITE_STELLAR_MIN_INCLUSION_FEE", ""),
+  STELLAR_INCLUSION_FEE_MARGIN: readString(
+    "VITE_STELLAR_INCLUSION_FEE_MARGIN",
+    "",
+  ),
+  STELLAR_INCLUSION_FEE_CAP: readString("VITE_STELLAR_INCLUSION_FEE_CAP", ""),
+  STELLAR_INCLUSION_FEE_FALLBACK: readString(
+    "VITE_STELLAR_INCLUSION_FEE_FALLBACK",
     "",
   ),
 

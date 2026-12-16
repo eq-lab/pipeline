@@ -3,6 +3,7 @@ import { render, screen, within, fireEvent } from "@testing-library/react";
 import type { LpDetail, LpDocument } from "@/api/useLp";
 
 const mockNavigate = vi.hoisted(() => vi.fn());
+vi.mock("@/auth/useCanAct", () => ({ useCanAct: () => true }));
 vi.mock("@tanstack/react-router", async () => {
   const actual = await vi.importActual<typeof import("@tanstack/react-router")>(
     "@tanstack/react-router",
@@ -89,8 +90,6 @@ const LP: LpDetail = {
   kyb_submitted_at: "2026-06-20T10:00:00Z",
   kyb_decided_at: null,
   kyb_decision_reason: null,
-  owner_chain_id: null,
-  owner_address: null,
   documents: [DOCUMENT],
   settlement_bank_account: null,
 };

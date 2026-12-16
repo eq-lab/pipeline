@@ -1,9 +1,7 @@
-//! JWT issuance and verification for signature-based API authorization.
+//! JWT issuance and verification for email-session API authorization.
 //!
 //! Login flow (see `docs/product-specs/api-authorization.md` and
-//! `routes::auth`): a known address signs a server-issued challenge, the server
-//! verifies the signature and issues a short-lived JWT carrying the address'
-//! roles. Protected handlers then take the [`AuthClaims`] extractor, which
+//! `routes::auth`): the server issues a short-lived JWT for an account. Protected handlers then take the [`AuthClaims`] extractor, which
 //! validates the `Authorization: Bearer <token>` header and, on every request,
 //! that the account behind it is not suspended.
 //!
@@ -26,6 +24,7 @@ use uuid::Uuid;
 
 use crate::account_status::gate_session;
 use crate::error::ApiError;
+use crate::fordefi_roles::resolve_email_roles;
 use crate::AppState;
 
 /// JWT lifetime: 24 hours.
@@ -34,27 +33,20 @@ pub const TOKEN_TTL_SECS: i64 = 24 * 60 * 60;
 /// Algorithm used to sign and verify tokens.
 const ALG: Algorithm = Algorithm::ES256;
 
-/// Role granted to originator addresses (loan submission).
+/// Role granted to originators (loan submission).
 pub const ORIGINATOR_ROLE: &str = "originator";
-/// Role granted to trustee addresses (review, disbursement, and other privileged
-/// financial writes — submission review, assay/offtake recording). Single source of
-/// truth: route modules should import this rather than redefining their own copy.
-pub const TRUSTEE_ROLE: &str = "trustee";
 
 /// Claims embedded in an issued JWT.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct Claims {
-    /// Subject — the normalized wallet address for a wallet login, or the
-    /// account id for an email login.
+    /// Subject — the account id.
     pub sub: String,
-    /// Chain the address authenticated on. `None` for an email login, which is
-    /// not bound to a chain.
-    pub chain_id: Option<i64>,
-    /// The account this token authenticates, whichever credential proved it.
+    /// The account this token authenticates.
     /// Authorization keys off this — see `routes::lps::lp_owner_guard`.
     #[schema(value_type = String)]
     pub account_id: Uuid,
-    /// Roles granted to the account, copied from the `auth_users` allow-list.
+    /// Roles granted to the account; replaced on every request by the
+    /// Fordefi-derived roles.
     pub roles: Vec<String>,
     /// Expiry (Unix seconds).
     pub exp: usize,
@@ -137,40 +129,15 @@ impl JwtKeys {
         Ok(Self { encoding, decoding })
     }
 
-    /// Issue a token for a wallet login: subject is the normalized address, and
-    /// `chain_id` is carried as before so existing clients see an unchanged
-    /// token shape apart from the added `account_id`.
-    pub fn issue_wallet_token(
-        &self,
-        address: &str,
-        chain_id: i64,
-        account_id: Uuid,
-        roles: Vec<String>,
-    ) -> anyhow::Result<String> {
-        self.encode(address.to_owned(), Some(chain_id), account_id, roles)
-    }
-
-    /// Issue a token for an email login. There is no address and no chain, so the
-    /// subject is the account id itself.
+    /// Issue a token for an email login; the subject is the account id.
     pub fn issue_email_token(
         &self,
         account_id: Uuid,
         roles: Vec<String>,
     ) -> anyhow::Result<String> {
-        self.encode(account_id.to_string(), None, account_id, roles)
-    }
-
-    fn encode(
-        &self,
-        sub: String,
-        chain_id: Option<i64>,
-        account_id: Uuid,
-        roles: Vec<String>,
-    ) -> anyhow::Result<String> {
         let now = Utc::now().timestamp();
         let claims = Claims {
-            sub,
-            chain_id,
+            sub: account_id.to_string(),
             account_id,
             roles,
             iat: now as usize,
@@ -212,11 +179,14 @@ impl FromRequestParts<Arc<AppState>> for AuthClaims {
         let decoded = extract_claims(parts, state);
         let state = state.clone();
         async move {
-            let AuthClaims(claims) = decoded?;
+            let AuthClaims(mut claims) = decoded?;
             let session = state.account_repo.find_session(claims.account_id).await?;
             if let Some(refusal) = gate_session(session.as_ref(), claims.iat) {
                 return Err(refusal.into());
             }
+            claims.roles =
+                resolve_email_roles(&state.pool, state.fordefi_roles.as_ref(), claims.account_id)
+                    .await?;
             Ok(AuthClaims(claims))
         }
     }

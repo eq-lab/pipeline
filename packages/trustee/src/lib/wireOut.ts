@@ -5,6 +5,7 @@ import {
   type WireOutRecord,
 } from "@pipeline/wallet-connect";
 import type { WireOutFn } from "@/api/useWireOuts";
+import { formatDelayHours } from "@/lib/accessManagerAction";
 import { rawToDecimal, SAC_DECIMALS } from "@/utils/stellarSacUnits";
 import {
   parseSorobanContractErrorCode,
@@ -46,7 +47,7 @@ export function wireOutAccessReason(
   if (isPending) return "Checking this wallet's Trustee role…";
   if (isError || !access) return "Could not verify this wallet's Trustee role.";
   if (access.delay > 0) {
-    return `This wallet holds the Trustee role with a ${access.delay / 3600} h delay; the app does not schedule wire-out settlements.`;
+    return `This wallet holds the Trustee role with a ${formatDelayHours(access.delay)} delay; the app does not schedule wire-out settlements.`;
   }
   return fn === "settle_wire_out"
     ? "Only the Trustee role can settle bank wire-outs."

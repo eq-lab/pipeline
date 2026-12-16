@@ -37,10 +37,11 @@ the trustee's review action. It carries the full submission payload (same shape 
 to `InReview` (clearing `reason`) for another review round. Only `ChangesRequested`
 submissions may be resubmitted: `InReview` is already open, and the terminal
 `Approved`/`Rejected` states return `409 Conflict`. There is no partial edit — a
-resubmission is a complete new payload. Only the originator who made the submission
-(`originator` = token `sub`) may resubmit it: a submission that does not exist and one
-owned by another originator both return `404`, so ids are not confirmed to other
-originators; the UPDATE also filters on `originator`.
+resubmission is a complete new payload. Only the account that made the submission
+may resubmit it (`originator_account_id` = token
+`account_id`; a row written before #2721 has no account and is owned by no one): a submission that does not exist and one owned by
+another originator both return `404`, so ids are not confirmed to other
+originators; the UPDATE also filters on the owner.
 
 **Target chain.** Each submission has a `target_chain_id`: the chain it is meant to be
 drawn on. It is set at submission from the required `?chain_id` query parameter
@@ -119,12 +120,21 @@ Stellar calls `draw_loan(metadata_uri, economics)` through `access_manager.execu
 | `loan_data` | `JSONB` | the full submitted payload, verbatim; may carry `data_room_id` (trimmed) |
 | `status` | `TEXT` | `InReview` \| `Approved` \| `Rejected` \| `ChangesRequested` (CHECK-constrained) |
 | `reason` | `TEXT` | rejection/feedback reason; present **iff** `status IN (Rejected, ChangesRequested)` (CHECK-enforced) |
-| `originator` | `TEXT` | the submitter's authenticated address (JWT `sub`) |
+| `originator_account_id` | `UUID` (FK `accounts`) | the submitting account (JWT `account_id`); the only owner key, for resubmit and `/submissions/mine`. `NULL` on rows written before #2721, which nobody owns. Not served |
 | `target_chain_id` | `BIGINT NOT NULL` | chain the submission is meant to be drawn on; set at submission, kept on resubmit |
 | `chain_id` / `loan_id` | `BIGINT` / `NUMERIC(78,0)` | drawn pointer, `NULL` until the loan is drawn and linked; `chain_id` must equal `target_chain_id` when set (CHECK); unique on `(chain_id, loan_id) WHERE loan_id IS NOT NULL` |
 | `created_at` / `updated_at` | `TIMESTAMPTZ` | bookkeeping |
 
-The `originator` / `trustee` roles are granted via `auth_users.roles` (seeded
-manually like any other role).
+The `originator` role comes only from the Fordefi `originator` group
+([api-authorization-fordefi-roles.md](./api-authorization-fordefi-roles.md)).
+
+**Decision (#2828): the `submitted_loans.originator` column is dropped.** It held the
+submitting wallet address, which no session has any more (the `sub` is the account id), so
+it would be `NULL` on every new row and was served by nothing the clients read. The
+payload's `originator` *name* in `loan_data` is a different field and stays. There is no
+address fallback for ownership.
+`GET /v1/loan-book/submissions/mine` (bearer + `originator`) lists only the
+caller's own submissions, by the same ownership as resubmit; the dashboard's
+Origination section uses it for an originator.
 
 The endpoint contract is in [api-authorization.md](./api-authorization.md#api-contract).

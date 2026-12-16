@@ -12,7 +12,7 @@ import {
   useRiskCouncilAccess,
   useRiskCouncilLoanState,
   useRiskCouncilRelay,
-  useEvmSecurityTermsShape,
+  useSecurityTermsShape,
   useSecurityInspectors,
 } from "./useRiskCouncil";
 import {
@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => ({
   executeEvmScheduledOperation: vi.fn(),
   readEvmSecurityInspectors: vi.fn(),
   readEvmSecurityTermsShape: vi.fn(),
+  readStellarSecurityTermsShape: vi.fn(),
   encodeEvmSecurityRegistryCalldata: vi.fn(),
   evmSecuritySelector: vi.fn(),
   readEvmRiskCouncilSchedule: vi.fn(),
@@ -78,6 +79,7 @@ vi.mock("@pipeline/wallet-connect", () => ({
   executeEvmScheduledOperation: mocks.executeEvmScheduledOperation,
   readEvmSecurityInspectors: mocks.readEvmSecurityInspectors,
   readEvmSecurityTermsShape: mocks.readEvmSecurityTermsShape,
+  readStellarSecurityTermsShape: mocks.readStellarSecurityTermsShape,
   encodeEvmSecurityRegistryCalldata: mocks.encodeEvmSecurityRegistryCalldata,
   evmSecuritySelector: mocks.evmSecuritySelector,
   evmSecurityTarget: (
@@ -189,6 +191,25 @@ function fakeRelayTimers() {
 }
 
 describe("useRiskCouncilAccess", () => {
+  it("re-reads can_call for the new address after the wallet changes (#2755)", async () => {
+    mocks.readCanCall.mockImplementation(({ caller }: { caller: string }) =>
+      Promise.resolve({ immediate: caller === "GRC2", delay: 0 }),
+    );
+    const { result, rerender } = renderHook(
+      () => useRiskCouncilAccess(STELLAR, SET_DEFAULT, "set_default"),
+      { wrapper: makeWrapper() },
+    );
+    await waitFor(() =>
+      expect(result.current.data?.canCall.immediate).toBe(false),
+    );
+    mocks.wallet.address = "GRC2";
+    rerender();
+    await waitFor(() =>
+      expect(result.current.data?.canCall.immediate).toBe(true),
+    );
+    expect(mocks.readCanCall).toHaveBeenCalledTimes(2);
+  });
+
   it("reads can_call only when the wallet can execute at once", async () => {
     mocks.readCanCall.mockResolvedValue({ immediate: true, delay: 0 });
     const { result } = renderHook(
@@ -1007,7 +1028,7 @@ describe("EVM Risk Council", () => {
       mocks.readEvmSecurityTermsShape
         .mockRejectedValueOnce(new Error("rpc timeout"))
         .mockResolvedValueOnce("terms12");
-      const { result } = renderHook(() => useEvmSecurityTermsShape(EVM), {
+      const { result } = renderHook(() => useSecurityTermsShape(EVM), {
         wrapper: makeWrapper(),
       });
       await waitFor(() => expect(result.current.data).toBe("terms12"), {
@@ -1019,7 +1040,7 @@ describe("EVM Risk Council", () => {
 
     it("reports an error after the retries are exhausted", async () => {
       mocks.readEvmSecurityTermsShape.mockRejectedValue(new Error("rpc down"));
-      const { result } = renderHook(() => useEvmSecurityTermsShape(EVM), {
+      const { result } = renderHook(() => useSecurityTermsShape(EVM), {
         wrapper: makeWrapper(),
       });
       await waitFor(() => expect(result.current.isError).toBe(true), {
@@ -1028,9 +1049,15 @@ describe("EVM Risk Council", () => {
       expect(mocks.readEvmSecurityTermsShape).toHaveBeenCalledTimes(3);
     });
 
-    it("never reads the probe on Stellar", () => {
-      renderHook(() => useEvmSecurityTermsShape(STELLAR), {
+    it("reads the Stellar registry's own spec on Stellar", async () => {
+      mocks.readStellarSecurityTermsShape.mockResolvedValue("terms15");
+      const { result } = renderHook(() => useSecurityTermsShape(STELLAR), {
         wrapper: makeWrapper(),
+      });
+      await waitFor(() => expect(result.current.data).toBe("terms15"));
+      expect(mocks.readStellarSecurityTermsShape).toHaveBeenCalledWith({
+        registryId: "CSECURITY",
+        rpcUrl: "https://soroban-testnet.stellar.org",
       });
       expect(mocks.readEvmSecurityTermsShape).not.toHaveBeenCalled();
     });

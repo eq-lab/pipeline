@@ -47,6 +47,7 @@ vi.mock("@/api/useWireOuts", () => ({
 }));
 vi.mock("@pipeline/wallet-connect", () => ({
   useStellarWallet: vi.fn(),
+  useConnectModal: () => ({ open: vi.fn() }),
   readPlusdAuthorization: vi.fn(),
   readWireInRefHashSeen: vi.fn(),
   wireInReturnRefHash: vi.fn(),

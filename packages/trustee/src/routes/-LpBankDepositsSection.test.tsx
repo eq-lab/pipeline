@@ -11,6 +11,7 @@ import { ApiError } from "@/api/client";
 import type { LpBankDeposit } from "@/api/useLpBankDeposits";
 import type { LpDetail } from "@/api/useLp";
 
+vi.mock("@/auth/useCanAct", () => ({ useCanAct: () => true }));
 vi.mock("@/api/useLpBankDeposits", () => ({
   useLpBankDeposits: vi.fn(),
   useRecordBankDeposit: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock("@/auth/sessionStore", () => ({ useSessionState: vi.fn() }));
 vi.mock("@/api/useRecordWireIn", () => ({ useRecordWireIn: vi.fn() }));
 vi.mock("@pipeline/wallet-connect", () => ({
   useStellarWallet: vi.fn(),
+  useConnectModal: () => ({ open: vi.fn() }),
   readPlusdAuthorization: vi.fn(),
 }));
 vi.mock("@/api/useEscrowedWires", () => ({

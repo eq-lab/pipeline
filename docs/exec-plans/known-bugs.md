@@ -17,6 +17,13 @@ Bugs discovered during development that are not yet fixed. Log here, don't fix i
 
 ## Open
 
+### BUG-44: The trustee app still offers `approve_inspection`, which current Stellar contracts removed
+- **Date:** 2026-12-11
+- **Location:** `packages/wallet-connect/src/stellar/contracts/securityRegistry.ts`, `packages/trustee/src/api/useSecurityMarks.ts`, `packages/trustee/src/routes/-SecurityRecordsCard.tsx`. Found while re-checking the dashboard's function → role mapping for #2713.
+- **Symptom:** On a SecurityRegistry built from pipeline-stellar-contracts after #71 ("Remove inspections approval", 2026-12-02) the inspection Approve action fails: the function does not exist and `setup-access` maps only `record_inspection` to `INSPECTION_OPERATOR`.
+- **Root cause:** The dashboard follows the `e9881ac` contracts, where `record_inspection` and `approve_inspection` both belong to `INSPECTION_OPERATOR`.
+- **Workaround:** None in the app; it works only against a SecurityRegistry deployed before #71. Check which build testnet runs before removing the action.
+
 ### BUG-28: The trustee wire-in error mapping treats Minter code 13 as a missing trustline, but the source has 13 = `NonExistentRepayment` and 15 = `ReceiverNotAuthorized`
 - **Date:** 2026-10-27
 - **Location:** `packages/trustee/src/routes/-useLpBankDeposits.ts` (`mintError`). Found while planning #1712.

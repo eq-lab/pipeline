@@ -928,9 +928,9 @@ inside a branch on the literal `import.meta.env.DEV`, `VITE_E2E_WALLET`, the
 standalone passphrase) and hands it to `registerStellarE2EWallet` of
 `@pipeline/wallet-connect`, which adds it to the kit; the shared Connect
 modal's Soroban tab then lists an **E2E test wallet** row first. Its
-`E2E_WALLET_SECRET` (in `.env.e2e-trustee`) is the stack's `trustee` key, the
-operator `run.ts` puts in `auth_users`, so the console signs in by wallet
-signature as in production. Operator authentication itself is unchanged.
+`E2E_WALLET_SECRET` (in `.env.e2e-trustee`) is the stack's `trustee` key, which
+holds the contract roles, so it signs the console's on-chain actions as in
+production. It does not sign anyone in: the console signs in by email (#2710).
 
 `scripts/e2e/assert-prod-wallet.ts` (CI, JS job) builds the LP app and the
 Operations Console in production mode with `VITE_E2E_WALLET`,

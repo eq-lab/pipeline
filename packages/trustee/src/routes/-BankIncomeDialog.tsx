@@ -1,6 +1,7 @@
 // spec: docs/frontend/trustee-flows.md#cash-reporter-bookings
 import { useEffect } from "react";
 import { Button, InlineError } from "@pipeline/ui";
+import { ConnectWalletLinkFor } from "@/components/ConnectWalletLink";
 import {
   incomeStageLabel,
   type BankIncomeView,
@@ -119,6 +120,7 @@ export function BankIncomeDialog({ income }: { income: BankIncomeView }) {
             className="text-pipeline-ink-muted text-sm"
           >
             {income.submitReason}
+            <ConnectWalletLinkFor reason={income.submitReason} />
           </p>
         )}
         {income.error && (

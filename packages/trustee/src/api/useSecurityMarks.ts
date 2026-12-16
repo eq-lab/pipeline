@@ -13,6 +13,7 @@ import {
   useStellarWallet,
   type CanCall,
   type RelayStage,
+  type SecurityAgentFn,
   type SecurityRegistryCall,
 } from "@pipeline/wallet-connect";
 import { ENV } from "@/lib/env";
@@ -79,7 +80,7 @@ export function useSecurityRegistryAccess(
     | "revalue"
     | "record_extension_consent"
     | "record_inspection"
-    | "approve_inspection",
+    | SecurityAgentFn,
   enabled: boolean,
 ) {
   const { address } = useStellarWallet();

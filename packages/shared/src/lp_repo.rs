@@ -12,9 +12,7 @@
 //! `owner_account_id` (the registering caller's account — the authorization key,
 //! UNIQUE, so one account owns at most one LP) is distinct from
 //! `stellar_address` (the eventual settlement identity) — see the migration's
-//! module comment. `owner_chain_id`/`owner_address` record the wallet a
-//! wallet-registered LP came in on and are `NULL` for an email registration;
-//! they are history, not authorization (TD-82).
+//! module comment.
 //!
 //! `kyb_status` moves only through [`submit_for_review`](LpRepo::submit_for_review)
 //! and [`decide_kyb`](LpRepo::decide_kyb) (Issue #1274); `Failed` is terminal
@@ -30,9 +28,10 @@ use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::auth_user_repo::NONCE_REUSE_MIN_REMAINING_SECS;
 use crate::bank_account::SettlementBankAccount;
 use crate::chains::ChainKind;
+
+pub const NONCE_REUSE_MIN_REMAINING_SECS: i32 = 60;
 
 /// KYB lifecycle state of an LP. Stored as TEXT (with a CHECK constraint) in
 /// `lps.kyb_status`. [`may_transition_to`](Self::may_transition_to) is the
@@ -234,12 +233,6 @@ pub struct LpRow {
     /// The account that registered this LP — the authorization key. See the
     /// module doc.
     pub owner_account_id: Uuid,
-    /// The `auth_users` chain_id that registered this LP, when it registered by
-    /// wallet. `None` for an email signup — history only, never authorization.
-    pub owner_chain_id: Option<i64>,
-    /// The `auth_users` address that registered this LP, when it registered by
-    /// wallet. `None` for an email signup — history only, never authorization.
-    pub owner_address: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub settlement_bank_account: Option<sqlx::types::Json<SettlementBankAccount>>,
@@ -249,7 +242,7 @@ const COLUMNS: &str = "id, legal_name, country, contact_email, stellar_address, 
                        address_linked_at, stellar_signer_address, evm_address, \
                        evm_signer_address, evm_address_linked_at, kyb_status, kyb_submitted_at, kyb_decided_by, \
                        kyb_decided_at, kyb_decision_reason, notify_on_review, owner_account_id, \
-                       owner_chain_id, owner_address, created_at, updated_at, settlement_bank_account";
+                       created_at, updated_at, settlement_bank_account";
 
 impl LpRow {
     pub fn settlement_address(&self, kind: ChainKind) -> Option<&str> {
@@ -313,11 +306,6 @@ impl LpRepo {
     /// `NULL` included — so a caller resubmitting the form can never leave a
     /// stale field behind.
     ///
-    /// `owner_chain_id`/`owner_address` are written on insert only: they record
-    /// the wallet a registration arrived on and are `None` for an email signup.
-    /// They are history, not authorization (TD-82), so a later edit must not
-    /// rewrite them.
-    ///
     /// The `WHERE` on the update path is the freeze
     /// ([`KybStatus::allows_owner_writes`]) narrowed to a profile *change*
     /// (spec § Review Notifications, Issue #1377) — `routes::lps::decide_upsert`
@@ -355,8 +343,6 @@ impl LpRepo {
         country: Option<&str>,
         contact_email: &str,
         owner_account_id: Uuid,
-        owner_chain_id: Option<i64>,
-        owner_address: Option<&str>,
         notify_on_review: Option<bool>,
         settlement_bank_account: Option<&SettlementBankAccount>,
     ) -> Result<Option<(i64, bool)>, sqlx::Error> {
@@ -365,8 +351,6 @@ impl LpRepo {
             .bind(country)
             .bind(contact_email)
             .bind(owner_account_id)
-            .bind(owner_chain_id)
-            .bind(owner_address)
             .bind(Self::writable_statuses())
             .bind(notify_on_review)
             .bind(settlement_bank_account.map(sqlx::types::Json))
@@ -549,19 +533,19 @@ pub const ADDRESS_HOLDER_STELLAR_SQL: &str = "SELECT id FROM lps WHERE stellar_a
 
 pub const UPSERT_LP_BY_OWNER_SQL: &str =
     "INSERT INTO lps (legal_name, country, contact_email, owner_account_id, \
-     owner_chain_id, owner_address, notify_on_review, settlement_bank_account) \
-     VALUES ($1, $2, $3, $4, $5, $6, COALESCE($8::boolean, false), $9::jsonb) \
+     notify_on_review, settlement_bank_account) \
+     VALUES ($1, $2, $3, $4, COALESCE($6::boolean, false), $7::jsonb) \
      ON CONFLICT (owner_account_id) DO UPDATE SET \
      legal_name = EXCLUDED.legal_name, country = EXCLUDED.country, \
      contact_email = EXCLUDED.contact_email, \
-     notify_on_review = COALESCE($8::boolean, lps.notify_on_review), \
-     settlement_bank_account = COALESCE($9::jsonb, lps.settlement_bank_account), \
+     notify_on_review = COALESCE($6::boolean, lps.notify_on_review), \
+     settlement_bank_account = COALESCE($7::jsonb, lps.settlement_bank_account), \
      updated_at = now() \
-     WHERE lps.kyb_status = ANY($7) \
+     WHERE lps.kyb_status = ANY($5) \
         OR (lps.legal_name    IS NOT DISTINCT FROM EXCLUDED.legal_name \
         AND lps.country       IS NOT DISTINCT FROM EXCLUDED.country \
         AND lps.contact_email IS NOT DISTINCT FROM EXCLUDED.contact_email \
-        AND ($9::jsonb IS NULL OR lps.settlement_bank_account IS NOT DISTINCT FROM $9::jsonb)) \
+        AND ($7::jsonb IS NULL OR lps.settlement_bank_account IS NOT DISTINCT FROM $7::jsonb)) \
      RETURNING id, (xmax = 0) AS created";
 
 pub const STELLAR_ADDRESS_HOLDERS_SQL: &str =

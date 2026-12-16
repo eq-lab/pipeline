@@ -599,7 +599,10 @@ export function ConnectWalletModal({
   const panelRef = useRef<HTMLDivElement>(null);
   const headingId = "connect-wallet-modal-heading";
 
-  const [activeTab, setActiveTab] = useState<WalletTab>("evm");
+  const evmEnabled = getWalletConnectConfig().evmEnabled !== false;
+  const [activeTab, setActiveTab] = useState<WalletTab>(
+    evmEnabled ? "evm" : "soroban",
+  );
   const [showMore, setShowMore] = useState(false);
 
   // Reset showMore when tab changes
@@ -659,6 +662,9 @@ export function ConnectWalletModal({
       document.body.style.overflow = "";
     };
   }, [open]);
+
+  const fordefiOnly =
+    getWalletConnectConfig().wallets === "fordefi-only" && !e2eWalletId;
 
   // Wallet list for the active tab
   const withFordefi =
@@ -754,18 +760,38 @@ export function ConnectWalletModal({
               Connect Wallet
             </h2>
 
+            {/* #2759: Fordefi-only apps open the modal only when the extension is missing. */}
+            {fordefiOnly ? (
+              <p
+                role="alert"
+                className="m-0 font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-body)] text-[color:var(--color-pipeline-ink)]"
+              >
+                Fordefi extension not found.{" "}
+                <a
+                  href={FORDEFI_WALLET.websiteUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline"
+                >
+                  Install Fordefi
+                </a>
+              </p>
+            ) : null}
+
             {/* Tab control + wallet list */}
-            <div className="flex flex-col gap-4">
+            <div className={fordefiOnly ? "hidden" : "flex flex-col gap-4"}>
               {/* EVM / Soroban tabs */}
-              <SegmentedTabs
-                variant="track"
-                tabs={[
-                  { id: "evm", label: namespaceLabel("evm") },
-                  { id: "soroban", label: namespaceLabel("soroban") },
-                ]}
-                activeId={activeTab}
-                onSelect={handleTabChange}
-              />
+              {evmEnabled ? (
+                <SegmentedTabs
+                  variant="track"
+                  tabs={[
+                    { id: "evm", label: namespaceLabel("evm") },
+                    { id: "soroban", label: namespaceLabel("soroban") },
+                  ]}
+                  activeId={activeTab}
+                  onSelect={handleTabChange}
+                />
+              ) : null}
 
               {/* Wallet rows */}
               <div className="flex flex-col" role="list">

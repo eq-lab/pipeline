@@ -140,8 +140,6 @@ function lp(overrides: Partial<LpResponse> = {}): LpResponse {
     notify_on_review: false,
     settlement_bank_account: null,
     owner_account_id: "account",
-    owner_chain_id: null,
-    owner_address: null,
     created_at: "2026-09-29",
     documents: [],
     ...overrides,

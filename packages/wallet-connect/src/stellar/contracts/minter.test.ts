@@ -25,6 +25,7 @@ import {
   type RecordWireInStage,
   type RepayStage,
 } from "./minter";
+import { setStellarTxValiditySeconds } from "../txValidity";
 
 const {
   mockContractCall,
@@ -36,6 +37,7 @@ const {
   mockIsSimulationError,
   mockAssembleTransaction,
   mockFromXDR,
+  mockSetTimeout,
 } = vi.hoisted(() => {
   const mockBuild = vi
     .fn()
@@ -56,6 +58,7 @@ const {
     mockAssembleTransaction: vi.fn().mockReturnValue({ build: mockBuild }),
     mockFromXDR: vi.fn().mockReturnValue("signed-tx"),
     mockAddOperation,
+    mockSetTimeout,
   };
 });
 
@@ -89,9 +92,12 @@ vi.mock("@stellar/stellar-sdk", () => {
     ) {}
     addOperation(op: unknown) {
       return {
-        setTimeout: () => ({
-          build: () => ({ toXDR: () => "assembled-xdr", _op: op }),
-        }),
+        setTimeout: (seconds: number) => {
+          mockSetTimeout(seconds);
+          return {
+            build: () => ({ toXDR: () => "assembled-xdr", _op: op }),
+          };
+        },
       };
     }
     static fromXDR(...args: unknown[]) {
@@ -272,6 +278,24 @@ describe("buildRecordWireInEnvelope", () => {
     expect(mockGetAccount).toHaveBeenCalledWith(CALLER);
   });
 
+  it("sets the configured validity window, 72 h by default (#2609)", async () => {
+    const params = {
+      ...ARGS,
+      minterId: MINTER_ID,
+      rpcUrl: RPC_URL,
+      networkPassphrase: PASSPHRASE,
+    };
+    await buildRecordWireInEnvelope(params);
+    expect(mockSetTimeout).toHaveBeenLastCalledWith(259_200);
+    setStellarTxValiditySeconds("7200");
+    try {
+      await buildRecordWireInEnvelope(params);
+      expect(mockSetTimeout).toHaveBeenLastCalledWith(7200);
+    } finally {
+      setStellarTxValiditySeconds("");
+    }
+  });
+
   it("propagates the contract text on a simulation error", async () => {
     mockIsSimulationError.mockReturnValue(true);
     mockSimulateTransaction.mockResolvedValue({
@@ -393,13 +417,6 @@ describe("recordWireIn", () => {
       /simulation error/,
     );
     expect(signTransaction).not.toHaveBeenCalled();
-  });
-
-  it("throws when sendTransaction reports ERROR", async () => {
-    mockSendTransaction.mockResolvedValue({ status: "ERROR", hash: "bad" });
-    await expect(recordWireIn(params())).rejects.toThrow(
-      /sendTransaction failed/,
-    );
   });
 
   it("throws when the poll ends in a non-SUCCESS status", async () => {
@@ -607,11 +624,6 @@ describe("repay", () => {
     expect(signTransaction).not.toHaveBeenCalled();
   });
 
-  it("throws when sendTransaction reports ERROR", async () => {
-    mockSendTransaction.mockResolvedValue({ status: "ERROR", hash: "bad" });
-    await expect(repay(params())).rejects.toThrow(/sendTransaction failed/);
-  });
-
   it("throws when the poll ends in a non-SUCCESS status", async () => {
     mockPollTransaction.mockResolvedValue({ status: "FAILED" });
     await expect(repay(params())).rejects.toThrow(/failed with status FAILED/);
@@ -816,11 +828,7 @@ describe("scheduleReverseRepay / executeReverseRepay", () => {
     expect(calls[1]![0]).toBe("execute");
   });
 
-  it("throws on ERROR send and on a non-SUCCESS poll", async () => {
-    mockSendTransaction.mockResolvedValue({ status: "ERROR", hash: "bad" });
-    await expect(scheduleReverseRepay(params())).rejects.toThrow(
-      /sendTransaction failed/,
-    );
+  it("throws on a non-SUCCESS poll", async () => {
     mockSendTransaction.mockResolvedValue({
       status: "PENDING",
       hash: "tx-hash",
@@ -976,13 +984,6 @@ describe("recordIncome", () => {
       /simulation error/,
     );
     expect(signTransaction).not.toHaveBeenCalled();
-  });
-
-  it("throws when sendTransaction reports ERROR", async () => {
-    mockSendTransaction.mockResolvedValue({ status: "ERROR", hash: "bad" });
-    await expect(recordIncome(params())).rejects.toThrow(
-      /sendTransaction failed/,
-    );
   });
 
   it("throws when the poll ends in a non-SUCCESS status", async () => {

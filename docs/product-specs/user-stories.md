@@ -69,12 +69,11 @@ Testable user stories for the Pipeline protocol, grouped by user journey.
 
 ### US-LP-ONBOARD-4: Operator Account Activation
 
-**As a** trustee or originator, **I want to** sign in by signing a challenge with the wallet recorded for me in the `auth_users` allow-list, **so that** I reach the Operations Console with my role and nobody can reach it with a self-serve email account.
+**As a** trustee or originator, **I want to** sign in by email with the roles Fordefi grants me, **so that** I reach the Operations Console with my role and nobody can reach it with a self-serve LP account.
 
 **Acceptance criteria:**
-- [ ] A row in `auth_users` carrying the operator's `(chain_id, address)` and role is the only thing that grants Operations Console access; it is added directly against the database.
-- [ ] `GET /v1/auth/challenge` for that address returns a nonce, and `POST /v1/auth/verify` with a valid signature returns a token whose `roles` claim is the row's.
-- [ ] A token obtained through the email credential carries no roles, so an operator endpoint refuses it with a message naming the required role.
+- [ ] Fordefi group permissions are the only thing that grants Operations Console access; there is no wallet login (`/v1/auth/challenge` and `/v1/auth/verify` are `404`).
+- [ ] An LP account's token carries no roles, so an operator endpoint refuses it with a message naming the required role.
 - [ ] A suspended account (`accounts.status = 'Suspended'`) is refused at token issue and on every authenticated request, distinguishably from a missing role.
 
 **Not implemented — open design question** (see `operations-console.md` § Authentication): invitation links, 2FA binding, and two-person consensus activation were specified against an email signup operators do not use. Today one person with database access can mint an operator.

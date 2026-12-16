@@ -6,7 +6,9 @@ import {
   type CanCall,
 } from "@pipeline/wallet-connect";
 import { ENV } from "@/lib/env";
+import { truncateAddress } from "@/lib/truncateAddress";
 import {
+  CASH_REPORTER_NO_ROLE,
   EVM_CASH_REPORTER_SELECTORS,
   cashReporterReason,
   type CashReporterFn,
@@ -51,7 +53,7 @@ export function useCashReporterAccess(
           }),
   });
 
-  const reason = !enabled
+  const base = !enabled
     ? null
     : !address
       ? "Connect your trustee wallet to check the Cash reporter role."
@@ -60,6 +62,11 @@ export function useCashReporterAccess(
           isPending: query.isPending || !configured,
           isError: query.isError,
         });
+  // Name the address so a wrong vault reads as such (#2755).
+  const reason =
+    address && base === CASH_REPORTER_NO_ROLE[fn]
+      ? `${base} Connected wallet: ${truncateAddress(address)}.`
+      : base;
 
   return { reason, query };
 }

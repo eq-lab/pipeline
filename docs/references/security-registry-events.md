@@ -72,7 +72,7 @@ Every stored name carries the `Security` prefix because the EVM CollateralRegist
 | `mandate_breach` | `loan_id` | `evidence_hash` | `SecurityMandateBreach` | `loan_id`, `evidence_hash` |
 | `enforcement_started` | `loan_id`, `record_id` | (empty) | `SecurityEnforcementStarted` | `loan_id`, `record_id` |
 | `record_enforced` | `loan_id`, `record_id` | `proceeds_hash` | `SecurityRecordEnforced` | `loan_id`, `record_id`, `proceeds_hash` |
-| `terms_set` | `loan_id` | `terms` (12-field map) | `SecurityTermsSet` | `loan_id` plus the 12 `Terms` fields flattened: `advance_ratio_bps`, `margin_call_ratio_bps`, `default_rate`, `tolerance_bps`, `grade_tolerance_bps` (numbers); `cure_period`, `price_stale_after`, `grace_period`, `attestation_interval`, `inspection_interval`, `margin_call_at` (strings); `payment_term` (variant) |
+| `terms_set` | `loan_id` | `terms` (12-field map; 15-field on chain 99000002) | `SecurityTermsSet` | `loan_id` plus the 12 `Terms` fields flattened: `advance_ratio_bps`, `margin_call_ratio_bps`, `default_rate`, `tolerance_bps`, `grade_tolerance_bps` (numbers); `cure_period`, `price_stale_after`, `grace_period`, `attestation_interval`, `inspection_interval`, `margin_call_at` (strings); `payment_term` (variant). On the 15-field registry also `default_ratio_bps`, `originator_fee_rate` (numbers) and `default_breach_at` (string), as on EVM; on the 12-field one the three keys are absent. The `terms` view reads the same three when present, else `NULL` (#2680) |
 | `revalued` | `loan_id`, `record_id` | `value_per_unit`, `benchmark`, `report_hash` | `SecurityRevalued` | `loan_id`, `record_id`, `value_per_unit`, `benchmark` (the Symbol text), `report_hash` |
 | `margin_call` | `loan_id` | `ltv_bps`, `margin_call_ratio_bps`, `cure_by` | `SecurityMarginCall` | `loan_id`, `ltv_bps`, `margin_call_ratio_bps`, `cure_by` |
 | `price_stale` | `loan_id` | `ltv_bps`, `margin_call_ratio_bps` | `SecurityPriceStale` | `loan_id`, `ltv_bps`, `margin_call_ratio_bps` |
@@ -169,11 +169,11 @@ Migrations `20261106000001_security_registry.sql` and `20261118000001_security_r
 | `security_extension_consents` | `loan_id`, `position` | `consent_hash`, `new_maturity`, `ledger`, `block_timestamp` |
 | `security_loan_valuations` | `loan_id` | from `coverage_detail`: `value`, `stale_value`, `flagged_value`, `debt`, `coverage_bps`, `ltv_bps`, `margin_call_at`, `cure_by`, `price_stale`, `counted_records`, `detail_ledger`; from `loan_money`: `loan_registry`, `outstanding`, `accrued_interest`, `money_ledger`; `source_log_id`, `fetched_at` |
 
-**EVM columns** (migration `20261118000001_security_registry_evm.sql`, nullable, `NULL` on Stellar rows):
+**EVM columns** (migration `20261118000001_security_registry_evm.sql`, nullable; `NULL` on Stellar rows except the `security_terms` ones on the chain 99000002 15-field registry):
 
 | Table | Column | Content |
 |---|---|---|
-| `security_terms` | `default_ratio_bps`, `originator_fee_rate` (`BIGINT`), `default_breach_at` (`NUMERIC`) | the three EVM-only `Terms` fields |
+| `security_terms` | `default_ratio_bps`, `originator_fee_rate` (`BIGINT`), `default_breach_at` (`NUMERIC`) | the three `Terms` fields of the 15-field build (EVM, and Stellar on chain 99000002) |
 | `security_margin_call_events` | `default_ratio_bps` (`BIGINT`) | set on `default_breach` and `default_breach_price_stale` rows; `kind` also takes `default_breach`, `default_breach_price_stale` and `default_breach_cleared` |
 | `security_loan_valuations` | `default_breach_at` (`NUMERIC`) | the Reader's `defaultBreachAt` |
 

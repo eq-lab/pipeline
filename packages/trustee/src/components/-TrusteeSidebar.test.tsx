@@ -33,9 +33,35 @@ import { TrusteeSidebar } from "./TrusteeSidebar";
 import { TRUSTEE_NAV_ITEMS } from "@/lib/nav";
 
 const mockSignOut = vi.fn();
+const mockOpenConnectModal = vi.fn();
+const mockDisconnect = vi.fn();
+const mockConnect = vi.fn();
+let mockStellarWallet: { isConnected: boolean; address?: string } = {
+  isConnected: false,
+};
 
-let mockSessionState: { address: string | undefined } = {
-  address: "0x4c7f000000000000000000000000000000002a1b",
+vi.mock("@pipeline/wallet-connect", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@pipeline/wallet-connect")>()),
+  useStellarWallet: () => ({
+    ...mockStellarWallet,
+    disconnect: mockDisconnect,
+    connect: mockConnect,
+  }),
+  useEvmWallet: () => ({ isConnected: false }),
+  useConnectModal: () => ({ open: mockOpenConnectModal }),
+}));
+
+const ALL_ROLES = [
+  "staff",
+  "risk_council",
+  "trustee",
+  "cash_reporter",
+  "security_agent",
+  "inspection_operator",
+];
+let mockSessionState: { address: string | undefined; roles: string[] } = {
+  address: "ops@example.com",
+  roles: ALL_ROLES,
 };
 
 vi.mock("@/auth/TrusteeSessionProvider", () => ({
@@ -118,9 +144,13 @@ function renderSidebar(initialPath = "/") {
 
 beforeEach(() => {
   mockSignOut.mockClear();
+  mockOpenConnectModal.mockClear();
+  mockDisconnect.mockClear();
+  mockStellarWallet = { isConnected: false };
   mockBadgeCounts.value = {};
   mockSessionState = {
-    address: "0x4c7f000000000000000000000000000000002a1b",
+    address: "ops@example.com",
+    roles: ALL_ROLES,
   };
   mockNetworkSwitcherState.currentNetwork = { id: "testnet", label: "Testnet" };
   mockNetworkSwitcherState.otherNetworks = [];
@@ -254,12 +284,95 @@ describe("TrusteeSidebar", () => {
     expect(screen.queryByTestId("trustee-nav-badge")).not.toBeInTheDocument();
   });
 
-  it("renders the account chip with the truncated address and subtitle", async () => {
+  it("renders the signed-in email and a connect-wallet action while no wallet is connected", async () => {
     renderSidebar();
     expect(
       await screen.findByTestId("trustee-account-address"),
-    ).toHaveTextContent("0x4c7f…2a1b");
-    expect(screen.getByText("Trustee · connected")).toBeInTheDocument();
+    ).toHaveTextContent("ops@example.com");
+    fireEvent.click(screen.getByTestId("trustee-connect-wallet"));
+    expect(mockOpenConnectModal).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the connected wallet instead of the connect action", async () => {
+    mockStellarWallet = {
+      isConnected: true,
+      address: "GABCDEF0000000000000000000000000000000000000000000002A1B",
+    };
+    renderSidebar();
+    expect(await screen.findByTestId("trustee-wallet")).toHaveTextContent(
+      "Wallet",
+    );
+    expect(
+      screen.queryByTestId("trustee-connect-wallet"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("lists the session's signing roles and shows only the sections they allow (#2797)", async () => {
+    mockSessionState = {
+      address: "ops@example.com",
+      roles: ["staff", "cash_reporter", "inspection_operator"],
+    };
+    renderSidebar();
+    const roles = await screen.findByTestId("trustee-session-roles");
+    expect(Array.from(roles.children).map((c) => c.textContent)).toEqual([
+      "Cash reporter",
+      "Inspection operator",
+    ]);
+    const nav = screen.getByRole("navigation", { name: "Trustee sections" });
+    expect(
+      Array.from(nav.querySelectorAll("a")).map((a) => a.textContent),
+    ).toEqual([
+      "Overview",
+      "Origination",
+      "Loans",
+      "Cash Management",
+      // #2803: cash_reporter reaches Record deposit on an LP page from the menu.
+      "LP Counterparties",
+      "Audit Log",
+    ]);
+  });
+
+  it("Refresh wallet disconnects and reopens the picker without signing out (#2755)", async () => {
+    mockStellarWallet = {
+      isConnected: true,
+      address: "GABCDEF0000000000000000000000000000000000000000000002A1B",
+    };
+    renderSidebar();
+    fireEvent.click(await screen.findByTestId("trustee-wallet"));
+    fireEvent.click(screen.getByTestId("trustee-wallet-change"));
+    expect(mockDisconnect).toHaveBeenCalledTimes(1);
+    expect(mockOpenConnectModal).toHaveBeenCalledTimes(1);
+    expect(mockSignOut).not.toHaveBeenCalled();
+  });
+
+  it("the wallet entry opens the one account menu: wallet group + Sign out, no full address (#2763)", async () => {
+    const full = "GABCDEF0000000000000000000000000000000000000000000002A1B";
+    mockStellarWallet = { isConnected: true, address: full };
+    renderSidebar();
+    fireEvent.click(await screen.findByTestId("trustee-wallet"));
+    expect(screen.getAllByRole("menu")).toHaveLength(1);
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+      "Refresh wallet",
+      "Disconnect",
+      "Sign out",
+    ]);
+    expect(screen.queryByText(full)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("trustee-wallet-disconnect"));
+    expect(mockDisconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("without a wallet the menu's wallet group is only Connect wallet (#2763)", async () => {
+    renderSidebar();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Account menu" }),
+    );
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+      "Connect wallet",
+      "Sign out",
+    ]);
+    fireEvent.click(screen.getByTestId("trustee-wallet-connect"));
+    expect(mockOpenConnectModal).toHaveBeenCalledTimes(1);
+    expect(mockDisconnect).not.toHaveBeenCalled();
   });
 
   it("renders the avatar glyph in white on the dark sidebar (#1102)", async () => {
@@ -272,7 +385,7 @@ describe("TrusteeSidebar", () => {
   });
 
   it("renders nothing for the account chip when address is undefined", async () => {
-    mockSessionState = { address: undefined };
+    mockSessionState = { address: undefined, roles: ALL_ROLES };
     renderSidebar();
     await screen.findByRole("img", { name: "Pipeline" });
     expect(

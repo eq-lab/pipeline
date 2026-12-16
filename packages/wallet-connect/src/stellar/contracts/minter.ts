@@ -4,7 +4,6 @@
 import {
   Contract,
   TransactionBuilder,
-  BASE_FEE,
   xdr,
   Address,
   nativeToScVal,
@@ -21,8 +20,11 @@ import {
   type RelayParams,
   type RelayResult,
 } from "./accessManager";
+import { submitSigned } from "./submitSigned";
 import { simulateRead, type SimulateReadOptions } from "./simulateRead";
 import { sha256Hex } from "./hash";
+import { assembleWithFeeMargin, stellarTxValiditySeconds } from "../txValidity";
+import { chooseInclusionFee } from "../inclusionFee";
 
 export type RecordWireInStage = RelayStage;
 
@@ -145,11 +147,11 @@ export async function buildRecordWireInEnvelope({
   const op = contract.call("record_wire_in", ...args);
 
   const tx = new TransactionBuilder(sourceAccount, {
-    fee: BASE_FEE,
+    fee: await chooseInclusionFee(server),
     networkPassphrase,
   })
     .addOperation(op)
-    .setTimeout(30)
+    .setTimeout(stellarTxValiditySeconds())
     .build();
 
   const simResult = await server.simulateTransaction(tx);
@@ -158,7 +160,7 @@ export async function buildRecordWireInEnvelope({
     throw new Error(`recordWireIn simulation error: ${simResult.error}`);
   }
 
-  const assembled = SorobanRpc.assembleTransaction(tx, simResult).build();
+  const assembled = assembleWithFeeMargin(tx, simResult).build();
   return assembled.toXDR();
 }
 
@@ -247,25 +249,15 @@ export async function recordWireIn({
   });
   const signedTx = TransactionBuilder.fromXDR(signedTxXdr, networkPassphrase);
 
-  const sendResult = await server.sendTransaction(signedTx as Transaction);
-
-  if (sendResult.status === "ERROR") {
-    throw new Error(
-      `recordWireIn: sendTransaction failed: status=ERROR hash=${sendResult.hash}`,
-    );
-  }
-
   onStageChange?.("confirming");
 
-  const finalResult = await server.pollTransaction(sendResult.hash);
+  const { hash, finalResult } = await submitSigned(
+    server,
+    signedTx as Transaction,
+    "recordWireIn",
+  );
 
-  if (finalResult.status !== SorobanRpc.Api.GetTransactionStatus.SUCCESS) {
-    throw new Error(
-      `recordWireIn: transaction ${sendResult.hash} failed with status ${finalResult.status}`,
-    );
-  }
-
-  return { hash: sendResult.hash, wireId: extractWireId(finalResult) };
+  return { hash, wireId: extractWireId(finalResult) };
 }
 
 // ── repay ─────────────────────────────────────────────────────────────────────
@@ -355,11 +347,11 @@ export async function buildRepayEnvelope({
   const op = contract.call("repay", ...encoded);
 
   const tx = new TransactionBuilder(sourceAccount, {
-    fee: BASE_FEE,
+    fee: await chooseInclusionFee(server),
     networkPassphrase,
   })
     .addOperation(op)
-    .setTimeout(30)
+    .setTimeout(stellarTxValiditySeconds())
     .build();
 
   const simResult = await server.simulateTransaction(tx);
@@ -368,7 +360,7 @@ export async function buildRepayEnvelope({
     throw new Error(`repay simulation error: ${simResult.error}`);
   }
 
-  const assembled = SorobanRpc.assembleTransaction(tx, simResult).build();
+  const assembled = assembleWithFeeMargin(tx, simResult).build();
   return assembled.toXDR();
 }
 
@@ -424,26 +416,16 @@ export async function repay({
   });
   const signedTx = TransactionBuilder.fromXDR(signedTxXdr, networkPassphrase);
 
-  const sendResult = await server.sendTransaction(signedTx as Transaction);
-
-  if (sendResult.status === "ERROR") {
-    throw new Error(
-      `repay: sendTransaction failed: status=ERROR hash=${sendResult.hash}`,
-    );
-  }
-
   onStageChange?.("confirming");
 
-  const finalResult = await server.pollTransaction(sendResult.hash);
-
-  if (finalResult.status !== SorobanRpc.Api.GetTransactionStatus.SUCCESS) {
-    throw new Error(
-      `repay: transaction ${sendResult.hash} failed with status ${finalResult.status}`,
-    );
-  }
+  const { hash, finalResult } = await submitSigned(
+    server,
+    signedTx as Transaction,
+    "repay",
+  );
 
   return {
-    hash: sendResult.hash,
+    hash,
     repaymentId:
       repaymentIdFromReturnValue(finalResult) ??
       repaymentIdFromEvents(finalResult),
@@ -536,11 +518,11 @@ export async function buildRecordIncomeEnvelope({
   const op = contract.call("record_income", ...encoded);
 
   const tx = new TransactionBuilder(sourceAccount, {
-    fee: BASE_FEE,
+    fee: await chooseInclusionFee(server),
     networkPassphrase,
   })
     .addOperation(op)
-    .setTimeout(30)
+    .setTimeout(stellarTxValiditySeconds())
     .build();
 
   const simResult = await server.simulateTransaction(tx);
@@ -549,7 +531,7 @@ export async function buildRecordIncomeEnvelope({
     throw new Error(`recordIncome simulation error: ${simResult.error}`);
   }
 
-  const assembled = SorobanRpc.assembleTransaction(tx, simResult).build();
+  const assembled = assembleWithFeeMargin(tx, simResult).build();
   return assembled.toXDR();
 }
 
@@ -575,25 +557,15 @@ export async function recordIncome({
   });
   const signedTx = TransactionBuilder.fromXDR(signedTxXdr, networkPassphrase);
 
-  const sendResult = await server.sendTransaction(signedTx as Transaction);
-
-  if (sendResult.status === "ERROR") {
-    throw new Error(
-      `recordIncome: sendTransaction failed: status=ERROR hash=${sendResult.hash}`,
-    );
-  }
-
   onStageChange?.("confirming");
 
-  const finalResult = await server.pollTransaction(sendResult.hash);
+  const { hash } = await submitSigned(
+    server,
+    signedTx as Transaction,
+    "recordIncome",
+  );
 
-  if (finalResult.status !== SorobanRpc.Api.GetTransactionStatus.SUCCESS) {
-    throw new Error(
-      `recordIncome: transaction ${sendResult.hash} failed with status ${finalResult.status}`,
-    );
-  }
-
-  return { hash: sendResult.hash };
+  return { hash };
 }
 
 export interface ReadRefHashSeenParams extends SimulateReadOptions {

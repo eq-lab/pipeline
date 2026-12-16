@@ -12,7 +12,7 @@ Scope is Stellar and EVM, served by the same code with the chain's parameters (d
 
 | Field | Source |
 |---|---|
-| `terms.*`, `margin_call.open`, `opened_at` | `security_terms` (`margin_call_at` is event-folded, so fresher than the snapshot); `margin_call.open` is `margin_call_at != 0` and the loan is not `Closed` (see Closed loans below); `terms.default_ratio_bps` and `originator_fee_rate` are EVM only |
+| `terms.*`, `margin_call.open`, `opened_at` | `security_terms` (`margin_call_at` is event-folded, so fresher than the snapshot); `margin_call.open` is `margin_call_at != 0` and the loan is not `Closed` (see Closed loans below); `terms.default_ratio_bps` and `originator_fee_rate` are served on EVM and on a 15-field Stellar registry (chain 99000002), `null` on a 12-field one (#2680, #2712) |
 | `valuation.value`, `stale_value`, `flagged_value`, `debt`, `ltv_bps`, `coverage_bps`, `price_stale` | `security_loan_valuations` (`coverage_detail` at `detail_ledger`), verbatim |
 | `valuation.outstanding`, `accrued_interest` | the same row (`loan_money` at `money_ledger`, a separate simulate; it can differ from `debt` by a ledger of interest, TD-171) |
 | `records[].valuation.counted_quantity`, `value_per_unit`, `mark_at`, `stale`, `flagged` | the `counted_records` of the same snapshot |

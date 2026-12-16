@@ -7,6 +7,7 @@
  * spec: docs/frontend/trustee-flows.md#audit-log.
  */
 import { useQuery } from "@tanstack/react-query";
+import { ENV } from "@/lib/env";
 import { apiFetch } from "./client";
 
 export interface AuditScope {
@@ -38,9 +39,14 @@ export interface UseAuditLogResult {
 }
 
 export function useAuditLog(): UseAuditLogResult {
+  // With EVM off (#2711) the feed is the Stellar chain's only, so no EVM event reaches the log.
+  const chainId = ENV.EVM_DISABLED ? ENV.STELLAR_CHAIN_ID : null;
   const query = useQuery<AuditLogResponse, Error>({
-    queryKey: ["audit-log", "all"],
-    queryFn: () => apiFetch<AuditLogResponse>("/v1/audit-log"),
+    queryKey: ["audit-log", chainId ?? "all"],
+    queryFn: () =>
+      apiFetch<AuditLogResponse>(
+        chainId == null ? "/v1/audit-log" : `/v1/audit-log?chain_id=${chainId}`,
+      ),
     refetchInterval: 30_000,
   });
 

@@ -363,13 +363,15 @@ async function deployEvmContracts(tag: string, contracts: string, mnemonic: stri
 /** Only PATH and HOME of the caller: the contracts' lib.sh `cfg` lets any uppercased variable (USDC, ACCOUNT, RPC_URL, ...) override config.json, and the stellar CLI reads STELLAR_*. */
 export const deployEnv = (tag: string) => ({ ...stackStellarEnv(tag, cleanEnv({})), NETWORK: "e2e", SKIP_BUILD: "1", STEP_DELAY: "0" });
 
+const COUNCIL_DELAY_SEC = 5;
+
 async function deployContracts(tag: string, contracts: string, startLedger: number): Promise<{ addresses: Addresses; accounts: Accounts }> {
   const dir = stackDir(tag);
   const log = join(dir, "logs", "deploy.log");
   const env = deployEnv(tag);
   const stellar = (...args: string[]) => sh("stellar", args, { env });
   stellar("network", "add", "e2e", "--rpc-url", `http://localhost:${PORTS.stellar}/rpc`, "--network-passphrase", STANDALONE_PASSPHRASE);
-  const names = ["deployer", "usdc-issuer", "verifier", "relayer", "trustee", "risk-council", "capital", "lp-browser"] as const;
+  const names = ["deployer", "usdc-issuer", "verifier", "relayer", "trustee", "risk-council", "risk-council-delayed", "capital", "lp-browser"] as const;
   const addr: Record<string, string> = {};
   for (const n of names) {
     // `keys generate --fund` exits 0 when friendbot is not up yet, so the probe asks Horizon whether the account exists.
@@ -413,7 +415,8 @@ async function deployContracts(tag: string, contracts: string, startLedger: numb
     access: {
       whitelist_admin: [...now(addr.deployer), ...now(addr.relayer)],
       trustee: now(addr.trustee),
-      risk_council: now(addr["risk-council"]),
+      // risk-council-delayed holds RISK_COUNCIL with an execution delay, so its calls are scheduled, then executed (#2713).
+      risk_council: [...now(addr["risk-council"]), { address: addr["risk-council-delayed"], delay: String(COUNCIL_DELAY_SEC) }],
       security_agent: now(addr.trustee),
       cash_reporter: now(addr.trustee),
       guardian: now(addr.deployer),
@@ -425,6 +428,9 @@ async function deployContracts(tag: string, contracts: string, startLedger: numb
   fs.writeFileSync(join(net, "config.json"), JSON.stringify(config, null, 2));
   logged(log, "just", ["deploy-all"], { cwd: join(work, "deployments"), env });
   const addresses = readJson<Addresses>(join(net, "addresses.json"))!;
+  // shortcut: the pinned justfile predates pipeline-stellar-contracts #47 ("Credit policy v2"), which maps draw_loan and
+  // rollover to RISK_COUNCIL; remap them as the deployed AccessManager does. Drop this once the pin includes #47 (acd296d).
+  logged(log, "stellar", ["contract", "invoke", "--id", addresses.access_manager, "--source-account", "deployer", "--network", "e2e", "--", "set_target_function_role", "--target", addresses.loan_registry, "--functions", '["draw_loan","rollover"]', "--role", "RISK_COUNCIL", "--caller", addr.deployer], { env });
   const expiration = startLedger + Number(config.allowance_ttl);
   logged(log, "stellar", ["contract", "invoke", "--id", addresses.usdc, "--source-account", "deployer", "--network", "e2e", "--", "approve", "--from", addr.deployer, "--spender", addresses.withdrawal_queue, "--amount", "100000000000000", "--live_until_ledger", String(expiration)], { env });
   // The LP app's e2e test wallet (lp-browser) starts with 1000 USDC; the app opens the PLUSD trustline itself.
@@ -516,7 +522,7 @@ export async function up(tag: string, reclaim: boolean, chains: readonly Chain[]
   fs.writeFileSync(join(dir, "env.json"), JSON.stringify(envJson(env, mainnet), null, 2), { mode: 0o600 });
   const vite = Object.entries(env).filter(([k]) => k.startsWith("VITE_"));
   const wallet = Object.entries(env).filter(([k]) => k === "E2E_WALLET_SECRET" || k === "E2E_EVM_WALLET_KEY");
-  // The console's test wallet signs as the stack's `trustee` key, the operator run.ts puts in auth_users.
+  // The console's test wallet signs actions as the stack's `trustee` key (the contract roles); sign-in is by email (#2710).
   const operator = stellar ? [["E2E_WALLET_SECRET", stackKey(tag, "trustee").secret()]] : [];
   const envFiles = { frontend: [...vite, ...wallet], trustee: [...vite, ...operator] };
   for (const [app, vars] of Object.entries(envFiles)) fs.writeFileSync(join(dir, `.env.e2e-${app}`), vars.map(([k, v]) => `${k}=${v}`).join("\n") + "\n", { mode: 0o600 });

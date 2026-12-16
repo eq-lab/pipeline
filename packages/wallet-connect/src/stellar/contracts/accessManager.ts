@@ -2,14 +2,16 @@
 import {
   Contract,
   TransactionBuilder,
-  BASE_FEE,
   xdr,
   Address,
   nativeToScVal,
   rpc as SorobanRpc,
   type Transaction,
 } from "@stellar/stellar-sdk";
+import { submitSigned } from "./submitSigned";
 import { simulateRead, type SimulateReadOptions } from "./simulateRead";
+import { assembleWithFeeMargin, stellarTxValiditySeconds } from "../txValidity";
+import { chooseInclusionFee } from "../inclusionFee";
 
 export type RelayStage = "awaiting-signature" | "submitting" | "confirming";
 export type RelayMode = "schedule" | "execute";
@@ -50,6 +52,7 @@ export interface RelayParams extends BuildRelayEnvelopeParams {
 
 export interface RelayResult {
   hash: string;
+  returnValue?: xdr.ScVal;
 }
 
 function requireIds({
@@ -181,11 +184,11 @@ export async function buildRelayEnvelope({
   const op = new Contract(accessManagerId).call(mode, ...callArgs);
 
   const tx = new TransactionBuilder(sourceAccount, {
-    fee: BASE_FEE,
+    fee: await chooseInclusionFee(server),
     networkPassphrase,
   })
     .addOperation(op)
-    .setTimeout(30)
+    .setTimeout(stellarTxValiditySeconds())
     .build();
 
   const simResult = await server.simulateTransaction(tx);
@@ -193,7 +196,7 @@ export async function buildRelayEnvelope({
     throw new Error(`${mode} simulation error: ${simResult.error}`);
   }
 
-  return SorobanRpc.assembleTransaction(tx, simResult).build().toXDR();
+  return assembleWithFeeMargin(tx, simResult).build().toXDR();
 }
 
 export async function relay({
@@ -218,21 +221,13 @@ export async function relay({
   });
   const signedTx = TransactionBuilder.fromXDR(signedTxXdr, networkPassphrase);
 
-  const sendResult = await server.sendTransaction(signedTx as Transaction);
-  if (sendResult.status === "ERROR") {
-    throw new Error(
-      `${mode}: sendTransaction failed: status=ERROR hash=${sendResult.hash}`,
-    );
-  }
-
   onStageChange?.("confirming");
 
-  const finalResult = await server.pollTransaction(sendResult.hash);
-  if (finalResult.status !== SorobanRpc.Api.GetTransactionStatus.SUCCESS) {
-    throw new Error(
-      `${mode}: transaction ${sendResult.hash} failed with status ${finalResult.status}`,
-    );
-  }
+  const { hash, finalResult } = await submitSigned(
+    server,
+    signedTx as Transaction,
+    mode,
+  );
 
-  return { hash: sendResult.hash };
+  return { hash, returnValue: finalResult.returnValue };
 }

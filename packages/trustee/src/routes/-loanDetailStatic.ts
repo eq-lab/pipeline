@@ -1,9 +1,4 @@
-/**
- * Static UI configuration for the Trustee loan-detail page.
- *
- * These constants are product copy and route/action availability rules. Values
- * that describe a particular loan (amounts, rates, dates, status, security) are built from API responses in `-useLoanDetail.ts`.
- */
+// spec: docs/frontend/trustee-flows.md#loan-detail
 
 export type TileTone = "muted" | "positive" | "attention" | "negative";
 
@@ -78,7 +73,7 @@ export const WATCHLIST_OTHER_ACTIONS: OtherActions = {
 
 export const MATURED_ROLLOVER_CARD: RolloverCard = {
   tag: "rollover available",
-  body: "now ≥ currentMaturityDate and status is not Default or Closed — the instant post-maturity rollover from your key is available. A penalty re-term outside this fast-path would be a Risk Council amendEconomics.",
+  body: "now ≥ currentMaturityDate and status is not Default or Closed — the post-maturity rollover is available to the Risk Council (scheduled, then executed after its delay). A penalty re-term outside this fast-path would be a Risk Council amendEconomics.",
   actionLabel: "Roll over →",
 };
 

@@ -13,6 +13,7 @@ import { render, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { RampEventsResponse } from "@/api/useRampEvents";
 
+vi.mock("@/auth/useCanAct", () => ({ useCanAct: () => true }));
 vi.mock("@/components/CapitalAllocationCard", () => ({
   CapitalAllocationCard: () => <div data-testid="capital-allocation-stub" />,
 }));

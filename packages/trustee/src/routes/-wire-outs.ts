@@ -45,7 +45,7 @@ import {
 import { chainKindOf } from "./-settlementAddresses";
 import { formatIsoDateTimeUtc, formatIsoDateUtc } from "@/utils/formatDate";
 import { formatUsdExact } from "@/utils/formatUsd";
-import type { UserFacingError } from "@/utils/userError";
+import { toError, type UserFacingError } from "@/utils/userError";
 
 export const WIRE_OUT_REFETCH_MS = 30_000;
 export const WIRE_OUT_PENDING_REFETCH_MS = 5_000;
@@ -141,7 +141,7 @@ export function settleValidation(state: SettleDialogState): string | null {
 function readFailure(message: string, error: unknown): UserFacingError {
   return {
     message,
-    details: error instanceof Error ? error.message : String(error),
+    details: toError(error).message,
     isSpecific: true,
   };
 }

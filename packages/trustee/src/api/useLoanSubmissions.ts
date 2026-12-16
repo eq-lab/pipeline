@@ -7,6 +7,9 @@
  * (conventions, TD-42 duplication).
  */
 import { useQuery } from "@tanstack/react-query";
+import { useTrusteeSession } from "@/auth/TrusteeSessionProvider";
+import { ENV } from "@/lib/env";
+import { isOriginatorOnly } from "@/lib/nav";
 import { apiFetch } from "./client";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -114,8 +117,6 @@ export interface SubmissionView {
    * `status === "ChangesRequested"` (backend requires a reason for both, #949).
    */
   reason: string | null;
-  /** The submitter (authenticated address). */
-  originator: string;
   /** Chain the submission is meant to be drawn on (#1536). */
   target_chain_id?: number;
   /** Chain and id of the drawn loan once the indexer links it; null until then. */
@@ -189,16 +190,25 @@ export interface UseLoanSubmissionsOptions {
  *   and unfiltered variants cache independently. Omitting `status` preserves
  *   the pre-#818 behavior exactly.
  */
+function stellarSubmissionsOnly(rows: SubmissionView[]): SubmissionView[] {
+  return rows.filter((row) => row.target_chain_id === ENV.STELLAR_CHAIN_ID);
+}
+
 export function useLoanSubmissions(
   options?: UseLoanSubmissionsOptions,
 ): UseLoanSubmissionsResult {
   const status = options?.status;
+  const mine = isOriginatorOnly(useTrusteeSession().roles);
   const query = useQuery<SubmissionView[], Error>({
-    queryKey: ["loan-submissions", status ?? "all"],
+    queryKey: ["loan-submissions", mine ? "mine" : (status ?? "all")],
     queryFn: () =>
       apiFetch<SubmissionView[]>(
-        `/v1/loan-book/submissions${status ? `?status=${status}` : ""}`,
+        mine
+          ? "/v1/loan-book/submissions/mine"
+          : `/v1/loan-book/submissions${status ? `?status=${status}` : ""}`,
       ),
+    // The endpoint has no chain filter; with EVM off (#2711) drop EVM-targeted submissions here.
+    select: ENV.EVM_DISABLED ? stellarSubmissionsOnly : undefined,
     refetchInterval: 30_000,
   });
 
