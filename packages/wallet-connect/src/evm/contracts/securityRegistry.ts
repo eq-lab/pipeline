@@ -92,6 +92,7 @@ export const evmSecurityRegistryAbi = [
     name: "resolveFlag",
     inputs: [
       { name: "recordId", type: "uint256" },
+      { name: "inspectionId", type: "uint256" },
       { name: "outcome", type: "uint8" },
       { name: "reasonHash", type: "bytes32" },
     ],
@@ -450,11 +451,15 @@ export function encodeEvmSecurityRegistryCalldata(
     case "resolve_flag": {
       const outcome = FLAG_OUTCOMES.indexOf(call.outcome);
       if (outcome < 0) fail("outcome", call.outcome);
+      if (call.inspectionId === undefined) {
+        fail("inspectionId", call.inspectionId);
+      }
       return encodeFunctionData({
         abi: evmSecurityRegistryAbi,
         functionName: "resolveFlag",
         args: [
           idArg(call.recordId, "recordId"),
+          idArg(call.inspectionId, "inspectionId"),
           outcome,
           hashArg(call.reasonHash, "reasonHash"),
         ],

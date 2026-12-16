@@ -134,16 +134,37 @@ describe("encodeEvmSecurityRegistryCalldata", () => {
     }
   });
 
-  it("round-trips resolve_flag with the outcome ordinal and a 0x hash", () => {
+  it("round-trips resolve_flag with the inspection id, outcome ordinal and a 0x hash", () => {
     const data = encode15({
       fn: "resolve_flag",
       recordId: 3,
+      inspectionId: 7,
       outcome: "TopUpRequired",
       reasonHash: HASH,
     });
     const decoded = decodeFunctionData({ abi: evmSecurityRegistryAbi, data });
     expect(decoded.functionName).toBe("resolveFlag");
-    expect(decoded.args).toEqual([3n, 1, `0x${HASH}`]);
+    expect(decoded.args).toEqual([3n, 7n, 1, `0x${HASH}`]);
+  });
+
+  it("requires the flagging inspection id for resolve_flag", () => {
+    expect(() =>
+      encode15({
+        fn: "resolve_flag",
+        recordId: 3,
+        outcome: "Accepted",
+        reasonHash: HASH,
+      }),
+    ).toThrow("inspectionId");
+    expect(() =>
+      encode15({
+        fn: "resolve_flag",
+        recordId: 3,
+        inspectionId: -1,
+        outcome: "Accepted",
+        reasonHash: HASH,
+      }),
+    ).toThrow("inspectionId");
   });
 
   it("round-trips release_with_consent", () => {
@@ -214,6 +235,7 @@ describe("encodeEvmSecurityRegistryCalldata", () => {
         encode15({
           fn: "resolve_flag",
           recordId: 1,
+          inspectionId: 2,
           outcome: "Accepted",
           reasonHash,
         }),
@@ -223,6 +245,7 @@ describe("encodeEvmSecurityRegistryCalldata", () => {
       encode15({
         fn: "resolve_flag",
         recordId: 1,
+        inspectionId: 2,
         outcome: "Nope" as never,
         reasonHash: HASH,
       }),
@@ -249,9 +272,9 @@ describe("encodeEvmSecurityRegistryCalldata", () => {
 });
 
 describe("selectors and targets", () => {
-  it("pins the 150631a selectors", () => {
+  it("pins the 0bbec7b selectors", () => {
     expect(evmSecuritySelector("set_terms", "terms15")).toBe("0x45f225f5");
-    expect(evmSecuritySelector("resolve_flag")).toBe("0xdf84b5b3");
+    expect(evmSecuritySelector("resolve_flag")).toBe("0xa74e813c");
     expect(evmSecuritySelector("release_with_consent")).toBe("0x115f901f");
     expect(evmSecuritySelector("set_inspectors")).toBe("0xa84489a4");
   });
@@ -263,7 +286,7 @@ describe("selectors and targets", () => {
       toFunctionSelector(`setTerms(uint256,${tuple})`),
     );
     expect(evmSecuritySelector("resolve_flag")).toBe(
-      toFunctionSelector("resolveFlag(uint256,uint8,bytes32)"),
+      toFunctionSelector("resolveFlag(uint256,uint256,uint8,bytes32)"),
     );
     expect(evmSecuritySelector("release_with_consent")).toBe(
       toFunctionSelector("releaseWithConsent(uint256,bytes32)"),
@@ -421,7 +444,7 @@ describe("f92d719 setTerms (terms12)", () => {
 
   it("leaves the other selectors unchanged with or without a shape", () => {
     for (const shape of [undefined, "terms12", "terms15"] as const) {
-      expect(evmSecuritySelector("resolve_flag", shape)).toBe("0xdf84b5b3");
+      expect(evmSecuritySelector("resolve_flag", shape)).toBe("0xa74e813c");
       expect(evmSecuritySelector("release_with_consent", shape)).toBe(
         "0x115f901f",
       );
