@@ -1,5 +1,6 @@
 // spec: docs/frontend/trustee-flows.md#risk-council-security-actions
-import { useEvmWallet, useStellarWallet } from "@pipeline/wallet-connect";
+import { useEvmWallet } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { isStellarTarget } from "@/lib/targetChains";
 
 export interface ChainWallet {

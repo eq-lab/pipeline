@@ -9,10 +9,10 @@ import {
   repayEvmLoan,
   repaymentRefHash,
   useEvmWallet,
-  useStellarWallet,
   type RepayStage,
   type RepaymentInput,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
 import { pickChainWallet } from "@/lib/chainWallet";
 import { evmPreflight } from "@/lib/evmPreflight";

@@ -283,7 +283,7 @@ describe("useRegisterDeal", () => {
         factoryId: "CFACTORY",
         loanId: 7,
         caller: "GTRUSTEE",
-        signTransaction: mocks.sign,
+        signTransaction: expect.any(Function),
       }),
     );
     const keys = invalidate.mock.calls.map((c) => c[0]?.queryKey?.[0]);

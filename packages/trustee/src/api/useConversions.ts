@@ -14,13 +14,13 @@ import {
   readMinterPoolState,
   readMinterRamp,
   recordExpense,
-  useStellarWallet,
   type CanCall,
   type MinterPoolState,
   type MinterRamp,
   type RampDirection,
   type RelayStage,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
 
 export type ConversionFn = "open_ramp" | "close_ramp" | "record_expense";

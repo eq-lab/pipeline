@@ -91,7 +91,7 @@ describe("useCloseLoan (Stellar arm)", () => {
       caller: "GCALLER",
       loanId: 7,
       reason: "EarlyRepayment",
-      signTransaction: signTransactionMock,
+      signTransaction: expect.any(Function),
     });
     expect(closeEvmLoanMock).not.toHaveBeenCalled();
   });

@@ -22,10 +22,8 @@ import {
   type UserFacingError,
 } from "@/utils/userError";
 import { ensureMinterPlusdId } from "@/api/useEscrowedWires";
-import {
-  readPlusdAuthorization,
-  useStellarWallet,
-} from "@pipeline/wallet-connect";
+import { readPlusdAuthorization } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import {
   formatIsoDateTimeUtc,
   nowUtcDateTimeInput,

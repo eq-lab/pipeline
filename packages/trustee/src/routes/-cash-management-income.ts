@@ -1,6 +1,6 @@
 // spec: docs/frontend/trustee-flows.md#cash-reporter-bookings
 import { useState } from "react";
-import { useStellarWallet } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { useCashReporterAccess } from "@/api/useCashReporterAccess";
 import { useRecordIncome, type RecordIncomeStage } from "@/api/useRecordIncome";
 import { ENV } from "@/lib/env";

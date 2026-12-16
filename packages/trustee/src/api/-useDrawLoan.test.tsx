@@ -217,7 +217,7 @@ describe("useDrawLoan", () => {
         caller: stellarWalletState.address,
         rpcUrl: ENV_CONFIGURED.STELLAR_RPC_URL,
         networkPassphrase: ENV_CONFIGURED.STELLAR_NETWORK_PASSPHRASE,
-        signTransaction: signTransactionMock,
+        signTransaction: expect.any(Function),
       }),
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
@@ -298,7 +298,13 @@ describe("useDrawLoan on the EVM chain", () => {
     });
 
     await expect(
-      act(() => result.current.mutateAsync({ args: DRAW_ARGS, chainId: EVM, mode: "execute" })),
+      act(() =>
+        result.current.mutateAsync({
+          args: DRAW_ARGS,
+          chainId: EVM,
+          mode: "execute",
+        }),
+      ),
     ).rejects.toThrow("not configured");
     expect(drawEvmLoanMock).not.toHaveBeenCalled();
     expect(drawLoanMock).not.toHaveBeenCalled();
@@ -311,7 +317,13 @@ describe("useDrawLoan on the EVM chain", () => {
     });
 
     await expect(
-      act(() => result.current.mutateAsync({ args: DRAW_ARGS, chainId: EVM, mode: "execute" })),
+      act(() =>
+        result.current.mutateAsync({
+          args: DRAW_ARGS,
+          chainId: EVM,
+          mode: "execute",
+        }),
+      ),
     ).rejects.toThrow("EVM wallet not connected.");
     expect(drawEvmLoanMock).not.toHaveBeenCalled();
   });
@@ -358,7 +370,11 @@ describe("useDrawLoan on the EVM chain", () => {
     });
 
     await act(async () => {
-      await result.current.mutateAsync({ args: DRAW_ARGS, chainId: EVM, mode: "execute" });
+      await result.current.mutateAsync({
+        args: DRAW_ARGS,
+        chainId: EVM,
+        mode: "execute",
+      });
     });
 
     expect(result.current.stage).toBe("confirming");
@@ -371,7 +387,13 @@ describe("useDrawLoan on the EVM chain", () => {
     });
 
     await expect(
-      act(() => result.current.mutateAsync({ args: DRAW_ARGS, chainId: EVM, mode: "execute" })),
+      act(() =>
+        result.current.mutateAsync({
+          args: DRAW_ARGS,
+          chainId: EVM,
+          mode: "execute",
+        }),
+      ),
     ).rejects.toThrow("User rejected.");
     await waitFor(() => {
       expect(result.current.error?.message).toBe("User rejected.");
@@ -384,7 +406,13 @@ describe("useDrawLoan on the EVM chain", () => {
     });
 
     await expect(
-      act(() => result.current.mutateAsync({ args: DRAW_ARGS, chainId: 1234, mode: "execute" })),
+      act(() =>
+        result.current.mutateAsync({
+          args: DRAW_ARGS,
+          chainId: 1234,
+          mode: "execute",
+        }),
+      ),
     ).rejects.toThrow("drawing on Chain 1234");
     expect(drawEvmLoanMock).not.toHaveBeenCalled();
     expect(drawLoanMock).not.toHaveBeenCalled();

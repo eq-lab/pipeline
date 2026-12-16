@@ -11,11 +11,11 @@ import {
   readCanCall,
   readWireOutRecord,
   settleWireOut,
-  useStellarWallet,
   type CanCall,
   type RelayStage,
   type WireOutRecord,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
 
 export type WireOutFn = "settle_wire_out" | "cancel_wire_out";

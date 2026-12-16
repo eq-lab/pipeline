@@ -132,7 +132,7 @@ describe("useRecordIncome", () => {
         amount: "1250.50",
         valueDate: 1_770_000_000,
         refHash: "hash:BANK-REF-1",
-        signTransaction: signTransactionMock,
+        signTransaction: expect.any(Function),
       }),
     );
     expect(invalidate).toHaveBeenCalledWith({

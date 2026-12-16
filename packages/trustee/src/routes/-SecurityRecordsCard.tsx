@@ -1,7 +1,7 @@
 // spec: docs/frontend/trustee-flows.md#security-records-card
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { useStellarWallet } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import {
   checkCoverageConfigured,
   securityMarksConfigured,
@@ -449,19 +449,19 @@ export function SecurityRecordsCard({
   const chain = chainId ?? DEFAULT_TARGET_CHAIN_ID;
   const enter: EnterControl | null =
     inspectionsAvailable && mayInspect
-    ? {
-        ready: connected && enterState === "ok" && !view.paused && panelReady,
-        note:
-          inspectionNote(
-            connected,
-            enterState,
-            view.paused,
-            CONNECT_TO_ENTER,
-            ENTER_NO_ROLE,
-          ) ?? (panelReady ? null : NO_PANEL),
-        onEnter: setEntering,
-      }
-    : null;
+      ? {
+          ready: connected && enterState === "ok" && !view.paused && panelReady,
+          note:
+            inspectionNote(
+              connected,
+              enterState,
+              view.paused,
+              CONNECT_TO_ENTER,
+              ENTER_NO_ROLE,
+            ) ?? (panelReady ? null : NO_PANEL),
+          onEnter: setEntering,
+        }
+      : null;
   return (
     <div
       className={`${CARD_CLASS} gap-[16px] p-[26px]`}

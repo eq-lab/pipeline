@@ -4,11 +4,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   readPlusdAuthorization,
   readWireInRefHashSeen,
-  useStellarWallet,
   wireInReturnRefHash,
   type PlusdAuthorization,
   type WireOutRecord,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { useSessionState } from "@/auth/sessionStore";
 import { useCashBook, type CashBookWireOut } from "@/api/useCashBook";
 import { ensureMinterPlusdId, useMinterPlusdId } from "@/api/useEscrowedWires";
