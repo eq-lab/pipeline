@@ -498,6 +498,7 @@ fn resp(status: &str, oldest: Option<u64>, envelope: Option<&str>) -> GetTransac
         oldest_ledger: oldest,
         created_at: None,
         oldest_ledger_close_time: None,
+        latest_ledger_close_time: None,
     }
 }
 

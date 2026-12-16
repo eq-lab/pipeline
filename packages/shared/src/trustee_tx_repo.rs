@@ -26,6 +26,8 @@ pub struct TrusteeTxRow {
     pub ledger: Option<i64>,
     pub closed_at: Option<DateTime<Utc>>,
     pub signed_hash_mismatch: Option<String>,
+    pub rpc_covered_from: Option<DateTime<Utc>>,
+    pub rpc_covered_to: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -137,6 +139,24 @@ pub async fn set_status(
     .execute(pool)
     .await?;
     Ok(done.rows_affected() == 1)
+}
+
+pub async fn set_rpc_coverage(
+    pool: &PgPool,
+    id: i64,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE trustee_transactions SET rpc_covered_from = $2, rpc_covered_to = $3 \
+         WHERE id = $1 AND status = 'not_on_chain'",
+    )
+    .bind(id)
+    .bind(from)
+    .bind(to)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 pub async fn list(

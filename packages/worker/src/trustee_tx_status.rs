@@ -2,7 +2,7 @@
 use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use shared::trustee_tx_repo::{list_by_status, set_status};
+use shared::trustee_tx_repo::{list_by_status, set_rpc_coverage, set_status};
 use sqlx::PgPool;
 
 use crate::indexer::config::IndexerSettings;
@@ -28,8 +28,20 @@ pub enum Seen {
         closed_at: DateTime<Utc>,
     },
     NotFound {
-        oldest_close: Option<DateTime<Utc>>,
+        coverage: Option<Coverage>,
     },
+}
+
+pub type Coverage = (DateTime<Utc>, DateTime<Utc>);
+
+pub fn extend_coverage(prev: Option<Coverage>, window: Option<Coverage>) -> Option<Coverage> {
+    match (prev, window) {
+        (Some((from, to)), Some((oldest, latest))) if oldest <= to => {
+            Some((from.min(oldest), to.max(latest)))
+        }
+        (_, Some(w)) => Some(w),
+        (p, None) => p,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,15 +87,15 @@ pub fn decide(
             closed_at: Some(closed_at),
         });
     }
-    let Some(Seen::NotFound { oldest_close }) = rpc else {
+    let Some(Seen::NotFound { coverage }) = rpc else {
         return None;
     };
     match valid_until {
-        Some(v) if now > v => Some(outcome(if oldest_close.is_some_and(|o| o <= created_at) {
-            "expired"
-        } else {
-            "unknown"
-        })),
+        Some(v) if now > v => match coverage {
+            Some((from, to)) if from <= created_at && to > v => Some(outcome("expired")),
+            Some((from, _)) if from <= created_at => None,
+            _ => Some(outcome("unknown")),
+        },
         None if now - created_at > horizon => Some(outcome("unknown")),
         _ => None,
     }
@@ -93,7 +105,11 @@ fn at(secs: u64) -> Option<DateTime<Utc>> {
     DateTime::from_timestamp(i64::try_from(secs).ok()?, 0)
 }
 
-async fn seen(rpc: &StellarRpc, hash: &str) -> anyhow::Result<Option<Seen>> {
+async fn seen(
+    rpc: &StellarRpc,
+    hash: &str,
+    prev: Option<Coverage>,
+) -> anyhow::Result<Option<Seen>> {
     let r = rpc.get_transaction(hash).await?;
     Ok(match r.status.as_str() {
         "SUCCESS" | "FAILED" => {
@@ -106,9 +122,15 @@ async fn seen(rpc: &StellarRpc, hash: &str) -> anyhow::Result<Option<Seen>> {
                 closed_at,
             })
         }
-        "NOT_FOUND" => Some(Seen::NotFound {
-            oldest_close: r.oldest_ledger_close_time.and_then(at),
-        }),
+        "NOT_FOUND" => {
+            let window = r
+                .oldest_ledger_close_time
+                .and_then(at)
+                .zip(r.latest_ledger_close_time.and_then(at));
+            Some(Seen::NotFound {
+                coverage: extend_coverage(prev, window),
+            })
+        }
         _ => None,
     })
 }
@@ -146,8 +168,19 @@ pub async fn poll_chain(
         let asked = if row.status == "unknown" {
             None
         } else {
-            match seen(rpc, &row.hash).await {
-                Ok(Some(s)) => Some(s),
+            let prev = row.rpc_covered_from.zip(row.rpc_covered_to);
+            match seen(rpc, &row.hash, prev).await {
+                Ok(Some(s)) => {
+                    if let Seen::NotFound {
+                        coverage: Some((from, to)),
+                    } = s
+                    {
+                        if prev != Some((from, to)) {
+                            set_rpc_coverage(pool, row.id, from, to).await?;
+                        }
+                    }
+                    Some(s)
+                }
                 Ok(None) => continue,
                 Err(e) => {
                     tracing::warn!(hash = %row.hash, error = %format!("{e:#}"), "trustee tx status: RPC failed");
@@ -245,10 +278,17 @@ mod tests {
         }
     }
 
-    fn missing(oldest_h: i64) -> Seen {
+    fn missing(from_h: i64, to_h: i64) -> Seen {
         Seen::NotFound {
-            oldest_close: Some(t(oldest_h)),
+            coverage: Some((t(from_h), t(to_h))),
         }
+    }
+
+    fn covered_by(polls: &[(i64, i64)]) -> Seen {
+        let coverage = polls
+            .iter()
+            .fold(None, |c, &(o, l)| extend_coverage(c, Some((t(o), t(l)))));
+        Seen::NotFound { coverage }
     }
 
     fn run(
@@ -283,28 +323,53 @@ mod tests {
     #[test]
     fn found_only_in_the_indexer_is_executed() {
         assert_eq!(
-            run(30, Some(5), missing(10), true),
+            run(30, Some(5), missing(10, 30), true),
             Some(("executed", Some(7)))
         );
     }
 
     #[test]
     fn expired_only_when_rpc_covered_the_whole_window_and_nothing_was_found() {
-        assert_eq!(run(6, Some(5), missing(0), false), Some(("expired", None)));
-        assert_eq!(run(4, Some(5), missing(0), false), None);
+        assert_eq!(
+            run(6, Some(5), missing(-24, 6), false),
+            Some(("expired", None))
+        );
+        assert_eq!(run(4, Some(5), missing(-24, 4), false), None);
+    }
+
+    #[test]
+    fn expired_after_a_validity_longer_than_rpc_retention_when_polls_overlap() {
+        let polls: Vec<(i64, i64)> = (0..=73).map(|h| (h - 24, h)).collect();
+        assert_eq!(
+            run(73, Some(72), covered_by(&polls), false),
+            Some(("expired", None))
+        );
+    }
+
+    #[test]
+    fn waits_while_rpc_has_not_ingested_past_valid_until() {
+        assert_eq!(run(6, Some(5), missing(-24, 5), false), None);
     }
 
     #[test]
     fn unknown_when_rpc_retention_does_not_cover_the_window() {
         assert_eq!(
-            run(30, Some(5), missing(20), false),
+            run(30, Some(5), missing(6, 30), false),
             Some(("unknown", None))
         );
         assert_eq!(
+            run(30, Some(5), Seen::NotFound { coverage: None }, false),
+            Some(("unknown", None))
+        );
+    }
+
+    #[test]
+    fn unknown_after_a_worker_gap_longer_than_rpc_retention() {
+        assert_eq!(
             run(
-                30,
-                Some(5),
-                Some(Seen::NotFound { oldest_close: None }),
+                80,
+                Some(72),
+                covered_by(&[(-24, 0), (-23, 1), (56, 80)]),
                 false
             ),
             Some(("unknown", None))
@@ -313,8 +378,11 @@ mod tests {
 
     #[test]
     fn without_valid_until_waits_for_the_horizon_then_unknown() {
-        assert_eq!(run(10, None, missing(0), false), None);
-        assert_eq!(run(49, None, missing(0), false), Some(("unknown", None)));
+        assert_eq!(run(10, None, missing(-24, 10), false), None);
+        assert_eq!(
+            run(49, None, missing(25, 49), false),
+            Some(("unknown", None))
+        );
     }
 
     #[test]

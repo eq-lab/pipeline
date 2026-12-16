@@ -445,6 +445,8 @@ pub struct GetTransactionResponse {
     pub created_at: Option<u64>,
     /// Close time (Unix seconds) of the oldest ledger the RPC still holds.
     pub oldest_ledger_close_time: Option<u64>,
+    /// Close time (Unix seconds) of the latest ledger the RPC has ingested.
+    pub latest_ledger_close_time: Option<u64>,
 }
 
 pub fn parse_get_transaction(result: &Value) -> GetTransactionResponse {
@@ -462,6 +464,7 @@ pub fn parse_get_transaction(result: &Value) -> GetTransactionResponse {
         oldest_ledger: number("oldestLedger"),
         created_at: number("createdAt"),
         oldest_ledger_close_time: number("oldestLedgerCloseTime"),
+        latest_ledger_close_time: number("latestLedgerCloseTime"),
     }
 }
 
