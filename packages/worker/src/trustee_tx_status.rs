@@ -59,7 +59,6 @@ fn outcome(status: &'static str) -> Outcome {
     }
 }
 
-/// `rpc` is `None` when RPC was not asked (a recheck of `unknown` records uses the indexer only).
 pub fn decide(
     now: DateTime<Utc>,
     created_at: DateTime<Utc>,

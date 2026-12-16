@@ -120,7 +120,6 @@ pub async fn list_by_status(
     .await
 }
 
-/// Moves a non-final record (`not_on_chain`, `unknown`) to `status`; final ones are never rewritten.
 pub async fn set_status(
     pool: &PgPool,
     id: i64,
