@@ -46,9 +46,22 @@ change. Documented 42161 values: 10000 / 1000 / 20. `arb1.arbitrum.io` limits: 1
 multi-address `eth_getLogs`, 10 000 000 for one address; no archive state (historic `eth_getCode`
 fails).
 
+## Start check (Stellar plus 42161)
+
+The boot-time config parsers accept `CHAINS=99000001,42161` with the documented values:
+`packages/api/tests/chains_config.rs` (`stellar_plus_arbitrum_one_boots_with_documented_keys`,
+`ChainsConfig::from_env`) and `packages/worker/tests/arbitrum_one_config.rs`
+(`IndexerSettings::all_from_env` with the 42161 tuning, `PricePollerSettings::all_from_env`).
+
+## Owner decisions
+
+- The LP app (`packages/frontend`) is not changed; EVM flows in the LP because of the config are
+  acceptable, and `VITE_EVM_CHAIN_ID=42161` stays.
+- No Arbitrum event exists yet to record as a fixture; the indexer-to-API proof for loans,
+  securities, council operations and cash events relies on #2865 (anvil, chain `31337`, 0bbec7b
+  contracts).
+
 ## Open
 
-- No Arbitrum event exists yet to record as a fixture; the existing worker decoder tests cover the
-  0bbec7b events, and an indexer run on anvil with the 0bbec7b contracts stays the #2851 follow-up.
 - Frontend defaults (`packages/frontend/src/lib/env.ts`, `packages/wallet-connect/src/evm/chains.ts`)
   and the trustee docs still name Hoodi; they belong to the dashboard issue (#2836).
