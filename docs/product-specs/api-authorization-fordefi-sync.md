@@ -5,17 +5,24 @@ Split out of [api-authorization-fordefi-roles.md](./api-authorization-fordefi-ro
 
 ## On-chain role check
 
-On every sync tick the worker simulates `can_call(vault_address, target, function)`
-for each role vault, on every Stellar chain with
-`CHAIN_<id>_STELLAR_INDEXER_ACCESS_MANAGER_ADDRESS` set. Checked: `trustee`
-`disburse` and `cash_reporter` `record_income` (Minter),
-`security_agent` `register` and `inspection_operator` `record_inspection`
-(SecurityRegistry), all immediate; `risk_council` `set_inspectors`
-(SecurityRegistry), delay 86400 s. Not `draw_loan`: on Stellar it belongs to
-`RISK_COUNCIL` ([trustee-flows](../frontend/trustee-flows.md#risk-council-draw-and-rollover-2713)). A vault with no grant, another delay or an
-unreadable answer gets a `warn` log naming role, vault, chain and function; a
-role whose target is not configured is skipped. Login is never blocked: the
-chain stays the authority. No ops health signal; EVM chains are not checked.
+On every sync tick the worker reads the AccessManager for each role vault, on
+every Stellar chain with `CHAIN_<id>_STELLAR_INDEXER_ACCESS_MANAGER_ADDRESS`
+set. For each function the dashboard calls for the role (in code: `trustee`
+`disburse`, `settle_wire_out`; `cash_reporter` `record_income`, `record_wire_in`,
+`repay` on the Minter; `risk_council` `set_inspectors`, `security_agent`
+`register`, `inspection_operator` `record_inspection` on the SecurityRegistry) it
+reads `get_target_function_role(target, function)` and
+`can_call(vault_address, target, function)`. No delay is expected in code: the
+delay comes from the contract, so a Risk Council delay of 0 or 86400 s both pass.
+Not `draw_loan`: on Stellar it belongs to
+`RISK_COUNCIL` ([trustee-flows](../frontend/trustee-flows.md#risk-council-draw-and-rollover-2713)).
+A `warn` log naming role, vault, chain and function is written when another role
+guards the function (the log names the role expected and the role found), when the vault
+can call it neither immediately nor with a delay (no grant), or when an answer is
+unreadable. A role with no problem gets one `info` line with the delays read
+(`immediate` or `delay N s`). A role whose target is not configured is skipped.
+Login is never blocked: the chain stays the authority. No ops health signal; EVM
+chains are not checked.
 
 ## Data model
 

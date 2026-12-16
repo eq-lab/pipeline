@@ -1,4 +1,5 @@
-// Checks that each FORDEFI_ROLES role vault holds its role on the AccessManager (`can_call`).
+// Checks that each FORDEFI_ROLES role vault holds its role on the AccessManager, reading the
+// guarding role (`get_target_function_role`) and the delay (`can_call`) from the contract.
 // Warns only: the chain stays the authority and login is never blocked.
 // spec: docs/product-specs/api-authorization-fordefi-sync.md#on-chain-role-check
 use async_trait::async_trait;
@@ -31,6 +32,8 @@ pub fn decode_can_call(value: &ScVal) -> anyhow::Result<CanCall> {
 pub trait CanCallSource: Send + Sync {
     async fn can_call(&self, caller: &str, target: &str, function: &str)
         -> anyhow::Result<CanCall>;
+    /// The name of the role that guards `function` on `target`.
+    async fn target_function_role(&self, target: &str, function: &str) -> anyhow::Result<String>;
 }
 
 /// Contracts a role function lives on (the chain's indexer addresses).
@@ -40,37 +43,35 @@ pub struct Targets {
     pub security_registry: Option<String>,
 }
 
-/// role → (target, representative function, expected delay in seconds; 0 = immediate).
-/// shortcut: one function per role and a fixed delay (Risk Council 24 h, others immediate);
-/// upgrade to per-function delays when a role's functions differ.
-const CHECKS: [(&str, &str, &str, u64); 5] = [
+/// role → (target, the functions the trustee dashboard calls for it). The contract's role name
+/// is the upper-case key (`risk_council` → `RISK_COUNCIL`). Delays are read from the contract.
+const CHECKS: [(&str, &str, &[&str]); 5] = [
     // Not draw_loan: on Stellar it belongs to RISK_COUNCIL (contracts #47, trustee-flows.md#2713).
-    ("trustee", "minter", "disburse", 0),
-    ("cash_reporter", "minter", "record_income", 0),
+    ("trustee", "minter", &["disburse", "settle_wire_out"]),
     (
-        "risk_council",
-        "security_registry",
-        "set_inspectors",
-        86_400,
+        "cash_reporter",
+        "minter",
+        &["record_income", "record_wire_in", "repay"],
     ),
-    ("security_agent", "security_registry", "register", 0),
+    ("risk_council", "security_registry", &["set_inspectors"]),
+    ("security_agent", "security_registry", &["register"]),
     (
         "inspection_operator",
         "security_registry",
-        "record_inspection",
-        0,
+        &["record_inspection"],
     ),
 ];
 
-/// One warning text per role vault with no grant, a different delay, or an unreadable answer.
-pub async fn mismatches(
+/// `(warnings, infos)`: a warning per function guarded by another role, without a grant or
+/// unreadable; one info line per fully granted role with the delays read from the contract.
+pub async fn check_roles(
     roles: &RoleMap,
     chain_id: i64,
     targets: &Targets,
     source: &impl CanCallSource,
-) -> Vec<String> {
-    let mut out = Vec::new();
-    for (role, target_key, function, want) in CHECKS {
+) -> (Vec<String>, Vec<String>) {
+    let (mut warns, mut infos) = (Vec::new(), Vec::new());
+    for (role, target_key, functions) in CHECKS {
         let Some(vault) = roles.get(role).and_then(|r| r.vaults.get(&chain_id)) else {
             continue;
         };
@@ -80,22 +81,40 @@ pub async fn mismatches(
         };
         let Some(target) = target else { continue };
         let address = &vault.vault_address;
-        let problem = match source.can_call(address, target, function).await {
-            Err(e) => format!("could not read can_call: {e:#}"),
-            Ok(c) if !c.immediate && c.delay == 0 => "holds no grant".to_owned(),
-            Ok(c) => {
-                let got = if c.immediate { 0 } else { c.delay };
-                if got == want {
-                    continue;
+        let want = role.to_uppercase();
+        let (mut delays, mut ok) = (Vec::new(), true);
+        for function in functions {
+            let at = format!("{role} vault {address} (chain {chain_id}) on {function}");
+            let problem = match source.target_function_role(target, function).await {
+                Err(e) => format!("could not read get_target_function_role: {e:#}"),
+                Ok(found) if found != want => {
+                    format!("guarded by role {found}, expected {want}")
                 }
-                format!("has execution delay {got}s, expected {want}s")
-            }
-        };
-        out.push(format!(
-            "{role} vault {address} (chain {chain_id}) on {function}: {problem}"
-        ));
+                Ok(_) => match source.can_call(address, target, function).await {
+                    Err(e) => format!("could not read can_call: {e:#}"),
+                    Ok(c) if !c.immediate && c.delay == 0 => "holds no grant".to_owned(),
+                    Ok(c) => {
+                        delays.push(if c.immediate {
+                            "immediate".to_owned()
+                        } else {
+                            format!("delay {} s", c.delay)
+                        });
+                        continue;
+                    }
+                },
+            };
+            warns.push(format!("{at}: {problem}"));
+            ok = false;
+        }
+        if ok {
+            delays.dedup();
+            infos.push(format!(
+                "{role} vault {address} (chain {chain_id}) holds {want}: {}",
+                delays.join(", ")
+            ));
+        }
     }
-    out
+    (warns, infos)
 }
 
 pub struct StellarCanCall {
@@ -122,6 +141,21 @@ impl CanCallSource for StellarCanCall {
         let (value, _) = simulate_view(&self.rpc, &self.access_manager, "can_call", args).await?;
         decode_can_call(&value)
     }
+
+    async fn target_function_role(&self, target: &str, function: &str) -> anyhow::Result<String> {
+        let args = vec![address(target)?, symbol(function)];
+        let (value, _) = simulate_view(
+            &self.rpc,
+            &self.access_manager,
+            "get_target_function_role",
+            args,
+        )
+        .await?;
+        match value {
+            ScVal::Symbol(s) => Ok(s.to_string()),
+            other => anyhow::bail!("get_target_function_role returned {other:?}, not a role name"),
+        }
+    }
 }
 
 pub struct StellarChain {
@@ -132,8 +166,12 @@ pub struct StellarChain {
 
 impl StellarChain {
     pub async fn check(&self, roles: &RoleMap) {
-        for m in mismatches(roles, self.chain_id, &self.targets, &self.source).await {
+        let (warns, infos) = check_roles(roles, self.chain_id, &self.targets, &self.source).await;
+        for m in warns {
             tracing::warn!("{m}");
+        }
+        for m in infos {
+            tracing::info!("{m}");
         }
     }
 }
@@ -175,25 +213,36 @@ mod tests {
     use super::*;
     use shared::fordefi::roles::parse_roles;
 
+    /// Mocked AccessManager: the vault address picks its grant, the function its guarding role.
     struct Stub;
 
     #[async_trait]
     impl CanCallSource for Stub {
         async fn can_call(&self, caller: &str, _: &str, _: &str) -> anyhow::Result<CanCall> {
             Ok(match caller {
-                "granted" => CanCall {
+                "immediate" => CanCall {
                     immediate: true,
                     delay: 0,
                 },
-                "slow" => CanCall {
+                "day" => CanCall {
                     immediate: false,
-                    delay: 60,
+                    delay: 86_400,
                 },
                 _ => CanCall {
                     immediate: false,
                     delay: 0,
                 },
             })
+        }
+
+        async fn target_function_role(&self, _: &str, function: &str) -> anyhow::Result<String> {
+            Ok(match function {
+                "set_inspectors" => "RISK_COUNCIL",
+                "register" => "ADMIN",
+                "disburse" | "settle_wire_out" => "TRUSTEE",
+                _ => "CASH_REPORTER",
+            }
+            .to_owned())
         }
     }
 
@@ -232,26 +281,43 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn warns_for_missing_grant_and_wrong_delay_only() {
-        let roles = parse_roles(Some(
-            r#"{"cash_reporter":{"app_roles":[],"vaults":{"1":{"vault_id":"a","vault_address":"granted"}}},
-                "security_agent":{"app_roles":[],"vaults":{"1":{"vault_id":"b","vault_address":"nobody"}}},
-                "trustee":{"app_roles":[],"vaults":{"1":{"vault_id":"c","vault_address":"slow"}}}}"#,
-        ))
-        .unwrap()
-        .unwrap();
+    async fn run(vault: &str, role: &str) -> (Vec<String>, Vec<String>) {
+        let json = format!(
+            r#"{{"{role}":{{"app_roles":[],"vaults":{{"1":{{"vault_id":"a","vault_address":"{vault}"}}}}}}}}"#
+        );
+        let roles = parse_roles(Some(&json)).unwrap().unwrap();
         let t = Targets {
             minter: Some("m".into()),
             security_registry: Some("sr".into()),
         };
-        let got = mismatches(&roles, 1, &t, &Stub).await;
-        assert_eq!(got.len(), 2, "{got:?}");
-        assert!(got
-            .iter()
-            .any(|m| m.contains("security_agent") && m.contains("holds no grant")));
-        assert!(got
-            .iter()
-            .any(|m| m.contains("trustee") && m.contains("disburse") && m.contains("delay 60s")));
+        check_roles(&roles, 1, &t, &Stub).await
+    }
+
+    #[tokio::test]
+    async fn any_delay_read_from_the_contract_is_fine() {
+        for (vault, shown) in [("immediate", "immediate"), ("day", "delay 86400 s")] {
+            let (w, i) = run(vault, "risk_council").await;
+            assert!(w.is_empty(), "{w:?}");
+            assert!(i.len() == 1 && i[0].contains(shown), "{i:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn warns_for_missing_grant() {
+        let (w, i) = run("nobody", "risk_council").await;
+        assert!(w.len() == 1 && w[0].contains("holds no grant"), "{w:?}");
+        assert!(i.is_empty());
+    }
+
+    #[tokio::test]
+    async fn warns_naming_function_guarded_by_another_role() {
+        let (w, _) = run("immediate", "security_agent").await;
+        assert!(
+            w.len() == 1
+                && w[0].contains("register")
+                && w[0].contains("ADMIN")
+                && w[0].contains("SECURITY_AGENT"),
+            "{w:?}"
+        );
     }
 }
