@@ -25,13 +25,13 @@ import {
   scheduleEvmReverseRepay,
   scheduleReverseRepay,
   useEvmWallet,
-  useStellarWallet,
   type CanCall,
   type MinterRepayment,
   type RepaymentInput,
   type OperationSchedule,
   type RelayStage,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { pickChainWallet, useChainWallet } from "@/lib/chainWallet";
 import { ENV } from "@/lib/env";
 import { markOperationExecuted } from "@/lib/riskCouncilOps";

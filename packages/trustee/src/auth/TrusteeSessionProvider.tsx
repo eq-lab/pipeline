@@ -11,7 +11,8 @@ import React, {
   useEffect,
   useState,
 } from "react";
-import { useEvmWallet, useStellarWallet } from "@pipeline/wallet-connect";
+import { useEvmWallet } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
 import {
   getAuthRoles,
@@ -103,7 +104,10 @@ export function TrusteeSessionProvider({
         (err: unknown) => {
           if (!live) return;
           if (isNotAuthorized(err)) setSession(undefined);
-          else if (err instanceof ApiError && err.message === "account_suspended") {
+          else if (
+            err instanceof ApiError &&
+            err.message === "account_suspended"
+          ) {
             setSession(undefined);
             setSessionStatus("unauthorized", signInError(err));
           } else setRolesUnavailable(true);

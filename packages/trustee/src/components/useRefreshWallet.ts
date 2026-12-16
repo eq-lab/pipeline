@@ -1,5 +1,6 @@
 // spec: docs/frontend/trustee-flows.md#trustee-sidebar-figma-node-41168855-aside
-import { useConnectModal, useStellarWallet } from "@pipeline/wallet-connect";
+import { useConnectModal } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 
 export function useRefreshWallet() {
   const stellar = useStellarWallet();

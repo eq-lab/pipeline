@@ -223,7 +223,7 @@ describe("useDisburse", () => {
         amountRaw: "500000000000",
         valueDate: 1_770_000_000,
         refHash: "hash:WIRE-1",
-        signTransaction: signTransactionMock,
+        signTransaction: expect.any(Function),
       }),
     );
     for (const key of [

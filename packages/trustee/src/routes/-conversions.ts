@@ -3,11 +3,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   parseUsdDollarsToI128,
   readWireInRefHashSeen,
-  useStellarWallet,
   wireInReturnRefHash,
   type MinterRamp,
   type RampDirection,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { useSessionState } from "@/auth/sessionStore";
 import { useCashBook, type CashBookRamp } from "@/api/useCashBook";
 import {

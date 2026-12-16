@@ -4,10 +4,10 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   recordWireIn,
   readRefHashSeen,
-  useStellarWallet,
   type RecordWireInStage,
   type RecordWireInResult,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
 import { lpBankDepositsKey } from "./useLpBankDeposits";
 

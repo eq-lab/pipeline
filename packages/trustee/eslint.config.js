@@ -3,6 +3,21 @@ import globals from "globals";
 import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
 
+const walletSdkPatterns = [
+  "wagmi",
+  "wagmi/*",
+  "viem",
+  "viem/*",
+  "@reown/appkit",
+  "@reown/appkit/*",
+  "@reown/appkit-adapter-wagmi",
+  "@reown/appkit-adapter-wagmi/*",
+  "@creit.tech/stellar-wallets-kit",
+  "@creit.tech/stellar-wallets-kit/*",
+  "@stellar/stellar-sdk",
+  "@stellar/stellar-sdk/*",
+];
+
 export default tseslint.config(
   { ignores: ["dist", "src/routeTree.gen.ts"] },
   {
@@ -45,22 +60,26 @@ export default tseslint.config(
     // everywhere in this app with no carve-out.
     files: ["**/*.{ts,tsx}"],
     rules: {
+      "no-restricted-imports": ["error", { patterns: walletSdkPatterns }],
+    },
+  },
+  {
+    // #2845: trustee signs Stellar transactions only through the recording
+    // wrapper in src/api/stellarWallet.ts, never the raw wallet hook.
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/**/*.test.{ts,tsx}"],
+    rules: {
       "no-restricted-imports": [
         "error",
         {
-          patterns: [
-            "wagmi",
-            "wagmi/*",
-            "viem",
-            "viem/*",
-            "@reown/appkit",
-            "@reown/appkit/*",
-            "@reown/appkit-adapter-wagmi",
-            "@reown/appkit-adapter-wagmi/*",
-            "@creit.tech/stellar-wallets-kit",
-            "@creit.tech/stellar-wallets-kit/*",
-            "@stellar/stellar-sdk",
-            "@stellar/stellar-sdk/*",
+          patterns: walletSdkPatterns,
+          paths: [
+            {
+              name: "@pipeline/wallet-connect",
+              importNames: ["useStellarWallet"],
+              message:
+                "Use useStellarWallet from @/api/stellarWallet: it records every transaction before signing (#2845).",
+            },
           ],
         },
       ],
