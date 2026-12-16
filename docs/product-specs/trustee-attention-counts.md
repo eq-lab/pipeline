@@ -45,7 +45,7 @@ The minter terms are `null` when the chain has no minter (every EVM chain). `pen
       "cash_management": { "count": 5, "escrowed_wire_ins": 1, "pending_wire_outs": 1,
                            "open_ramps": 1, "pending_ramp_events": null,
                            "pending_bank_deposits": 2 } },
-    { "chain_id": 560048, "origination": { "...": "..." },
+    { "chain_id": 42161, "origination": { "...": "..." },
       "loans": { "count": 1, "watch_list": 1, "past_due": 0, "margin_call_open": null,
                  "disbursing": 0, "defaulted": 0 },
       "cash_management": { "count": 2, "escrowed_wire_ins": null, "pending_wire_outs": null,

@@ -489,7 +489,7 @@ Enabled by `CHAIN_<id>_STELLAR_INDEXER_SECURITY_REGISTRY_ADDRESS` (#1779); unset
 
 #### EVM SecurityRegistry indexing
 
-Enabled by three keys set together, `CHAIN_<id>_EVM_INDEXER_SECURITY_REGISTRY_ADDRESS`, `…_SECURITY_RECORD_NFT_ADDRESS` and `…_SECURITY_REGISTRY_READER_ADDRESS` (#1938, epic #1937); all unset ships dark: no handler, no sync task, empty tables, and a partial set fails boot naming the missing key. The addresses join the distinct-role check as `SECURITY_REGISTRY_ADDRESS`, `SECURITY_RECORD_NFT_ADDRESS` and `SECURITY_REGISTRY_READER_ADDRESS` (a duplicate fails boot). The worker stores 25 event names (26 decoders: both `TermsSet` shapes) under the same `Security…` names as Stellar (21 from the registry, 4 from the RecordNft under its own address, plus the three EVM-only `SecurityDefaultBreach*`); Hoodi runs `pipeline-contracts@f92d719`, whose `Terms` lacks `defaultRatioBps`, `originatorFeeRate` and `defaultBreachAt`, and those fields are `NULL` (#2070); the worker projects both shapes into the same ten tables, with nullable EVM columns (migration `20261118000001_security_registry_evm.sql`). Nothing runs inside `index_once` except the usual log write; the shared `security-registry-sync` task (30 s) does the view reads (`Reader.record`, `Reader.coverageDetail`, RecordNft `inspection` / `inspectors`, registry `terms` and `extensionConsents`, `LoanRegistry.loanMoney`) at `latest − LOG_CONFIRMATIONS_DELAY`, the fold and the valuation, and cannot stall indexing. Amounts are raw at 6 dp. The API serves it (#1940) behind two optional keys set together, `CHAIN_<id>_EVM_API_SECURITY_REGISTRY_ADDRESS` and `CHAIN_<id>_EVM_API_SECURITY_RECORD_NFT_ADDRESS`, equal to the worker's registry and RecordNft keys: `GET /v1/loan-book/{loan_id}/security` (6 dp strings, facility debt for `agent_release`, `default_breach`), the loan-book `ltv_bps` / `margin_call_open` / `price_stale` and the attention-count `margin_call_open`; unset: `404 security_registry_not_configured` and `null` fields. `pending_operations` is served on EVM like on Stellar (#1941). Spec: [loan-security-state.md](../product-specs/loan-security-state-evm.md). Rewinding the EVM cursor to the SecurityRegistry deploy block backfills the full history. Full indexing spec: [security-registry-events.md](./security-registry-events.md).
+Enabled by three keys set together, `CHAIN_<id>_EVM_INDEXER_SECURITY_REGISTRY_ADDRESS`, `…_SECURITY_RECORD_NFT_ADDRESS` and `…_SECURITY_REGISTRY_READER_ADDRESS` (#1938, epic #1937); all unset ships dark: no handler, no sync task, empty tables, and a partial set fails boot naming the missing key. The addresses join the distinct-role check as `SECURITY_REGISTRY_ADDRESS`, `SECURITY_RECORD_NFT_ADDRESS` and `SECURITY_REGISTRY_READER_ADDRESS` (a duplicate fails boot). The worker stores 25 event names (25 decoders) under the same `Security…` names as Stellar (21 from the registry, 4 from the RecordNft under its own address, plus the three EVM-only `SecurityDefaultBreach*`); Arbitrum One runs `pipeline-contracts@0bbec7b` (15-field `Terms`); the worker projects into the same ten tables, with nullable EVM columns (migration `20261118000001_security_registry_evm.sql`). Nothing runs inside `index_once` except the usual log write; the shared `security-registry-sync` task (30 s) does the view reads (`Reader.record`, `Reader.coverageDetail`, RecordNft `inspection` / `inspectors`, registry `terms` and `extensionConsents`, `LoanRegistry.loanMoney`) at `latest − LOG_CONFIRMATIONS_DELAY`, the fold and the valuation, and cannot stall indexing. Amounts are raw at 6 dp. The API serves it (#1940) behind two optional keys set together, `CHAIN_<id>_EVM_API_SECURITY_REGISTRY_ADDRESS` and `CHAIN_<id>_EVM_API_SECURITY_RECORD_NFT_ADDRESS`, equal to the worker's registry and RecordNft keys: `GET /v1/loan-book/{loan_id}/security` (6 dp strings, facility debt for `agent_release`, `default_breach`), the loan-book `ltv_bps` / `margin_call_open` / `price_stale` and the attention-count `margin_call_open`; unset: `404 security_registry_not_configured` and `null` fields. `pending_operations` is served on EVM like on Stellar (#1941). Spec: [loan-security-state.md](../product-specs/loan-security-state-evm.md). Rewinding the EVM cursor to the SecurityRegistry deploy block backfills the full history. Full indexing spec: [security-registry-events.md](./security-registry-events.md).
 
 #### Stellar AccessManager indexing
 
@@ -564,7 +564,7 @@ Issue #2126. The readers keep the contract's raw ppm rate (`ONE = 1_000_000`) in
 
 #### EVM DealTokenFactory (#1485)
 
-`PipelineDealTokenFactory` mints a DEBT `DealToken` per loan on current factories (contracts #51 and later, including Hoodi v5), plus a CARGO token on legacy factories only (`registerDeal`, CREATE2, salt = `loanId`). The indexer records the factory's deal events and every DealToken `Transfer`. It is enabled by the optional `CHAIN_<id>_EVM_INDEXER_DEAL_TOKEN_FACTORY_ADDRESS`; unset or blank ships dark (no handler, no extra `eth_getLogs` addresses, no seed query). A malformed value fails startup naming `DEAL_TOKEN_FACTORY_ADDRESS`.
+`PipelineDealTokenFactory` mints a DEBT `DealToken` per loan on current factories (contracts #51 and later, including Arbitrum One), plus a CARGO token on legacy factories only (`registerDeal`, CREATE2, salt = `loanId`). The indexer records the factory's deal events and every DealToken `Transfer`. It is enabled by the optional `CHAIN_<id>_EVM_INDEXER_DEAL_TOKEN_FACTORY_ADDRESS`; unset or blank ships dark (no handler, no extra `eth_getLogs` addresses, no seed query). A malformed value fails startup naming `DEAL_TOKEN_FACTORY_ADDRESS`.
 
 | `event_name` | `contract_address` | `params` keys |
 |---|---|---|
@@ -629,11 +629,11 @@ Params are `{from, to, amount}` with EIP-55 addresses and a decimal-string amoun
 
 **Rollout and repair.** Running balances are correct only from the point share transfers began being indexed. On EVM a cursor rewind alone cannot repair history: a rewind inserts the missing `ShareTransfer` row, but the holders' later `StakingDeposit` / `StakingWithdrawal` rows are skipped as duplicates and keep their stale running balances. If a peer-to-peer transfer happened before the new worker image went live, repair per chain with the worker stopped:
 
-1. Run the per-address `eth_getLogs`-vs-`contract_logs` count check from the Hoodi SR runbook, so no other late-enabled handler backfills rows that carry running fields.
+1. Run the per-address `eth_getLogs`-vs-`contract_logs` count check from the SecurityRegistry rollout runbook, so no other late-enabled handler backfills rows that carry running fields.
 2. In one transaction, `DELETE FROM contract_logs WHERE chain_id = <id> AND LOWER(contract_address) = LOWER('<vault>') AND event_name IN ('StakingDeposit','StakingWithdrawal','ShareTransfer')` and `UPDATE log_collector_state SET last_indexed_block = <first vault log block> WHERE chain_id = <id>`.
 3. Start the worker. While it catches up, `/v1/pnl`, `/v1/positions/history` and LP Stake/Unstake history for that chain are incomplete.
 
-Nothing references these rows by foreign key, and EVM RPC keeps full log history, so no data is lost. Status as of 2026-11-19: stage Hoodi (chain 560048, vault `0x87CD1002bdB9401423cb50A860314FC8f11440Cd`) has 3 `Transfer` logs since block 3 300 000 (2 mints, 1 burn) and no peer-to-peer transfers, so no backfill is needed; repeat the `eth_getLogs` count after deploy. Stage Hoodi is treated as the only EVM environment with an sPLUSD vault.
+Nothing references these rows by foreign key, and EVM RPC keeps full log history, so no data is lost. Arbitrum One is indexed from its start block with share transfers on, so it needs no repair.
 
 On Stellar the same holds: `is_duplicate` skips re-indexed rows, so a resync alone leaves later `StakingDeposit` / `StakingWithdrawal` rows with stale `shares_balance` / `avg_buy_share_price`. For any holder who sent or received shares before share-transfer tracking shipped, delete the vault's `StakingDeposit` / `StakingWithdrawal` / `ShareTransfer` rows for that chain, then rewind the indexer cursor to the vault's first event ledger so the chain is rebuilt in order.
 
@@ -824,8 +824,8 @@ fails startup on a Stellar chain set to `off`. (`off` still parses until #2380 r
 
 Stellar KYT always sends `chainId=stellar` (mainnet, ~60 days of history by hash), so a
 testnet chain is expected to get 404 (`unavailable`) for every deposit until the vendor confirms
-testnet support, and so no deposit voucher. Ethereum Hoodi (`560048`) is not a supported chain:
-Intercepta does not cover it, so its deposits can never be screened, routed or vouchered.
+testnet support, and so no deposit voucher. A chain Intercepta does not cover can never have its
+deposits screened, routed or vouchered.
 
 Intercepta settings (AML #2364, KYT #2373; [design](../superpowers/specs/2026-12-02-aml-kyt-providers-design.md#intercepta-aml-adapter)),
 read by the worker when a chain sets `CHAIN_<id>_AML_PROVIDER` (the default) or
@@ -1178,8 +1178,8 @@ Keys marked "not read yet" are ignored by this build and land with the issue nam
 4. Set `CHAIN_99000001_STELLAR_INDEXER_SECURITY_REGISTRY_ADDRESS=CDTUMAT6XMYRX6XWHXZF3RDSQIVMRUPFXXXO57NT4VTMUU2R77SWZLUX` in the `eq-lab/argocd` PR (`pipeline/test.yaml`, worker env). Keep the legacy `…_COLLATERAL_REGISTRY_ADDRESS=CBSMJS5Q…`.
 5. Verify within a minute: the log line "Stellar SecurityRegistry indexer enabled"; a `security_registry_state` row with `loan_registry = CDWN5B3F…`, `paused = false`, `inspectors = []`; no SecurityRegistry `warn` lines; after the first testnet write, `contract_logs` rows named `Security…`.
 6. (#1780) Once the API image containing #1780 is live, set `CHAIN_99000001_STELLAR_API_SECURITY_REGISTRY_ADDRESS` to the same id in the `eq-lab/argocd` PR (API env), after the worker key; the previous API image ignores it. Verify `GET /v1/loan-book/<id>/security?chain_id=99000001` answers `200` (an unknown loan returns `terms: null`) and that without the key it answers `404 security_registry_not_configured`.
-   - **Hoodi (#2070, chain 560048).** One argocd PR after the worker and API images are live. Worker env: `CHAIN_560048_EVM_INDEXER_SECURITY_REGISTRY_ADDRESS` `0xB51E7f13420D106946376A67Fe5921C63B09BE15`, `…_SECURITY_RECORD_NFT_ADDRESS` `0xf64302337Ad1F5A66b5f023F8ffd26074a68bA09`, `…_SECURITY_REGISTRY_READER_ADDRESS` `0x8e7078c73068F9F3d4e2210cfe5B4981eB7f1b6B`. API env: `CHAIN_560048_EVM_API_SECURITY_REGISTRY_ADDRESS` and `…_SECURITY_RECORD_NFT_ADDRESS`, same addresses. Trustee env: `VITE_EVM_SECURITY_REGISTRY_ADDRESS`, `VITE_EVM_SECURITY_RECORD_NFT_ADDRESS`, `VITE_EVM_START_BLOCK` `3808700`. With the worker stopped, run `UPDATE log_collector_state SET last_indexed_block = 3955455 WHERE chain_id = 560048` (the SR and RecordNft proxy deploy block) in the same step as the worker keys; replays dedupe on `contract_logs`. Before rewinding, confirm that no other handler on chain 560048 was switched on after block 3955455 without its own backfill: for each configured address, compare its `eth_getLogs` count with its `contract_logs` row count; only the 8 SR/RecordNft lifecycle logs should differ, since a late-enabled handler would backfill rows whose running fields (such as wallet balances) are computed from newer state. Set the worker, API and Trustee keys in that one PR after merge; during the roughly 10-minute catch-up after the rewind the API serves `terms: null` for EVM loans, which is harmless. The stage Trustee cannot set terms on Hoodi until the frontend follows `f92d719`'s 12-field `setTerms`.
-   - **EVM (#1940).** Once the API image containing #1940 is live, set `CHAIN_<id>_EVM_API_SECURITY_REGISTRY_ADDRESS` and `CHAIN_<id>_EVM_API_SECURITY_RECORD_NFT_ADDRESS` (both, equal to the worker's keys) in the API env, only after the worker's three EVM keys are live and the cursor is rewound (on a fresh deployment the keys may ship together in one change, as on Hoodi below: the API then serves `terms: null` until the worker catches up). Verify `GET /v1/loan-book/<id>/security?chain_id=<evm id>` answers `200` (an unknown loan returns `terms: null`) and that without the keys it answers `404 security_registry_not_configured`.
+   - **Arbitrum One (#2835, chain 42161).** Fresh deployment: the worker, API and Trustee keys from [Arbitrum One (42161)](#arbitrum-one-42161) ship together and the cursor starts at `533494738`, so no rewind is needed. Before rewinding any EVM cursor later, confirm that no other handler on that chain was switched on after the target block without its own backfill: for each configured address, compare its `eth_getLogs` count with its `contract_logs` row count, since a late-enabled handler would backfill rows whose running fields (such as wallet balances) are computed from newer state.
+   - **EVM (#1940).** Once the API image containing #1940 is live, set `CHAIN_<id>_EVM_API_SECURITY_REGISTRY_ADDRESS` and `CHAIN_<id>_EVM_API_SECURITY_RECORD_NFT_ADDRESS` (both, equal to the worker's keys) in the API env, only after the worker's three EVM keys are live and the cursor is rewound (on a fresh deployment the keys may ship together in one change, as on Arbitrum One above: the API then serves `terms: null` until the worker catches up). Verify `GET /v1/loan-book/<id>/security?chain_id=<evm id>` answers `200` (an unknown loan returns `terms: null`) and that without the keys it answers `404 security_registry_not_configured`.
 7. (#1783) Once the API and worker images containing #1783 are live, set `SECURITY_MARK_COMMODITIES` (and optionally the two policy keys) in the `eq-lab/argocd` PR, API first, then worker; until then the feature stays dark. Verify a mapped record answers `suggestion_status: ok` on the route.
 
 After retention with nothing written before the key was set the steps are the same without the rewind. If something was written and fell out of retention, the events between the deploy and `oldestLedger` cannot be fetched again: rewind to `oldestLedger` if retained events precede the cursor, and the sync loop's discovery seeds the current state from views (`record(id)` / `inspection(id)` probing, `terms`, `extension_consents`, `inspectors`, `paused`, `loan_registry`) with `complete = false` on seeded rows and the lost history listed in the reference's known limitations. Rollback: unset the key; the tables stay unused and the previous image boots against the additive schema. Mainnet is still deployment #37 (legacy CollateralRegistry); the same steps apply once a SecurityRegistry is deployed there.
@@ -1215,6 +1215,56 @@ No scheduled rotation. Rotation is an emergency response to key compromise. Duri
 ---
 
 ## Part 5 — Operational Concerns
+
+### Arbitrum One (42161)
+
+The only EVM chain the API and worker serve (#2835); Hoodi (`560048`) is gone. Contracts are
+`pipeline-contracts@0bbec7b` (`packages/shared/vendor/pipeline-contracts/deployments/arbitrum-v1.json`);
+every key takes the proxy (or single) address. The version check against the deployed implementations
+is recorded in [the #2835 exec plan](../exec-plans/active/issue-2835-arbitrum-one-backend.md).
+
+| Key (`CHAIN_42161_…`) | Value |
+|---|---|
+| `TYPE` | `evm` |
+| `EVM_RPC_URL` | read-only **archive** RPC (see below) |
+| `EVM_START_BLOCK` | `533494738` (lowest proxy creation block: WhitelistRegistry proxy) |
+| `DM_ADDRESS`, `EVM_INDEXER_DEPOSIT_MANAGER_ADDRESS` | `0x7598E27C3cF989d670134F418EDf950C27244721` |
+| `WQ_ADDRESS`, `EVM_INDEXER_WITHDRAWAL_QUEUE_ADDRESS` | `0x7C05B00Ab08F84c3A4b72502D2132Bb98b20E89e` |
+| `EVM_INDEXER_STAKED_PLUSD_ADDRESS`, `EVM_PRICE_POLLER_STAKED_PLUSD_ADDRESS` | `0xAe7a2aABD2F59eA4cc76e8295eBBBA9fF24B208c` |
+| `EVM_INDEXER_LOAN_REGISTRY_ADDRESS`, `EVM_API_LOAN_REGISTRY_ADDRESS` | `0x6FEAEc68cf6deCBfb55Bea076B37FB46fDd8A8bB` |
+| `EVM_INDEXER_MINTER_ADDRESS`, `EVM_API_MINTER_ADDRESS` | `0x29453d621F65C38fB3b6909Db4686B99E1C93DE4` |
+| `EVM_INDEXER_DEAL_TOKEN_FACTORY_ADDRESS` | `0x8F27570122481D9382bf5448f3B2637B4B4F46B0` |
+| `EVM_INDEXER_PLUSD_ADDRESS`, `EVM_API_PLUSD_ADDRESS` | `0x3590589264022279c00532C837ce9ACf0c923dd5` |
+| `EVM_INDEXER_SECURITY_REGISTRY_ADDRESS`, `EVM_API_SECURITY_REGISTRY_ADDRESS` | `0x72d3928E9Dc1B84fF28795F8B6334F3187973ab0` |
+| `EVM_INDEXER_SECURITY_RECORD_NFT_ADDRESS`, `EVM_API_SECURITY_RECORD_NFT_ADDRESS` | `0x8de13B79B0E4C4581F54b2cFC73b6aA652A9FbEA` |
+| `EVM_INDEXER_SECURITY_REGISTRY_READER_ADDRESS` | `0xD754949E721d7E18004F8ef07e10787a652d55b9` |
+| `EVM_INDEXER_ACCESS_MANAGER_ADDRESS` | `0x12C1215A74fCF3BF3E20D6A115c91f918d6773A6` |
+| `RELAYER_REGISTRY_ADDRESS` | `0x082Ca35daABD38C33149F017d54B946beA086817` (WhitelistRegistry) |
+
+Not configured by any key: `PipelinePocket` `0x94879aa6A2AC3125b5D62118c954A306C31c0261`,
+`PipelineLoanRegistryReader` `0xb755a36418f501ab74371EA819D21C4A05e7E8bD`, `PipelineMinterReader`
+`0x139a42Bb2E11b3051E82f68C0a81bD65fCac6D1B` (the trustee reads the Minter reader directly).
+
+**Archive RPC required.** The EVM indexer reads `mutableLoanData` at each loan event's block
+(`LoanMapper`, `BlockHint::from_event`) and fails the whole `index_once` cycle when that read fails;
+the price-poller backfills `convertToAssets` at past blocks. Both need historical state. The public
+`arb1.arbitrum.io` keeps less than ~10 000 blocks (~40 min) of state and answers `missing trie node`
+beyond (checked 2026-12-17), so after a worker outage or any cursor rewind past that window the indexer
+would retry the same range forever. Use an archive-capable provider for `CHAIN_42161_EVM_RPC_URL`
+(and `EVM_PRICE_POLLER_RPC_URL` if set); `arb1.arbitrum.io` is fine only for read-only checks at the tip.
+
+**Indexer tuning.** Arbitrum One makes about 4 blocks/s (Hoodi made one per 12 s). The EVM poller
+sleeps `POLLING_INTERVAL_MS` after every `POLLING_BLOCK_RANGE` chunk and once more per cycle, so it
+keeps up while `BLOCK_RANGE / (2 × INTERVAL_MS / 1000) > 4`. `arb1.arbitrum.io` accepts up to
+100 000 blocks per multi-address `eth_getLogs` (10 000 000 for one address); a provider with a lower
+cap takes its cap as the range. Documented values, set per chain (the job-wide defaults stay
+1000 / 500 / 12 for other chains):
+
+| Key | Value | Why |
+|---|---|---|
+| `CHAIN_42161_EVM_INDEXER_POLLING_BLOCK_RANGE` | `10000` | ~40 min of chain per `eth_getLogs`; backfill from the start block in seconds, well under the 100 000 cap |
+| `CHAIN_42161_EVM_INDEXER_POLLING_INTERVAL_MS` | `1000` | ~1 request/s at the tip, ~5000 blocks/s of catch-up |
+| `CHAIN_42161_EVM_INDEXER_LOG_CONFIRMATIONS_DELAY` | `20` | ~5 s behind the sequencer head |
 
 ### Observability
 

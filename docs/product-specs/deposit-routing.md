@@ -26,7 +26,7 @@ One `deposit_routings` row per deposit (`log_id` unique → `contract_logs.id`):
 
 Owner decision #2522: routing is **required on every chain the relayer serves**; there is no off mode and no exemption. Per chain: `CHAIN_<id>_DEPOSIT_ROUTING_ASSET` (EVM: the USDC ERC-20 address; Stellar: `USDC:<issuer G…>`), `CHAIN_<id>_DEPOSIT_ROUTING_CLEAN_WALLET`, `CHAIN_<id>_DEPOSIT_ROUTING_FLAGGED_WALLET` (`0x…` / `G…`, different), the chain's Fordefi vault (`CHAIN_<id>_FORDEFI_VAULT_ID`, `_VAULT_ADDRESS`, `_CHAIN`) and `FORDEFI_API_USER_TOKEN` / `FORDEFI_API_SIGNING_KEY`. Routing also needs AML/KYT screening, so `CHAIN_<id>_AML_PROVIDER` / `CHAIN_<id>_KYT_PROVIDER` cannot be `off` on a served chain. Missing or partial config, or screening `off`, fails relayer startup with a message naming the variable. `CHAIN_<id>_DEPOSIT_ROUTING_ENABLED` is retired: a false value (`false`/`0`/`no`) fails startup, any other value is ignored. Wallets 1 and 2 and the temporary vaults are created in Fordefi by a person; test deployments are repointed to the temporary vaults (`setCustodian` on the DepositManager, Stellar custody config).
 
-Ethereum Hoodi (`560048`) is not a supported chain: Intercepta does not cover it, so its deposits can never be screened, routed or vouchered. Testing runs on chains Intercepta covers (mainnet).
+A chain Intercepta does not cover can never have its deposits screened, routed or vouchered.
 
 ## Voucher gate
 

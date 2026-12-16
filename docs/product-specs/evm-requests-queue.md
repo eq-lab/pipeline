@@ -2,7 +2,7 @@
 
 ## Overview
 
-On EVM, deposits and withdrawals share one mechanism: a **request** is enqueued on-chain, the Relayer-run API screens it (KYT) and serves a **verifier signature** (voucher), and the lender submits that signature to a **claim** call. Deployed in `pipeline-contracts` `hoodi-v5` (`src/PipelineDepositManager.sol`, `src/PipelineWithdrawalQueue.sol`, `src/requestsQueue/VerifiedRequestsQueueUpgradeable.sol`); both contracts are UUPS proxies under an OpenZeppelin `AccessManager` authority. Behavior shared with Stellar (UI steps, polling) is in [wallet-flows.md](../frontend/wallet-flows.md). Contract addresses are deployment configuration, not spec.
+On EVM, deposits and withdrawals share one mechanism: a **request** is enqueued on-chain, the Relayer-run API screens it (KYT) and serves a **verifier signature** (voucher), and the lender submits that signature to a **claim** call. Deployed on Arbitrum One from `pipeline-contracts@0bbec7b` (`arbitrum-v1.json`; `src/PipelineDepositManager.sol`, `src/PipelineWithdrawalQueue.sol`, `src/requestsQueue/VerifiedRequestsQueueUpgradeable.sol`); both contracts are UUPS proxies under an OpenZeppelin `AccessManager` authority. Behavior shared with Stellar (UI steps, polling) is in [wallet-flows.md](../frontend/wallet-flows.md). Contract addresses are deployment configuration, not spec.
 
 The attestation-based design (`ClaimAttestation`, Intake Wallet ticket book, `refund`, `markRefunded`) described in [deposits.md](./deposits.md) and [withdrawals.md](./withdrawals.md) is the designed v2.3 model and is not deployed on EVM.
 
