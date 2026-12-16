@@ -405,6 +405,7 @@ export function evmMinterRepaymentSlot(
 }
 
 export interface EvmMinterRepaymentRecord {
+  feeShares: string;
   released: string;
   carvedOut: boolean;
 }
@@ -423,6 +424,7 @@ export async function readEvmMinterRepayment({
   requireAddress("readEvmMinterRepayment", "minter", minter);
   try {
     const record = await readEvmContract<{
+      feeShares: bigint;
       released: bigint;
       carvedOut: boolean;
     }>({
@@ -433,6 +435,7 @@ export async function readEvmMinterRepayment({
       blockNumber,
     });
     return {
+      feeShares: record.feeShares.toString(),
       released: record.released.toString(),
       carvedOut: record.carvedOut === true,
     };
@@ -448,8 +451,13 @@ export async function readEvmMinterRepayment({
       args: [toHex(base + offset, { size: 32 })],
       blockNumber,
     });
-  const [released, flags] = await Promise.all([word(2n), word(3n)]);
+  const [feeShares, released, flags] = await Promise.all([
+    word(0n),
+    word(2n),
+    word(3n),
+  ]);
   return {
+    feeShares: BigInt(feeShares).toString(),
     released: BigInt(released).toString(),
     carvedOut: (BigInt(flags) & 0xffn) !== 0n,
   };
@@ -487,10 +495,12 @@ const recoveryEventsAbi = [
       { name: "loanId", type: "uint256", indexed: true },
       { name: "repaymentId", type: "uint256", indexed: true },
       { name: "outstanding", type: "uint256", indexed: false },
+      { name: "interestRestored", type: "uint256", indexed: false },
     ],
     anonymous: false,
   },
   {
+    // pipeline-contracts@0bbec7b shape (7 fields); the Hoodi 8-field shape is not deployed.
     type: "event",
     name: "CashRepaid",
     inputs: [
@@ -498,8 +508,7 @@ const recoveryEventsAbi = [
       { name: "repaymentId", type: "uint256", indexed: false },
       { name: "saleId", type: "uint256", indexed: false },
       { name: "cash", type: "uint256", indexed: false },
-      { name: "interestMinted", type: "uint256", indexed: false },
-      { name: "feeShares", type: "uint256", indexed: false },
+      { name: "fees", type: "uint256", indexed: false },
       { name: "valueDate", type: "uint64", indexed: false },
       { name: "refHash", type: "bytes32", indexed: false },
     ],
@@ -598,8 +607,9 @@ export async function readEvmRecoveryRepayments({
         minter: {
           cash: minted.args.cash.toString(),
           principal: record.released,
-          interestMinted: minted.args.interestMinted.toString(),
-          feeShares: minted.args.feeShares.toString(),
+          // 0bbec7b mints no interest on repay (yield is booked by mintYield → YieldBooked).
+          interestMinted: "0",
+          feeShares: record.feeShares,
           carvedOut: record.carvedOut,
           saleId: Number(minted.args.saleId),
           reversed,

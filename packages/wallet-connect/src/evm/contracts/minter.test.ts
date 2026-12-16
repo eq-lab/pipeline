@@ -14,6 +14,7 @@ import {
   hexToBigInt,
   keccak256,
   pad,
+  toEventSelector,
   toFunctionSelector,
   toHex,
   type Hex,
@@ -227,11 +228,11 @@ describe("recovery selectors pinned to contracts 150631a", () => {
     expect(toFunctionSelector(minterExtsloadAbi[0])).toBe("0x1e2eaeaf");
   });
 
-  it("recovery event topics", () => {
+  it("recovery event topics (pipeline-contracts@0bbec7b)", () => {
     expect([...EVM_RECOVERY_EVENT_TOPICS]).toEqual([
       "0x3b3f1fffa04e822b79e28cf10f1842d1d00541af6a6468a51a079da8603c5ecd",
-      "0x4be4fba083143bb97036429029f76a6e3c008dcb02dac6f323529d2504960f3c",
-      "0xba142cd10c3cbd6cc40c1242c6493913c3288b36a8c57340b4862c2df17ca074",
+      "0xe2706f691210ae5f9bd56adb8b1e63797149aa691fc5645c5367a23f269116e3",
+      "0xd9f357e2ccb48ef515a13476d5247ea132029796265155436e1a263610322667",
     ]);
   });
 });
@@ -411,6 +412,7 @@ describe("readEvmMinterRepayment", () => {
   it("reads the legacy repayment view first", async () => {
     mockRead.mockResolvedValue(view);
     await expect(readEvmMinterRepayment(call)).resolves.toEqual({
+      feeShares: "1",
       released: "900",
       carvedOut: true,
     });
@@ -426,6 +428,7 @@ describe("readEvmMinterRepayment", () => {
   it("returns the zero record of a non-existent id without a fallback", async () => {
     mockRead.mockResolvedValue(zeroRecord);
     await expect(readEvmMinterRepayment(call)).resolves.toEqual({
+      feeShares: "0",
       released: "0",
       carvedOut: false,
     });
@@ -435,16 +438,18 @@ describe("readEvmMinterRepayment", () => {
   it("falls back to words +2 and +3 through extsload when the view reverts with empty data", async () => {
     viewMissing(words(900n, 1n));
     await expect(readEvmMinterRepayment(call)).resolves.toEqual({
+      feeShares: "0",
       released: "900",
       carvedOut: true,
     });
     const base = BigInt(evmMinterRepaymentSlot(7, 2));
-    expect(mockRead).toHaveBeenCalledTimes(3);
+    expect(mockRead).toHaveBeenCalledTimes(4);
     expect(mockRead.mock.calls[0]![0]).toMatchObject({
       abi: minterRepaymentViewAbi,
       functionName: "repayment",
     });
     expect(mockRead.mock.calls.slice(1).map(([c]) => c.args[0])).toEqual([
+      toHex(base, { size: 32 }),
       toHex(base + 2n, { size: 32 }),
       toHex(base + 3n, { size: 32 }),
     ]);
@@ -470,15 +475,17 @@ describe("readEvmMinterRepayment", () => {
       words(900n, 1n)(args[0]),
     );
     await expect(readEvmMinterRepayment(call)).resolves.toEqual({
+      feeShares: "0",
       released: "900",
       carvedOut: true,
     });
-    expect(mockRead).toHaveBeenCalledTimes(3);
+    expect(mockRead).toHaveBeenCalledTimes(4);
   });
 
   it("treats only the low byte of word 3 as carvedOut on the fallback", async () => {
     viewMissing(words(5n, (7n << 8n) | 0n));
     await expect(readEvmMinterRepayment(call)).resolves.toEqual({
+      feeShares: "0",
       released: "5",
       carvedOut: false,
     });
@@ -516,7 +523,7 @@ describe("readEvmMinterRepayment", () => {
     mockRead.mockReset();
     viewMissing(words(900n, 1n));
     await readEvmMinterRepayment({ ...call, blockNumber: 77n });
-    expect(mockRead).toHaveBeenCalledTimes(3);
+    expect(mockRead).toHaveBeenCalledTimes(4);
     for (const [c] of mockRead.mock.calls) expect(c.blockNumber).toBe(77n);
   });
 
@@ -627,6 +634,7 @@ describe("readEvmRecoveryRepayments", () => {
         { name: "loanId", type: "uint256", indexed: true },
         { name: "repaymentId", type: "uint256", indexed: true },
         { name: "outstanding", type: "uint256", indexed: false },
+        { name: "interestRestored", type: "uint256", indexed: false },
       ],
     },
     {
@@ -637,8 +645,7 @@ describe("readEvmRecoveryRepayments", () => {
         { name: "repaymentId", type: "uint256", indexed: false },
         { name: "saleId", type: "uint256", indexed: false },
         { name: "cash", type: "uint256", indexed: false },
-        { name: "interestMinted", type: "uint256", indexed: false },
-        { name: "feeShares", type: "uint256", indexed: false },
+        { name: "fees", type: "uint256", indexed: false },
         { name: "valueDate", type: "uint64", indexed: false },
         { name: "refHash", type: "bytes32", indexed: false },
       ],
@@ -683,7 +690,10 @@ describe("readEvmRecoveryRepayments", () => {
         eventName: "PaymentUnrecorded",
         args: { loanId: BigInt(loanId), repaymentId: BigInt(repaymentId) },
       }),
-      data: encodeAbiParameters([{ type: "uint256" }], [100n]),
+      data: encodeAbiParameters(
+        [{ type: "uint256" }, { type: "uint256" }],
+        [100n, 5n],
+      ),
     };
   }
 
@@ -702,11 +712,10 @@ describe("readEvmRecoveryRepayments", () => {
           { type: "uint256" },
           { type: "uint256" },
           { type: "uint256" },
-          { type: "uint256" },
           { type: "uint64" },
           { type: "bytes32" },
         ],
-        [BigInt(repaymentId), 3n, cash, 11n, 22n, 1_793_059_200n, HASH],
+        [BigInt(repaymentId), 3n, cash, 11n, 1_793_059_200n, HASH],
       ),
     };
   }
@@ -739,13 +748,15 @@ describe("readEvmRecoveryRepayments", () => {
         if (functionName === "repayment") {
           if (mode === "extsload") throw emptyRevert();
           return {
-            feeShares: 0n,
+            feeShares: 22n,
             fees: 0n,
             released,
             carvedOut: flags !== 0n,
           };
         }
         const base = BigInt(evmMinterRepaymentSlot(7, 0));
+        if (args[0] === toHex(base, { size: 32 }))
+          return toHex(22n, { size: 32 });
         return args[0] === toHex(base + 3n, { size: 32 })
           ? toHex(flags, { size: 32 })
           : toHex(released, { size: 32 });
@@ -779,7 +790,7 @@ describe("readEvmRecoveryRepayments", () => {
           minter: {
             cash: "1000",
             principal: "900",
-            interestMinted: "11",
+            interestMinted: "0",
             feeShares: "22",
             carvedOut: true,
             saleId: 3,
@@ -895,7 +906,7 @@ function cashRepaidLog(address: string, repaymentId: bigint) {
     }),
     data: encodeAbiParameters(
       event.inputs.filter((i) => !i.indexed),
-      [repaymentId, 0n, 1n, 2n, 3n, 1_793_059_200n, W_HASH],
+      [repaymentId, 0n, 1n, 2n, 1_793_059_200n, W_HASH],
     ),
   };
 }
@@ -909,14 +920,27 @@ const minterRecoveryEvents = [
       { name: "repaymentId", type: "uint256", indexed: false },
       { name: "saleId", type: "uint256", indexed: false },
       { name: "cash", type: "uint256", indexed: false },
-      { name: "interestMinted", type: "uint256", indexed: false },
-      { name: "feeShares", type: "uint256", indexed: false },
+      { name: "fees", type: "uint256", indexed: false },
       { name: "valueDate", type: "uint64", indexed: false },
       { name: "refHash", type: "bytes32", indexed: false },
     ],
     anonymous: false,
   },
 ] as const;
+
+describe("EVM_RECOVERY_EVENT_TOPICS", () => {
+  it("are the pipeline-contracts@0bbec7b PaymentRecorded, PaymentUnrecorded and CashRepaid topics", () => {
+    expect(EVM_RECOVERY_EVENT_TOPICS).toEqual([
+      toEventSelector(
+        "PaymentRecorded(uint256,uint256,(uint256,uint256,uint256,uint256,uint256,uint256,uint256),uint256)",
+      ),
+      toEventSelector("PaymentUnrecorded(uint256,uint256,uint256,uint256)"),
+      toEventSelector(
+        "CashRepaid(uint256,uint256,uint256,uint256,uint256,uint64,bytes32)",
+      ),
+    ]);
+  });
+});
 
 function simRevert() {
   return new ContractFunctionExecutionError(
