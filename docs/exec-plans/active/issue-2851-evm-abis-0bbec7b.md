@@ -42,24 +42,26 @@ addresses in `deployments/arbitrum-v1.json`).
     `SecurityRecordNftStorage.inspectors` (`EnumerableSet.AddressSet._values`,
     `src/PipelineSecurityRecordNft.sol`, field 3).
   No log carries them, so there is nothing to decode.
+- Wallet-connect: the Hoodi 12-field `setTerms` ABI (`evmSecurityRegistryTerms12Abi`), its bytecode
+  probe (`evmSecurityTermsShapeFromCode`, `readEvmSecurityTermsShape`) and the EVM `termsShape`
+  parameter are removed; EVM `setTerms` always encodes the 0bbec7b 15-field shape. The trustee's
+  `useSecurityTermsShape` returns `terms15` on EVM without a chain read; Stellar keeps its WASM probe.
+  The wallet-connect guard has no `PENDING_REMOVAL` list any more.
+- Worker: the f92d719 `terms` / `coverageDetail` view fallbacks (`rd_f92d719`) are removed; such
+  payloads are refused.
 
-## Open (blocking the issue)
+## Open
 
-1. Remove the 12-field `setTerms` ABI (`evmSecurityRegistryTerms12Abi`), the `terms12` shape probe
-   (`evmSecurityTermsShapeFromCode`, `readEvmSecurityTermsShape`) and the EVM `termsShape` plumbing in
-   `packages/wallet-connect/src/evm/contracts/securityRegistry.ts` and
-   `packages/trustee/src/api/useRiskCouncil.ts` (Stellar keeps its shape probe); then the
-   wallet-connect guard's `PENDING_REMOVAL` ends empty.
-2. Remove the f92d719 terms/coverage view decoders (`packages/worker/src/indexer/security_registry_views.rs`).
-3. Decode and store `YieldBooked` (replacing `interest_minted: "0"` and its shortcut in
-   `parse_cash_repaid`), `InterestSettled`, `RecordPaidDown`, `RateLimitApplied` and the setters where
-   the Stellar side has the same concept.
-4. Guard test, trustee side: `packages/worker/tests/vendored_abi_guard.rs` covers every `sol!` event
-   and function the worker binds (the API binds none). It still lists the item-1 legacy decoders and
-   `InspectionApproved` in `PENDING_REMOVAL`; that list must end empty. The wallet-connect JSON ABIs
-   used by the trustee are not yet checked against the vendored sources.
+Nothing blocking. Both guards (`packages/worker/tests/vendored_abi_guard.rs`,
+`packages/wallet-connect/src/evm/contracts/vendoredAbiGuard.test.ts`) check every bound selector and
+topic against the vendored 0bbec7b sources with no exception list.
 
 ## Follow-ups
 
+- F5 (#2861): decode and store `YieldBooked` (replacing `interest_minted: "0"` and its shortcut in
+  `parse_cash_repaid`), `InterestSettled`, `RecordPaidDown`, `RateLimitApplied` and the setters.
+- Trustee: the pending-operations decoder (`-risk-council-pending.ts`, `EVM_TERMS12_KEYS`) still
+  accepts a served 12-key EVM `setTerms` row, and page tests keep an "f92d719 registry" EVM block.
+  Neither is reachable now (the worker no longer decodes 0x36b14cd2 calldata); remove them.
 - Indexer run on anvil with the 0bbec7b contracts.
 - Dashboard actions for `payDown`, `InterestSettled` and the new setters.

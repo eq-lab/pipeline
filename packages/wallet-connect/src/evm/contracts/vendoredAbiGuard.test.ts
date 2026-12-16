@@ -27,15 +27,6 @@ const VENDOR = fileURLToPath(
 /** Signatures that are not declared in pipeline-contracts/src (OpenZeppelin or token standards). */
 const EXTERNAL_STANDARD = new Set(["paused()", "extsload(bytes32)"]);
 
-/**
- * Hoodi-era bindings still carried and absent from 0bbec7b. Removing them is open work on #2851;
- * the guard fails on any other missing signature, and when one of these is no longer bound.
- */
-const PENDING_REMOVAL = new Set([
-  // securityRegistry.ts evmSecurityRegistryTerms12Abi: the Hoodi f92d719 12-field setTerms.
-  "setTerms(uint256,(uint32,uint32,uint64,uint64,uint8,uint64,uint32,uint64,uint64,uint32,uint32,uint64))",
-]);
-
 function solFiles(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
@@ -160,17 +151,9 @@ describe("wallet-connect EVM ABIs against pipeline-contracts@0bbec7b", () => {
     expect(bound.size).toBeGreaterThan(10);
 
     const missing = [...bound]
-      .filter(
-        ([sig]) =>
-          !vendored.has(sig) &&
-          !EXTERNAL_STANDARD.has(sig) &&
-          !PENDING_REMOVAL.has(sig),
-      )
+      .filter(([sig]) => !vendored.has(sig) && !EXTERNAL_STANDARD.has(sig))
       .map(([sig, where]) => `${sig} (${where})`);
     expect(missing).toEqual([]);
-
-    const stale = [...PENDING_REMOVAL].filter((sig) => !bound.has(sig));
-    expect(stale).toEqual([]);
   });
 
   it("filters repayment recovery logs only on topics of vendored events", () => {

@@ -425,15 +425,11 @@ export type {
 } from "./evm/contracts/accessManager";
 export {
   evmSecurityRegistryAbi,
-  evmSecurityRegistryTerms12Abi,
   evmSecurityRecordNftAbi,
   evmSecurityErrorAbi,
   EVM_SECURITY_FUNCTION_NAMES,
-  EVM_SET_TERMS_SELECTORS,
   evmSecuritySelector,
   type EvmSecurityFn,
-  evmSecurityTermsShapeFromCode,
-  readEvmSecurityTermsShape,
   encodeEvmSecurityRegistryCalldata,
   evmSecurityTarget,
   relayEvmSecurityRegistry,
@@ -445,7 +441,6 @@ export {
 export type {
   EvmSecurityAddresses,
   EvmSecurityCallParams,
-  EvmSecurityTermsShape,
   RelayEvmSecurityRegistryParams,
 } from "./evm/contracts/securityRegistry";
 
