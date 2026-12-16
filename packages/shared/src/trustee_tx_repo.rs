@@ -104,6 +104,41 @@ pub async fn set_signed_hash_mismatch(
     .await
 }
 
+pub async fn list_by_status(
+    pool: &PgPool,
+    chain_id: i64,
+    statuses: &[&str],
+) -> Result<Vec<TrusteeTxRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT * FROM trustee_transactions WHERE chain_id = $1 AND status = ANY($2) ORDER BY id",
+    )
+    .bind(chain_id)
+    .bind(statuses)
+    .fetch_all(pool)
+    .await
+}
+
+/// Moves a non-final record (`not_on_chain`, `unknown`) to `status`; final ones are never rewritten.
+pub async fn set_status(
+    pool: &PgPool,
+    id: i64,
+    status: &str,
+    ledger: Option<i64>,
+    closed_at: Option<DateTime<Utc>>,
+) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "UPDATE trustee_transactions SET status = $2, ledger = $3, closed_at = $4 \
+         WHERE id = $1 AND status IN ('not_on_chain', 'unknown')",
+    )
+    .bind(id)
+    .bind(status)
+    .bind(ledger)
+    .bind(closed_at)
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
 pub async fn list(
     pool: &PgPool,
     status: Option<&str>,

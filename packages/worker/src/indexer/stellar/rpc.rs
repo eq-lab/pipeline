@@ -441,6 +441,10 @@ pub struct GetTransactionResponse {
     pub envelope_xdr_base64: Option<String>,
     pub ledger: Option<u64>,
     pub oldest_ledger: Option<u64>,
+    /// Close time (Unix seconds) of `ledger`.
+    pub created_at: Option<u64>,
+    /// Close time (Unix seconds) of the oldest ledger the RPC still holds.
+    pub oldest_ledger_close_time: Option<u64>,
 }
 
 pub fn parse_get_transaction(result: &Value) -> GetTransactionResponse {
@@ -456,6 +460,8 @@ pub fn parse_get_transaction(result: &Value) -> GetTransactionResponse {
         envelope_xdr_base64: text("envelopeXdr"),
         ledger: number("ledger"),
         oldest_ledger: number("oldestLedger"),
+        created_at: number("createdAt"),
+        oldest_ledger_close_time: number("oldestLedgerCloseTime"),
     }
 }
 
