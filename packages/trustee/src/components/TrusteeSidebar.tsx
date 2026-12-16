@@ -52,6 +52,7 @@ const NAV_ICONS: Record<string, ComponentType<SVGProps<SVGSVGElement>>> = {
   "/lp-counterparties": LpCounterpartiesIcon,
   "/risk-council": RiskCouncilIcon,
   "/audit-log": AuditLogIcon,
+  "/transactions": AuditLogIcon,
 };
 
 // Divider placement, per the Figma frame: after Overview, and before the

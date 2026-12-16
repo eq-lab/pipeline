@@ -90,4 +90,10 @@ export const TRUSTEE_NAV_ITEMS: readonly TrusteeNavItem[] = [
     description:
       "Read-only decision monitoring and audit trail (Type 4). See docs/product-specs/trustee-dashboard.md, 'Type 4 — Decision monitoring'. Content lands in a later sub-issue of epic #775.",
   },
+  {
+    path: "/transactions",
+    navLabel: "Transactions",
+    heading: "Transactions",
+    description: "Decoded Stellar transactions recorded for signing.",
+  },
 ] as const;
