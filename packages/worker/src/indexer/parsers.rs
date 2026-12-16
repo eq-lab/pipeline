@@ -39,9 +39,9 @@ mod loan_registry {
             uint256 oetAlloc;
         }
         event PaymentRecorded(uint256 indexed loanId, uint256 indexed repaymentId, RepaymentData repayment, uint256 outstanding);
-        event PaymentUnrecorded(uint256 indexed loanId, uint256 indexed repaymentId, uint256 outstanding);
+        event PaymentUnrecorded(uint256 indexed loanId, uint256 indexed repaymentId, uint256 outstanding, uint256 interestRestored);
         event LoanDefaulted(uint256 indexed loanId, uint256 outstanding, uint256 moved);
-        event LoanWrittenDown(uint256 indexed loanId, uint256 amount, uint256 outstanding, uint256 burned, uint256 unabsorbed);
+        event LoanWrittenDown(uint256 indexed loanId, uint256 amount, uint256 outstanding, uint256 burned, uint256 covered, uint256 unabsorbed);
         event InterestAdjusted(uint256 indexed loanId, int256 delta, bytes32 reasonHash);
         event LoanClosed(uint256 indexed loanId, uint8 indexed reason);
         event LoanRolledOver(uint256 indexed loanId, uint32 newRate, uint64 newMaturityTimestamp);
@@ -303,6 +303,7 @@ pub fn parse_payment_unrecorded(log: &Log) -> Option<ContractLog> {
             "loan_id": decoded.loanId.to_string(),
             "repayment_id": decoded.repaymentId.to_string(),
             "outstanding": decoded.outstanding.to_string(),
+            "interest_restored": decoded.interestRestored.to_string(),
         }),
     })
 }
@@ -361,6 +362,7 @@ pub fn parse_loan_written_down(log: &Log) -> Option<ContractLog> {
             "amount": decoded.amount.to_string(),
             "outstanding": decoded.outstanding.to_string(),
             "burned": decoded.burned.to_string(),
+            "covered": decoded.covered.to_string(),
             "unabsorbed": decoded.unabsorbed.to_string(),
         }),
     })
