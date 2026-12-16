@@ -45,7 +45,7 @@ On a warm machine (contracts caches built, images pulled), one stack, tag `2026-
   "ok": true,
   "checks": [
     { "id": "stellar.lp.onboarding", "ok": true, "optional": false, "title": "LP signs up by email + OTP, links its wallet by challenge, passes Sumsub and is whitelisted on PLUSD" },
-    { "id": "stellar.lp.operators", "ok": true, "optional": false, "title": "Trustee, originator and team rows in auth_users; the trustee signs in by wallet challenge" },
+    { "id": "stellar.lp.operators", "ok": true, "optional": false, "title": "`/v1/auth/challenge` and `/v1/auth/verify` are gone (404); the trustee signs in by email with the trustee role" },
     { "id": "stellar.lp.deposit-voucher", "ok": true, "optional": false, "title": "Deposit request → the API serves a voucher for it with a deadline within 24 h" },
     { "id": "stellar.lp.deposit-claim", "ok": true, "optional": false, "title": "Claiming the voucher mints the deposit in PLUSD" },
     { "id": "stellar.lp.stake", "ok": true, "optional": false, "title": "Staking PLUSD mints sPLUSD shares" },

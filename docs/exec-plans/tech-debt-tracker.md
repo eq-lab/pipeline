@@ -1941,6 +1941,7 @@ line, whichever section it lands in.
 - **Gap:** `lp_owner_guard` now authorizes on `owner_account_id`. The original owner pair is still written on wallet registration and still exposed in `LpResponse`, but nothing reads it for a decision, and it is `NULL` for every email signup.
 - **Impact:** Two columns that look like authorization state and are not. A future reader may reintroduce a check against them, which would silently fail open for email-registered LPs (both columns `NULL`).
 - **Suggested fix:** Once no consumer reads them, drop both columns and the `lps_owner_fk` constraint. Until then they are history only — the migration comment and the module doc both say so.
+- **Closed (#2828):** migration `20261216000001_drop_wallet_login.sql` drops both columns, the constraint and the API fields.
 
 ### TD-83: A fresh signup passcode resets the OTP attempt cap
 
@@ -1957,6 +1958,7 @@ line, whichever section it lands in.
 - **Gap:** `accounts` is now the principal, but `roles` still lives on `auth_users` — a *credential* table. Wallet login issues `user.roles`; email login issues `Vec::new()` unconditionally. The same account therefore carries different privileges depending on which credential it authenticated with.
 - **Impact:** Harmless today, because every role-holder (trustee, originator) signs in by wallet and no role-holder has a password. It stops being harmless the moment one of them sets one: they would authenticate successfully and then be silently unauthorized, which reads as a broken permission system rather than a missing role. It also means "grant this person the trustee role" has no answer for an email-only account.
 - **Suggested fix:** Move `roles` to `accounts` and have both paths read it from there, leaving `auth_users` as pure credential material. The migration is mechanical (`accounts.roles TEXT[]`, backfilled as the union of the account's `auth_users` rows); the work is auditing the `has_role` call sites. Do this before issuing a password to anyone holding a role.
+- **Closed (#2828):** `auth_users` and wallet login are gone; every session's roles come from Fordefi (`resolve_email_roles`).
 
 ### TD-85: A signed-in user cannot change their password
 

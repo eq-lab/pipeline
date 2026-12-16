@@ -59,7 +59,6 @@ const IN_REVIEW_SUBMISSION = {
   id: 1,
   status: "InReview",
   reason: null,
-  originator: "0xSubmitterAddress",
   created_at: "2026-06-18T10:00:00Z",
   updated_at: "2026-06-18T10:00:00Z",
   documents: [],

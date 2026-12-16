@@ -191,16 +191,7 @@ async fn owner_upsert_refused_when_frozen_unless_unchanged() {
     for status in KybStatus::ALL {
         let (lp, account) = seed_lp(&pool, status, None).await;
         let upsert = |name: &'static str| {
-            repo.upsert_by_owner_account_id(
-                name,
-                None,
-                "a@example.com",
-                account,
-                None,
-                None,
-                None,
-                None,
-            )
+            repo.upsert_by_owner_account_id(name, None, "a@example.com", account, None, None)
         };
         let changed = upsert("Renamed").await.unwrap();
         assert_eq!(changed.is_some(), status.allows_owner_writes(), "{status}");

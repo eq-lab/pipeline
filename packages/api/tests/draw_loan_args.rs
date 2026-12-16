@@ -30,7 +30,6 @@ fn row(loan_data: Value) -> SubmittedLoanRow {
         loan_data,
         status: "InReview".to_owned(),
         reason: None,
-        originator: Some("GORIGINATOR".to_owned()),
         originator_account_id: None,
         target_chain_id: 7,
         chain_id: None,

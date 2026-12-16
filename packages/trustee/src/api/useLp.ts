@@ -40,8 +40,6 @@ export interface LpDetail extends LpSummary {
   kyb_submitted_at: string | null;
   kyb_decided_at: string | null;
   kyb_decision_reason: string | null;
-  owner_chain_id: number | null;
-  owner_address: string | null;
   documents: LpDocument[];
   settlement_bank_account: SettlementBankAccountSummary | null;
   settlement_bank_account_details?: SettlementBankAccountDetails;

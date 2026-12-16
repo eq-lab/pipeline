@@ -73,7 +73,7 @@ function readMock<T>(key: string): T | undefined {
  * with no JSON — issue #829) resolves to `undefined` rather than throwing a
  * JSON-parse error.
  *
- * @param path  Path + optional query string, e.g. `"/v1/auth/challenge?address=…"`.
+ * @param path  Path + optional query string, e.g. `"/v1/loan-book?chain_id=…"`.
  * @param init  Optional `RequestInit` options (method, headers, body, …).
  */
 export async function apiFetch<T>(

@@ -198,8 +198,6 @@ fn lp(stellar: Option<&str>, evm: Option<&str>) -> LpRow {
         kyb_decision_reason: None,
         notify_on_review: false,
         owner_account_id: Uuid::nil(),
-        owner_chain_id: None,
-        owner_address: None,
         created_at: Utc::now(),
         updated_at: Utc::now(),
         settlement_bank_account: None,
@@ -246,17 +244,15 @@ fn the_holder_query_selects_the_settlement_bank_account() {
 fn the_upsert_leaves_an_absent_account_unchanged() {
     let sql = flat(UPSERT_LP_BY_OWNER_SQL);
     assert!(
-        sql.contains("settlement_bank_account = COALESCE($9::jsonb, lps.settlement_bank_account)")
+        sql.contains("settlement_bank_account = COALESCE($7::jsonb, lps.settlement_bank_account)")
     );
-    assert!(
-        sql.contains("VALUES ($1, $2, $3, $4, $5, $6, COALESCE($8::boolean, false), $9::jsonb)")
-    );
+    assert!(sql.contains("VALUES ($1, $2, $3, $4, COALESCE($6::boolean, false), $7::jsonb)"));
 }
 
 #[test]
 fn the_upsert_freeze_compares_the_account_in_sql() {
     let sql = flat(UPSERT_LP_BY_OWNER_SQL);
     assert!(sql.contains(
-        "AND ($9::jsonb IS NULL OR lps.settlement_bank_account IS NOT DISTINCT FROM $9::jsonb)"
+        "AND ($7::jsonb IS NULL OR lps.settlement_bank_account IS NOT DISTINCT FROM $7::jsonb)"
     ));
 }

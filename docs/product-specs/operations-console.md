@@ -8,9 +8,9 @@ The Operations Console is the single web application through which the Pipeline 
 
 ## Authentication
 
-All operators authenticate by wallet signature, against the hand-maintained `auth_users` allow-list whose row carries their role. The key is the sole authentication factor; there is no separate 2FA binding, and the email-and-password credential is a lender's and carries no roles. See `lp-onboarding.md` § Operator Account Onboarding, including the open question about activation controls.
+All operators sign in by email, and their roles come only from Fordefi group permissions (`api-authorization-fordefi-roles.md`); there is no wallet login and no `auth_users` allow-list (#2828). On-chain actions are signed through Fordefi. See `lp-onboarding.md` § Operator Account Onboarding, including the open question about activation controls.
 
-Operators do not auto-onboard. An operator exists because its key was added to the allow-list, which happens directly against the database — there is no admin endpoint and no self-serve path.
+Operators do not auto-onboard. An operator exists because Fordefi grants the person a role — there is no admin endpoint and no self-serve path.
 
 The lifecycle below was specified around an email signup that operators do not use. It is kept as the intended target, not as a description of today: only suspension is implemented, and a wallet credential leaves the rest without a mechanism. Treat it as an open design question.
 

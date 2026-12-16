@@ -96,7 +96,6 @@ const FIXTURE_SUBMISSIONS: SubmissionView[] = [
     id: 1,
     status: "InReview",
     reason: null,
-    originator: "0xabc",
     created_at: "2026-07-01T00:00:00Z",
     updated_at: "2026-07-01T00:00:00Z",
     loan_data: {
@@ -135,7 +134,6 @@ const FIXTURE_SUBMISSIONS: SubmissionView[] = [
     id: 2,
     status: "ChangesRequested",
     reason: "Docs incomplete",
-    originator: "0x123",
     created_at: "2026-07-02T00:00:00Z",
     updated_at: "2026-07-02T00:00:00Z",
     loan_data: {

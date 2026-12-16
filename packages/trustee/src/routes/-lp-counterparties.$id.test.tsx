@@ -90,8 +90,6 @@ const LP: LpDetail = {
   kyb_submitted_at: "2026-06-20T10:00:00Z",
   kyb_decided_at: null,
   kyb_decision_reason: null,
-  owner_chain_id: null,
-  owner_address: null,
   documents: [DOCUMENT],
   settlement_bank_account: null,
 };

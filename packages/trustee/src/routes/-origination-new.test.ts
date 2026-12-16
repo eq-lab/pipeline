@@ -367,7 +367,6 @@ function submission(
     id: 7,
     status: "ChangesRequested",
     reason: "Fix it",
-    originator: "GABC",
     target_chain_id: chainId,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-02T00:00:00Z",

@@ -6,7 +6,6 @@ use pipeline_api::policy::{require, Action, SIGNING_ROLES};
 fn claims(roles: &[&str]) -> Claims {
     Claims {
         sub: "sub".to_owned(),
-        chain_id: None,
         account_id: uuid::Uuid::nil(),
         roles: roles.iter().map(|r| (*r).to_owned()).collect(),
         exp: 0,

@@ -8,7 +8,6 @@ use pipeline_api::config::{ipfs_gateway_url_from_env, ChainsConfig, KybStorageCo
 use pipeline_api::password_reset::PasswordResetConfig;
 use pipeline_api::AppState;
 use shared::account_repo::AccountRepo;
-use shared::auth_user_repo::AuthUserRepo;
 use shared::collateral_valuation_repo::CollateralValuationRepo;
 use shared::contract_logs_repo::ContractLogsRepo;
 use shared::email::EmailConfig;
@@ -61,7 +60,6 @@ async fn main() -> anyhow::Result<()> {
     let kyc_repo = KycRepo::new(pool.clone());
     let position_repo = PositionRepo::new(pool.clone());
     let contract_logs_repo = ContractLogsRepo::new(pool.clone());
-    let auth_user_repo = AuthUserRepo::new(pool.clone());
     let submitted_loan_repo = SubmittedLoanRepo::new(pool.clone());
     let loan_fee_schedule_repo = LoanFeeScheduleRepo::new(pool.clone());
     let loan_asset_price_repo = LoanAssetPriceRepo::new(pool.clone());
@@ -184,7 +182,6 @@ async fn main() -> anyhow::Result<()> {
         plusd_addresses,
         security_marks,
         screening,
-        auth_user_repo,
         submitted_loan_repo,
         loan_metadata_fetcher,
         loan_fee_schedule_repo,

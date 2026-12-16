@@ -631,7 +631,6 @@ fn row(chain_id: Option<i64>, loan_id: Option<&str>) -> SubmittedLoanRow {
         loan_data: serde_json::json!({}),
         status: "InReview".to_owned(),
         reason: None,
-        originator: Some("GORIGINATOR".to_owned()),
         originator_account_id: None,
         target_chain_id: 7,
         chain_id,
@@ -642,32 +641,21 @@ fn row(chain_id: Option<i64>, loan_id: Option<&str>) -> SubmittedLoanRow {
 }
 
 #[test]
-fn resubmit_ownership_is_by_account_with_address_fallback_for_legacy_rows() {
+fn submission_ownership_is_by_account_only() {
     let me = uuid::Uuid::new_v4();
     let other = uuid::Uuid::new_v4();
 
-    let legacy = row(None, None);
-    assert!(legacy.is_owned_by(me, "GORIGINATOR"));
-    assert!(!legacy.is_owned_by(me, &me.to_string()));
+    assert!(!row(None, None).is_owned_by(me));
 
-    let email = SubmittedLoanRow {
-        originator: None,
+    let owned = SubmittedLoanRow {
         originator_account_id: Some(me),
         ..row(None, None)
     };
-    assert!(email.is_owned_by(me, &me.to_string()));
-    assert!(email.is_owned_by(me, "GANYWALLET"));
-    assert!(!email.is_owned_by(other, &other.to_string()));
-    assert!(!email.is_owned_by(other, &me.to_string()));
+    assert!(owned.is_owned_by(me));
+    assert!(!owned.is_owned_by(other));
 
-    let wallet = SubmittedLoanRow {
-        originator_account_id: Some(me),
-        ..row(None, None)
-    };
-    assert!(!wallet.is_owned_by(other, "GORIGINATOR"));
-
-    let v = serde_json::to_value(SubmissionView::from_row(email, None)).unwrap();
-    assert!(v["originator"].is_null());
+    let v = serde_json::to_value(SubmissionView::from_row(owned, None)).unwrap();
+    assert!(v.get("originator").is_none());
     assert!(v.get("originator_account_id").is_none());
 }
 

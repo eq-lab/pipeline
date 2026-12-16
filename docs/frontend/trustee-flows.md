@@ -1254,7 +1254,7 @@ Procedure, roles and contract facts: [loan-repayment-recovery.md](../product-spe
   - Step 2 additionally needs `can_call(repay).immediate` (`CASH_REPORTER`); otherwise "Only the Cash reporter can record the corrected repayment."
 - **Step 2 gate** (all required): the repayment is reversed on chain (registry flag), the original `value_date` was found, `/financials.offtaker_outstanding` is above `0` (the backend has indexed the reversal), and the waterfall query resolved. Mutations invalidate `repayment-recovery`, `repayment-recovery-access`, `loan-book`, `loan-financials`, `loan-waterfall` and `audit-log` immediately and again at 5 s and 15 s.
 - **Errors:** generic `toUserError` plus dialog-local copy for AccessManager `#6` (not scheduled), `#7` (not ready), `#8` (expired, or the Minter's bank cash below the repayment's cash), `#9` (already scheduled) and Minter `#25` (already reversed). It is local because Soroban codes collide across contracts and the global map stays empty.
-- **Config and roles:** `VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID` (the AccessManager), `VITE_STELLAR_YIELD_MINTER_ID` and `VITE_STELLAR_LOAN_REGISTRY_ID`; a missing one gives the "not configured for this environment" copy. The Risk Council wallet must also be a trustee in the API's `auth_users`, or step 1 cannot run from the app (deployment fact).
+- **Config and roles:** `VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID` (the AccessManager), `VITE_STELLAR_YIELD_MINTER_ID` and `VITE_STELLAR_LOAN_REGISTRY_ID`; a missing one gives the "not configured for this environment" copy. The Risk Council member must also hold the `risk_council` role from its Fordefi role vault (`FORDEFI_ROLES`, email session), or step 1 cannot run from the app (deployment fact).
 - **EVM (#1943).** Step 1 runs on `ENV.EVM_CHAIN_ID` with the same dialog, card and copy. The target is `ENV.EVM_MINTER_ADDRESS` and the AccessManager `ENV.EVM_ACCESS_MANAGER_ADDRESS`; a missing address gives "On-chain repayment recovery is not configured for this environment." Reads and signing go through `useChainWallet` and `pickChainWallet`:
   - Access: `canCall(wallet, minter, selector)` for `reverseRepay(uint256,uint256,bytes32)` and for `repay(...)` (`evmReverseRepaySelector`, `evmRepaySelector`, from the ABI). The UI follows `canCall`; on Hoodi `reverseRepay` shares `MINTER_OPS_ROLE` with the other Minter operations (accepted as deployed) and the copy is unchanged.
   - Reverse: `reverseRepay(loanId, repaymentId, refHash)` through `relayEvmReverseRepay` (`AccessManager.schedule(minter, data, 0)` or `AccessManager.execute(minter, data)`). `refHash = 0x + sha256("pipeline:reverse_repay:{EIP-55 minter}:{loanId}:{repaymentId}")` (`evmReverseRepayRefHash`, the Stellar preimage with the checksummed address), so the schedule is found again after a reload. It is never the zero hash (the Minter keeps single-use hashes, `MinterRefHashSeen`).
@@ -2753,7 +2753,7 @@ Live data: QA runs in #1945 on the stage env. Not in this issue: `default_breach
 ### Errors, config and roles
 
 - Generic `toUserError` plus local AM copy (`RISK_COUNCIL_AM_ERROR_COPY`): `execute:6` nothing scheduled, `execute:7` not ready, `execute:8` expired ("Schedule it again"), `schedule:9` "This operation is already scheduled. It may have been scheduled outside the indexed window; the scheduling wallet can execute it once it is ready." Local because Soroban codes collide across contracts.
-- Config: `VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID` and `VITE_STELLAR_LOAN_REGISTRY_ID`; a missing one gives "On-chain Risk Council actions are not configured for this environment." The Risk Council wallet must also be a trustee in the API's `auth_users`, or the pages cannot be opened (deployment fact). Until #1756 lands the whole role is delayed on the current deployment, so `set_default` takes the scheduled path there.
+- Config: `VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID` and `VITE_STELLAR_LOAN_REGISTRY_ID`; a missing one gives "On-chain Risk Council actions are not configured for this environment." The Risk Council member must also hold the `risk_council` role from its Fordefi role vault (`FORDEFI_ROLES`, email session), or the pages cannot be opened (deployment fact). Until #1756 lands the whole role is delayed on the current deployment, so `set_default` takes the scheduled path there.
 - Contract preconditions are not readable from this repo; the UI gates follow the docs (one constant per function) and the contract stays the authority. Simulation errors surface through `toUserError` and the AM copy.
 - Not in the app: cancelling a scheduled operation (`AM.cancel`, TD-159).
 
@@ -3170,8 +3170,9 @@ navigation on auth changes there is nothing to overlap. The router upgrade (>= 1
 ### Sign-in flow (#791, hardened #793/#794/#795)
 
 **Superseded by [Email sign-in](#email-sign-in-2710).** The wallet challenge flow below is kept
-for history only: since #2710 no wallet signs anyone in, and a wallet-signed API token never
-carries `trustee` (#2650), so it gets `403` on every trustee endpoint.
+for history only: since #2710 no wallet signs anyone in, and since #2828 the API has no wallet
+login at all (`GET /v1/auth/challenge` and `POST /v1/auth/verify` are `404`, `auth_users` is
+dropped).
 
 1. (History.) `signIn()` set `status = "connecting"` and **always opened the wallet-connect modal** — sign-in
    must be driven by the user's deliberate chain pick, never ambient wallet state (#795: wagmi

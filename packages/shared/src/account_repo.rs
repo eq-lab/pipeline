@@ -2,8 +2,7 @@
 //!
 //! Backs LP self-serve email signup (see `docs/product-specs/api-authorization.md`
 //! and `packages/shared/migrations/20260922000001_accounts_email_password_auth.sql`).
-//! A wallet identity in `auth_users` points at an account; an email identity is
-//! the `email`/`password_hash` pair on the account row itself.
+//! The one identity is the `email`/`password_hash` pair on the account row itself.
 //!
 //! Email normalization (trim + lowercase) is the caller's responsibility — the
 //! SQL here matches on `email` exactly, and the table rejects a mixed-case value.
