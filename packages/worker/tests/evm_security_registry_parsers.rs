@@ -164,36 +164,12 @@ fn terms_set_flattens_the_struct_with_the_evm_extras() {
 const OLD_TERMS_TOPIC: &str = "0xafe2a37a11f39e6c1aabcfeee99c2838f1dca51206b72e457790877f82f19005";
 const NEW_TERMS_TOPIC: &str = "0x35ef31a2f77f591c834f93ab744e2d6d2e96c49d289cda4237b7193b684365f0";
 
+/// #2851: the Hoodi f92d719 12-field TermsSet is not deployed at 0bbec7b; the worker ignores it.
 #[test]
-fn terms_set_f92d719_stores_the_twelve_shared_keys_only() {
+fn terms_set_f92d719_is_not_decoded() {
     let log = terms_set_f92d719(7, 0, 100, 0, 1);
-    let parsed = dispatch_security_registry(&log.log, REGISTRY, NFT).unwrap();
-    assert_eq!(parsed.event_name, "SecurityTermsSet");
-    assert_eq!(
-        parsed.params,
-        json!({
-            "loan_id": "7",
-            "advance_ratio_bps": 6000,
-            "margin_call_ratio_bps": 7500,
-            "default_rate": 20_000,
-            "tolerance_bps": 500,
-            "grade_tolerance_bps": 200,
-            "cure_period": "259200",
-            "price_stale_after": "86400",
-            "grace_period": "432000",
-            "attestation_interval": "604800",
-            "inspection_interval": "2592000",
-            "margin_call_at": "0",
-            "payment_term": "Dp"
-        })
-    );
-    for key in [
-        "default_ratio_bps",
-        "originator_fee_rate",
-        "default_breach_at",
-    ] {
-        assert!(parsed.params.get(key).is_none(), "{key}");
-    }
+    assert!(dispatch_security_registry(&log.log, REGISTRY, NFT).is_none());
+    assert!(parse_security_event(&log.log, SecurityEmitter::Registry).is_none());
 }
 
 #[test]
@@ -203,7 +179,7 @@ fn hoodi_topics_are_pinned() {
             *e == SecurityEmitter::Registry && format!("{t:#x}") == topic && *n == name
         })
     };
-    assert!(has(OLD_TERMS_TOPIC, "SecurityTermsSet"));
+    assert!(!has(OLD_TERMS_TOPIC, "SecurityTermsSet"));
     assert!(has(NEW_TERMS_TOPIC, "SecurityTermsSet"));
     assert_eq!(
         format!("{:#x}", sr_f92d719::TermsSet::SIGNATURE_HASH),
@@ -236,7 +212,7 @@ fn a_terms_set_blob_under_the_other_shapes_topic_fails_to_decode() {
     let new_under_old = relabel(&new, sr_f92d719::TermsSet::SIGNATURE_HASH);
     assert!(dispatch_security_registry(&old_under_new, REGISTRY, NFT).is_none());
     assert!(dispatch_security_registry(&new_under_old, REGISTRY, NFT).is_none());
-    assert!(parse_security_event(&old, SecurityEmitter::Registry).is_some());
+    assert!(parse_security_event(&old, SecurityEmitter::Registry).is_none());
     assert!(parse_security_event(&new, SecurityEmitter::Registry).is_some());
 }
 
@@ -579,7 +555,7 @@ fn an_out_of_range_enum_is_stored_as_unknown() {
     );
 }
 
-const FORGE_TOPICS: [(&str, &str); 26] = [
+const FORGE_TOPICS: [(&str, &str); 25] = [
     (
         "SecurityRecordRegistered",
         "0x51c795991f7e40cbfd5cc4ff1e0ff1230b1d6b9494f2d5411d062ea15e2dd14f",
@@ -619,10 +595,6 @@ const FORGE_TOPICS: [(&str, &str); 26] = [
     (
         "SecurityTermsSet",
         "0x35ef31a2f77f591c834f93ab744e2d6d2e96c49d289cda4237b7193b684365f0",
-    ),
-    (
-        "SecurityTermsSet",
-        "0xafe2a37a11f39e6c1aabcfeee99c2838f1dca51206b72e457790877f82f19005",
     ),
     (
         "SecurityRevalued",
@@ -719,7 +691,7 @@ fn topic_hashes_match_forge_inspect_at_both_commits() {
 
 #[test]
 fn topic_table_matches_the_shared_names() {
-    assert_eq!(SECURITY_REGISTRY_EVENT_TOPICS.len(), 27);
+    assert_eq!(SECURITY_REGISTRY_EVENT_TOPICS.len(), 26);
     for (_, _, name) in SECURITY_REGISTRY_EVENT_TOPICS {
         assert!(is_security_registry_event(name), "{name}");
     }
@@ -759,7 +731,7 @@ fn no_topic_is_duplicated() {
         .collect();
     topics.sort();
     topics.dedup();
-    assert_eq!(topics.len(), 27);
+    assert_eq!(topics.len(), 26);
     let mut names: Vec<&str> = SECURITY_REGISTRY_EVENT_TOPICS
         .iter()
         .map(|(_, _, n)| *n)
@@ -768,12 +740,7 @@ fn no_topic_is_duplicated() {
     let total = names.len();
     names.dedup();
     assert_eq!(names.len(), 26);
-    assert_eq!(total - names.len(), 1);
-    let twice: Vec<_> = SECURITY_REGISTRY_EVENT_TOPICS
-        .iter()
-        .filter(|(_, _, n)| *n == "SecurityTermsSet")
-        .collect();
-    assert_eq!(twice.len(), 2);
+    assert_eq!(total, names.len());
 }
 
 fn all_logs() -> Vec<Log> {
@@ -784,7 +751,6 @@ fn all_logs() -> Vec<Log> {
         doc_added(7, 12, 2, 1, 100, 0, 4).log,
         released(7, 12, 1, false, 100, 0, 5).log,
         terms_set(7, 0, 100, 0, 6).log,
-        terms_set_f92d719(7, 0, 100, 0, 22).log,
         revalued(7, 12, 1, 100, 0, 7).log,
         margin_call(7, 1, 1, 100, 0, 8).log,
         price_stale(7, 1, 100, 0, 9).log,
@@ -873,7 +839,7 @@ fn the_security_only_trap_excludes_topics_shared_with_the_legacy_registry() {
         (sr::Paused::SIGNATURE_HASH, false),
         (sr::Unpaused::SIGNATURE_HASH, false),
         (sr::TermsSet::SIGNATURE_HASH, true),
-        (sr_f92d719::TermsSet::SIGNATURE_HASH, true),
+        (sr_f92d719::TermsSet::SIGNATURE_HASH, false),
     ] {
         assert_eq!(is_security_only_topic(&topic), expected, "{topic}");
     }

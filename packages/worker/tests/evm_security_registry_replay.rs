@@ -336,19 +336,14 @@ fn assert_f92d719_terms(p: &LoanProjection) {
 
 #[test]
 fn f92d719_terms_fold_to_null_extras() {
-    let events = vec![
-        terms_set_f92d719(1, 0, 100, t(0), 1),
-        margin_call(1, 7600, 700_000, 101, t(1), 2),
-        cured(1, 7000, 102, t(2), 3),
-    ];
-    let p = replay(events, vec![], vec![], None);
-    assert_f92d719_terms(&p);
-    let kinds: Vec<&str> = p.margin_events.iter().map(|m| m.kind.as_str()).collect();
-    assert_eq!(kinds.len(), 2);
-    assert!(
-        kinds.iter().all(|k| !k.contains("default_breach")),
-        "{kinds:?}"
+    // #2851: a Hoodi 12-field TermsSet log is not decoded, so it never sets terms.
+    let p = replay(
+        vec![terms_set_f92d719(1, 0, 100, t(0), 1)],
+        vec![],
+        vec![],
+        None,
     );
+    assert!(p.terms.is_none());
 
     let view = decode_terms(&hex::decode(HOODI_TERMS).unwrap()).unwrap();
     let loan = Snapshot {

@@ -3,9 +3,32 @@
 use alloy::primitives::{address, Address, LogData, B256, U256};
 use alloy::rpc::types::Log;
 use alloy::sol_types::SolEvent;
-use pipeline_worker::indexer::security_registry_parsers::{sr, sr_f92d719};
+use pipeline_worker::indexer::security_registry_parsers::sr;
 use shared::events::ContractLog;
 use shared::security_registry::SecurityEventRow;
+
+/// Hoodi f92d719 12-field `TermsSet`; not deployed at 0bbec7b and no longer decoded by the worker.
+/// Kept only here so tests can prove such logs are ignored.
+pub mod sr_f92d719 {
+    use alloy::sol;
+    sol! {
+        struct Terms {
+            uint32 advanceRatioBps;
+            uint32 marginCallRatioBps;
+            uint64 curePeriod;
+            uint64 priceStaleAfter;
+            uint8 paymentTerm;
+            uint64 gracePeriod;
+            uint32 defaultRate;
+            uint64 attestationInterval;
+            uint64 inspectionInterval;
+            uint32 toleranceBps;
+            uint32 gradeToleranceBps;
+            uint64 marginCallAt;
+        }
+        event TermsSet(uint256 indexed loanId, Terms terms);
+    }
+}
 
 pub const REGISTRY: Address = address!("B51E7f13420D106946376A67Fe5921C63B09BE15");
 pub const NFT: Address = address!("f64302337Ad1F5A66b5f023F8ffd26074a68bA09");

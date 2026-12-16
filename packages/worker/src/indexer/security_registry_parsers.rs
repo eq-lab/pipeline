@@ -69,27 +69,6 @@ pub mod sr {
     }
 }
 
-pub mod sr_f92d719 {
-    use alloy::sol;
-    sol! {
-        struct Terms {
-            uint32 advanceRatioBps;
-            uint32 marginCallRatioBps;
-            uint64 curePeriod;
-            uint64 priceStaleAfter;
-            uint8 paymentTerm;
-            uint64 gracePeriod;
-            uint32 defaultRate;
-            uint64 attestationInterval;
-            uint64 inspectionInterval;
-            uint32 toleranceBps;
-            uint32 gradeToleranceBps;
-            uint64 marginCallAt;
-        }
-        event TermsSet(uint256 indexed loanId, Terms terms);
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecurityEmitter {
     Registry,
@@ -261,12 +240,12 @@ fn shared_terms_keys(loan_id: alloy::primitives::U256, t: SharedTerms) -> Value 
 const REGISTRY: SecurityEmitter = SecurityEmitter::Registry;
 const NFT: SecurityEmitter = SecurityEmitter::RecordNft;
 
-pub const SECURITY_REGISTRY_EVENT_TOPICS: [(SecurityEmitter, B256, &str); 27] = derive_topics();
+pub const SECURITY_REGISTRY_EVENT_TOPICS: [(SecurityEmitter, B256, &str); 26] = derive_topics();
 
-const fn derive_topics() -> [(SecurityEmitter, B256, &'static str); 27] {
-    let mut out = [(REGISTRY, B256::ZERO, ""); 27];
+const fn derive_topics() -> [(SecurityEmitter, B256, &'static str); 26] {
+    let mut out = [(REGISTRY, B256::ZERO, ""); 26];
     let mut i = 0;
-    while i < 27 {
+    while i < 26 {
         out[i] = (SPECS[i].emitter, SPECS[i].topic, SPECS[i].name);
         i += 1;
     }
@@ -286,7 +265,7 @@ pub const SECURITY_REGISTRY_ALLOW_LISTED_TOPICS: [(SecurityEmitter, B256); 10] =
     (NFT, sr::ApprovalForAll::SIGNATURE_HASH),
 ];
 
-const SPECS: [Spec; 27] = [
+const SPECS: [Spec; 26] = [
     Spec {
         emitter: REGISTRY,
         topic: sr::RecordRegistered::SIGNATURE_HASH,
@@ -438,32 +417,6 @@ const SPECS: [Spec; 27] = [
                 json!(t.defaultBreachAt.to_string()),
             );
             Some(v)
-        },
-    },
-    Spec {
-        emitter: REGISTRY,
-        topic: sr_f92d719::TermsSet::SIGNATURE_HASH,
-        name: "SecurityTermsSet",
-        decode: |log| {
-            let d = dec::<sr_f92d719::TermsSet>(log)?;
-            let t = d.terms;
-            Some(shared_terms_keys(
-                d.loanId,
-                SharedTerms {
-                    advance_ratio_bps: t.advanceRatioBps,
-                    margin_call_ratio_bps: t.marginCallRatioBps,
-                    default_rate: t.defaultRate,
-                    tolerance_bps: t.toleranceBps,
-                    grade_tolerance_bps: t.gradeToleranceBps,
-                    cure_period: t.curePeriod,
-                    price_stale_after: t.priceStaleAfter,
-                    grace_period: t.gracePeriod,
-                    attestation_interval: t.attestationInterval,
-                    inspection_interval: t.inspectionInterval,
-                    margin_call_at: t.marginCallAt,
-                    payment_term: t.paymentTerm,
-                },
-            ))
         },
     },
     Spec {

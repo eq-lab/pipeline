@@ -49,8 +49,7 @@ const EXTERNAL_STANDARD: &[&str] = &[
 /// Removing them is open work on #2851 (exec plan, "Open" item 1); the guard fails if any other
 /// signature is missing, and fails when one of these is no longer bound so the list only shrinks.
 const PENDING_REMOVAL: &[&str] = &[
-    // security_registry_parsers.rs: f92d719 12-field TermsSet and the Hoodi approval step.
-    "TermsSet(uint256,(uint32,uint32,uint64,uint64,uint8,uint64,uint32,uint64,uint64,uint32,uint32,uint64))",
+    // security_registry_parsers.rs: the Hoodi approval step.
     "InspectionApproved(uint256,uint256,uint256,address,int32,int32,int32,bool)",
     // collateral_registry_parsers.rs: Hoodi collateral registry.
     "Pledged(uint256,uint256)",
