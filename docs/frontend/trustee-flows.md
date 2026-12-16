@@ -3403,9 +3403,15 @@ the sidebar. The buttons ask one table, `ACTION_ROLES` in `lib/actionRoles.ts`, 
   with `staff`, and no signing role. `isOriginatorOnly(roles)` (`lib/nav.ts`) then shows only
   Origination in the menu, sends Overview to `/origination`, and makes `useLoanSubmissions` read
   `GET /v1/loan-book/submissions/mine` (the caller's own submissions) instead of the full list.
-  Their detail page shows the reviewer's reason; «Make changes and resubmit» on a
-  ChangesRequested submission is the existing `/origination/$id/edit` (the API accepts only the
-  owner). A session with the role plus a signing role keeps the full menu and list.
+  Their detail page shows the reviewer's reason. A session with the role plus a signing role keeps
+  the full menu and list.
+- **Resubmit gating (#2825):** «Make changes and resubmit» on a ChangesRequested submission
+  (`/origination/$id/edit`) shows only to a caller with `originator` who owns the submission:
+  `useOwnsSubmission(id)` (`auth/useOwnsSubmission.ts`) checks the id against
+  `GET /v1/loan-book/submissions/mine`, the same ownership as the API (`originator_account_id`, or
+  `originator` = `sub` for pre-#2721 rows). `/origination/new` and `/origination/$id/edit` are wrapped
+  in `RequireOriginator` (`auth/RequireOriginator.tsx`): it renders nothing while roles load and
+  redirects to `/origination` without `originator`.
 - LP counterparty: KYB and document decisions → `decideKyb` (`trustee`); Record deposit →
   `recordBankDeposit` (`cash_reporter`, `trustee`).
 - Cash Management: ramp Approve / Reject → `reviewRampEvent` (`trustee`); Book income →

@@ -55,6 +55,10 @@ const mockUseOriginationReview = vi.fn<() => UseOriginationReviewResult>();
 vi.mock("@/auth/TrusteeSessionProvider", () => ({
   useTrusteeSession: () => ({ roles: ["staff", "risk_council"] }),
 }));
+const mockOwns = vi.hoisted(() => ({ value: true }));
+vi.mock("@/auth/useOwnsSubmission", () => ({
+  useOwnsSubmission: () => mockOwns.value,
+}));
 vi.mock("./-useOriginationReview", () => ({
   useOriginationReview: () => mockUseOriginationReview(),
 }));
@@ -512,6 +516,23 @@ describe("Origination details route", () => {
       const amend = screen.getByTestId("origination-detail-amend");
       expect(amend).toHaveTextContent("Make changes and resubmit");
       expect(amend).toHaveAttribute("href", "/origination/7/edit");
+    });
+
+    it("ChangesRequested: hides the Make changes and resubmit link from a non-owner (#2825)", () => {
+      mockOwns.value = false;
+      mockDetail({
+        ...READY_RESULT,
+        statusChip: { kind: "changes-requested", label: "Changes requested" },
+        statusKind: "changes-requested",
+      });
+      renderRoute();
+      expect(
+        screen.getByTestId("origination-detail-changes-requested-banner"),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByTestId("origination-detail-amend"),
+      ).not.toBeInTheDocument();
+      mockOwns.value = true;
     });
 
     it.each([
