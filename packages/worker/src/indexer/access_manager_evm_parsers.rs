@@ -311,6 +311,17 @@ sol! {
         function setSecurityRegistry(address newSecurityRegistry) external;
         function upgradeToAndCall(address newImplementation, bytes data) external;
     }
+
+    /// Only for the role-vault check (`fordefi_role_check`); not a decoding target.
+    #[sol(abi)]
+    interface DealTokenFactoryAbi {
+        function registerDeal(uint256 loanId) external;
+    }
+}
+
+/// The selector of `name` in a vendored 0bbec7b ABI (none of the 0bbec7b functions is overloaded).
+pub fn selector_by_name(abi: &JsonAbi, name: &str) -> Option<[u8; 4]> {
+    abi.function(name)?.first().map(|f| f.selector().0)
 }
 
 type AbiTable = HashMap<[u8; 4], Function>;

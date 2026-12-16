@@ -23,6 +23,9 @@ const EXTERNAL_STANDARD: &[&str] = &[
     "TargetClosed(address,bool)",
     "TargetFunctionRoleUpdated(address,bytes4,uint64)",
     "TargetAdminDelayUpdated(address,uint32,uint48)",
+    // OpenZeppelin AccessManager views (role-vault check, #2836).
+    "canCall(address,address,bytes4)",
+    "getTargetFunctionRole(address,bytes4)",
     // ERC-20 / ERC-721 / ERC-4626.
     "Transfer(address,address,uint256)",
     "Approval(address,address,uint256)",

@@ -61,7 +61,7 @@ pub async fn run_fordefi_role_sync_job(
     interval: Duration,
 ) {
     let client = FordefiClient::new(settings, None);
-    let chains = crate::fordefi_role_check::stellar_chains_from_env();
+    let chains = crate::fordefi_role_check::chains_from_env();
     let roles = parse_roles(std::env::var("FORDEFI_ROLES").ok().as_deref())
         .ok()
         .flatten();
