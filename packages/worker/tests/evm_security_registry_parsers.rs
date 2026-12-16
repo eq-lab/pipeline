@@ -719,7 +719,7 @@ fn topic_hashes_match_forge_inspect_at_both_commits() {
 
 #[test]
 fn topic_table_matches_the_shared_names() {
-    assert_eq!(SECURITY_REGISTRY_EVENT_TOPICS.len(), 26);
+    assert_eq!(SECURITY_REGISTRY_EVENT_TOPICS.len(), 27);
     for (_, _, name) in SECURITY_REGISTRY_EVENT_TOPICS {
         assert!(is_security_registry_event(name), "{name}");
     }
@@ -743,6 +743,7 @@ fn topic_table_matches_the_shared_names() {
         vec![
             "SecurityDocAdded",
             "SecurityInspectionRecorded",
+            "SecurityRecordFlagged",
             "SecurityInspectionApproved",
             "SecurityInspectorsSet"
         ]
@@ -758,7 +759,7 @@ fn no_topic_is_duplicated() {
         .collect();
     topics.sort();
     topics.dedup();
-    assert_eq!(topics.len(), 26);
+    assert_eq!(topics.len(), 27);
     let mut names: Vec<&str> = SECURITY_REGISTRY_EVENT_TOPICS
         .iter()
         .map(|(_, _, n)| *n)
@@ -766,7 +767,7 @@ fn no_topic_is_duplicated() {
     names.sort_unstable();
     let total = names.len();
     names.dedup();
-    assert_eq!(names.len(), 25);
+    assert_eq!(names.len(), 26);
     assert_eq!(total - names.len(), 1);
     let twice: Vec<_> = SECURITY_REGISTRY_EVENT_TOPICS
         .iter()

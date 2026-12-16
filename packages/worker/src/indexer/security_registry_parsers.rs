@@ -56,6 +56,7 @@ pub mod sr {
         event Unpaused(address account);
         event DocAdded(uint256 indexed loanId, uint256 indexed recordId, uint8 kind, bytes32 hash);
         event InspectionRecorded(uint256 indexed loanId, uint256 indexed recordId, uint256 indexed inspectionId, uint256 lotId, address inspector, uint8 kind, int32 varianceReferenceBps, int32 variancePreviousBps, int32 varianceGradeBps, bool outOfTolerance);
+        event RecordFlagged(uint256 indexed loanId, uint256 indexed recordId, uint256 inspectionId);
         event InspectionApproved(uint256 indexed loanId, uint256 indexed recordId, uint256 indexed inspectionId, address approvedBy, int32 varianceReferenceBps, int32 variancePreviousBps, int32 varianceGradeBps, bool flagged);
         event InspectorsSet(address[] inspectors);
         event Initialized(uint64 version);
@@ -260,12 +261,12 @@ fn shared_terms_keys(loan_id: alloy::primitives::U256, t: SharedTerms) -> Value 
 const REGISTRY: SecurityEmitter = SecurityEmitter::Registry;
 const NFT: SecurityEmitter = SecurityEmitter::RecordNft;
 
-pub const SECURITY_REGISTRY_EVENT_TOPICS: [(SecurityEmitter, B256, &str); 26] = derive_topics();
+pub const SECURITY_REGISTRY_EVENT_TOPICS: [(SecurityEmitter, B256, &str); 27] = derive_topics();
 
-const fn derive_topics() -> [(SecurityEmitter, B256, &'static str); 26] {
-    let mut out = [(REGISTRY, B256::ZERO, ""); 26];
+const fn derive_topics() -> [(SecurityEmitter, B256, &'static str); 27] {
+    let mut out = [(REGISTRY, B256::ZERO, ""); 27];
     let mut i = 0;
-    while i < 26 {
+    while i < 27 {
         out[i] = (SPECS[i].emitter, SPECS[i].topic, SPECS[i].name);
         i += 1;
     }
@@ -285,7 +286,7 @@ pub const SECURITY_REGISTRY_ALLOW_LISTED_TOPICS: [(SecurityEmitter, B256); 10] =
     (NFT, sr::ApprovalForAll::SIGNATURE_HASH),
 ];
 
-const SPECS: [Spec; 26] = [
+const SPECS: [Spec; 27] = [
     Spec {
         emitter: REGISTRY,
         topic: sr::RecordRegistered::SIGNATURE_HASH,
@@ -568,6 +569,19 @@ const SPECS: [Spec; 26] = [
                 "variance_previous_bps": d.variancePreviousBps,
                 "variance_grade_bps": d.varianceGradeBps,
                 "out_of_tolerance": d.outOfTolerance,
+            }))
+        },
+    },
+    Spec {
+        emitter: NFT,
+        topic: sr::RecordFlagged::SIGNATURE_HASH,
+        name: "SecurityRecordFlagged",
+        decode: |log| {
+            let d = dec::<sr::RecordFlagged>(log)?;
+            Some(json!({
+                "loan_id": id(d.loanId),
+                "record_id": id(d.recordId),
+                "inspection_id": id(d.inspectionId),
             }))
         },
     },

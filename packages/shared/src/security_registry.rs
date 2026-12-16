@@ -13,7 +13,7 @@ use crate::chains::ChainKind;
 
 pub const SECURITY_PROJECTION_VERSION: i32 = 1;
 
-pub const SECURITY_LOAN_EVENT_NAMES: [&str; 21] = [
+pub const SECURITY_LOAN_EVENT_NAMES: [&str; 22] = [
     "SecurityRecordRegistered",
     "SecurityRecordPerfected",
     "SecurityRecordHandedOver",
@@ -35,12 +35,14 @@ pub const SECURITY_LOAN_EVENT_NAMES: [&str; 21] = [
     "SecurityDefaultBreach",
     "SecurityDefaultBreachPriceStale",
     "SecurityDefaultBreachCleared",
+    "SecurityRecordFlagged",
 ];
 
-pub const SECURITY_EVM_ONLY_EVENT_NAMES: [&str; 3] = [
+pub const SECURITY_EVM_ONLY_EVENT_NAMES: [&str; 4] = [
     "SecurityDefaultBreach",
     "SecurityDefaultBreachPriceStale",
     "SecurityDefaultBreachCleared",
+    "SecurityRecordFlagged",
 ];
 
 pub const SECURITY_CONTRACT_EVENT_NAMES: [&str; 4] = [
@@ -50,7 +52,7 @@ pub const SECURITY_CONTRACT_EVENT_NAMES: [&str; 4] = [
     "SecurityRegistryUnpaused",
 ];
 
-pub const SECURITY_RECORD_EVENT_NAMES: [&str; 11] = [
+pub const SECURITY_RECORD_EVENT_NAMES: [&str; 12] = [
     "SecurityRecordRegistered",
     "SecurityRecordPerfected",
     "SecurityRecordAttested",
@@ -62,6 +64,7 @@ pub const SECURITY_RECORD_EVENT_NAMES: [&str; 11] = [
     "SecurityInspectionRecorded",
     "SecurityInspectionApproved",
     "SecurityFlagResolved",
+    "SecurityRecordFlagged",
 ];
 
 pub const SECURITY_OPAQUE_RECORD_EVENT_NAMES: [&str; 2] =
@@ -881,6 +884,15 @@ fn apply_record_event(
                 }
             }
         }
+        // EVM 0bbec7b: the record NFT flags a record (possibly the counted one, not the
+        // inspected one) when an inspection is out of tolerance; there is no approval step.
+        "SecurityRecordFlagged" => {
+            let rid = p_id(p, "record_id")?;
+            let iid = p_i64(p, "inspection_id")?;
+            if let Some(st) = states.get_mut(&rid).filter(|s| after(s.v, ev)) {
+                st.row.flagged_by = Some(iid);
+            }
+        }
         "SecurityFlagResolved" => {
             let rid = p_id(p, "record_id")?;
             let iid = p_id(p, "inspection_id")?;
@@ -940,6 +952,14 @@ fn apply_inspection_event(
             let st = states.get_mut(&iid)?;
             st.row.recorded_ledger = Some(ev.block_number);
             st.row.complete = true;
+            // EVM 0bbec7b computes variances at recording; there is no InspectionApproved.
+            if let Some(out_of_tolerance) = p.get("out_of_tolerance").and_then(Value::as_bool) {
+                let bps = |k: &str| p_i64(p, k).and_then(|v| i32::try_from(v).ok());
+                st.row.variance_reference_bps = bps("variance_reference_bps");
+                st.row.variance_previous_bps = bps("variance_previous_bps");
+                st.row.variance_grade_bps = bps("variance_grade_bps");
+                st.row.flagged = Some(out_of_tolerance);
+            }
         }
         "SecurityInspectionApproved" => {
             let iid = p_id(p, "inspection_id")?;
