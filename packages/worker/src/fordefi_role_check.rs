@@ -91,6 +91,7 @@ const CHECKS: &[RoleCalls] = &[
                 &["revalue", "record_extension_consent"],
             ),
             (Target::DealTokenFactory, &["register_deal"]),
+            (Target::LoanRegistry, &["update_mutable", "close_loan"]),
         ],
     ),
     (
@@ -417,7 +418,14 @@ mod tests {
             );
         }
         let (w, _) = run("nobody", "trustee").await;
-        for f in ["disburse", "record_expense", "revalue", "register_deal"] {
+        for f in [
+            "disburse",
+            "record_expense",
+            "revalue",
+            "register_deal",
+            "update_mutable",
+            "close_loan",
+        ] {
             assert!(
                 w.iter().any(|m| m.contains(&format!("on {f}:"))),
                 "{f} not checked: {w:?}"

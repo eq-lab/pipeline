@@ -14,7 +14,7 @@ reads `get_target_function_role(target, function)` and
 - `trustee`: Minter `disburse`, `settle_wire_out`, `cancel_wire_out`,
   `assign_wire_in`, `return_wire_in`, `open_ramp`, `close_ramp`, `record_expense`;
   SecurityRegistry `revalue`, `record_extension_consent`; DealTokenFactory
-  `register_deal`.
+  `register_deal`; LoanRegistry `update_mutable`, `close_loan`.
 - `cash_reporter`: Minter `record_income`, `record_wire_in`, `repay`.
 - `risk_council`: LoanRegistry `draw_loan`, `rollover`, `set_default`, `cure`,
   `write_down`, `close_defaulted`, `amend_economics`, `adjust_interest` (on Stellar
