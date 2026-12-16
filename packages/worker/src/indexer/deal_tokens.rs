@@ -160,7 +160,7 @@ impl DynamicAddressSource for DealTokenRegistry {
             return vec![];
         }
         match decode_deal_registered(log) {
-            Some((loan_id, debt, cargo)) => self.insert_deal(&loan_id.to_string(), debt, cargo),
+            Some((loan_id, debt)) => self.insert_deal(&loan_id.to_string(), debt, None),
             None => vec![],
         }
     }

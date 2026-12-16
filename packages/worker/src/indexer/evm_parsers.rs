@@ -9,9 +9,7 @@ use shared::{contract_logs_repo::ContractLogsRepo, db::EventRepo};
 
 use super::{
     collateral_registry_parsers::parse_collateral_registry_log,
-    deal_token_parsers::{
-        parse_cargo_synced, parse_deal_registered, parse_deal_token_transfer, parse_debt_synced,
-    },
+    deal_token_parsers::{parse_deal_registered, parse_deal_token_transfer, parse_debt_synced},
     deal_tokens::DealTokenRegistry,
     loan_mapper::{LoanEvent, LoanEventMapper},
     loan_metadata::{ImmutableDataResolver, LoanMetadataFetcher, MutableDataResolver},
@@ -209,7 +207,6 @@ fn register_deal_token_handlers(
             }
             parse_deal_registered(log)
                 .or_else(|| parse_debt_synced(log))
-                .or_else(|| parse_cargo_synced(log))
                 .map(|ev| {
                     Box::new(ContractLogMapper::new(ev, chain_id, factory_repo.clone()))
                         as Box<dyn shared::log_mapper::LogMapper>

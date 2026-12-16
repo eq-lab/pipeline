@@ -49,9 +49,6 @@ const EXTERNAL_STANDARD: &[&str] = &[
 /// Removing them is open work on #2851 (exec plan, "Open" item 1); the guard fails if any other
 /// signature is missing, and fails when one of these is no longer bound so the list only shrinks.
 const PENDING_REMOVAL: &[&str] = &[
-    // deal_token_parsers.rs: Hoodi DealTokenFactory.
-    "DealRegistered(uint256,address,address)",
-    "CargoSynced(uint256,uint256,uint256,uint256,uint256)",
     // security_registry_parsers.rs: f92d719 12-field TermsSet and the Hoodi approval step.
     "TermsSet(uint256,(uint32,uint32,uint64,uint64,uint8,uint64,uint32,uint64,uint64,uint32,uint32,uint64))",
     "InspectionApproved(uint256,uint256,uint256,address,int32,int32,int32,bool)",

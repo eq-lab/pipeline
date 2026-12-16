@@ -25,9 +25,12 @@ addresses in `deployments/arbitrum-v1.json`).
 
 ## Open (blocking the issue)
 
-1. Remove the legacy decoders: `DealRegistered(uint256,address,address)` and `CargoSynced`
-   (`packages/worker/src/indexer/deal_token_parsers.rs`), the f92d719 12-field `setTerms` ABI and the
-   `terms12` shape probe in `packages/wallet-connect/src/evm/contracts/securityRegistry.ts`.
+1. Remove the legacy decoders: the f92d719 12-field `TermsSet` and `InspectionApproved`
+   (`packages/worker/src/indexer/security_registry_parsers.rs`), the Hoodi collateral-registry events
+   (`collateral_registry_parsers.rs`), the 12-field `setTerms` ABI and the `terms12` shape probe in
+   `packages/wallet-connect/src/evm/contracts/securityRegistry.ts`. (Done: EVM
+   `DealRegistered(uint256,address,address)` and `CargoSynced` are no longer decoded; the Stellar
+   `cargo_synced` path is unchanged.)
 2. Name the unidentified topics `0x11f1c03a…` (Minter) and `0x04740657…` (record NFT) from the
    vendored sources.
 3. Decode and store `YieldBooked` (replacing `interest_minted: "0"` and its shortcut in

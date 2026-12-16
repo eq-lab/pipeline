@@ -83,26 +83,6 @@ async fn no_sources_one_call_static_only() {
 }
 
 #[tokio::test]
-async fn same_chunk_discovery_triggers_second_fetch() {
-    let registered = deal_registered(U256::from(1u64), DEBT, CARGO, 10, 0);
-    let mint = transfer(DEBT, Address::ZERO, HOLDER, 500, 10, 3);
-    let f = FakeFetcher::new(vec![mint, registered]);
-    let reg = Arc::new(DealTokenRegistry::new(FACTORY));
-    let logs = fetch_chunk_logs(&f, &[FACTORY], &sources(&reg), 0, 100)
-        .await
-        .unwrap();
-
-    let calls = f.calls();
-    assert_eq!(calls.len(), 2);
-    assert_eq!(calls[0], vec![FACTORY]);
-    assert_eq!(sorted(calls[1].clone()), sorted(vec![DEBT, CARGO]));
-    assert_eq!(logs.len(), 2);
-    assert_eq!(logs[0].log_index, Some(0));
-    assert_eq!(logs[1].address(), DEBT);
-    assert_no_empty_calls(&f);
-}
-
-#[tokio::test]
 async fn same_chunk_discovery_debt_only() {
     let registered = deal_registered_debt_only(U256::from(1u64), DEBT, 10, 0);
     let mint = transfer(DEBT, Address::ZERO, HOLDER, 500, 10, 3);
@@ -117,6 +97,7 @@ async fn same_chunk_discovery_debt_only() {
     assert_eq!(calls[0], vec![FACTORY]);
     assert_eq!(calls[1], vec![DEBT]);
     assert_eq!(logs.len(), 2);
+    assert_eq!(logs[0].log_index, Some(0));
     assert_eq!(logs[1].address(), DEBT);
     assert_no_empty_calls(&f);
 }
@@ -149,7 +130,7 @@ async fn empty_registry_without_discovery_one_call() {
 
 #[tokio::test]
 async fn merged_logs_sorted_by_block_and_index() {
-    let registered = deal_registered(U256::from(1u64), DEBT, CARGO, 10, 0);
+    let registered = deal_registered_debt_only(U256::from(1u64), DEBT, 10, 0);
     let synced = debt_synced(U256::from(1u64), 500, 0, 10, 3);
     let mint = transfer(DEBT, Address::ZERO, HOLDER, 500, 10, 2);
     let f = FakeFetcher::new(vec![registered, synced, mint]);

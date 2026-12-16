@@ -12,14 +12,8 @@ use shared::events::ContractLog;
 use super::deal_tokens::DealTokenInfo;
 use super::parsers::extract_log_meta;
 
-mod deal_token_factory_legacy {
-    use alloy::sol;
-    sol! {
-        event DealRegistered(uint256 indexed loanId, address debt, address cargo);
-        event CargoSynced(uint256 indexed loanId, uint256 target, uint256 previous, uint256 minted, uint256 burned);
-    }
-}
-
+/// pipeline-contracts@0bbec7b `DealTokenFactoryUpgradeable`: a deal has only a DEBT token, so the
+/// Hoodi-era `DealRegistered(uint256,address,address)` and `CargoSynced` are not decoded on EVM.
 mod deal_token_factory {
     use alloy::sol;
     sol! {
@@ -32,12 +26,9 @@ sol! {
     event Transfer(address indexed from, address indexed to, uint256 value);
 }
 
-pub fn decode_deal_registered(log: &Log) -> Option<(U256, Address, Option<Address>)> {
-    if let Ok(d) = deal_token_factory::DealRegistered::decode_log(log.as_ref(), true) {
-        return Some((d.loanId, d.debt, None));
-    }
-    let d = deal_token_factory_legacy::DealRegistered::decode_log(log.as_ref(), true).ok()?;
-    Some((d.loanId, d.debt, Some(d.cargo)))
+pub fn decode_deal_registered(log: &Log) -> Option<(U256, Address)> {
+    let d = deal_token_factory::DealRegistered::decode_log(log.as_ref(), true).ok()?;
+    Some((d.loanId, d.debt))
 }
 
 fn contract_log(log: &Log, event_name: &str, params: Value) -> Option<ContractLog> {
@@ -54,14 +45,14 @@ fn contract_log(log: &Log, event_name: &str, params: Value) -> Option<ContractLo
 }
 
 pub fn parse_deal_registered(log: &Log) -> Option<ContractLog> {
-    let (loan_id, debt, cargo) = decode_deal_registered(log)?;
+    let (loan_id, debt) = decode_deal_registered(log)?;
     contract_log(
         log,
         "DealRegistered",
         json!({
             "loan_id": loan_id.to_string(),
             "debt": debt.to_checksum(None),
-            "cargo": cargo.map(|c| c.to_checksum(None)),
+            "cargo": Value::Null,
         }),
     )
 }
@@ -77,21 +68,6 @@ pub fn parse_debt_synced(log: &Log) -> Option<ContractLog> {
             "previous": d.previous.to_string(),
             "minted": d.minted.to_string(),
             "clawed": d.clawed.to_string(),
-        }),
-    )
-}
-
-pub fn parse_cargo_synced(log: &Log) -> Option<ContractLog> {
-    let d = deal_token_factory_legacy::CargoSynced::decode_log(log.as_ref(), true).ok()?;
-    contract_log(
-        log,
-        "CargoSynced",
-        json!({
-            "loan_id": d.loanId.to_string(),
-            "target": d.target.to_string(),
-            "previous": d.previous.to_string(),
-            "minted": d.minted.to_string(),
-            "burned": d.burned.to_string(),
         }),
     )
 }
