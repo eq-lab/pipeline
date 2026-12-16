@@ -84,6 +84,11 @@ pub struct SecurityChainParams {
     pub decimals: u32,
     pub release_debt: ReleaseDebt,
     pub has_default_breach: bool,
+    /// Stellar has a separate approval step (`InspectionApproved`); only approved inspections
+    /// count for the lot. EVM 0bbec7b has none: `recordInspection` applies the inspection at
+    /// once, so every recorded non-assay inspection counts and a later recording wins a tie on
+    /// `inspectedAt` (`PipelineSecurityRecordNft._apply`, `inspectedAt >= latest.inspectedAt`).
+    pub inspection_approval: bool,
 }
 
 pub const STELLAR_SECURITY_PARAMS: SecurityChainParams = SecurityChainParams {
@@ -91,6 +96,7 @@ pub const STELLAR_SECURITY_PARAMS: SecurityChainParams = SecurityChainParams {
     decimals: 7,
     release_debt: ReleaseDebt::OutstandingPlusAccrued,
     has_default_breach: false,
+    inspection_approval: true,
 };
 
 pub const EVM_SECURITY_PARAMS: SecurityChainParams = SecurityChainParams {
@@ -98,6 +104,7 @@ pub const EVM_SECURITY_PARAMS: SecurityChainParams = SecurityChainParams {
     decimals: 6,
     release_debt: ReleaseDebt::FacilityDebt,
     has_default_breach: true,
+    inspection_approval: false,
 };
 
 pub fn security_params(kind: ChainKind) -> &'static SecurityChainParams {
@@ -572,8 +579,14 @@ fn record_from_view(v: &RecordView, ledger: i64) -> Option<RecordRow> {
     })
 }
 
-fn inspection_from_view(v: &InspectionView, loan_id: i64) -> Option<InspectionRow> {
+fn inspection_from_view(
+    v: &InspectionView,
+    loan_id: i64,
+    params: &SecurityChainParams,
+) -> Option<InspectionRow> {
     let approved = v.approved_by.is_some();
+    // EVM computes the variances at recording, so the snapshot carries them unapproved.
+    let has_variances = approved || !params.inspection_approval;
     Some(InspectionRow {
         inspection_id: i64::from(v.inspection_id),
         loan_id,
@@ -596,9 +609,9 @@ fn inspection_from_view(v: &InspectionView, loan_id: i64) -> Option<InspectionRo
         } else {
             None
         },
-        variance_reference_bps: approved.then_some(v.variance_reference_bps),
-        variance_previous_bps: approved.then_some(v.variance_previous_bps),
-        variance_grade_bps: approved.then_some(v.variance_grade_bps),
+        variance_reference_bps: has_variances.then_some(v.variance_reference_bps),
+        variance_previous_bps: has_variances.then_some(v.variance_previous_bps),
+        variance_grade_bps: has_variances.then_some(v.variance_grade_bps),
         ..InspectionRow::default()
     })
 }
@@ -667,6 +680,7 @@ struct InspState {
     row: InspectionRow,
     v: Option<i64>,
     approval_event: Option<(i64, i64)>,
+    recorded_event: Option<(i64, i64)>,
 }
 
 fn warn_skip(ev: &SecurityEventRow) {
@@ -947,9 +961,11 @@ fn apply_inspection_event(
                     row,
                     v: None,
                     approval_event: None,
+                    recorded_event: None,
                 });
             }
             let st = states.get_mut(&iid)?;
+            st.recorded_event = Some((ev.block_number, ev.log_index));
             st.row.recorded_ledger = Some(ev.block_number);
             st.row.complete = true;
             // EVM 0bbec7b computes variances at recording; there is no InspectionApproved.
@@ -1105,7 +1121,7 @@ pub fn fold_loan_report(
 
     let mut insp_states: BTreeMap<u32, InspState> = BTreeMap::new();
     for (iid, snap) in inspections {
-        let Some(row) = inspection_from_view(&snap.view, loan_id_i) else {
+        let Some(row) = inspection_from_view(&snap.view, loan_id_i, params) else {
             tracing::warn!(
                 inspection_id = iid,
                 "inspection snapshot has unparsable amounts; ignored"
@@ -1121,6 +1137,7 @@ pub fn fold_loan_report(
                 },
                 v: Some(snap.as_of_ledger),
                 approval_event: None,
+                recorded_event: None,
             },
         );
     }
@@ -1310,15 +1327,20 @@ pub fn fold_loan_report(
     let mut candidates: BTreeMap<i64, Vec<LotCandidate>> = BTreeMap::new();
     for (iid, st) in insp_states {
         lot_ids.insert(st.row.lot_id);
-        let approval_order = match st.approval_event {
+        let (approved, final_event, final_at) = if params.inspection_approval {
+            (
+                st.row.approved_by.is_some(),
+                st.approval_event,
+                st.row.approved_at.as_ref(),
+            )
+        } else {
+            (true, st.recorded_event, st.row.entered_at.as_ref())
+        };
+        let approval_order = match final_event {
             Some((ledger, log_index)) => (1, ledger, log_index),
             None => (
                 0,
-                st.row
-                    .approved_at
-                    .as_ref()
-                    .and_then(ToPrimitive::to_i64)
-                    .unwrap_or(0),
+                final_at.and_then(ToPrimitive::to_i64).unwrap_or(0),
                 i64::from(iid),
             ),
         };
@@ -1328,7 +1350,7 @@ pub fn fold_loan_report(
             .push(LotCandidate {
                 inspection_id: i64::from(iid),
                 measures_quantity: st.row.kind != "SamplingAssay",
-                approved: st.row.approved_by.is_some(),
+                approved,
                 inspected_at: st.row.inspected_at.clone(),
                 quantity: st.row.quantity.clone(),
                 approval_order,

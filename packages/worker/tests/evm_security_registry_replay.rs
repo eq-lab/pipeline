@@ -631,16 +631,15 @@ fn accept_without_the_inspection_snapshot_needs_a_view() {
 }
 
 #[test]
-fn lot_latest_excludes_assays_and_prefers_the_later_approval_on_a_tie() {
+fn lot_latest_counts_recorded_inspections_excludes_assays_and_prefers_the_later_recording_on_a_tie()
+{
+    // 0bbec7b has no approval step: a recorded inspection is final for the lot.
     let events = vec![
         registered(1, 1, 1, WAREHOUSE, 100, t(0), 1),
         registered(1, 2, 1, COLLATERAL_MGMT, 100, t(0), 2),
         inspection_recorded(1, 1, 1, 1, LOADING_TALLY, 101, t(1), 3),
         inspection_recorded(1, 1, 2, 1, SAMPLING_ASSAY, 101, t(1), 4),
         inspection_recorded(1, 2, 3, 1, STOCK_COUNT, 101, t(1), 5),
-        inspection_approved(1, 1, 1, false, 102, t(2), 6),
-        inspection_approved(1, 1, 2, false, 103, t(3), 7),
-        inspection_approved(1, 2, 3, false, 104, t(4), 8),
     ];
     let inspections = vec![
         (
@@ -668,11 +667,10 @@ fn lot_latest_excludes_assays_and_prefers_the_later_approval_on_a_tie() {
 }
 
 #[test]
-fn lot_latest_is_incomplete_while_an_approved_inspection_lacks_its_snapshot() {
+fn lot_latest_is_incomplete_while_a_recorded_inspection_lacks_its_snapshot() {
     let events = vec![
         registered(1, 1, 1, WAREHOUSE, 100, t(0), 1),
         inspection_recorded(1, 1, 1, 1, LOADING_TALLY, 101, t(1), 2),
-        inspection_approved(1, 1, 1, false, 102, t(2), 3),
     ];
     let p = replay(events, vec![], vec![], None);
     assert!(!p.lots[0].complete);
