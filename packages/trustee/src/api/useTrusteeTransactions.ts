@@ -43,7 +43,7 @@ export function useTrusteeTransactions(
   page: number,
 ) {
   const params = new URLSearchParams({
-    limit: String(TX_PAGE_SIZE),
+    limit: String(TX_PAGE_SIZE + 1),
     offset: String(page * TX_PAGE_SIZE),
   });
   if (status) params.set("status", status);

@@ -171,7 +171,8 @@ function Transactions() {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const query = useTrusteeTransactions(hash, status, page);
-  const items = query.data?.items ?? [];
+  const fetched = query.data?.items ?? [];
+  const items = fetched.slice(0, TX_PAGE_SIZE);
   const current = items.find((t) => t.hash === selected);
   const error = query.error
     ? toUserError(query.error, "Failed to load transactions.")
@@ -279,7 +280,7 @@ function Transactions() {
         </button>
         <button
           type="button"
-          disabled={items.length < TX_PAGE_SIZE}
+          disabled={fetched.length <= TX_PAGE_SIZE}
           onClick={() => setPage((p) => p + 1)}
         >
           Next
