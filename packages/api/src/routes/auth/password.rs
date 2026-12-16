@@ -13,8 +13,8 @@
 //!      throttled to 3 failed attempts per minute per address and per client.
 //!
 //! Signup grants no roles. Every role comes only from Fordefi (`FORDEFI_ROLES`):
-//! `staff` and the signing roles from access to a role vault, `originator` from
-//! membership of its user group. Nothing self-serve may grant them.
+//! the signing roles from access to a role vault, `originator` from membership of
+//! its user group, and `staff` with either. Nothing self-serve may grant them.
 
 use std::sync::Arc;
 
