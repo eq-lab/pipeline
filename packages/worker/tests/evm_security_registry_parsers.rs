@@ -313,7 +313,9 @@ fn inspection_events_decode_with_negative_variances() {
         "SecurityInspectionRecorded",
         json!({
             "loan_id": "7", "record_id": "12", "inspection_id": "4", "lot_id": "3",
-            "inspector": INSPECTOR_TEXT, "kind": "StockCount"
+            "inspector": INSPECTOR_TEXT, "kind": "StockCount",
+            "variance_reference_bps": -250, "variance_previous_bps": 120,
+            "variance_grade_bps": -40, "out_of_tolerance": true
         }),
     );
     check(
@@ -652,7 +654,8 @@ const FORGE_TOPICS: [(&str, &str); 26] = [
     ),
     (
         "SecurityInspectionRecorded",
-        "0x761da8f1049e0723a381ab3b2b2656944000382e6f417eab730beba7b8c41a9b",
+        // 0bbec7b InspectionRecorded(uint256,uint256,uint256,uint256,address,uint8,int32,int32,int32,bool)
+        "0xa579d12e258414b99b770a12032efa1b32e980955a9a749dfdda82a0f0680f38",
     ),
     (
         "SecurityInspectionApproved",

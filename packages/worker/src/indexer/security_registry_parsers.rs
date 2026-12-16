@@ -55,7 +55,7 @@ pub mod sr {
         event Paused(address account);
         event Unpaused(address account);
         event DocAdded(uint256 indexed loanId, uint256 indexed recordId, uint8 kind, bytes32 hash);
-        event InspectionRecorded(uint256 indexed loanId, uint256 indexed recordId, uint256 indexed inspectionId, uint256 lotId, address inspector, uint8 kind);
+        event InspectionRecorded(uint256 indexed loanId, uint256 indexed recordId, uint256 indexed inspectionId, uint256 lotId, address inspector, uint8 kind, int32 varianceReferenceBps, int32 variancePreviousBps, int32 varianceGradeBps, bool outOfTolerance);
         event InspectionApproved(uint256 indexed loanId, uint256 indexed recordId, uint256 indexed inspectionId, address approvedBy, int32 varianceReferenceBps, int32 variancePreviousBps, int32 varianceGradeBps, bool flagged);
         event InspectorsSet(address[] inspectors);
         event Initialized(uint64 version);
@@ -564,6 +564,10 @@ const SPECS: [Spec; 26] = [
                 "lot_id": id(d.lotId),
                 "inspector": addr(&d.inspector),
                 "kind": inspection_kind_name(d.kind),
+                "variance_reference_bps": d.varianceReferenceBps,
+                "variance_previous_bps": d.variancePreviousBps,
+                "variance_grade_bps": d.varianceGradeBps,
+                "out_of_tolerance": d.outOfTolerance,
             }))
         },
     },
