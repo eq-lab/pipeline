@@ -124,6 +124,10 @@ pub struct ChainsConfig {
     pub security_registry_addresses: HashMap<i64, String>,
     pub security_record_nft_addresses: HashMap<i64, String>,
     pub plusd_addresses: HashMap<i64, String>,
+    /// Per Stellar chain with a network passphrase: the contracts trustee transactions are
+    /// described against. Adds `CHAIN_<id>_STELLAR_API_ACCESS_MANAGER_ADDRESS` and
+    /// `CHAIN_<id>_STELLAR_API_DEAL_TOKEN_FACTORY_ADDRESS` (optional).
+    pub stellar_tx: HashMap<i64, crate::trustee_tx::StellarTxChain>,
 }
 
 /// Custody + ramp address sets used to classify indexed `AssetTransfer`
@@ -190,6 +194,7 @@ impl ChainsConfig {
         let mut security_registry_addresses = HashMap::new();
         let mut security_record_nft_addresses = HashMap::new();
         let mut plusd_addresses = HashMap::new();
+        let mut stellar_tx = HashMap::new();
 
         // Lazily read the flat STELLAR_VERIFIER_SECRET seed once (only if a Stellar chain is found).
         let mut stellar_seed_cache: Option<[u8; 32]> = None;
@@ -254,6 +259,15 @@ impl ChainsConfig {
                         stellar_seed_cache.unwrap(),
                         &mut stellar_voucher,
                     )?;
+                    load_stellar_tx_chain(
+                        chain_id,
+                        &[
+                            &loan_registry_addresses,
+                            &minter_addresses,
+                            &security_registry_addresses,
+                        ],
+                        &mut stellar_tx,
+                    )?;
                 }
             }
         }
@@ -274,8 +288,59 @@ impl ChainsConfig {
             security_registry_addresses,
             security_record_nft_addresses,
             plusd_addresses,
+            stellar_tx,
         })
     }
+}
+
+fn load_stellar_tx_chain(
+    chain_id: i64,
+    [loan_registry, minter, security_registry]: &[&HashMap<i64, String>; 3],
+    out: &mut HashMap<i64, crate::trustee_tx::StellarTxChain>,
+) -> Result<()> {
+    use crate::trustee_tx::ContractKind;
+    let passphrase = env::var(format!("CHAIN_{chain_id}_API_STELLAR_NETWORK_PASSPHRASE"))
+        .ok()
+        .filter(|p| !p.trim().is_empty())
+        .or_else(|| {
+            (chain_id == 99_000_001).then(|| "Test SDF Network ; September 2015".to_owned())
+        });
+    let Some(network_passphrase) = passphrase else {
+        tracing::warn!(
+            chain_id,
+            "no network passphrase — trustee transactions disabled for this chain"
+        );
+        return Ok(());
+    };
+    let mut extra = HashMap::new();
+    let mut contracts = Vec::new();
+    for (kind, suffix) in [
+        (ContractKind::AccessManager, "ACCESS_MANAGER_ADDRESS"),
+        (ContractKind::DealTokenFactory, "DEAL_TOKEN_FACTORY_ADDRESS"),
+    ] {
+        let key = format!("CHAIN_{chain_id}_STELLAR_API_{suffix}");
+        load_optional_contract(chain_id, ChainKind::Stellar, &key, suffix, &mut extra)?;
+        if let Some(a) = extra.remove(&chain_id) {
+            contracts.push((kind, a));
+        }
+    }
+    for (kind, map) in [
+        (ContractKind::LoanRegistry, loan_registry),
+        (ContractKind::Minter, minter),
+        (ContractKind::SecurityRegistry, security_registry),
+    ] {
+        if let Some(a) = map.get(&chain_id) {
+            contracts.push((kind, a.clone()));
+        }
+    }
+    out.insert(
+        chain_id,
+        crate::trustee_tx::StellarTxChain {
+            network_passphrase,
+            contracts,
+        },
+    );
+    Ok(())
 }
 
 fn load_evm_minter_address(

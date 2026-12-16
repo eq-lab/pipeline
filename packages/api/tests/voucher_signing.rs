@@ -137,6 +137,7 @@ fn make_test_state(chain_id: i64, with_evm_signer: bool) -> AppState {
             ttl_minutes: pipeline_api::password_reset::DEFAULT_PASSWORD_RESET_TTL_MINUTES,
         },
         fordefi_roles: None,
+        stellar_tx: std::collections::HashMap::new(),
     }
 }
 

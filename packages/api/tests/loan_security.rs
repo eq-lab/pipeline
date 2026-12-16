@@ -133,6 +133,7 @@ fn make_test_state(security: HashMap<i64, String>) -> AppState {
             ttl_minutes: pipeline_api::password_reset::DEFAULT_PASSWORD_RESET_TTL_MINUTES,
         },
         fordefi_roles: None,
+        stellar_tx: std::collections::HashMap::new(),
     }
 }
 
