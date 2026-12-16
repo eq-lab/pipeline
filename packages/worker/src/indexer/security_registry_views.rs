@@ -97,8 +97,6 @@ pub mod rd {
             uint64 inspectedAt;
             address enteredBy;
             uint64 enteredAt;
-            address approvedBy;
-            uint64 approvedAt;
             int32 varianceReferenceBps;
             int32 variancePreviousBps;
             int32 varianceGradeBps;
@@ -273,8 +271,9 @@ pub fn decode_inspection(result: &[u8]) -> Result<InspectionView> {
         certificate_no: i.certificateNo,
         entered_by: i.enteredBy.to_checksum(None),
         entered_at: i.enteredAt.to_string(),
-        approved_by: opt_address(i.approvedBy),
-        approved_at: i.approvedAt.to_string(),
+        // 0bbec7b `ISecurityRecordNft.Inspection` has no approval fields: recording is final.
+        approved_by: None,
+        approved_at: "0".to_owned(),
         variance_reference_bps: i.varianceReferenceBps,
         variance_previous_bps: i.variancePreviousBps,
         variance_grade_bps: i.varianceGradeBps,

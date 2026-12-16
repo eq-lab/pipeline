@@ -111,7 +111,7 @@ fn a_record_id_above_u32_is_refused() {
     assert!(decode_record(&[0u8; 3]).is_err());
 }
 
-fn inspection(approved_by: Address, approved_at: u64) -> rd::Inspection {
+fn inspection() -> rd::Inspection {
     rd::Inspection {
         inspectionId: u(4),
         recordId: u(12),
@@ -121,8 +121,6 @@ fn inspection(approved_by: Address, approved_at: u64) -> rd::Inspection {
         inspectedAt: 1_790_000_100,
         enteredBy: INSPECTOR,
         enteredAt: 1_790_000_150,
-        approvedBy: approved_by,
-        approvedAt: approved_at,
         varianceReferenceBps: -250,
         variancePreviousBps: 10,
         varianceGradeBps: -5,
@@ -136,8 +134,9 @@ fn inspection(approved_by: Address, approved_at: u64) -> rd::Inspection {
 }
 
 #[test]
-fn inspection_unapproved_and_approved() {
-    let v = decode_inspection(&inspection(Address::ZERO, 0).abi_encode()).unwrap();
+fn inspection_decodes_the_0bbec7b_struct_without_approval_fields() {
+    let v = decode_inspection(&inspection().abi_encode()).unwrap();
+    assert_eq!(v.entered_at, "1790000150");
     assert_eq!((v.inspection_id, v.record_id, v.lot_id), (4, 12, 3));
     assert_eq!(v.kind, "StockCount");
     assert_eq!(v.inspector, INSPECTOR_TEXT);
@@ -157,10 +156,6 @@ fn inspection_unapproved_and_approved() {
         ),
         (-250, 10, -5)
     );
-
-    let v = decode_inspection(&inspection(APPROVER, 1_790_000_900).abi_encode()).unwrap();
-    assert_eq!(v.approved_by.as_deref(), Some(APPROVER_TEXT));
-    assert_eq!(v.approved_at, "1790000900");
 }
 
 #[test]
