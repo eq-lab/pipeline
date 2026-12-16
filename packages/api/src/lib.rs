@@ -21,6 +21,7 @@ pub mod policy;
 pub mod routes;
 pub mod security_state;
 pub mod total_balance;
+pub mod trustee_tx;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -153,4 +154,6 @@ pub struct AppState {
     pub login_attempt_repo: LoginAttemptRepo,
     pub password_reset: PasswordResetConfig,
     pub fordefi_roles: Option<crate::fordefi_roles::FordefiRoles>,
+    /// Network passphrase and known contracts per Stellar chain, for trustee transactions.
+    pub stellar_tx: HashMap<i64, crate::trustee_tx::StellarTxChain>,
 }
