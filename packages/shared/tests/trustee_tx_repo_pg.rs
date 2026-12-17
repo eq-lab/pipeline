@@ -52,11 +52,11 @@ async fn recording_twice_keeps_one_row_and_hash_filter_finds_it() {
             .unwrap();
     assert_eq!(count, 1);
 
-    let by_hash = list(&pool, Some("not_on_chain"), Some(&hash), 50, 0)
+    let by_hash = list(&pool, None, Some("not_on_chain"), Some(&hash), 50, 0)
         .await
         .unwrap();
     assert_eq!(by_hash.len(), 1);
-    assert!(list(&pool, Some("executed"), Some(&hash), 50, 0)
+    assert!(list(&pool, None, Some("executed"), Some(&hash), 50, 0)
         .await
         .unwrap()
         .is_empty());
@@ -139,7 +139,7 @@ async fn a_resequenced_record_keeps_its_hash_and_one_landed_hash_links_one_recor
     taken.sort();
     assert_eq!(taken, vec![b.hash.clone(), landed.clone()]);
 
-    let by_landed = list(&pool, None, Some(&landed), 50, 0).await.unwrap();
+    let by_landed = list(&pool, None, None, Some(&landed), 50, 0).await.unwrap();
     assert_eq!(by_landed.len(), 1);
     assert_eq!(by_landed[0].id, a.id);
 }
