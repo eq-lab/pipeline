@@ -16,6 +16,7 @@ Identical on both chains: the route, the 400 / 404 / 500 rules, every Stellar ke
 | `agent_release` debt | `outstanding + accrued_interest` | the snapshot's `debt`, the Reader's `_facilityDebt`: `ceil((outstanding + accrued) × originalFacilitySize / originalSeniorTranche)`, or the pool debt when the senior tranche is 0. `valuation.debt` is therefore larger than `outstanding + accrued_interest` whenever the senior tranche is below the facility. The served `ltv_bps` and `coverage_bps` are the contract's, verbatim |
 | `terms.default_ratio_bps`, `terms.originator_fee_rate` | `null` | served (`originator_fee_rate` is on the 1e6 economics scale, like `default_rate`); `null` only on rows indexed from the retired `f92d719` shape |
 | `default_breach` | `null` | served when terms exist and carry `default_ratio_bps` |
+| `inspection_approval` (top level, `SecurityChainParams::inspection_approval`, the flag the fold uses) | `true`: an inspection waits for `SecurityInspectionApproved` | `false`: recording is final, `approved_by` stays `null` and nothing awaits approval (#2910) |
 | Address text | Strkey | EIP-55 |
 | `pending_operations` | served (#1922), `args_xdr` | served (#1941), `calldata` |
 

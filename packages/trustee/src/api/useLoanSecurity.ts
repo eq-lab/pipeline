@@ -151,6 +151,7 @@ export interface LoanSecurityResponse {
   refresh_pending?: boolean;
   paused?: boolean;
   inspectors?: string[];
+  inspection_approval?: boolean;
   records?: LoanSecurityRecord[];
   terms?: LoanSecurityTerms | null;
   valuation?: LoanSecurityValuation | null;

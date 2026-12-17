@@ -861,7 +861,9 @@ Per record (`records[]`), everything verbatim from the served value:
   (`#id`, "latest" when `is_lot_latest`), Inspector (`inspector`, `AddressText`), Certificate
   (`certificate_no`), Kind, Inspected, Quantity (+ record unit), Grade (`formatDecimal7`),
   Entered (address + date), Approved (address + date; "Awaiting approval" when `approved_by` is
-  null and `complete !== false`; `—` otherwise), the three variances in bps, a "Flagged" pill, the
+  null, `complete !== false` and the top-level `inspection_approval` is not `false`; `—` otherwise,
+  so an EVM inspection, final at recording, never reads "Awaiting approval" (#2910)), the three
+  variances in bps, a "Flagged" pill, the
   resolution ([Security inspections (#1857)](#security-inspections-1857)); there is no action column.
 - **Latest inspection** row under Counted quantity: "{`lot.latest_quantity`} {unit} · Inspection
   #{`lot.latest_inspection_id`} · {`lot.latest_inspected_at`}", `—` when no latest inspection is

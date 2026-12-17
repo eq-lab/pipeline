@@ -70,7 +70,7 @@ The EVM mirrors are listed in [loan-security-state-evm.md](./loan-security-state
 
 ```json
 { "chain_id": 99000001, "loan_id": "7", "security_registry": "C...", "now": "1762400000",
-  "loan_status": "Performing", "paused": false, "inspectors": ["G..."], "refresh_pending": false,
+  "loan_status": "Performing", "paused": false, "inspectors": ["G..."], "inspection_approval": true, "refresh_pending": false,
   "terms": { "advance_ratio_bps": 8000, "margin_call_ratio_bps": 8500, "cure_period": "604800",
     "price_stale_after": "86400", "payment_term": "Lc", "grace_period": "0", "default_rate": 0,
     "attestation_interval": "0", "inspection_interval": "0", "tolerance_bps": 200,
