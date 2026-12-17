@@ -21,6 +21,7 @@ import {
   toNewInspection,
   type InspectionFormInput,
 } from "@/lib/securityInspections";
+import { chainAmountDecimals } from "@/lib/targetChains";
 import { truncateAddress } from "@/lib/truncateAddress";
 import { todayUtcDateInput } from "@/lib/wireOut";
 import { useLpReviewDialog } from "./-useLpReviewDialog";
@@ -62,7 +63,12 @@ export function InspectionDialog({
   );
   const pending = record.isPending;
   const dialogRef = useLpReviewDialog<HTMLDivElement>(onClose, pending);
-  const formError = inspectionFormError(form, panel, todayUtcDateInput());
+  const formError = inspectionFormError(
+    form,
+    panel,
+    todayUtcDateInput(),
+    chainAmountDecimals(chainId),
+  );
   const measures = form.kind === "" || inspectionMeasuresQuantity(form.kind);
   const error = record.error
     ? inspectionErrorCopy(

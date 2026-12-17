@@ -30,7 +30,6 @@ const INSPECTABLE_PROTECTIONS = [
 ];
 const INSPECTABLE_STATUSES = ["PendingPerfection", "Active"];
 const DATE_INPUT = /^\d{4}-\d{2}-\d{2}$/;
-const DECIMAL_7DP = /^\d+(\.\d{1,7})?$/;
 const HEX32 = /^[0-9a-f]{64}$/;
 
 export function inspectableRecord(record: LoanSecurityRecord): boolean {
@@ -103,7 +102,10 @@ export function inspectionFormError(
   input: InspectionFormInput,
   panel: string[] | null,
   today: string,
+  decimals = 7,
 ): string | null {
+  const decimalsOk = (v: string) =>
+    new RegExp(`^\\d+(\\.\\d{1,${decimals}})?$`).test(v);
   if (!panel?.includes(input.inspector))
     return "Pick an inspector from the panel.";
   if (input.kind === "" || !INSPECTION_KINDS.includes(input.kind)) {
@@ -119,13 +121,13 @@ export function inspectionFormError(
     return "The inspection date can't be in the future.";
   if (
     inspectionMeasuresQuantity(input.kind) &&
-    !DECIMAL_7DP.test(input.quantity.trim())
+    !decimalsOk(input.quantity.trim())
   ) {
-    return "Enter the quantity found, at most 7 decimals.";
+    return `Enter the quantity found, at most ${decimals} decimals.`;
   }
   const grade = input.grade.trim();
-  if (grade !== "" && !DECIMAL_7DP.test(grade)) {
-    return "Enter the grade as a number with at most 7 decimals, or leave it empty.";
+  if (grade !== "" && !decimalsOk(grade)) {
+    return `Enter the grade as a number with at most ${decimals} decimals, or leave it empty.`;
   }
   if (
     !HEX32.test(normalisedHash(input.siteHash)) ||

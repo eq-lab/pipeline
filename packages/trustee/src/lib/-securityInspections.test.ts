@@ -136,6 +136,17 @@ describe("inspectionFormError", () => {
     ).toBeNull();
   });
 
+  it("applies the chain's decimals to quantity and grade", () => {
+    const seven = { ...VALID, quantity: "1.1234567", grade: "1.1234567" };
+    expect(inspectionFormError(seven, PANEL, TODAY)).toBeNull();
+    expect(inspectionFormError(seven, PANEL, TODAY, 6)).toBe(
+      "Enter the quantity found, at most 6 decimals.",
+    );
+    expect(
+      inspectionFormError({ ...seven, quantity: "1" }, PANEL, TODAY, 6),
+    ).toMatch(/at most 6 decimals/);
+  });
+
   it("validates a non-empty grade", () => {
     expect(
       inspectionFormError({ ...VALID, grade: "-1" }, PANEL, TODAY),
