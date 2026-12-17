@@ -13,12 +13,25 @@ import {
   settleWireOut,
   useStellarWallet,
   type CanCall,
+  type EvmMinterCashCall,
   type RelayStage,
   type WireOutRecord,
 } from "@pipeline/wallet-connect";
 import { ENV } from "@/lib/env";
+import { useActiveNetwork } from "@/lib/activeNetwork";
+import { useChainWallet } from "@/lib/chainWallet";
+import {
+  evmMinterCashConfigured,
+  readEvmMinterCashAccess,
+  runEvmMinterCash,
+} from "@/lib/evmMinterCash";
 
 export type WireOutFn = "settle_wire_out" | "cancel_wire_out";
+
+const EVM_FN = {
+  settle_wire_out: "settleWireOut",
+  cancel_wire_out: "cancelWireOut",
+} as const;
 
 const NOT_CONFIGURED =
   "Bank wire-out actions are not configured for this environment.";
@@ -61,14 +74,17 @@ export function useWireOutRecords(ids: number[], enabled = true) {
 }
 
 export function useWireOutAccess(fn: WireOutFn, enabled: boolean) {
-  const { address } = useStellarWallet();
+  const evm = useActiveNetwork() === "evm";
+  const { address } = useChainWallet(evm ? ENV.EVM_CHAIN_ID : null);
+  const ready = evm ? evmMinterCashConfigured() : configured();
   return useQuery<CanCall, Error>({
     queryKey: ["wire-out-access", address, fn],
-    enabled: enabled && !!address && configured(),
+    enabled: enabled && !!address && ready,
     staleTime: 30_000,
     retry: false,
     queryFn: () => {
-      if (!configured()) throw new Error(NOT_CONFIGURED);
+      if (!ready) throw new Error(NOT_CONFIGURED);
+      if (evm) return readEvmMinterCashAccess(address!, EVM_FN[fn]);
       return readCanCall({
         accessManagerId: ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
         caller: address!,
@@ -108,14 +124,25 @@ function useWireOutMutation<I extends { id: number }>(
       onStageChange: (stage: RelayStage) => void;
     },
   ) => Promise<{ hash: string }>,
+  evmCall: (input: I) => EvmMinterCashCall,
 ): UseWireOutMutationResult<I> {
   const { address, isConnected, signTransaction } = useStellarWallet();
+  const evm = useActiveNetwork() === "evm";
+  const evmWallet = useChainWallet(ENV.EVM_CHAIN_ID);
   const [stage, setStage] = useState<RelayStage | null>(null);
   const queryClient = useQueryClient();
 
   const mutation = useMutation<{ hash: string }, Error, I>({
     mutationFn: async (input) => {
       setStage(null);
+      if (evm) {
+        return runEvmMinterCash(
+          evmWallet,
+          evmCall(input),
+          NOT_CONFIGURED,
+          setStage,
+        );
+      }
       if (!configured()) throw new Error(NOT_CONFIGURED);
       if (!isConnected || !address) {
         throw new Error("Stellar wallet not connected.");
@@ -166,6 +193,7 @@ export function useSettleWireOut(): UseWireOutMutationResult<SettleWireOutInput>
         onStageChange,
         ...rpc(),
       }),
+    (input) => ({ fn: "settleWireOut", ...input }),
   );
 }
 
@@ -181,5 +209,6 @@ export function useCancelWireOut(): UseWireOutMutationResult<CancelWireOutInput>
         onStageChange,
         ...rpc(),
       }),
+    ({ id }) => ({ fn: "cancelWireOut", id }),
   );
 }

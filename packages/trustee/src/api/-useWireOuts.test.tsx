@@ -18,6 +18,7 @@ const walletMock = vi.hoisted(() => ({
 
 vi.mock("@pipeline/wallet-connect", () => ({
   useStellarWallet: () => walletMock.state,
+  useEvmWallet: () => ({ address: undefined, isConnected: false }),
   settleWireOut: (...a: unknown[]) => walletMock.settleWireOut(...a),
   cancelWireOut: (...a: unknown[]) => walletMock.cancelWireOut(...a),
   readCanCall: (...a: unknown[]) => walletMock.readCanCall(...a),

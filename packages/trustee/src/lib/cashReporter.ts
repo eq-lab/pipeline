@@ -1,5 +1,9 @@
 // spec: docs/frontend/trustee-flows.md#cash-reporter-bookings
-import { evmRepaySelector, type CanCall } from "@pipeline/wallet-connect";
+import {
+  evmMinterCashSelector,
+  evmRepaySelector,
+  type CanCall,
+} from "@pipeline/wallet-connect";
 import { formatDelayHours } from "@/lib/accessManagerAction";
 
 export type CashReporterFn = "record_wire_in" | "repay" | "record_income";
@@ -12,7 +16,10 @@ export const CASH_REPORTER_NO_ROLE: Record<CashReporterFn, string> = {
 
 export const EVM_CASH_REPORTER_SELECTORS: Partial<
   Record<CashReporterFn, () => `0x${string}`>
-> = { repay: () => evmRepaySelector() };
+> = {
+  repay: () => evmRepaySelector(),
+  record_wire_in: () => evmMinterCashSelector("recordWireIn"),
+};
 
 export function cashReporterReason(
   fn: CashReporterFn,

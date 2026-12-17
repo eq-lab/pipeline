@@ -3,12 +3,18 @@ import { useState, useCallback } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   recordWireIn,
+  readEvmRefHashSeen,
   readRefHashSeen,
   useStellarWallet,
   type RecordWireInStage,
   type RecordWireInResult,
 } from "@pipeline/wallet-connect";
+import { useActiveNetwork } from "@/lib/activeNetwork";
+import { useChainWallet } from "@/lib/chainWallet";
 import { ENV } from "@/lib/env";
+import { runEvmMinterCash } from "@/lib/evmMinterCash";
+import { EVM_USDC_DECIMALS } from "@/lib/targetChains";
+import { parseExactAmount } from "@/utils/stellarSacUnits";
 import { lpBankDepositsKey } from "./useLpBankDeposits";
 
 export type { RecordWireInStage };
@@ -43,6 +49,8 @@ export function toValueDateSeconds(occurredAt: string): number {
 
 export function useRecordWireIn(): UseRecordWireInResult {
   const { address, isConnected, signTransaction } = useStellarWallet();
+  const evm = useActiveNetwork() === "evm";
+  const evmWallet = useChainWallet(ENV.EVM_CHAIN_ID);
   const [stage, setStage] = useState<RecordWireInStage | null>(null);
   const queryClient = useQueryClient();
 
@@ -50,6 +58,36 @@ export function useRecordWireIn(): UseRecordWireInResult {
     {
       mutationFn: async ({ receiver, amount, occurredAt, refHash }) => {
         setStage(null);
+
+        if (evm) {
+          const evmRef = refHash.startsWith("0x") ? refHash : `0x${refHash}`;
+          if (
+            ENV.EVM_MINTER_ADDRESS &&
+            (await readEvmRefHashSeen({
+              minter: ENV.EVM_MINTER_ADDRESS,
+              refHash: evmRef,
+            }))
+          ) {
+            throw new Error(
+              "MinterRefHashSeen: this deposit's ref_hash is already consumed on the minter.",
+            );
+          }
+          const { hash } = await runEvmMinterCash(
+            evmWallet,
+            {
+              fn: "recordWireIn",
+              receiver,
+              amountRaw: String(
+                parseExactAmount(amount, EVM_USDC_DECIMALS) ?? "0",
+              ),
+              valueDate: toValueDateSeconds(occurredAt),
+              refHash: evmRef,
+            },
+            "On-chain PLUSD minting is not configured for this environment.",
+            setStage,
+          );
+          return { hash, wireId: null };
+        }
 
         if (!ENV.STELLAR_YIELD_MINTER_ID) {
           throw new Error(

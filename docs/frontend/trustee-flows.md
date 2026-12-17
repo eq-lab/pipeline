@@ -1469,6 +1469,42 @@ Rollover, Update lifecycle, Close loan, Record coupon / repayment (and recovery 
 
 Not in the app: booking EVM bank cash (#1501), scheduling a lifecycle write.
 
+### Arbitrum One cash actions (#2840)
+
+Inventory of the cash reporter and trustee actions on Arbitrum One (pipeline-contracts@0bbec7b,
+vendored; `vendoredAbiGuard.test.ts` checks every bound signature). Every write is signed by the
+connected Fordefi vault through `sendEvmContractCall` (#2837): wrong-chain refusal, submit-once,
+and, for `AccessManager.execute`, the `canCall(wallet, target, selector)` refusal before any prompt.
+
+| Action (Stellar) | Arbitrum One call | Hook |
+|---|---|---|
+| Record deposit / wire in (`record_wire_in`) | `AM.execute(minter, recordWireIn(address,uint256,uint64,bytes32))` | `useRecordWireIn` |
+| Record income (`record_income`) | none in 0bbec7b (no `recordIncome`); stays Stellar only | `useRecordIncome` |
+| Repay / record payment (`repay`) | direct `Minter.repay(uint256,(7×uint256),uint64,bytes32,uint256)` `0x87d2050a` | `useRecordPayment` |
+| Disburse (`disburse`) | `AM.execute(minter, disburse(uint256,uint256,uint64,bytes32))` `0x1d492b02` | `useDisburse` |
+| Draw, close loan, lifecycle, rollover | `AM.execute(registry, …)` ([EVM (#1574)](#evm-1574)) | `useDrawLoan`, `useCloseLoan`, `useUpdateLifecycle`, `useRollover` |
+| Deal token | DealTokenFactory ([EVM (#1892)](#evm-1892)) | `useDealToken` |
+| Settle wire out (`settle_wire_out`) | `AM.execute(minter, settleWireOut(uint256,uint256,uint64,bytes32))` | `useSettleWireOut` |
+| Cancel wire out (`cancel_wire_out`) | `AM.execute(minter, cancelWireOut(uint256))` | `useCancelWireOut` |
+| Assign / return escrowed wire | `AM.execute(minter, assignWireIn(uint256,address))` / `returnWireIn(uint256,bytes32)` | encoder only (`executeEvmMinterCash`) |
+| Open / close ramp | `AM.execute(minter, openRamp(uint8,uint256,bytes32))` (`UsdcToBank` 0, `BankToUsdc` 1) / `closeRamp(uint256,uint256,bytes32)` | encoder only |
+| Expense / bank charge (`record_expense`) | `AM.execute(minter, recordExpense(uint256,uint64,bytes32))` | encoder only |
+
+- `executeEvmMinterCash({ accessManager, minter, caller, chainId, call })` (wallet-connect) encodes
+  the call (ids, positive 6-dp raw amounts, positive value date, non-zero `0x` ref hash, ramp
+  direction name; invalid input throws before any RPC) and sends `AM.execute(minter, calldata)`,
+  value 0. The selector for the role line is `evmMinterCashSelector(fn)`.
+- `lib/evmMinterCash.ts`: `runEvmMinterCash` goes through `evmPreflight` (chain gate, config
+  `VITE_EVM_ACCESS_MANAGER_ADDRESS` + `VITE_EVM_MINTER_ADDRESS`, "EVM wallet not connected.");
+  `readEvmMinterCashAccess` reads the role line (`immediate`, `delay`) on the Arbitrum AccessManager.
+- With the network switch on Arbitrum One, `useSettleWireOut` / `useCancelWireOut` and
+  `useWireOutAccess` take the EVM arm; `useRecordWireIn` reads `refHashSeen` on the Minter, sends
+  the amount at 6 dp and returns `wireId: null` (the `WireInRecorded` id is not read from the
+  receipt). `useCashReporterAccess("record_wire_in")` has an EVM selector now.
+- Not yet on Arbitrum One: the EVM reads behind the wire-out, escrowed-wire and conversions tables
+  (records, ramps, pool state), so their pages still list Stellar data; the escrow, ramp and expense
+  hooks have no EVM arm yet. Tests run against a mocked EVM provider; the Fordefi stand-in run is #2876.
+
 ### Scale handling (both flows; verified against `-useLoanDetail.ts` / `useLoanWaterfall.ts`)
 
 - The `/waterfall` `amount` param and all response fields (`senior_principal_returned`,
