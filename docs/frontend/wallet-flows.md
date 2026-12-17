@@ -441,11 +441,11 @@ isolates everything else (a fresh page load, a wallet that must reconnect on the
      fixed 8px regardless of the balance's width; on mobile it renders as a "Network" row in
      `MobileNavMenu` (`mobile-network-switcher`) — the component itself carries no breakpoint
      classes, each mount owns visibility and spacing.
-   - Trustee: the account chip's `trustee-network-badge` pill (white-tint for testnet, amber-tint
-     for mainnet on the navy sidebar); switch rows live in the `⋯` `AccountMenu` popover above
-     "Sign out". The same menu holds the wallet group (**Refresh wallet** / **Disconnect**, or only
-     **Connect wallet** with no wallet) between the switch rows and "Sign out", each group divided;
-     the sidebar wallet entry only opens this menu (#2763), no second popover, no full address.
+   - Trustee: no network label in the account chip (#2901); switch rows live in the `⋯`
+     `AccountMenu` popover above "Sign out". The same menu holds "Your roles" and the wallet group
+     (the shortened address — full on hover, click copies — then **Refresh wallet** /
+     **Disconnect**, or only **Connect wallet** with no wallet) between the switch rows and
+     "Sign out", each group divided; the chip itself has no wallet entry (#2901), one popover only.
    - The testnet pill dot is green (LP) / muted (menus); the mainnet dot uses the amber
      `--color-pipeline-warning` token rather than the literal brand navy, since a navy dot would
      be invisible against these apps' navy/dark-ink surfaces.
@@ -526,7 +526,7 @@ at the first failure, surfacing it on the hook's `error`.
 
 In the Trustee app a wallet never signs anyone in: the session is an email login and the roles come
 from the API ([trustee-flows.md](trustee-flows.md#email-sign-in-2710)). The wallet is connected on
-demand, from the sidebar's Connect wallet link or when an action needs a signature, and it is not
+demand, from **Connect wallet** in the sidebar's `⋯` account menu or when an action needs a signature, and it is not
 tied to the session; sign-out disconnects it. The Trustee mounts `ConnectModalProvider` without
 `signMessageOnly`, since no message is signed any more. Transaction building and signing in
 `@pipeline/wallet-connect` are unchanged ([trustee-flows.md](trustee-flows.md#wallet-on-demand)).

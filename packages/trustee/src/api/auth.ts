@@ -56,6 +56,15 @@ export async function postTrusteePassword(
   });
 }
 
-export async function getAuthRoles(): Promise<string[]> {
-  return (await apiFetch<{ roles: string[] }>("/v1/auth/me")).roles;
+export interface AuthMe {
+  roles: string[];
+  roleVaults: Record<string, string[]>;
+}
+
+export async function getAuthMe(): Promise<AuthMe> {
+  const me = await apiFetch<{
+    roles: string[];
+    role_vaults?: Record<string, string[]>;
+  }>("/v1/auth/me");
+  return { roles: me.roles, roleVaults: me.role_vaults ?? {} };
 }

@@ -8,11 +8,17 @@
  */
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Logo, NetworkSwitchDialog } from "@pipeline/ui";
-import { useConnectModal, useEvmWallet } from "@pipeline/wallet-connect";
+import { Logo, NetworkSwitchDialog, useCopyToClipboard } from "@pipeline/ui";
+import { useEvmWallet } from "@pipeline/wallet-connect";
 import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
-import { ROLE_LABELS, navItemsFor, type TrusteeNavItem } from "@/lib/nav";
+import {
+  ROLE_LABELS,
+  currentRole,
+  navItemsFor,
+  type TrusteeNavItem,
+} from "@/lib/nav";
+import { useToast } from "@/components/ToastProvider";
 import { truncateAddress } from "@/lib/truncateAddress";
 import {
   getNetworkSwitcherState,
@@ -150,7 +156,9 @@ function networkDotClasses(id: string): string {
  */
 function AccountMenu({
   otherNetworks,
-  hasWallet,
+  wallet,
+  roles,
+  current,
   open,
   setOpen,
   onChangeWallet,
@@ -158,7 +166,9 @@ function AccountMenu({
   onSignOut,
 }: {
   otherNetworks: NetworkLink[];
-  hasWallet: boolean;
+  wallet: string | undefined;
+  roles: string[] | undefined;
+  current: string | undefined;
   open: boolean;
   setOpen: (open: boolean) => void;
   onChangeWallet: () => void;
@@ -167,6 +177,8 @@ function AccountMenu({
 }) {
   // Mainnet-bound switches confirm via the styled dialog (#1032).
   const [pendingLink, setPendingLink] = useState<NetworkLink | null>(null);
+  const { showToast } = useToast();
+  const { copy } = useCopyToClipboard();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
   // Focus returns to the trigger when the menu closes (#2763).
@@ -241,12 +253,43 @@ function AccountMenu({
           )}
           <div
             role="group"
+            aria-label="Your roles"
+            className="flex flex-col px-3 py-1 text-[length:var(--text-pipeline-caption)] text-[color:var(--color-pipeline-ink)]"
+            data-testid="trustee-roles-group"
+          >
+            <span className="font-[var(--font-weight-medium)]">Your roles</span>
+            {roles?.map((r) =>
+              ROLE_LABELS[r] ? (
+                <span key={r} aria-current={r === current ? "true" : undefined}>
+                  {ROLE_LABELS[r]}
+                  {r === current ? " ✓" : ""}
+                </span>
+              ) : null,
+            )}
+          </div>
+          {separator}
+          <div
+            role="group"
             aria-label="Wallet"
             className="flex flex-col"
             data-testid="trustee-wallet-group"
           >
-            {hasWallet ? (
+            {wallet ? (
               <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  title={wallet}
+                  onClick={() =>
+                    void copy(wallet).then((ok) => {
+                      if (ok) showToast("Address copied");
+                    })
+                  }
+                  className={item}
+                  data-testid="trustee-wallet"
+                >
+                  {truncateAddress(wallet)}
+                </button>
                 <button
                   type="button"
                   role="menuitem"
@@ -314,58 +357,16 @@ function AccountMenu({
   );
 }
 
-/** Display-only wallet entry: clicking it opens the account menu (#2763). */
-function WalletStatus({
-  wallet,
-  menuOpen,
-  onToggleMenu,
-  onConnect,
-}: {
-  wallet: string | false | undefined;
-  menuOpen: boolean;
-  onToggleMenu: () => void;
-  onConnect: () => void;
-}) {
-  const caption =
-    "font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)] whitespace-nowrap";
-
-  return wallet ? (
-    <button
-      type="button"
-      onClick={onToggleMenu}
-      aria-haspopup="menu"
-      aria-expanded={menuOpen}
-      className={`${caption} flex cursor-pointer flex-col items-start bg-transparent p-0 text-left`}
-      style={{ color: SUBTITLE_COLOR }}
-      title={wallet}
-      data-testid="trustee-wallet"
-    >
-      <span>Wallet {truncateAddress(wallet)}</span>
-    </button>
-  ) : (
-    <button
-      type="button"
-      onClick={onConnect}
-      className={`${caption} cursor-pointer bg-transparent p-0 underline`}
-      style={{ color: SUBTITLE_COLOR }}
-      data-testid="trustee-connect-wallet"
-    >
-      Connect wallet
-    </button>
-  );
-}
-
 function AccountChip() {
-  const { address, roles, signOut } = useTrusteeSession();
+  const { address, roles, roleVaults, signOut } = useTrusteeSession();
   const navigate = useNavigate();
-  const { currentNetwork, otherNetworks } = getNetworkSwitcherState();
+  const { otherNetworks } = getNetworkSwitcherState();
   const stellar = useStellarWallet();
   const evm = useEvmWallet();
-  const { open: openConnectModal } = useConnectModal();
   const refreshWallet = useRefreshWallet();
   const [menuOpen, setMenuOpen] = useState(false);
   const chipRef = useRef<HTMLDivElement>(null);
-  // Escape and an outside click close the one menu (the wallet entry counts as inside).
+  // Escape and an outside click close the one menu.
   useEffect(() => {
     if (!menuOpen) return;
     const onPointerDown = (e: MouseEvent) => {
@@ -385,6 +386,7 @@ function AccountChip() {
     (stellar.isConnected && stellar.address) ||
     // With EVM off (#2711) a reconnected EVM wallet must not hide the Connect link.
     (!ENV.EVM_DISABLED && evm.isConnected && evm.address);
+  const current = currentRole(roleVaults, wallet);
 
   if (!address) return null;
 
@@ -411,45 +413,23 @@ function AccountChip() {
           {address}
         </span>
         <span
-          className="flex flex-col font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)]"
+          className="truncate font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)]"
           style={{ color: SUBTITLE_COLOR }}
-          data-testid="trustee-session-roles"
+          data-testid="trustee-current-role"
         >
-          {roles
-            ?.flatMap((r) => (ROLE_LABELS[r] ? [ROLE_LABELS[r]] : []))
-            .map((label) => (
-              <span key={label}>{label}</span>
-            ))}
-        </span>
-        <span className="flex flex-col items-start gap-1">
-          <WalletStatus
-            wallet={wallet}
-            menuOpen={menuOpen}
-            onToggleMenu={() => setMenuOpen((v) => !v)}
-            onConnect={openConnectModal}
-          />
-          <span
-            className={[
-              "inline-flex w-fit items-center gap-1.5 rounded-full px-2 py-0.5",
-              "font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)] font-[var(--font-weight-medium)] whitespace-nowrap",
-              currentNetwork.id === "mainnet"
-                ? "bg-[color:var(--color-pipeline-warning)]/20 text-[color:var(--color-pipeline-warning)]"
-                : "bg-white/12 text-white/85",
-            ].join(" ")}
-            data-testid="trustee-network-badge"
-          >
-            <span
-              className={networkDotClasses(currentNetwork.id)}
-              aria-hidden="true"
-            />
-            {currentNetwork.label}
-          </span>
+          {current
+            ? ROLE_LABELS[current]
+            : wallet
+              ? "No role for this wallet"
+              : "Wallet not connected"}
         </span>
       </div>
 
       <AccountMenu
         otherNetworks={otherNetworks}
-        hasWallet={Boolean(wallet)}
+        wallet={wallet || undefined}
+        roles={roles}
+        current={current}
         open={menuOpen}
         setOpen={setMenuOpen}
         onChangeWallet={refreshWallet}
