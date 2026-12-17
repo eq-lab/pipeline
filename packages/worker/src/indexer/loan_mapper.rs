@@ -396,12 +396,15 @@ impl<A: LoanAddress, Id: LoanId> LoanEventMapper<A, Id> {
         }
     }
 
-    /// Resolve the full `LoanSnapshot` for a `LoanDrawn` event.
+    /// Resolve the full `LoanSnapshot` for a `LoanDrawn` event, plus the on-chain
+    /// `metadataURI`. The URI is returned separately because a failed IPFS fetch
+    /// stores an empty `metadata_uri_onchain` (so the next lifecycle event re-fetches),
+    /// while the submission link must still match on the real on-chain URI.
     async fn snapshot_for_drawn(
         &self,
         conn: &mut PgConnection,
         loan_id: &BigDecimal,
-    ) -> anyhow::Result<LoanSnapshot> {
+    ) -> anyhow::Result<(LoanSnapshot, String)> {
         let loan_id_native = Id::from_bigdecimal(loan_id)?;
         let addr = &self.event.contract_address;
         let block = BlockHint::from_event(self.event.block_number);
@@ -443,21 +446,16 @@ impl<A: LoanAddress, Id: LoanId> LoanEventMapper<A, Id> {
         let uri = mutable.metadata_uri.clone();
 
         // 4. Fetch off-chain IPFS JSON
-        let (json, onchain_uri) = match self.fetcher.fetch_metadata(&uri).await {
-            Ok(json) => (json, uri),
+        let (json, stored_uri) = match self.fetcher.fetch_metadata(&uri).await {
+            Ok(json) => (json, uri.clone()),
             Err(e) => {
                 tracing::error!(loan_id = %loan_id, uri = %uri, error = ?e, "LoanDrawn: metadata fetch failed, recording event without IPFS fields");
                 (LoanMetadataJson::default(), String::new())
             }
         };
 
-        Ok(compose_drawn_snapshot(
-            json,
-            &immutable,
-            &mutable,
-            &cumulative,
-            onchain_uri,
-        ))
+        let snapshot = compose_drawn_snapshot(json, &immutable, &mutable, &cumulative, stored_uri);
+        Ok((snapshot, uri))
     }
 
     /// Resolve the `LoanSnapshot` for a lifecycle event by carrying forward IPFS +
@@ -651,10 +649,11 @@ impl<A: LoanAddress, Id: LoanId> LoanEventMapper<A, Id> {
         let loan_id = extract_loan_id(&self.event)?;
 
         // Resolve snapshot based on event type
-        let snapshot = if self.event.event_name == "LoanDrawn" {
-            self.snapshot_for_drawn(conn, &loan_id).await?
+        let (snapshot, drawn_onchain_uri) = if self.event.event_name == "LoanDrawn" {
+            let (snapshot, uri) = self.snapshot_for_drawn(conn, &loan_id).await?;
+            (snapshot, Some(uri))
         } else {
-            self.snapshot_for_lifecycle(conn, &loan_id).await?
+            (self.snapshot_for_lifecycle(conn, &loan_id).await?, None)
         };
 
         let enriched_params = shared::loan_event_params::build_loan_event_params(
@@ -680,19 +679,14 @@ impl<A: LoanAddress, Id: LoanId> LoanEventMapper<A, Id> {
 
         // Thin bridge: link the open submission by target chain + `metadata_uri`; a
         // non-link is logged and never fails indexing.
-        if self.event.event_name == "LoanDrawn" {
-            let outcome = SubmittedLoanRepo::link_drawn(
-                conn,
-                &snapshot.metadata_uri_onchain,
-                self.chain_id,
-                &loan_id,
-            )
-            .await?;
+        if let Some(onchain_uri) = drawn_onchain_uri {
+            let outcome =
+                SubmittedLoanRepo::link_drawn(conn, &onchain_uri, self.chain_id, &loan_id).await?;
             if outcome.is_unexpected() {
                 tracing::warn!(
                     chain_id = self.chain_id,
                     loan_id = %loan_id,
-                    metadata_uri = %snapshot.metadata_uri_onchain,
+                    metadata_uri = %onchain_uri,
                     ?outcome,
                     "LoanDrawn: submission not linked"
                 );
@@ -700,7 +694,7 @@ impl<A: LoanAddress, Id: LoanId> LoanEventMapper<A, Id> {
                 tracing::info!(
                     chain_id = self.chain_id,
                     loan_id = %loan_id,
-                    metadata_uri = %snapshot.metadata_uri_onchain,
+                    metadata_uri = %onchain_uri,
                     ?outcome,
                     "LoanDrawn: submission link"
                 );
