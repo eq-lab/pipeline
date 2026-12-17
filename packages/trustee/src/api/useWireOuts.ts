@@ -9,11 +9,14 @@ import {
 import {
   cancelWireOut,
   readCanCall,
+  readEvmWireOutRecord,
+  readEvmWireOutRecords,
   readWireOutRecord,
   settleWireOut,
   useStellarWallet,
   type CanCall,
   type EvmMinterCashCall,
+  type EvmWireOutRecord,
   type RelayStage,
   type WireOutRecord,
 } from "@pipeline/wallet-connect";
@@ -58,6 +61,41 @@ export function fetchWireOutRecord(id: number): Promise<WireOutRecord> {
     minterId: ENV.STELLAR_YIELD_MINTER_ID,
     id,
     ...rpc(),
+  });
+}
+
+/** PLUSD on Arbitrum One has 6 decimals (Stellar SAC PLUSD has 7). */
+export const EVM_PLUSD_DECIMALS = 6;
+
+export function evmWireOutsKey(minter: string) {
+  return ["evm-minter-wire-outs", minter] as const;
+}
+
+function fromEvm(record: EvmWireOutRecord): WireOutRecord {
+  // The 0bbec7b WireOut struct stores lp, status and amount only; the request
+  // time and settle reference live in events, which this read does not scan.
+  return { ...record, requestedAt: 0, refHash: "" };
+}
+
+export async function fetchEvmWireOutRecord(
+  id: number,
+): Promise<WireOutRecord> {
+  return fromEvm(
+    await readEvmWireOutRecord({ minter: ENV.EVM_MINTER_ADDRESS, id }),
+  );
+}
+
+export function useEvmWireOutRecords(enabled: boolean, refetchMs: number) {
+  return useQuery<WireOutRecord[], Error>({
+    queryKey: evmWireOutsKey(ENV.EVM_MINTER_ADDRESS),
+    enabled: enabled && !!ENV.EVM_MINTER_ADDRESS,
+    refetchInterval: refetchMs,
+    staleTime: 0,
+    retry: false,
+    queryFn: async () =>
+      (await readEvmWireOutRecords({ minter: ENV.EVM_MINTER_ADDRESS })).map(
+        fromEvm,
+      ),
   });
 }
 
@@ -155,6 +193,9 @@ function useWireOutMutation<I extends { id: number }>(
     },
     onSuccess: (_result, { id }) => {
       void queryClient.invalidateQueries({ queryKey: ["cash-book"] });
+      void queryClient.invalidateQueries({
+        queryKey: evmWireOutsKey(ENV.EVM_MINTER_ADDRESS),
+      });
       void queryClient.invalidateQueries({
         queryKey: wireOutRecordKey(ENV.STELLAR_YIELD_MINTER_ID, id),
       });

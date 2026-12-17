@@ -320,8 +320,10 @@ files target this section and the withdrawals spec section above.
 Per-network: the chain is `useSessionState().chainId` (`ENV.STELLAR_CHAIN_ID` only with no session),
 shown as a chip (`cash-management-wireouts-chain`) and the sub-line "Lender bank withdrawals held in
 escrow by the minter on {chain} — settle once the wire is sent, or cancel to return the PLUSD." An EVM
-session renders "Bank wire-outs on {chain} are not available in the Trustee app yet." and fetches nothing
-(no EVM cash book is served; the EVM write client from #1942 has no cash-management bindings yet).
+session lists the Minter's wire-outs straight from the chain (no EVM cash book is served; see
+[Arbitrum One cash actions (#2840)](#arbitrum-one-cash-actions-2840)); with no
+`VITE_EVM_MINTER_ADDRESS` it renders "Bank wire-outs on {chain} are not available in the Trustee app
+yet." and fetches nothing.
 
 ### Data sourcing
 
@@ -1501,9 +1503,22 @@ and, for `AccessManager.execute`, the `canCall(wallet, target, selector)` refusa
   `useWireOutAccess` take the EVM arm; `useRecordWireIn` reads `refHashSeen` on the Minter, sends
   the amount at 6 dp and returns `wireId: null` (the `WireInRecorded` id is not read from the
   receipt). `useCashReporterAccess("record_wire_in")` has an EVM selector now.
-- Not yet on Arbitrum One: the EVM reads behind the wire-out, escrowed-wire and conversions tables
-  (records, ramps, pool state), so their pages still list Stellar data; the escrow, ramp and expense
-  hooks have no EVM arm yet. Tests run against a mocked EVM provider; the Fordefi stand-in run is #2876.
+- EVM Minter reads (wallet-connect, `extsload` on the 0bbec7b `MinterStorage` layout, since the
+  Minter has no getters): counters `nextWireInId` / `nextWireOutId` / `nextRampId` (fields 11-13),
+  `wiresIn` (15: status byte, amount), `wiresOut` (16: lp in the low 160 bits, status byte, amount),
+  `ramps` (17: direction byte, closed byte, amount). `readEvmWireOutRecord` / `readEvmWireInRecord` /
+  `readEvmRampRecord` refuse an id at or past the counter and an unknown enum value;
+  `readEvm{WireOut,WireIn,Ramp}Records` list every id below the counter.
+- Bank wire-outs on Arbitrum One: `useEvmWireOutRecords` (`["evm-minter-wire-outs", minter]`) is the
+  list and the on-chain read at once (rows are `confirmed` while Pending; no indexer lag). Amounts are
+  6-dp PLUSD (`EVM_PLUSD_DECIMALS`): the settle form pre-fills and compares at 6 dp, and settle sends
+  the id and raw amount re-read from the Minter (`fetchEvmWireOutRecord`) after `refHashSeen` on the
+  Minter. Cancel has no PLUSD holder authorisation to check (plain ERC-20 transfer back). The Minter
+  stores no request time, reference or lender link, so those columns show "—" and the bank account
+  is "not linked to a lender".
+- Not yet on Arbitrum One: the escrowed-wire and conversions tables and the LP bank-deposit mint
+  (`useEscrowedWires`, `useConversions`, `-useLpBankDeposits.ts`), and EVM settlement addresses on LP
+  counterparty pages. Tests run against a mocked EVM provider; the Fordefi stand-in run is #2876.
 
 ### Scale handling (both flows; verified against `-useLoanDetail.ts` / `useLoanWaterfall.ts`)
 
