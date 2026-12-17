@@ -1,19 +1,23 @@
 // spec: docs/frontend/trustee-flows.md#transactions
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { TrusteeTransaction } from "@/api/useTrusteeTransactions";
 import { Route } from "./transactions";
 
 const mockItems = vi.fn<() => TrusteeTransaction[]>();
+const mockHook = vi.fn();
+const showToast = vi.fn();
 
 vi.mock("@/api/useTrusteeTransactions", () => ({
   TX_PAGE_SIZE: 50,
   isPartialHash: () => false,
-  useTrusteeTransactions: () => ({
-    data: { items: mockItems() },
-    isLoading: false,
-    error: null,
-  }),
+  useTrusteeTransactions: (...args: unknown[]) => {
+    mockHook(...args);
+    return { data: { items: mockItems() }, isLoading: false, error: null };
+  },
+}));
+vi.mock("@/components/ToastProvider", () => ({
+  useToast: () => ({ showToast }),
 }));
 
 const HASH = "ab".repeat(32);
@@ -48,15 +52,48 @@ function renderPage(items: TrusteeTransaction[]) {
 }
 
 describe("Transactions page", () => {
-  it.each([
-    ["not_on_chain", "Not on chain yet (awaiting approvals or cancelled)"],
-    ["executed", "Executed"],
-    ["failed", "Failed"],
-    ["expired", "Expired"],
-    ["unknown", "Unknown"],
-  ] as const)("labels status %s", (status, label) => {
-    renderPage([tx({ status })]);
-    expect(screen.getByTestId("tx-row")).toHaveTextContent(label);
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.assign(navigator, { clipboard: { writeText: vi.fn() } });
+  });
+
+  it("filters by status tab", () => {
+    renderPage([tx({})]);
+    expect(screen.getAllByRole("tab")).toHaveLength(6);
+    fireEvent.click(screen.getByRole("tab", { name: "Executed" }));
+    expect(mockHook).toHaveBeenLastCalledWith("", "executed", 0);
+  });
+
+  it("shows the card content", () => {
+    renderPage([tx({ status: "executed" })]);
+    const card = screen.getByTestId("tx-row");
+    expect(card).toHaveTextContent("Executed");
+    expect(card).toHaveTextContent("a@b.c (trustee)");
+    expect(card).toHaveTextContent("Disburse loan 7");
+    expect(card).toHaveTextContent("abababab…ababab");
+  });
+
+  it("copies the hash with a toast and does not open the modal", () => {
+    renderPage([tx({})]);
+    fireEvent.click(screen.getByRole("button", { name: "Copy hash" }));
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(HASH);
+    expect(showToast).toHaveBeenCalledWith("Hash copied");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opens the modal on card click and closes by Esc, button and backdrop", () => {
+    renderPage([tx({})]);
+    const open = () => fireEvent.click(screen.getByTestId("tx-row"));
+    open();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    open();
+    fireEvent.click(screen.getByTestId("tx-backdrop"));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("warns about an unknown contract and a signed hash mismatch", () => {
@@ -66,7 +103,7 @@ describe("Transactions page", () => {
     expect(alerts[1]).toContain("Signed hash mismatch");
   });
 
-  it("shows the nested AccessManager call in the detail card", () => {
+  it("shows the nested AccessManager call in the modal", () => {
     renderPage([
       tx({
         function: "schedule",
@@ -80,7 +117,7 @@ describe("Transactions page", () => {
     fireEvent.click(screen.getByText("Disburse loan 7"));
     const card = screen.getByTestId("tx-detail");
     expect(card).toHaveTextContent("Nested call");
-    expect(card).toHaveTextContent("CTARGET");
     expect(card).toHaveTextContent("declare_default");
+    expect(card).toHaveTextContent("ARGET");
   });
 });

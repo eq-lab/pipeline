@@ -10,9 +10,16 @@ import {
   type TrusteeTransaction,
   type TxStatus,
 } from "@/api/useTrusteeTransactions";
+import { AddressChip } from "@/components/detail/AddressChip";
+import { CardTitle, DetailCard } from "@/components/detail/DetailCard";
+import { KeyValueRow } from "@/components/detail/KeyValueRow";
+import { StatusChip } from "@/components/detail/StatusChip";
+import { LINE_COLOR, type StatusBand } from "@/components/detail/detailTokens";
+import { useToast } from "@/components/ToastProvider";
 import { ENV } from "@/lib/env";
 import { formatIsoDateTimeUtc } from "@/utils/formatDate";
 import { toUserError } from "@/utils/userError";
+import { useLpReviewDialog } from "./-useLpReviewDialog";
 
 // Names of the Stellar contracts this build is configured with; the API
 // describes transactions against the same set (#2843).
@@ -28,16 +35,63 @@ function contractName(address: string): string | null {
 }
 
 const STATUS_LABELS: Record<TxStatus, string> = {
-  not_on_chain: "Not on chain yet (awaiting approvals or cancelled)",
+  not_on_chain: "Not on chain",
   executed: "Executed",
   failed: "Failed",
   expired: "Expired",
   unknown: "Unknown",
 };
 
+const STATUS_BANDS: Record<TxStatus, StatusBand> = {
+  not_on_chain: "attention",
+  executed: "positive",
+  failed: "negative",
+  expired: "neutral",
+  unknown: "neutral",
+};
+
+const TABS: [string, string][] = [
+  ["", "All"],
+  ...Object.entries(STATUS_LABELS),
+];
+
 const WARNING_CLASS =
   "rounded-[4px] border border-solid border-[color:var(--color-pipeline-negative)] bg-[rgba(192,57,43,0.06)] px-3 py-2 text-[14px] text-[color:var(--color-pipeline-ink)]";
-const CELL = "px-[14px] py-[12px] align-top text-[14px] break-words";
+
+function StatusTabs({
+  active,
+  onSelect,
+}: {
+  active: string;
+  onSelect: (status: string) => void;
+}) {
+  return (
+    <div
+      className="flex flex-wrap items-start gap-[2px] self-start rounded-[4px] bg-[rgba(191,189,187,0.12)] p-[4px]"
+      style={{ border: `1px solid ${LINE_COLOR}` }}
+      role="tablist"
+      aria-label="Status filter"
+      data-testid="tx-tabs"
+    >
+      {TABS.map(([value, label]) => (
+        <button
+          key={value}
+          type="button"
+          role="tab"
+          aria-selected={value === active}
+          onClick={() => onSelect(value)}
+          className={`rounded-[4px] px-[16px] py-[9px] font-[family-name:var(--font-body)] text-[16px] whitespace-nowrap ${
+            value === active
+              ? "bg-[color:var(--color-pipeline-surface)] text-[color:var(--color-pipeline-ink)]"
+              : "text-[color:var(--color-pipeline-ink-muted)]"
+          }`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function Warnings({ tx }: { tx: TrusteeTransaction }) {
   return (
@@ -57,112 +111,190 @@ function Warnings({ tx }: { tx: TrusteeTransaction }) {
   );
 }
 
-function CopyHash({ hash }: { hash: string }) {
-  return (
-    <span className="inline-flex items-center gap-2">
-      <code title={hash}>{`${hash.slice(0, 8)}…${hash.slice(-6)}`}</code>
-      <button
-        type="button"
-        aria-label="Copy hash"
-        onClick={() => void navigator.clipboard.writeText(hash)}
-        className="rounded-[4px] border border-solid px-2 text-[12px]"
-      >
-        Copy
-      </button>
-    </span>
-  );
+function useCopyHash() {
+  const { showToast } = useToast();
+  return (hash: string) => {
+    void navigator.clipboard.writeText(hash);
+    showToast("Hash copied");
+  };
 }
 
-function ArgsTable({ args }: { args: Record<string, unknown> }) {
-  const entries = Object.entries(args);
-  if (entries.length === 0) return <p>No arguments.</p>;
-  return (
-    <table className="w-full text-left">
-      <thead>
-        <tr>
-          <th className={CELL}>Argument</th>
-          <th className={CELL}>Value</th>
-        </tr>
-      </thead>
-      <tbody>
-        {entries.map(([name, value]) => (
-          <tr key={name}>
-            <td className={CELL}>{name}</td>
-            <td className={CELL}>
-              {typeof value === "string" ? value : JSON.stringify(value)}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-function Call({
-  title,
+function CallRows({
   address,
   fn,
   args,
 }: {
-  title: string;
   address: string;
   fn: string;
   args: TargetCall["args"];
 }) {
+  const entries = Object.entries(args);
   return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-[16px] font-bold">{title}</h3>
-      <p className="break-all">
-        Contract: {contractName(address) ?? "Unknown contract"} ({address})
-      </p>
-      <p>
-        Function: <code>{fn}</code>
-      </p>
-      <ArgsTable args={args} />
-    </section>
+    <>
+      <KeyValueRow label="Contract">
+        {contractName(address) ?? "Unknown contract"}{" "}
+        <AddressChip value={address} />
+      </KeyValueRow>
+      <KeyValueRow label="Function">
+        <code>{fn}</code>
+      </KeyValueRow>
+      {entries.length === 0 ? (
+        <KeyValueRow label="Arguments">None</KeyValueRow>
+      ) : (
+        entries.map(([name, value]) => (
+          <KeyValueRow key={name} label={name} tag="argument">
+            {typeof value === "string" ? value : JSON.stringify(value)}
+          </KeyValueRow>
+        ))
+      )}
+    </>
   );
 }
 
-function DetailCard({ tx }: { tx: TrusteeTransaction }) {
+function TxModal({
+  tx,
+  onClose,
+}: {
+  tx: TrusteeTransaction;
+  onClose: () => void;
+}) {
+  const dialogRef = useLpReviewDialog<HTMLDivElement>(onClose, false);
+  const copyHash = useCopyHash();
   return (
-    <section
-      aria-label="Transaction details"
-      data-testid="tx-detail"
-      className="flex flex-col gap-3 rounded-[4px] bg-[color:var(--color-pipeline-surface)] p-[24px] text-[14px]"
+    <div
+      className="bg-pipeline-ink/40 fixed inset-0 z-50 flex items-center justify-center px-4"
+      data-testid="tx-backdrop"
+      onClick={onClose}
     >
-      <h2 className="text-[20px]">{tx.description}</h2>
-      <Warnings tx={tx} />
-      <Call
-        title="Contract call"
-        address={tx.contract_address}
-        fn={tx.function}
-        args={tx.args}
-      />
-      {tx.target && (
-        <Call
-          title="Nested call"
-          address={tx.target.contract_address}
-          fn={tx.target.function}
-          args={tx.target.args}
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tx-title"
+        tabIndex={-1}
+        data-testid="tx-detail"
+        className="max-h-[90vh] w-full max-w-[720px] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <DetailCard>
+          <div className="flex items-start justify-between gap-4">
+            <CardTitle id="tx-title">Transaction</CardTitle>
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={onClose}
+              className="text-[24px] leading-none"
+            >
+              ×
+            </button>
+          </div>
+          <Warnings tx={tx} />
+          <KeyValueRow label="Description">{tx.description}</KeyValueRow>
+          <CallRows
+            address={tx.contract_address}
+            fn={tx.function}
+            args={tx.args}
+          />
+          {tx.target && (
+            <>
+              <CardTitle>Nested call</CardTitle>
+              <CallRows
+                address={tx.target.contract_address}
+                fn={tx.target.function}
+                args={tx.target.args}
+              />
+            </>
+          )}
+          <KeyValueRow label="Initiator">
+            {tx.initiator_email ?? "—"}
+          </KeyValueRow>
+          <KeyValueRow label="Role">{tx.initiator_role}</KeyValueRow>
+          <KeyValueRow label="Created">
+            {formatIsoDateTimeUtc(tx.created_at)}
+          </KeyValueRow>
+          <KeyValueRow label="Valid until">
+            {formatIsoDateTimeUtc(tx.valid_until)}
+          </KeyValueRow>
+          <KeyValueRow label="Status">
+            <StatusChip
+              band={STATUS_BANDS[tx.status]}
+              label={STATUS_LABELS[tx.status]}
+            />
+          </KeyValueRow>
+          {tx.ledger != null && (
+            <KeyValueRow label="Ledger">
+              {tx.ledger} · {formatIsoDateTimeUtc(tx.closed_at)}
+            </KeyValueRow>
+          )}
+          <KeyValueRow label="Hash" isLast>
+            <button
+              type="button"
+              title="Copy hash"
+              className="break-all"
+              onClick={() => copyHash(tx.hash)}
+            >
+              {tx.hash}
+            </button>
+          </KeyValueRow>
+          <details>
+            <summary>Raw XDR</summary>
+            <pre className="break-all whitespace-pre-wrap">
+              {tx.unsigned_xdr}
+            </pre>
+          </details>
+        </DetailCard>
+      </div>
+    </div>
+  );
+}
+
+function TxCard({
+  tx,
+  onOpen,
+}: {
+  tx: TrusteeTransaction;
+  onOpen: () => void;
+}) {
+  const copyHash = useCopyHash();
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      data-testid="tx-row"
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && ["Enter", " "].includes(e.key)) {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
+      className="flex cursor-pointer flex-col gap-[6px] rounded-[4px] bg-[color:var(--color-pipeline-surface)] p-[20px] text-[14px]"
+    >
+      <div className="flex flex-wrap items-center gap-[12px]">
+        <span>{formatIsoDateTimeUtc(tx.created_at)}</span>
+        <button
+          type="button"
+          title={tx.hash}
+          aria-label="Copy hash"
+          className="font-mono"
+          onClick={(e) => {
+            e.stopPropagation();
+            copyHash(tx.hash);
+          }}
+        >
+          {`${tx.hash.slice(0, 8)}…${tx.hash.slice(-6)}`}
+        </button>
+        <StatusChip
+          band={STATUS_BANDS[tx.status]}
+          label={STATUS_LABELS[tx.status]}
         />
-      )}
-      <p>
-        Initiator: {tx.initiator_email ?? "—"} ({tx.initiator_role})
-      </p>
-      <p>Created: {formatIsoDateTimeUtc(tx.created_at)}</p>
-      <p>Valid until: {formatIsoDateTimeUtc(tx.valid_until)}</p>
-      <p>Status: {STATUS_LABELS[tx.status]}</p>
-      {tx.ledger != null && (
-        <p>
-          Landed in ledger {tx.ledger} at {formatIsoDateTimeUtc(tx.closed_at)}
-        </p>
-      )}
-      <p className="break-all">Hash: {tx.hash}</p>
-      <details>
-        <summary>Raw XDR</summary>
-        <pre className="break-all whitespace-pre-wrap">{tx.unsigned_xdr}</pre>
-      </details>
-    </section>
+      </div>
+      <div>
+        {tx.initiator_email ?? "—"} ({tx.initiator_role})
+      </div>
+      <div>{tx.description}</div>
+      <Warnings tx={tx} />
+    </div>
   );
 }
 
@@ -184,37 +316,26 @@ function Transactions() {
       <h1 className="font-[family-name:var(--font-display)] text-[64px] leading-[64px] text-[rgba(56,55,53,0.3)]">
         Transactions
       </h1>
-      <div className="flex gap-3">
-        <input
-          type="search"
-          aria-label="Search by hash"
-          placeholder="Search by transaction hash"
-          value={hash}
-          onChange={(e) => {
-            setHash(e.target.value);
-            setPage(0);
-          }}
-          className="min-w-0 flex-1 rounded-[4px] border border-solid px-3 py-2"
-        />
-        <select
-          aria-label="Status filter"
-          value={status}
-          onChange={(e) => {
-            setStatus(e.target.value);
-            setPage(0);
-          }}
-          className="rounded-[4px] border border-solid px-3 py-2"
-        >
-          <option value="">All statuses</option>
-          {Object.entries(STATUS_LABELS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </div>
+      <StatusTabs
+        active={status}
+        onSelect={(s) => {
+          setStatus(s);
+          setPage(0);
+        }}
+      />
+      <input
+        type="search"
+        aria-label="Search by hash"
+        placeholder="Search by transaction hash"
+        value={hash}
+        onChange={(e) => {
+          setHash(e.target.value);
+          setPage(0);
+        }}
+        className="min-w-0 rounded-[4px] border border-solid px-3 py-2"
+      />
 
-      {current && <DetailCard tx={current} />}
+      {current && <TxModal tx={current} onClose={() => setSelected(null)} />}
 
       {error ? (
         <InlineError
@@ -228,49 +349,15 @@ function Transactions() {
       ) : items.length === 0 ? (
         <p>No transactions found.</p>
       ) : (
-        <table className="w-full text-left" data-testid="tx-table">
-          <thead>
-            <tr>
-              {["Time", "Description", "Initiator", "Status", "Hash"].map(
-                (h) => (
-                  <th key={h} className={CELL}>
-                    {h}
-                  </th>
-                ),
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((tx) => (
-              <tr
-                key={`${tx.chain_id}-${tx.hash}`}
-                data-testid="tx-row"
-                className="border-t border-solid"
-              >
-                <td className={CELL}>{formatIsoDateTimeUtc(tx.created_at)}</td>
-                <td className={CELL}>
-                  <button
-                    type="button"
-                    className="text-left underline"
-                    onClick={() => setSelected(tx.hash)}
-                  >
-                    {tx.description}
-                  </button>
-                  <Warnings tx={tx} />
-                </td>
-                <td className={CELL}>
-                  {tx.initiator_email ?? "—"}
-                  <br />
-                  {tx.initiator_role}
-                </td>
-                <td className={CELL}>{STATUS_LABELS[tx.status]}</td>
-                <td className={CELL}>
-                  <CopyHash hash={tx.hash} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="flex flex-col gap-[12px]" data-testid="tx-list">
+          {items.map((tx) => (
+            <TxCard
+              key={`${tx.chain_id}-${tx.hash}`}
+              tx={tx}
+              onOpen={() => setSelected(tx.hash)}
+            />
+          ))}
+        </div>
       )}
 
       <div className="flex gap-3">
