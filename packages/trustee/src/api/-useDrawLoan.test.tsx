@@ -345,6 +345,25 @@ describe("useDrawLoan on the EVM chain", () => {
     await waitFor(() => expect(result.current.mintedLoanId).toBe(7));
   });
 
+  it("passes schedule mode to drawEvmLoan on Arbitrum One (#2838)", async () => {
+    drawEvmLoanMock.mockResolvedValueOnce({ hash: "0xabc", loanId: null });
+    const { result } = renderHook(() => useDrawLoan(), {
+      wrapper: makeWrapper(),
+    });
+    await act(async () => {
+      await result.current.mutateAsync({
+        args: DRAW_ARGS,
+        chainId: EVM,
+        mode: "schedule",
+      });
+    });
+    expect(drawEvmLoanMock).toHaveBeenCalledWith(
+      expect.objectContaining({ args: DRAW_ARGS, mode: "schedule" }),
+    );
+    await waitFor(() => expect(result.current.mode).toBe("schedule"));
+    expect(result.current.mintedLoanId).toBeNull();
+  });
+
   it("reflects drawEvmLoan's onStageChange callback in `stage`", async () => {
     drawEvmLoanMock.mockImplementation(
       async (params: { onStageChange?: (s: string) => void }) => {
