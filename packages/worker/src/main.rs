@@ -175,6 +175,17 @@ async fn main() -> anyhow::Result<()> {
         );
     }
 
+    let trustee_evm_chains = pipeline_worker::trustee_evm_tx_status::evm_chains_from_env();
+    if !trustee_evm_chains.is_empty() {
+        tracing::info!("trustee evm tx status job started");
+        tokio::spawn(
+            pipeline_worker::trustee_evm_tx_status::run_trustee_evm_tx_status_job(
+                pool.clone(),
+                trustee_evm_chains,
+            ),
+        );
+    }
+
     tokio::signal::ctrl_c().await?;
     Ok(())
 }
