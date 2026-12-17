@@ -31,6 +31,7 @@ import {
   callEvmSecurityAgent,
   encodeEvmSecurityAgentCalldata,
   evmSecurityAgentRegistryAbi,
+  evmSecurityAgentSelector,
   type EvmSecurityAgentCall,
 } from "./securityAgent";
 import type { NewSecurityRecordInput } from "../../stellar/contracts/securityRegistry";
@@ -164,6 +165,25 @@ describe("Security agent and inspection on Arbitrum One", () => {
       expect(write.account).toBe(VAULT);
     },
   );
+
+  it("uses the selectors listed in the trustee-flows inventory table", () => {
+    expect(
+      Object.fromEntries(
+        INVENTORY.map(([call]) => [call.fn, evmSecurityAgentSelector(call.fn)]),
+      ),
+    ).toEqual({
+      register: "0x900b983d",
+      perfect: "0x4ac32d56",
+      handover: "0x104ac8bd",
+      attest: "0x4af6ffc2",
+      add_doc: "0x11797870",
+      release: "0xdd20edf9",
+      report_mandate_breach: "0xa776f9c8",
+      start_enforcement: "0x816a6ba5",
+      mark_enforced: "0xb435cbc2",
+      record_inspection: "0x0fed76e2",
+    });
+  });
 
   it("encodes amounts at 6 decimals", () => {
     const [register] = INVENTORY[0]!;
