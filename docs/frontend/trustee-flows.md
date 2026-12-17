@@ -1490,8 +1490,8 @@ and, for `AccessManager.execute`, the `canCall(wallet, target, selector)` refusa
 | Settle wire out (`settle_wire_out`) | `AM.execute(minter, settleWireOut(uint256,uint256,uint64,bytes32))` | `useSettleWireOut` |
 | Cancel wire out (`cancel_wire_out`) | `AM.execute(minter, cancelWireOut(uint256))` | `useCancelWireOut` |
 | Assign / return escrowed wire | `AM.execute(minter, assignWireIn(uint256,address))` / `returnWireIn(uint256,bytes32)` | `useAssignWireIn` / `useReturnWireIn` |
-| Open / close ramp | `AM.execute(minter, openRamp(uint8,uint256,bytes32))` (`UsdcToBank` 0, `BankToUsdc` 1) / `closeRamp(uint256,uint256,bytes32)` | encoder only |
-| Expense / bank charge (`record_expense`) | `AM.execute(minter, recordExpense(uint256,uint64,bytes32))` | encoder only |
+| Open / close ramp | `AM.execute(minter, openRamp(uint8,uint256,bytes32))` (`UsdcToBank` 0, `BankToUsdc` 1) / `closeRamp(uint256,uint256,bytes32)` | `useOpenRamp` / `useCloseRamp` (hook arm; table not wired yet) |
+| Expense / bank charge (`record_expense`) | `AM.execute(minter, recordExpense(uint256,uint64,bytes32))` | `useRecordExpense` (hook arm; table not wired yet) |
 
 - `executeEvmMinterCash({ accessManager, minter, caller, chainId, call })` (wallet-connect) encodes
   the call (ids, positive 6-dp raw amounts, positive value date, non-zero `0x` ref hash, ramp
@@ -1525,8 +1525,13 @@ and, for `AccessManager.execute`, the `canCall(wallet, target, selector)` refusa
   `refHashSeen` on the Minter and sends the `0x` ref hash. The Minter stores no value date,
   reference or record time, so those columns show "—". `useWireEscrowAccess` reads `canCall` for
   `assignWireIn` / `returnWireIn`.
-- Not yet on Arbitrum One: the conversions table and the LP bank-deposit mint (`useConversions`,
-  `-useLpBankDeposits.ts`), and EVM settlement addresses on LP counterparty pages. Tests run against a mocked EVM provider; the Fordefi stand-in run is #2876.
+- Conversions hooks on Arbitrum One: `useConversionAccess` reads `canCall` for `openRamp` /
+  `closeRamp` / `recordExpense`; `useOpenRamp` / `useCloseRamp` / `useRecordExpense` send
+  `executeEvmMinterCash` with a `0x` ref hash; `useEvmRampRecords` (`["evm-minter-ramps", minter]`)
+  lists the Minter's ramps.
+- Not yet on Arbitrum One: the conversions table (`-conversions.ts`: list from `useEvmRampRecords`,
+  pool state, 6-dp forms) and the LP bank-deposit mint (`-useLpBankDeposits.ts`). EVM settlement
+  addresses on LP counterparty pages already show (`settlementAddressRows`, network-independent). Tests run against a mocked EVM provider; the Fordefi stand-in run is #2876.
 
 ### Scale handling (both flows; verified against `-useLoanDetail.ts` / `useLoanWaterfall.ts`)
 
