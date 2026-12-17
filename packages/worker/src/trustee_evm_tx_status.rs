@@ -1,5 +1,6 @@
 // spec: GitHub issue #2914 (worker keeps the on-chain status of recorded trustee EVM transactions)
 use std::collections::HashSet;
+use std::hash::BuildHasher;
 use std::time::Duration;
 
 use alloy::consensus::Transaction as _;
@@ -16,7 +17,7 @@ use sqlx::PgPool;
 use crate::evm_http::evm_rpc_client;
 use crate::indexer::config::IndexerSettings;
 
-type HttpProvider = RootProvider<Http<Client>>;
+pub type HttpProvider = RootProvider<Http<Client>>;
 
 pub const DEFAULT_INTERVAL_SECS: u64 = 30;
 /// No time bounds on EVM: a record that never lands is `unknown` after this (never `expired`).
@@ -109,12 +110,12 @@ async fn seen(provider: &HttpProvider, hash: B256) -> anyhow::Result<Option<Seen
 }
 
 // shortcut: candidates are the transactions behind indexed events of the record's contract (a call that emits none is not found), fetched one RPC call each and sequentially for the public RPC limits; rejected hashes are remembered per process, upgrade to a persistent cache.
-async fn relink(
+async fn relink<S: BuildHasher>(
     pool: &PgPool,
     chain_id: i64,
     provider: &HttpProvider,
     rows: &[&TrusteeEvmTxRow],
-    rejected: &mut HashSet<String>,
+    rejected: &mut HashSet<String, S>,
 ) -> anyhow::Result<usize> {
     let mut hashes: Vec<String> = Vec::new();
     for row in rows {
@@ -184,12 +185,12 @@ async fn relink(
     Ok(changed)
 }
 
-async fn poll_chain(
+pub async fn poll_chain<S: BuildHasher>(
     pool: &PgPool,
     chain_id: i64,
     provider: &HttpProvider,
     horizon: TimeDelta,
-    rejected: &mut HashSet<String>,
+    rejected: &mut HashSet<String, S>,
 ) -> anyhow::Result<usize> {
     let mut changed = 0;
     let mut by_content = Vec::new();

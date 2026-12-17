@@ -1,0 +1,279 @@
+// spec: GitHub issue #2914; docs/RELIABILITY.md § DB-backed integration tests
+use std::collections::HashSet;
+
+use alloy::providers::ProviderBuilder;
+use chrono::{DateTime, TimeDelta, Utc};
+use mockito::{Matcher, Mock, Server, ServerGuard};
+use pipeline_worker::evm_http::evm_rpc_client;
+use pipeline_worker::trustee_evm_tx_status::poll_chain;
+use serde_json::{json, Value};
+use sqlx::PgPool;
+
+const VAULT: &str = "0x00000000000000000000000000000000000000a1";
+const TARGET: &str = "0x00000000000000000000000000000000000000c1";
+
+type Row = (String, Option<String>, Option<i64>, Option<DateTime<Utc>>);
+
+async fn record(
+    pool: &PgPool,
+    chain_id: i64,
+    calldata: &str,
+    status: &str,
+    created_ago_h: i64,
+    reported_hash: Option<&str>,
+) -> i64 {
+    sqlx::query_scalar(
+        "INSERT INTO trustee_evm_transactions (chain_id, vault_address, contract_address, calldata, \
+         value, function, args, description, known, initiator_role, created_at, status, reported_hash) \
+         VALUES ($1, $2, $3, $4, '0', 'f', '{}', 'd', true, 'trustee', $5, $6, $7) RETURNING id",
+    )
+    .bind(chain_id)
+    // The API stores checksummed addresses; the worker must compare them case-insensitively.
+    .bind("0x00000000000000000000000000000000000000A1")
+    .bind("0x00000000000000000000000000000000000000C1")
+    .bind(calldata)
+    .bind(Utc::now() - TimeDelta::hours(created_ago_h))
+    .bind(status)
+    .bind(reported_hash)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn row(pool: &PgPool, id: i64) -> Row {
+    sqlx::query_as(
+        "SELECT status, landed_hash, block_number, block_time FROM trustee_evm_transactions WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn indexed(pool: &PgPool, chain_id: i64, hash: &str, log_index: i32, at: i64) {
+    sqlx::query(
+        "INSERT INTO contract_logs (chain_id, contract_address, event_name, block_number, tx_hash, \
+         log_index, block_timestamp) VALUES ($1, $2, 'E', 16, $3, $4, $5)",
+    )
+    .bind(chain_id)
+    .bind("0x00000000000000000000000000000000000000C1")
+    .bind(format!("0x{hash}"))
+    .bind(log_index)
+    .bind(at)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// A JSON-RPC answer to `method` (for `hash` when given) that echoes the request id.
+async fn answer(server: &mut ServerGuard, method: &str, hash: Option<&str>, result: Value) -> Mock {
+    let mut want = json!({ "method": method });
+    if let Some(h) = hash {
+        want["params"] = json!([format!("0x{h}")]);
+    }
+    server
+        .mock("POST", "/")
+        .match_body(Matcher::PartialJson(want))
+        .with_header("content-type", "application/json")
+        .with_body_from_request(move |req| {
+            let body: Value = serde_json::from_slice(req.body().unwrap()).unwrap();
+            json!({ "jsonrpc": "2.0", "id": body["id"], "result": result.clone() })
+                .to_string()
+                .into()
+        })
+        .create_async()
+        .await
+}
+
+fn b32(byte: &str) -> String {
+    format!("0x{}", byte.repeat(32))
+}
+
+fn receipt(hash: &str, ok: bool) -> Value {
+    json!({
+        "transactionHash": format!("0x{hash}"),
+        "transactionIndex": "0x0",
+        "blockHash": b32("11"),
+        "blockNumber": "0x10",
+        "from": VAULT,
+        "to": TARGET,
+        "cumulativeGasUsed": "0x5208",
+        "gasUsed": "0x5208",
+        "effectiveGasPrice": "0x1",
+        "contractAddress": null,
+        "logs": [],
+        "logsBloom": format!("0x{}", "00".repeat(256)),
+        "status": if ok { "0x1" } else { "0x0" },
+        "type": "0x2",
+    })
+}
+
+fn tx(hash: &str, input: &str) -> Value {
+    json!({
+        "type": "0x2",
+        "chainId": "0xa4b1",
+        "nonce": "0x0",
+        "gas": "0x5208",
+        "maxFeePerGas": "0x1",
+        "maxPriorityFeePerGas": "0x0",
+        "to": TARGET,
+        "value": "0x0",
+        "input": input,
+        "accessList": [],
+        "r": "0x1",
+        "s": "0x1",
+        "yParity": "0x0",
+        "v": "0x0",
+        "hash": format!("0x{hash}"),
+        "blockHash": b32("11"),
+        "blockNumber": "0x10",
+        "transactionIndex": "0x0",
+        "from": VAULT,
+    })
+}
+
+fn block(timestamp: i64) -> Value {
+    json!({
+        "hash": b32("11"),
+        "parentHash": b32("22"),
+        "sha3Uncles": b32("33"),
+        "miner": VAULT,
+        "stateRoot": b32("44"),
+        "transactionsRoot": b32("55"),
+        "receiptsRoot": b32("66"),
+        "logsBloom": format!("0x{}", "00".repeat(256)),
+        "difficulty": "0x0",
+        "number": "0x10",
+        "gasLimit": "0x1c9c380",
+        "gasUsed": "0x0",
+        "timestamp": format!("{timestamp:#x}"),
+        "extraData": "0x",
+        "mixHash": b32("77"),
+        "nonce": "0x0000000000000000",
+        "baseFeePerGas": "0x1",
+        "uncles": [],
+        "transactions": [],
+    })
+}
+
+#[tokio::test]
+async fn poll_chain_links_by_hash_and_by_content_and_marks_unknown_after_the_horizon() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let chain_id = 8_100_000_000
+        + i64::from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+                % 1_000_000,
+        );
+    let h = |n: u8| format!("{chain_id:060x}{n:04x}");
+    let landed_at = Utc::now().timestamp() - 60;
+
+    // By hash: success and revert.
+    let ok = record(&pool, chain_id, "0x01", "not_on_chain", 1, Some(&h(1))).await;
+    let rev = record(&pool, chain_id, "0x02", "not_on_chain", 1, Some(&h(2))).await;
+    // By content: the reported hash was replaced (speed-up) by h(13) with the same call.
+    let replaced = record(&pool, chain_id, "0xaa", "not_on_chain", 1, Some(&h(3))).await;
+    // Two landed transactions with the same call: no link.
+    let two = record(&pool, chain_id, "0xbb", "not_on_chain", 1, None).await;
+    // A different call from the same vault: no link.
+    let diff = record(&pool, chain_id, "0xcc", "not_on_chain", 1, None).await;
+    // Never landed and past the horizon: unknown.
+    let old = record(&pool, chain_id, "0xee", "not_on_chain", 24 * 8, None).await;
+    // Final records are left alone.
+    let abandoned = record(&pool, chain_id, "0x03", "abandoned", 1, Some(&h(7))).await;
+
+    for (i, t) in [13, 14, 15, 16].into_iter().enumerate() {
+        indexed(&pool, chain_id, &h(t), i32::try_from(i).unwrap(), landed_at).await;
+    }
+
+    let mut server = Server::new_async().await;
+    let receipt_of = "eth_getTransactionReceipt";
+    let by_hash = "eth_getTransactionByHash";
+    let mut mocks = vec![
+        answer(&mut server, receipt_of, Some(&h(1)), receipt(&h(1), true)).await,
+        answer(&mut server, receipt_of, Some(&h(2)), receipt(&h(2), false)).await,
+        answer(&mut server, receipt_of, Some(&h(3)), Value::Null).await,
+        answer(&mut server, by_hash, Some(&h(13)), tx(&h(13), "0xaa")).await,
+        answer(&mut server, receipt_of, Some(&h(13)), receipt(&h(13), true)).await,
+        answer(&mut server, by_hash, Some(&h(14)), tx(&h(14), "0xbb")).await,
+        answer(&mut server, receipt_of, Some(&h(14)), receipt(&h(14), true)).await,
+        answer(&mut server, by_hash, Some(&h(15)), tx(&h(15), "0xbb")).await,
+        answer(&mut server, receipt_of, Some(&h(15)), receipt(&h(15), true)).await,
+        answer(&mut server, by_hash, Some(&h(16)), tx(&h(16), "0xdd")).await,
+        answer(&mut server, receipt_of, Some(&h(16)), receipt(&h(16), true))
+            .await
+            .expect(0),
+        answer(&mut server, receipt_of, Some(&h(7)), receipt(&h(7), true))
+            .await
+            .expect(0),
+    ];
+    answer(&mut server, "eth_getBlockByNumber", None, block(landed_at)).await;
+    let provider = ProviderBuilder::new().on_client(evm_rpc_client(server.url().parse().unwrap()));
+    let mut rejected = HashSet::new();
+
+    let changed = poll_chain(
+        &pool,
+        chain_id,
+        &provider,
+        TimeDelta::days(7),
+        &mut rejected,
+    )
+    .await
+    .unwrap();
+    assert_eq!(changed, 4);
+
+    let at = DateTime::from_timestamp(landed_at, 0);
+    assert_eq!(
+        row(&pool, ok).await,
+        ("executed".into(), Some(h(1)), Some(16), at)
+    );
+    assert_eq!(
+        row(&pool, rev).await,
+        ("failed".into(), Some(h(2)), Some(16), at)
+    );
+    assert_eq!(
+        row(&pool, replaced).await,
+        ("executed".into(), Some(h(13)), Some(16), at)
+    );
+    assert_eq!(
+        row(&pool, two).await,
+        ("not_on_chain".into(), None, None, None)
+    );
+    assert_eq!(
+        row(&pool, diff).await,
+        ("not_on_chain".into(), None, None, None)
+    );
+    assert_eq!(row(&pool, old).await, ("unknown".into(), None, None, None));
+    assert_eq!(row(&pool, abandoned).await.0, "abandoned");
+    for m in mocks.drain(..) {
+        m.assert_async().await;
+    }
+
+    // A failing RPC call never makes a record `unknown`, even past the horizon.
+    let flaky = record(&pool, chain_id, "0xff", "not_on_chain", 24 * 8, Some(&h(8))).await;
+    server
+        .mock("POST", "/")
+        .match_body(Matcher::PartialJson(json!({
+            "method": receipt_of,
+            "params": [format!("0x{}", h(8))],
+        })))
+        .with_status(500)
+        .create_async()
+        .await;
+    assert!(poll_chain(
+        &pool,
+        chain_id,
+        &provider,
+        TimeDelta::days(7),
+        &mut rejected
+    )
+    .await
+    .is_err());
+    assert_eq!(row(&pool, flaky).await.0, "not_on_chain");
+}
