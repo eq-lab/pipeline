@@ -200,6 +200,7 @@ pub async fn set_rpc_coverage(
 
 pub async fn list(
     pool: &PgPool,
+    chain_id: Option<i64>,
     status: Option<&str>,
     hash: Option<&str>,
     limit: i64,
@@ -207,13 +208,15 @@ pub async fn list(
 ) -> Result<Vec<TrusteeTxRow>, sqlx::Error> {
     sqlx::query_as(
         "SELECT * FROM trustee_transactions \
-         WHERE ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR hash = $2 OR landed_hash = $2) \
+         WHERE ($5::bigint IS NULL OR chain_id = $5) AND ($1::text IS NULL OR status = $1) \
+         AND ($2::text IS NULL OR hash = $2 OR landed_hash = $2) \
          ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4",
     )
     .bind(status)
     .bind(hash)
     .bind(limit)
     .bind(offset)
+    .bind(chain_id)
     .fetch_all(pool)
     .await
 }

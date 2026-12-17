@@ -21,6 +21,7 @@ pub mod policy;
 pub mod routes;
 pub mod security_state;
 pub mod total_balance;
+pub mod trustee_evm_tx;
 pub mod trustee_tx;
 
 use std::collections::HashMap;
