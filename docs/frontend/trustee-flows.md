@@ -3445,7 +3445,9 @@ sidebar wallet entry shows the active network's wallet.
 - **Submit once.** After the wallet returns the hash, it is stored under
   `pipeline.evm.pendingTx.<chainId>` (key: account, target, calldata, value) until the receipt
   arrives. A retry of the same call (after a lost receipt, a network switch or a reload) waits for
-  the stored hash and never sends a second transaction.
+  the stored hash and never sends a second transaction. A stored hash the RPC no longer knows
+  (`getTransaction` answers not found: the transaction was dropped and never mined) is cleared and
+  the call is sent again (#2878); any other lookup error keeps the entry.
 - **Refresh wallet** (`useRefreshWallet`) disconnects and reconnects the active network's wallet.
 
 ### Wallet menu (#2755)
