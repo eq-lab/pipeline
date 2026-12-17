@@ -176,7 +176,7 @@ function TxModal({
         className="max-h-[90vh] w-full max-w-[720px] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <DetailCard>
+        <DetailCard className="gap-[8px] p-[26px]">
           <div className="flex items-start justify-between gap-4">
             <CardTitle id="tx-title">Transaction</CardTitle>
             <button
@@ -237,7 +237,7 @@ function TxModal({
             </button>
           </KeyValueRow>
           <details>
-            <summary>Raw XDR</summary>
+            <summary tabIndex={0}>Raw XDR</summary>
             <pre className="break-all whitespace-pre-wrap">
               {tx.unsigned_xdr}
             </pre>
