@@ -10,6 +10,10 @@ const walletMock = vi.hoisted(() => ({
     isConnected: true,
     signTransaction: vi.fn(),
   },
+  evm: {
+    address: "0x00000000000000000000000000000000000000e1" as string | undefined,
+    isConnected: true,
+  },
   assignWireIn: vi.fn(),
   returnWireIn: vi.fn(),
   readCanCall: vi.fn(),
@@ -17,6 +21,7 @@ const walletMock = vi.hoisted(() => ({
 
 vi.mock("@pipeline/wallet-connect", () => ({
   useStellarWallet: () => walletMock.state,
+  useEvmWallet: () => walletMock.evm,
   assignWireIn: (...a: unknown[]) => walletMock.assignWireIn(...a),
   returnWireIn: (...a: unknown[]) => walletMock.returnWireIn(...a),
   readCanCall: (...a: unknown[]) => walletMock.readCanCall(...a),
@@ -30,6 +35,8 @@ const envMock = vi.hoisted(() => ({
   STELLAR_YIELD_MINTER_ID: "CMINTER",
   STELLAR_LOAN_REGISTRY_EXECUTOR_ID: "CAM",
   API_BASE_URL: "http://api.test",
+  EVM_CHAIN_ID: 42161,
+  EVM_MINTER_ADDRESS: "0x00000000000000000000000000000000000000cc",
 }));
 vi.mock("@/lib/env", () => ({
   get ENV() {
@@ -38,6 +45,20 @@ vi.mock("@/lib/env", () => ({
 }));
 vi.mock("@/auth/sessionStore", () => ({
   getSessionToken: () => "tok",
+}));
+const evmMock = vi.hoisted(() => ({
+  network: "stellar" as "stellar" | "evm",
+  configured: true,
+  run: vi.fn(),
+  access: vi.fn(),
+}));
+vi.mock("@/lib/activeNetwork", () => ({
+  useActiveNetwork: () => evmMock.network,
+}));
+vi.mock("@/lib/evmMinterCash", () => ({
+  evmMinterCashConfigured: () => evmMock.configured,
+  runEvmMinterCash: (...a: unknown[]) => evmMock.run(...a),
+  readEvmMinterCashAccess: (...a: unknown[]) => evmMock.access(...a),
 }));
 
 import {
@@ -67,6 +88,71 @@ beforeEach(() => {
   walletMock.returnWireIn.mockReset();
   walletMock.readCanCall.mockReset();
   fetchMock.mockReset();
+  evmMock.network = "stellar";
+  evmMock.configured = true;
+  evmMock.run.mockReset();
+  evmMock.access.mockReset();
+});
+
+describe("on Arbitrum One", () => {
+  const WALLET = "0x00000000000000000000000000000000000000e1";
+
+  beforeEach(() => {
+    evmMock.network = "evm";
+  });
+
+  it("reads canCall for the Minter selector with the EVM wallet", async () => {
+    evmMock.access.mockResolvedValue({ immediate: true, delay: 0 });
+    const { result } = renderHook(
+      () => useWireEscrowAccess("return_wire_in", true),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.data?.immediate).toBe(true));
+    expect(evmMock.access).toHaveBeenCalledWith(WALLET, "returnWireIn");
+    expect(walletMock.readCanCall).not.toHaveBeenCalled();
+  });
+
+  it("stays disabled when the EVM minter is not configured", () => {
+    evmMock.configured = false;
+    renderHook(() => useWireEscrowAccess("assign_wire_in", true), { wrapper });
+    expect(evmMock.access).not.toHaveBeenCalled();
+  });
+
+  it("assign executes assignWireIn through the AccessManager, not Stellar", async () => {
+    evmMock.run.mockResolvedValue({ hash: "0xh" });
+    const spy = vi.spyOn(client, "invalidateQueries");
+    const { result } = renderHook(() => useAssignWireIn(), { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync({ id: 2, receiver: WALLET });
+    });
+    expect(evmMock.run).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "evm", address: WALLET }),
+      { fn: "assignWireIn", id: 2, receiver: WALLET },
+      expect.stringMatching(/not configured/),
+      expect.any(Function),
+    );
+    expect(walletMock.assignWireIn).not.toHaveBeenCalled();
+    expect(spy).toHaveBeenCalledWith({
+      queryKey: [
+        "evm-minter-wire-ins",
+        "0x00000000000000000000000000000000000000cc",
+      ],
+    });
+  });
+
+  it("return sends a 0x-prefixed ref hash", async () => {
+    evmMock.run.mockResolvedValue({ hash: "0xh" });
+    const { result } = renderHook(() => useReturnWireIn(), { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync({ id: 2, refHash: "cd".repeat(32) });
+    });
+    expect(evmMock.run.mock.calls[0]![1]).toEqual({
+      fn: "returnWireIn",
+      id: 2,
+      refHash: `0x${"cd".repeat(32)}`,
+    });
+    expect(walletMock.returnWireIn).not.toHaveBeenCalled();
+  });
 });
 
 describe("useWireEscrowAccess", () => {

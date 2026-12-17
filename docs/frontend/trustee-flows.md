@@ -237,9 +237,10 @@ and the dialog shell of `MintConfirmDialog` (`useLpReviewDialog`).
 
 Per-network: the chain is `useSessionState().chainId` (`ENV.STELLAR_CHAIN_ID` only with no session), shown
 as a chip (`cash-management-escrow-chain`) and the sub-line "Unmatched incoming wires held by the minter
-on {chain} — assign each to its lender or return it." An EVM session renders "Escrowed wires on {chain}
-are not available in the Trustee app yet." and fetches nothing (the API serves no EVM cash book; the
-EVM write client from #1942 has no cash-management bindings yet).
+on {chain} — assign each to its lender or return it." An EVM session reads the wires from the EVM
+Minter (see [Arbitrum One cash actions (#2840)](#arbitrum-one-cash-actions-2840)); with no
+`VITE_EVM_MINTER_ADDRESS` it renders "Escrowed wires on {chain} are not available in the Trustee app
+yet." and fetches nothing (the API serves no EVM cash book).
 
 ### Data sourcing
 
@@ -1488,7 +1489,7 @@ and, for `AccessManager.execute`, the `canCall(wallet, target, selector)` refusa
 | Deal token | DealTokenFactory ([EVM (#1892)](#evm-1892)) | `useDealToken` |
 | Settle wire out (`settle_wire_out`) | `AM.execute(minter, settleWireOut(uint256,uint256,uint64,bytes32))` | `useSettleWireOut` |
 | Cancel wire out (`cancel_wire_out`) | `AM.execute(minter, cancelWireOut(uint256))` | `useCancelWireOut` |
-| Assign / return escrowed wire | `AM.execute(minter, assignWireIn(uint256,address))` / `returnWireIn(uint256,bytes32)` | encoder only (`executeEvmMinterCash`) |
+| Assign / return escrowed wire | `AM.execute(minter, assignWireIn(uint256,address))` / `returnWireIn(uint256,bytes32)` | `useAssignWireIn` / `useReturnWireIn` |
 | Open / close ramp | `AM.execute(minter, openRamp(uint8,uint256,bytes32))` (`UsdcToBank` 0, `BankToUsdc` 1) / `closeRamp(uint256,uint256,bytes32)` | encoder only |
 | Expense / bank charge (`record_expense`) | `AM.execute(minter, recordExpense(uint256,uint64,bytes32))` | encoder only |
 
@@ -1516,9 +1517,16 @@ and, for `AccessManager.execute`, the `canCall(wallet, target, selector)` refusa
   Minter. Cancel has no PLUSD holder authorisation to check (plain ERC-20 transfer back). The Minter
   stores no request time, reference or lender link, so those columns show "—" and the bank account
   is "not linked to a lender".
-- Not yet on Arbitrum One: the escrowed-wire and conversions tables and the LP bank-deposit mint
-  (`useEscrowedWires`, `useConversions`, `-useLpBankDeposits.ts`), and EVM settlement addresses on LP
-  counterparty pages. Tests run against a mocked EVM provider; the Fordefi stand-in run is #2876.
+- Escrowed wires on Arbitrum One: `useEvmWireInRecords` (`["evm-minter-wire-ins", minter]`) is the
+  list and the on-chain read; rows are the `Escrowed` wire-ins, amounts at 6 dp. The assign picker
+  lists lenders with a linked EVM address (`evm_address` + `evm_address_linked_at`) and re-reads the
+  lender and the wire (`fetchEvmWireIn`) on confirm; there is no PLUSD holder authorisation to read
+  (a receiver the Minter refuses reverts with `MinterReceiverNotAllowed`). Return checks
+  `refHashSeen` on the Minter and sends the `0x` ref hash. The Minter stores no value date,
+  reference or record time, so those columns show "—". `useWireEscrowAccess` reads `canCall` for
+  `assignWireIn` / `returnWireIn`.
+- Not yet on Arbitrum One: the conversions table and the LP bank-deposit mint (`useConversions`,
+  `-useLpBankDeposits.ts`), and EVM settlement addresses on LP counterparty pages. Tests run against a mocked EVM provider; the Fordefi stand-in run is #2876.
 
 ### Scale handling (both flows; verified against `-useLoanDetail.ts` / `useLoanWaterfall.ts`)
 

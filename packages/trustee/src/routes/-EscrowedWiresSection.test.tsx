@@ -23,10 +23,21 @@ vi.mock("@/api/useEscrowedWires", () => ({
   useAssignWireIn: vi.fn(),
   useReturnWireIn: vi.fn(),
   fetchMinterWireIn: vi.fn(),
+  fetchEvmWireIn: vi.fn(),
+  useEvmWireInRecords: () => ({
+    data: undefined,
+    isPending: true,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
   ensureMinterPlusdId: vi.fn(),
 }));
+vi.mock("@/api/useWireOuts", () => ({ EVM_PLUSD_DECIMALS: 6 }));
 vi.mock("@pipeline/wallet-connect", () => ({
   useStellarWallet: vi.fn(),
+  useEvmWallet: () => ({ address: undefined, isConnected: false }),
+  readEvmRefHashSeen: vi.fn(),
   useConnectModal: () => ({ open: vi.fn() }),
   readPlusdAuthorization: vi.fn(),
   readWireInRefHashSeen: vi.fn(),
