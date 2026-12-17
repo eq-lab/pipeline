@@ -1,6 +1,6 @@
 // spec: docs/frontend/trustee-flows.md#transactions
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { TrusteeTransaction } from "@/api/useTrusteeTransactions";
 import { Route } from "./transactions";
 
@@ -54,7 +54,9 @@ function renderPage(items: TrusteeTransaction[]) {
 describe("Transactions page", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    Object.assign(navigator, { clipboard: { writeText: vi.fn() } });
+    Object.assign(navigator, {
+      clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+    });
   });
 
   it("filters by status tab", () => {
@@ -73,12 +75,25 @@ describe("Transactions page", () => {
     expect(card).toHaveTextContent("abababab…ababab");
   });
 
-  it("copies the hash with a toast and does not open the modal", () => {
+  it("copies the hash with a toast and does not open the modal", async () => {
     renderPage([tx({})]);
     fireEvent.click(screen.getByRole("button", { name: "Copy hash" }));
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(HASH);
-    expect(showToast).toHaveBeenCalledWith("Hash copied");
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith("Hash copied"));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("raises no toast when the hash could not be copied", async () => {
+    vi.mocked(navigator.clipboard.writeText).mockRejectedValue(
+      new Error("denied"),
+    );
+    renderPage([tx({})]);
+    fireEvent.click(screen.getByRole("button", { name: "Copy hash" }));
+    await waitFor(() =>
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(HASH),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(showToast).not.toHaveBeenCalled();
   });
 
   it("opens the modal on card click and closes by Esc, button and backdrop", () => {

@@ -1,7 +1,7 @@
 // spec: docs/frontend/trustee-flows.md#transactions
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { InlineError } from "@pipeline/ui";
+import { InlineError, useCopyToClipboard } from "@pipeline/ui";
 import {
   TX_PAGE_SIZE,
   isPartialHash,
@@ -113,9 +113,11 @@ function Warnings({ tx }: { tx: TrusteeTransaction }) {
 
 function useCopyHash() {
   const { showToast } = useToast();
+  const { copy } = useCopyToClipboard();
   return (hash: string) => {
-    void navigator.clipboard.writeText(hash);
-    showToast("Hash copied");
+    void copy(hash).then((ok) => {
+      if (ok) showToast("Hash copied");
+    });
   };
 }
 
