@@ -441,9 +441,8 @@ isolates everything else (a fresh page load, a wallet that must reconnect on the
      fixed 8px regardless of the balance's width; on mobile it renders as a "Network" row in
      `MobileNavMenu` (`mobile-network-switcher`) — the component itself carries no breakpoint
      classes, each mount owns visibility and spacing.
-   - Trustee: the account chip's `trustee-network-badge` pill (white-tint for testnet, amber-tint
-     for mainnet on the navy sidebar); switch rows live in the `⋯` `AccountMenu` popover above
-     "Sign out". The same menu holds the wallet group (**Refresh wallet** / **Disconnect**, or only
+   - Trustee: no network label in the account chip (#2901); switch rows live in the `⋯`
+     `AccountMenu` popover above "Sign out". The same menu holds the wallet group (**Refresh wallet** / **Disconnect**, or only
      **Connect wallet** with no wallet) between the switch rows and "Sign out", each group divided;
      the sidebar wallet entry only opens this menu (#2763), no second popover, no full address.
    - The testnet pill dot is green (LP) / muted (menus); the mainnet dot uses the amber

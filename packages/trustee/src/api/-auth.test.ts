@@ -1,6 +1,6 @@
 // spec: docs/frontend/trustee-flows.md#auth-endpoint-wrappers-apiauthts
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { getAuthRoles, postEmailLogin, postVerifyOtp } from "./auth";
+import { getAuthMe, postEmailLogin, postVerifyOtp } from "./auth";
 
 const mockApiFetch = vi.fn();
 vi.mock("./client", () => ({
@@ -38,9 +38,16 @@ describe("auth wrappers", () => {
     expect(result).toEqual({ token: "jwt", expiresIn: 86400 });
   });
 
-  it("getAuthRoles reads the roles in force from /v1/auth/me", async () => {
-    mockApiFetch.mockResolvedValue({ sub: "x", roles: ["trustee"] });
-    expect(await getAuthRoles()).toEqual(["trustee"]);
+  it("getAuthMe reads the roles in force and their vaults from /v1/auth/me", async () => {
+    mockApiFetch.mockResolvedValue({
+      sub: "x",
+      roles: ["trustee"],
+      role_vaults: { trustee: ["GA"] },
+    });
+    expect(await getAuthMe()).toEqual({
+      roles: ["trustee"],
+      roleVaults: { trustee: ["GA"] },
+    });
     expect(mockApiFetch).toHaveBeenCalledWith("/v1/auth/me");
   });
 });

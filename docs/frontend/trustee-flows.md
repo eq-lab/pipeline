@@ -3364,17 +3364,20 @@ trace: `docs/exec-plans/completed/issue-786-trustee-app-shell.md` "Decisions" + 
   Overview, LP Counterparties, Risk Council and Audit Log never have a badge.
   On the active item (surface background) the badge switches to the brand token with on-dark
   text so the count stays readable; inactive items keep the translucent badge.
-- **Account chip**, pinned to the bottom: avatar circle, the signed-in email, a subtitle with the
-  connected wallet ("Wallet G…ABCD") or a **Connect wallet** link ([Wallet on
-  demand](#wallet-on-demand)), and a `⋯` affordance opening a small popover menu with "Sign out"
+- **Account chip**, pinned to the bottom: avatar circle, the signed-in email, one subtitle with
+  the current role (#2901) — the role whose Fordefi vault is the connected Stellar wallet
+  (`role_vaults` of `GET /v1/auth/me`, re-read with the roles) — or "Wallet not connected" /
+  "No role for this wallet"; no network label, no wallet entry. The `⋯` popover menu holds, above
+  "Refresh wallet": "Your roles" (all roles of the session, the current one marked ✓) and the
+  connected wallet address (shortened, full on hover, click copies it with an "Address copied"
+  toast) or **Connect wallet** ([Wallet on demand](#wallet-on-demand)); then "Sign out"
   (decision #786-4), wired to `useTrusteeSession().signOut`. Renders nothing when `address` is
   undefined (never the string `"undefined"`).
 - Desktop-only for this issue (decision #786-5) — no mobile drawer/collapse; responsive behavior
   is tracked in `docs/exec-plans/tech-debt-tracker.md`.
 - Two dividers (`rgba(235,233,230,0.25)`, documented one-off — no theme token, same precedent as
   `SignInCard.tsx`): after Overview, and before the Risk Council / Audit Log group.
-- **Network switcher (#1032):** a static current-network label sits next to the wallet
-  subtitle; the `⋯` popover gains switch-network rows above "Sign out" when
+- **Network switcher (#1032):** the chip shows no network label (#2901); the `⋯` popover gains switch-network rows when
   `VITE_NETWORK_LINKS` supplies sibling deployments. Full behavior:
   [`wallet-flows.md#network-switcher-cross-deployment-links`](./wallet-flows.md#network-switcher-cross-deployment-links).
 
@@ -3392,7 +3395,7 @@ user without the `staff` role. Roles come from the API; the per-action on-chain 
 The dashboard pass is the app role `staff` (any role vault in Fordefi). The signing roles are
 `risk_council`, `trustee`, `cash_reporter`, `security_agent`, `inspection_operator`, all read from
 the session's `GET /v1/auth/me` (`TrusteeSessionProvider`), never from `can_call`. The sidebar's
-account chip lists the session's signing roles under the email, one per line. The menu and the
+account chip shows the one current role (the role vault the connected wallet is), the menu lists them all. The menu and the
 buttons follow the table; the API enforces the same roles
 ([policy table](../product-specs/api-authorization-fordefi-roles.md#policy-table)) and
 AccessManager stays the last word on chain.

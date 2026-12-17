@@ -15,7 +15,7 @@ import { useEvmWallet } from "@pipeline/wallet-connect";
 import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
 import {
-  getAuthRoles,
+  getAuthMe,
   postEmailLogin,
   postVerifyOtp,
   type TokenResponse,
@@ -33,6 +33,7 @@ const ROLE_REFRESH_MS = 60_000;
 
 export interface TrusteeSessionContextValue extends SessionState {
   roles: string[] | undefined;
+  roleVaults: Record<string, string[]>;
   rolesUnavailable: boolean;
   signIn(email: string, password: string): Promise<"verify-email" | void>;
   verifyEmail(email: string, code: string): Promise<void>;
@@ -86,19 +87,22 @@ export function TrusteeSessionProvider({
   const evmWallet = useEvmWallet();
   const stellarWallet = useStellarWallet();
   const [roles, setRoles] = useState<string[] | undefined>(undefined);
+  const [roleVaults, setRoleVaults] = useState<Record<string, string[]>>({});
   const [rolesUnavailable, setRolesUnavailable] = useState(false);
   const authenticated = sessionState.status === "authenticated";
 
   useEffect(() => {
     setRoles(undefined);
+    setRoleVaults({});
     setRolesUnavailable(false);
     if (!authenticated) return;
     let live = true;
     const load = () =>
-      getAuthRoles().then(
+      getAuthMe().then(
         (next) => {
           if (!live) return;
-          setRoles(next);
+          setRoles(next.roles);
+          setRoleVaults(next.roleVaults);
           setRolesUnavailable(false);
         },
         (err: unknown) => {
@@ -157,6 +161,7 @@ export function TrusteeSessionProvider({
   const value: TrusteeSessionContextValue = {
     ...sessionState,
     roles,
+    roleVaults,
     rolesUnavailable,
     signIn,
     verifyEmail,

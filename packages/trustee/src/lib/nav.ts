@@ -22,6 +22,17 @@ export const ROLE_LABELS: Record<string, string> = {
   originator: "Originator",
 };
 
+export function currentRole(
+  roleVaults: Record<string, string[]>,
+  wallet: string | false | undefined,
+): string | undefined {
+  return wallet
+    ? Object.keys(roleVaults).find(
+        (r) => ROLE_LABELS[r] && roleVaults[r]?.includes(wallet),
+      )
+    : undefined;
+}
+
 export function isOriginatorOnly(roles: readonly string[] | undefined) {
   return (
     !!roles?.includes("originator") &&

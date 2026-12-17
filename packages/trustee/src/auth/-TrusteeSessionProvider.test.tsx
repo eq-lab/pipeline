@@ -31,7 +31,7 @@ const mockRoles = vi.fn();
 vi.mock("@/api/auth", () => ({
   postEmailLogin: (...a: unknown[]) => mockLogin(...a),
   postVerifyOtp: (...a: unknown[]) => mockVerifyOtp(...a),
-  getAuthRoles: () => mockRoles(),
+  getAuthMe: async () => ({ roles: await mockRoles(), roleVaults: {} }),
 }));
 
 vi.mock("@/lib/env", () => ({
