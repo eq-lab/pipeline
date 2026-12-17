@@ -30,6 +30,16 @@ export function findLoanEntry(
   return loans?.find((l) => l.chain_id === chainId && l.loan_id === loanId);
 }
 
+/** "Originator · Commodity" from the non-empty parts; `Loan #<id>` when neither is indexed yet. */
+export function loanTitle(
+  entry: Pick<LoanBookEntry, "originator" | "commodity" | "loan_id">,
+): string {
+  const parts = [entry.originator, entry.commodity]
+    .map((p) => p?.trim())
+    .filter((p): p is string => !!p);
+  return parts.length > 0 ? parts.join(" · ") : `Loan #${entry.loan_id}`;
+}
+
 export function loanRowKey(chainId: number, loanId: string): string {
   return `${chainId}:${loanId}`;
 }
