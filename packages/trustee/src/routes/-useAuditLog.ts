@@ -7,7 +7,7 @@
  */
 import { useMemo } from "react";
 import { useAuditLog, type AuditLogItem } from "@/api/useAuditLog";
-import { useLoanBook } from "@/api/useLoanBook";
+import { useLoanBook, type LoanBookEntry } from "@/api/useLoanBook";
 import { loanRowKey } from "@/lib/loanRoute";
 import { targetChainLabel } from "@/lib/targetChains";
 import { formatAuditTimestamp } from "@/utils/formatDate";
@@ -33,6 +33,29 @@ export interface UseAuditLogView {
 
 export function formatReference(reference: string): string {
   return reference.length > 0 ? reference : "—";
+}
+
+/**
+ * Friendly "Originator — Commodity" names keyed by `(chain_id, loan_id)`, built from
+ * the non-empty (trimmed) parts only (#2902). A loan whose metadata is not indexed
+ * yet gets no entry, so its rows keep the server label (`Loan #<id>`).
+ */
+export function buildLoanNames(
+  loans: Pick<
+    LoanBookEntry,
+    "chain_id" | "loan_id" | "originator" | "commodity"
+  >[],
+): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const loan of loans) {
+    const parts = [loan.originator, loan.commodity]
+      .map((p) => p?.trim())
+      .filter((p): p is string => !!p);
+    if (parts.length > 0) {
+      map.set(loanRowKey(loan.chain_id, loan.loan_id), parts.join(" — "));
+    }
+  }
+  return map;
 }
 
 /** Friendly loan name when `(chain_id, loan_id)` is known, else the server fallback label. */
@@ -65,16 +88,10 @@ export function useAuditLogView(): UseAuditLogView {
   const audit = useAuditLog();
   const loanBook = useLoanBook();
 
-  const loanNames = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const loan of loanBook.data?.loans ?? []) {
-      map.set(
-        loanRowKey(loan.chain_id, loan.loan_id),
-        `${loan.originator} — ${loan.commodity}`,
-      );
-    }
-    return map;
-  }, [loanBook.data]);
+  const loanNames = useMemo(
+    () => buildLoanNames(loanBook.data?.loans ?? []),
+    [loanBook.data],
+  );
 
   const rows = useMemo<AuditRow[]>(
     () => buildAuditRows(audit.data?.items ?? [], loanNames),
