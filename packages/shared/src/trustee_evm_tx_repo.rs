@@ -30,6 +30,9 @@ pub struct TrusteeEvmTxRow {
     pub reported_hash: Option<String>,
     pub abandoned_by: Option<String>,
     pub abandoned_at: Option<DateTime<Utc>>,
+    pub landed_hash: Option<String>,
+    pub block_number: Option<i64>,
+    pub block_time: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -155,6 +158,57 @@ pub async fn abandon(
     .bind(by)
     .fetch_optional(pool)
     .await
+}
+
+pub async fn list_not_on_chain(
+    pool: &PgPool,
+    chain_id: i64,
+) -> Result<Vec<TrusteeEvmTxRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT * FROM trustee_evm_transactions WHERE chain_id = $1 AND status = 'not_on_chain' ORDER BY id",
+    )
+    .bind(chain_id)
+    .fetch_all(pool)
+    .await
+}
+
+/// Hashes (of `hashes`) already linked to a record, as reported or as landed.
+pub async fn taken_hashes(
+    pool: &PgPool,
+    chain_id: i64,
+    hashes: &[String],
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT reported_hash FROM trustee_evm_transactions WHERE chain_id = $1 AND reported_hash = ANY($2) \
+         UNION SELECT landed_hash FROM trustee_evm_transactions WHERE chain_id = $1 AND landed_hash = ANY($2)",
+    )
+    .bind(chain_id)
+    .bind(hashes)
+    .fetch_all(pool)
+    .await
+}
+
+/// `executed` / `failed` (with the landed hash, block and time) or `unknown` (all `None`); only a pending record moves.
+pub async fn set_chain_status(
+    pool: &PgPool,
+    id: i64,
+    status: &str,
+    landed: Option<(&str, i64, DateTime<Utc>)>,
+) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "UPDATE trustee_evm_transactions SET status = $2, landed_hash = $3, block_number = $4, block_time = $5 \
+         WHERE id = $1 AND status = 'not_on_chain' \
+         AND ($3::text IS NULL OR NOT EXISTS (SELECT 1 FROM trustee_evm_transactions o \
+              WHERE o.chain_id = trustee_evm_transactions.chain_id AND o.landed_hash = $3))",
+    )
+    .bind(id)
+    .bind(status)
+    .bind(landed.map(|l| l.0))
+    .bind(landed.map(|l| l.1))
+    .bind(landed.map(|l| l.2))
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() == 1)
 }
 
 pub async fn list(
