@@ -3273,8 +3273,9 @@ the sidebar Sign out click first replaces the URL with `/`. There is no server l
 ### Wallet on demand
 
 The connected wallet is not tied to the session: it only signs actions, which are still built in
-the browser and signed in the extension (`packages/wallet-connect`, unchanged). The sidebar account
-chip shows the connected wallet, or a **Connect wallet** link that opens the connect modal.
+the browser and signed in the extension (`packages/wallet-connect`, unchanged). The sidebar `⋯`
+account menu shows the connected wallet, or a **Connect wallet** item that opens the connect modal
+(#2901: the chip itself shows only the current role).
 When an action runs with no wallet connected, its hook throws `… wallet not connected.` as before;
 `ConnectWalletOnDemand` (mounted in `main.tsx`, inside `ConnectModalProvider`) watches the React
 Query mutation cache and opens the connect modal on that error (`isWalletNotConnectedError` in
@@ -3303,15 +3304,13 @@ test wallet registered the list is kept so the test can pick it.
 ### Wallet menu (#2755)
 
 One person often holds several trustee roles, each on its own Fordefi vault, so the wallet can be
-changed without signing out. The sidebar wallet entry is display only (short address; the full
-address only in the hover `title`). Clicking it opens the same `⋯` `AccountMenu`
-as the `⋯` button (#2763; no separate wallet popup), whose own wallet group sits above **Sign out**
-with a divider: **Refresh wallet** (disconnects the Stellar wallet and reopens the picker, which picks up the vault
+changed without signing out. The chip has no wallet entry (#2901); the `⋯` `AccountMenu` (one
+popup, #2763) holds the wallet group above **Sign out** with a divider: the short address (full
+address in the hover `title`, click copies it), then **Refresh wallet** (disconnects the Stellar wallet and reopens the picker, which picks up the vault
 now selected in the extension; the session is kept; #2778: the same handler, `useRefreshWallet`, backs
 a **Refresh wallet** button after every no-role notice that names the connected wallet — the shared
 Risk Council notice and the Cash reporter notice — and the access re-reads for the new address) and **Disconnect** (session kept, the entry becomes **Connect wallet**); with no
-wallet connected the group is only **Connect wallet**. The wallet entry shows the address only:
-the roles are the session's (see [Roles and menu by role](#roles-and-menu-by-role-2797)), not
+wallet connected the group is only **Connect wallet**. The roles are the session's (see [Roles and menu by role](#roles-and-menu-by-role-2797)), not
 guessed from the wallet's `can_call` (#2797 replaced `useWalletRoles` of #2788, #2761).
 
 - **Follows the extension:** `useStellarWallet` mirrors the kit's `STATE_UPDATED` address. The kit

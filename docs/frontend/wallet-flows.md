@@ -526,7 +526,7 @@ at the first failure, surfacing it on the hook's `error`.
 
 In the Trustee app a wallet never signs anyone in: the session is an email login and the roles come
 from the API ([trustee-flows.md](trustee-flows.md#email-sign-in-2710)). The wallet is connected on
-demand, from the sidebar's Connect wallet link or when an action needs a signature, and it is not
+demand, from **Connect wallet** in the sidebar's `⋯` account menu or when an action needs a signature, and it is not
 tied to the session; sign-out disconnects it. The Trustee mounts `ConnectModalProvider` without
 `signMessageOnly`, since no message is signed any more. Transaction building and signing in
 `@pipeline/wallet-connect` are unchanged ([trustee-flows.md](trustee-flows.md#wallet-on-demand)).
