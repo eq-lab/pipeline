@@ -30,7 +30,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
-    env: { VITE_EVM_ENABLED: "true" },
+    env: { VITE_EVM_ENABLED: "true", VITE_EVM_CHAIN_ID: "560048" },
     setupFiles: ["./src/test-setup.ts"],
     server: {
       deps: {

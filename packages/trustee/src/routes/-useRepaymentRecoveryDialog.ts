@@ -100,7 +100,7 @@ export function useRepaymentRecoveryDialog(
   onchainStatus: string | null,
   open: boolean,
 ): RecoveryDialogView {
-  const loanBook = useLoanBook();
+  const loanBook = useLoanBook(chainId);
   const loanNumber = Number(loanId);
   const pending = useLoanPendingOps({
     chainId,
@@ -156,7 +156,7 @@ export function useRepaymentRecoveryDialog(
   const [recordedHash, setRecordedHash] = useState<string | null>(null);
 
   const financials = useLoanFinancials(chainId, loanId);
-  const audit = useAuditLog();
+  const audit = useAuditLog(chainId);
   const valueDate = useMemo(
     () =>
       selectedId === null
@@ -276,7 +276,7 @@ export function useRecoveryCard(
   chainId: number,
   loanId: string,
 ): RecoveryCardView {
-  const loanBook = useLoanBook();
+  const loanBook = useLoanBook(chainId);
   const financials = useLoanFinancials(chainId, loanId);
   const entry = findLoanEntry(loanBook.data?.loans, chainId, loanId);
   const onchainStatus = entry?.onchain_status ?? null;

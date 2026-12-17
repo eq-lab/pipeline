@@ -401,6 +401,8 @@ export {
   readEvmContractCode,
   sendEvmContractCall,
   sendEvmContractCallChecked,
+  setEvmAccessManager,
+  readPendingEvmTxs,
 } from "./evm/contracts/write";
 export type {
   ReadEvmContractParams,

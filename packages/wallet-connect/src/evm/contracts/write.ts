@@ -6,20 +6,22 @@ import {
   getStorageAt,
   readContract,
   simulateContract,
-  switchChain,
   waitForTransactionReceipt,
   writeContract,
 } from "@wagmi/core";
 import {
   BaseError,
   ContractFunctionRevertedError,
+  encodeFunctionData,
   type Abi,
   type Address,
   type Hex,
   type TransactionReceipt,
 } from "viem";
 import type { RelayStage } from "../../stellar/contracts/accessManager";
+import { evmChainInfo } from "../chains";
 import { initEvmWalletConnect } from "../config";
+import { readEvmCanCall } from "./accessManager";
 import { parseAddress, readMock } from "../mock";
 
 export const EVM_TX_GAS_CAP = 16_777_215n;
@@ -112,7 +114,9 @@ export async function sendEvmContractCall({
     );
   }
   if (connection.chainId !== chainId) {
-    await switchChain(config, { chainId });
+    throw new Error(
+      `Wrong network: the connected wallet ${connection.address} is on chain ${connection.chainId ?? "unknown"}. Switch it to ${evmChainInfo(chainId).name} (${chainId}) and try again.`,
+    );
   }
 
   const request = {
@@ -124,21 +128,91 @@ export async function sendEvmContractCall({
     chainId,
     ...(value === undefined ? {} : { value }),
   };
-  await simulateContract(config, request as never);
-  const publicClient = getPublicClient(config, { chainId });
-  if (!publicClient) throw new Error("RPC not ready");
-  const estimated = await publicClient.estimateContractGas(request as never);
-  const buffered = (estimated * 12n) / 10n;
-  const gas = buffered > EVM_TX_GAS_CAP ? EVM_TX_GAS_CAP : buffered;
+  const pendingKey = [
+    connection.address.toLowerCase(),
+    address.toLowerCase(),
+    encodeFunctionData({ abi, functionName, args } as never),
+    String(value ?? 0n),
+  ].join("|");
+  let hash = readPendingEvmTxs(chainId)[pendingKey];
+  if (!hash) {
+    await refuseWithoutRole(address, functionName, args, connection.address);
+    await simulateContract(config, request as never);
+    const publicClient = getPublicClient(config, { chainId });
+    if (!publicClient) throw new Error("RPC not ready");
+    const estimated = await publicClient.estimateContractGas(request as never);
+    const buffered = (estimated * 12n) / 10n;
+    const gas = buffered > EVM_TX_GAS_CAP ? EVM_TX_GAS_CAP : buffered;
 
-  onStageChange?.("awaiting-signature");
-  const hash = await writeContract(config, { ...request, gas } as never);
+    onStageChange?.("awaiting-signature");
+    hash = await writeContract(config, { ...request, gas } as never);
+    writePendingEvmTx(chainId, pendingKey, hash);
+  }
   onStageChange?.("confirming");
   const receipt = await waitForTransactionReceipt(config, { hash, chainId });
+  writePendingEvmTx(chainId, pendingKey, undefined);
   if (receipt.status !== "success") {
     throw new Error(`transaction reverted: ${hash}`);
   }
   return { hash, receipt };
+}
+
+let accessManager: Address | undefined;
+
+export function setEvmAccessManager(address: string): void {
+  accessManager = address ? (address as Address) : undefined;
+}
+
+async function refuseWithoutRole(
+  address: Address,
+  functionName: string,
+  args: readonly unknown[],
+  caller: Address,
+): Promise<void> {
+  if (
+    !accessManager ||
+    address.toLowerCase() !== accessManager.toLowerCase() ||
+    (functionName !== "execute" && functionName !== "schedule")
+  ) {
+    return;
+  }
+  const target = args[0] as Address;
+  const selector = String(args[1]).slice(0, 10);
+  const { immediate, delay } = await readEvmCanCall({
+    accessManager,
+    caller,
+    target,
+    selector: selector as Hex,
+  });
+  if (!immediate && delay === 0) {
+    throw new Error(
+      `The connected wallet ${caller} cannot call this action on ${target}. Connect the vault that holds its role.`,
+    );
+  }
+}
+
+const pendingStorageKey = (chainId: number) =>
+  `pipeline.evm.pendingTx.${chainId}`;
+
+export function readPendingEvmTxs(chainId: number): Record<string, Hex> {
+  try {
+    return JSON.parse(
+      localStorage.getItem(pendingStorageKey(chainId)) ?? "{}",
+    ) as Record<string, Hex>;
+  } catch {
+    return {};
+  }
+}
+
+function writePendingEvmTx(
+  chainId: number,
+  key: string,
+  hash: Hex | undefined,
+): void {
+  const pending = readPendingEvmTxs(chainId);
+  if (hash) pending[key] = hash;
+  else delete pending[key];
+  localStorage.setItem(pendingStorageKey(chainId), JSON.stringify(pending));
 }
 
 export function isContractRevert(err: unknown): boolean {

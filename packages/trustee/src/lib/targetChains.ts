@@ -10,6 +10,7 @@ export interface TargetChainOption {
 
 const EVM_CHAIN_NAMES: Readonly<Record<number, string>> = {
   1: "Ethereum",
+  42161: "Arbitrum One",
   560048: "Hoodi",
 };
 

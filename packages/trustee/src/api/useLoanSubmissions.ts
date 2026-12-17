@@ -8,7 +8,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { useTrusteeSession } from "@/auth/TrusteeSessionProvider";
-import { ENV } from "@/lib/env";
+import { useActiveChainId } from "@/lib/activeNetwork";
 import { isOriginatorOnly } from "@/lib/nav";
 import { apiFetch } from "./client";
 
@@ -190,14 +190,11 @@ export interface UseLoanSubmissionsOptions {
  *   and unfiltered variants cache independently. Omitting `status` preserves
  *   the pre-#818 behavior exactly.
  */
-function stellarSubmissionsOnly(rows: SubmissionView[]): SubmissionView[] {
-  return rows.filter((row) => row.target_chain_id === ENV.STELLAR_CHAIN_ID);
-}
-
 export function useLoanSubmissions(
   options?: UseLoanSubmissionsOptions,
 ): UseLoanSubmissionsResult {
   const status = options?.status;
+  const chainId = useActiveChainId();
   const mine = isOriginatorOnly(useTrusteeSession().roles);
   const query = useQuery<SubmissionView[], Error>({
     queryKey: ["loan-submissions", mine ? "mine" : (status ?? "all")],
@@ -207,8 +204,7 @@ export function useLoanSubmissions(
           ? "/v1/loan-book/submissions/mine"
           : `/v1/loan-book/submissions${status ? `?status=${status}` : ""}`,
       ),
-    // The endpoint has no chain filter; with EVM off (#2711) drop EVM-targeted submissions here.
-    select: ENV.EVM_DISABLED ? stellarSubmissionsOnly : undefined,
+    select: (rows) => rows.filter((row) => row.target_chain_id === chainId),
     refetchInterval: 30_000,
   });
 

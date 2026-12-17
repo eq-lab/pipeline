@@ -3285,6 +3285,42 @@ the extension asks for. If the extension is not available, the modal opens with 
 extension not found" message and an install link to fordefi.com instead of the list. With the e2e
 test wallet registered the list is kept so the test can pick it.
 
+### Network switch (#2837)
+
+With EVM on, the sidebar account chip shows a **Stellar / Arbitrum One** switch
+(`trustee-network-switch`). `lib/activeNetwork.ts` holds the one active network, persisted in
+`localStorage` (`pipeline.trustee.network`, survives a reload; Stellar by default and always
+Stellar with EVM off). `useLoanBook()` without a filter, `useAuditLog`, `useAttentionCounts` and
+`useLoanSubmissions` (client-side by `target_chain_id`) follow it, so lists, badges and the log show
+one network at a time. The per-network pages that read `useSessionState().chainId` (Risk Council
+hub and inspectors, cash management, conversions, wire-outs, escrowed wires, withdrawal queue,
+capital allocation, ramp events, LP bank deposits) follow it too: while signed in, the session
+snapshot's `chainId` is the active network's chain, not the chain stored with the login. A loan's own pages (detail, record repayment / coupon, recovery, risk
+council) read the loan book (and the recovery dialog the audit log) of the loan's chain from the
+route, so a loan opened from the chain filter or a link is found whatever the active network. The
+sidebar wallet entry shows the active network's wallet.
+
+- **EVM is Arbitrum One only.** `VITE_EVM_CHAIN_ID` defaults to 42161 and `VITE_EVM_RPC_URL` to
+  `https://arb1.arbitrum.io/rpc`; a production build with another chain id keeps EVM off. Dev
+  builds (the local anvil stand, unit tests) accept any chain id.
+- **Fordefi EVM connect.** `main.tsx` passes the active network to `ConnectModalProvider`
+  (`chain`); with `wallets: "fordefi-only"` and `chain="evm"`, **Connect wallet** connects the
+  Fordefi EIP-6963 provider (`FORDEFI_EVM_RDNS`) directly, with no wallet list; a missing extension
+  opens the modal for the install link.
+- **Refusal before signing** (`sendEvmContractCall`): a wallet on another chain is refused with
+  "Wrong network: the connected wallet 0x… is on chain N. Switch it to Arbitrum One (42161) …"
+  (no automatic `switchChain`). For an `AccessManager.execute` / `schedule` call
+  (`setEvmAccessManager(ENV.EVM_ACCESS_MANAGER_ADDRESS)` at bootstrap), `canCall(wallet, target,
+  selector)` is read first; `(false, 0)` is refused with "The connected wallet 0x… cannot call this
+  action on 0x…". Roles are the same on both networks (#2836); the dashboard holds no vault address.
+- **Role lines** keep reading `canCall` on the Arbitrum AccessManager (`readEvmCanCall`), with the
+  delay from the contract.
+- **Submit once.** After the wallet returns the hash, it is stored under
+  `pipeline.evm.pendingTx.<chainId>` (key: account, target, calldata, value) until the receipt
+  arrives. A retry of the same call (after a lost receipt, a network switch or a reload) waits for
+  the stored hash and never sends a second transaction.
+- **Refresh wallet** (`useRefreshWallet`) disconnects and reconnects the active network's wallet.
+
 ### Wallet menu (#2755)
 
 One person often holds several trustee roles, each on its own Fordefi vault, so the wallet can be
@@ -3450,7 +3486,7 @@ sidebar account chip's avatar glyph paints white (`text-white` on the wrapper �
 `AvatarIcon` fills with `currentColor`), matching its white ring on the dark sidebar (#1102).
 
 **EVM is off by default (#2711).** `VITE_EVM_ENABLED=true` turns it back on; unset, the dashboard is
-Stellar only. `ENV.EVM_DISABLED` (the inverse) removes the EVM chain from `TARGET_CHAINS` (origination
+Stellar only; with it on, the [network switch](#network-switch-2837) picks one network at a time. `ENV.EVM_DISABLED` (the inverse) removes the EVM chain from `TARGET_CHAINS` (origination
 and loans pickers/filters), makes `loanActionChainReason` / `drawChainReason` report "Stellar only" for
 an EVM loan (so every EVM write, preflight and action stays unreachable), makes `useLoanBook()` with
 no chain filter ask for the Stellar chain only (no EVM loan reaches a list), sends the Stellar

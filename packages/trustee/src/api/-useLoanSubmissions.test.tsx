@@ -16,7 +16,8 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import React from "react";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { setActiveNetwork } from "@/lib/activeNetwork";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   normalizeOriginationSubmissionStatus,
@@ -56,6 +57,7 @@ const FIXTURE_SUBMISSIONS: SubmissionView[] = [
     id: 1,
     status: "InReview",
     reason: null,
+    target_chain_id: 99_000_001,
     created_at: "2026-06-18T10:00:00Z",
     updated_at: "2026-06-18T10:00:00Z",
     documents: [],
@@ -139,6 +141,21 @@ describe("useLoanSubmissions", () => {
     const url = String(fetchMock.mock.calls[0]?.[0] ?? "");
     expect(url).toBe("http://localhost:8080/v1/loan-book/submissions");
     expect(url).not.toContain("chain_id");
+  });
+
+  it("keeps only the active network's submissions (#2837)", async () => {
+    const base = FIXTURE_SUBMISSIONS[0]!;
+    const evm = { ...base, id: 2, target_chain_id: 560048 };
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify([base, evm]), { status: 200 }),
+    );
+    const { result } = renderHook(() => useLoanSubmissions(), {
+      wrapper: makeWrapper(),
+    });
+    await waitFor(() => expect(result.current.data).toEqual([base]));
+    act(() => setActiveNetwork("evm"));
+    await waitFor(() => expect(result.current.data).toEqual([evm]));
+    act(() => setActiveNetwork("stellar"));
   });
 
   it("drops EVM-targeted submissions when EVM is off (#2711)", async () => {

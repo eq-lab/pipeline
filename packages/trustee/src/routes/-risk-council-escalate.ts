@@ -146,7 +146,7 @@ export function useRiskCouncilEscalate(
   chainId: number,
   loanId: string,
 ): RiskCouncilEscalateView {
-  const loanBook = useLoanBook();
+  const loanBook = useLoanBook(chainId);
   const base = useRiskCouncilLoanBase(chainId, loanId);
   const entry = base.entry;
   const security = useLoanSecurity(chainId, loanId);

@@ -7,6 +7,11 @@
  * spec: docs/frontend/trustee-flows.md#session-store-sessionstorets.
  */
 import { useSyncExternalStore } from "react";
+import {
+  activeNetworkChainId,
+  getActiveNetwork,
+  subscribeActiveNetwork,
+} from "@/lib/activeNetwork";
 
 const STORAGE_KEY = "pipeline.trustee.session";
 
@@ -27,7 +32,10 @@ export type SessionStatus =
 export interface SessionState {
   status: SessionStatus;
   address: string | undefined;
-  /** Chain the trustee signed in with (#1600: per-network pages follow it). */
+  /**
+   * Chain of the per-network pages (#1600): the active network's chain while
+   * signed in (#2837 network switch), not the chain stored with the login.
+   */
   chainId: number | undefined;
   /** Human-readable error surfaced on the sign-in card (e.g. "not authorized"). */
   error: string | undefined;
@@ -156,7 +164,9 @@ let cachedSnapshot: SessionState = {
 
 function computeSnapshot(): SessionState {
   const address = session?.address;
-  const chainId = session?.chainId;
+  const chainId = session
+    ? activeNetworkChainId(getActiveNetwork())
+    : undefined;
   if (
     cachedSnapshot.status === status &&
     cachedSnapshot.address === address &&
@@ -200,8 +210,10 @@ export function setSession(
 /** Subscribe to session changes. Returns an unsubscribe function. */
 export function subscribeSession(listener: () => void): () => void {
   listeners.add(listener);
+  const unsubscribeNetwork = subscribeActiveNetwork(listener);
   return () => {
     listeners.delete(listener);
+    unsubscribeNetwork();
   };
 }
 

@@ -2,16 +2,17 @@
  * Tests for `src/api/useLoanBook.ts` (issue #843).
  *
  * Covers (mirrors `-useLoanSubmissions.test.tsx`):
- *   - The request URL is `/v1/loan-book` (every chain) unless a chain filter is given (#1537).
+ *   - The request URL carries the active network's chain unless a chain filter is given (#2837).
  *   - The bearer header is attached (via apiFetch/sessionStore).
  *   - Success returns the parsed LoanBookResponse.
  *   - Error path populates `error`.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import React from "react";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ENV } from "@/lib/env";
+import { setActiveNetwork } from "@/lib/activeNetwork";
 import { useLoanBook } from "./useLoanBook";
 import type { LoanBookResponse } from "./useLoanBook";
 
@@ -81,10 +82,11 @@ afterEach(() => {
 // ── useLoanBook ────────────────────────────────────────────────────────────────
 
 describe("useLoanBook", () => {
-  it("calls fetch with /v1/loan-book and no chain_id by default", async () => {
-    fetchMock.mockResolvedValueOnce(
-      new Response(JSON.stringify(FIXTURE), { status: 200 }),
+  it("asks for the active network's chain by default (#2837)", async () => {
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify(FIXTURE), { status: 200 }),
     );
+    localStorage.clear();
 
     const { result } = renderHook(() => useLoanBook(), {
       wrapper: makeWrapper(),
@@ -93,10 +95,17 @@ describe("useLoanBook", () => {
     await waitFor(() => {
       expect(result.current.data).toEqual(FIXTURE);
     });
+    expect(String(fetchMock.mock.calls[0]?.[0] ?? "")).toContain(
+      "/v1/loan-book?chain_id=99000001",
+    );
 
-    const url = String(fetchMock.mock.calls[0]?.[0] ?? "");
-    expect(url).toContain("/v1/loan-book");
-    expect(url).not.toContain("chain_id");
+    act(() => setActiveNetwork("evm"));
+    await waitFor(() =>
+      expect(String(fetchMock.mock.calls.at(-1)?.[0] ?? "")).toContain(
+        "/v1/loan-book?chain_id=560048",
+      ),
+    );
+    act(() => setActiveNetwork("stellar"));
   });
 
   it("sends chain_id when a chain filter is given", async () => {

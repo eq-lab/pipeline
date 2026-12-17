@@ -53,21 +53,25 @@ function readBlockNumber(key: string, defaultValue: number): number {
   return n;
 }
 
+export const ARBITRUM_ONE_CHAIN_ID = 42161;
+
+// shortcut: dev builds (local anvil stand, unit tests) accept any EVM chain; production only Arbitrum One.
+function evmChainAllowed(chainId: number): boolean {
+  return chainId === ARBITRUM_ONE_CHAIN_ID || import.meta.env.DEV === true;
+}
+
 export const ENV = Object.freeze({
   /** Base URL for the Pipeline Relayer REST API. Defaults to the API crate's default port. */
   API_BASE_URL: readString("VITE_API_BASE_URL", "http://localhost:8080"),
 
-  /** Inverse of `VITE_EVM_ENABLED` (default off); gate EVM branches on `!ENV.EVM_DISABLED`. */
-  EVM_DISABLED: readString("VITE_EVM_ENABLED", "false") !== "true",
+  /** Inverse of `VITE_EVM_ENABLED` (default off), also on for a chain other than Arbitrum One (#2837). */
+  EVM_DISABLED:
+    readString("VITE_EVM_ENABLED", "false") !== "true" ||
+    !evmChainAllowed(readNumber("VITE_EVM_CHAIN_ID", ARBITRUM_ONE_CHAIN_ID)),
 
-  /** EVM chain id — defaults to Hoodi testnet (560048). */
-  EVM_CHAIN_ID: readNumber("VITE_EVM_CHAIN_ID", 560048),
+  EVM_CHAIN_ID: readNumber("VITE_EVM_CHAIN_ID", ARBITRUM_ONE_CHAIN_ID),
 
-  /** EVM RPC URL — defaults to the public Hoodi node. */
-  EVM_RPC_URL: readString(
-    "VITE_EVM_RPC_URL",
-    "https://ethereum-hoodi-rpc.publicnode.com",
-  ),
+  EVM_RPC_URL: readString("VITE_EVM_RPC_URL", "https://arb1.arbitrum.io/rpc"),
 
   /**
    * EVM LoanRegistry contract address. Must equal the backend's

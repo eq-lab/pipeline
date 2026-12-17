@@ -18,6 +18,12 @@ const KNOWN_EVM_CHAINS: Readonly<Record<number, Omit<EvmChainInfo, "id">>> = {
     explorer: { name: "Etherscan", url: "https://etherscan.io" },
     testnet: false,
   },
+  42161: {
+    name: "Arbitrum One",
+    nativeCurrency: ETHER,
+    explorer: { name: "Arbiscan", url: "https://arbiscan.io" },
+    testnet: false,
+  },
   560048: {
     name: "Hoodi",
     nativeCurrency: ETHER,

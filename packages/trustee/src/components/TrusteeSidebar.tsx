@@ -15,6 +15,8 @@ import {
   useStellarWallet,
 } from "@pipeline/wallet-connect";
 import { ENV } from "@/lib/env";
+import { setActiveNetwork, useActiveNetwork } from "@/lib/activeNetwork";
+import { targetChainLabel } from "@/lib/targetChains";
 import { ROLE_LABELS, navItemsFor, type TrusteeNavItem } from "@/lib/nav";
 import { truncateAddress } from "@/lib/truncateAddress";
 import {
@@ -383,10 +385,9 @@ function AccountChip() {
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [menuOpen]);
-  const wallet =
-    (stellar.isConnected && stellar.address) ||
-    // With EVM off (#2711) a reconnected EVM wallet must not hide the Connect link.
-    (!ENV.EVM_DISABLED && evm.isConnected && evm.address);
+  const network = useActiveNetwork();
+  const active = network === "evm" ? evm : stellar;
+  const wallet = active.isConnected && active.address;
 
   if (!address) return null;
 
@@ -446,6 +447,38 @@ function AccountChip() {
             />
             {currentNetwork.label}
           </span>
+          {!ENV.EVM_DISABLED && (
+            <span
+              role="radiogroup"
+              aria-label="Network"
+              className="inline-flex w-fit overflow-hidden rounded-full border border-solid border-white/30 font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)]"
+              data-testid="trustee-network-switch"
+            >
+              {(
+                [
+                  ["stellar", "Stellar"],
+                  ["evm", targetChainLabel(ENV.EVM_CHAIN_ID)],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={network === id}
+                  onClick={() => setActiveNetwork(id)}
+                  className={[
+                    "px-2 py-0.5 whitespace-nowrap",
+                    network === id
+                      ? "bg-white text-[color:var(--color-pipeline-brand)]"
+                      : "text-white/85",
+                  ].join(" ")}
+                  data-testid={`trustee-network-switch-${id}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </span>
+          )}
         </span>
       </div>
 
@@ -455,7 +488,7 @@ function AccountChip() {
         open={menuOpen}
         setOpen={setMenuOpen}
         onChangeWallet={refreshWallet}
-        onDisconnect={stellar.disconnect}
+        onDisconnect={active.disconnect}
         onSignOut={() => {
           void navigate({ to: "/", replace: true });
           signOut();
