@@ -765,6 +765,196 @@ export async function disburseEvmLoan({
   return { hash };
 }
 
+const fn = <N extends string, I extends readonly unknown[]>(
+  name: N,
+  inputs: I,
+) =>
+  ({
+    type: "function",
+    name,
+    stateMutability: "nonpayable",
+    inputs,
+    outputs: [],
+  }) as const;
+
+const U256 = (name: string) => ({ name, type: "uint256" }) as const;
+const U64 = (name: string) => ({ name, type: "uint64" }) as const;
+const B32 = (name: string) => ({ name, type: "bytes32" }) as const;
+
+export const minterCashAbi = [
+  fn("recordWireIn", [
+    { name: "receiver", type: "address" },
+    U256("amount"),
+    U64("valueDate"),
+    B32("refHash"),
+  ] as const),
+  fn("assignWireIn", [
+    U256("id"),
+    { name: "receiver", type: "address" },
+  ] as const),
+  fn("returnWireIn", [U256("id"), B32("refHash")] as const),
+  fn("settleWireOut", [
+    U256("id"),
+    U256("amount"),
+    U64("valueDate"),
+    B32("refHash"),
+  ] as const),
+  fn("cancelWireOut", [U256("id")] as const),
+  fn("openRamp", [
+    { name: "direction", type: "uint8" },
+    U256("amount"),
+    B32("refHash"),
+  ] as const),
+  fn("closeRamp", [U256("id"), U256("received"), B32("refHash")] as const),
+  fn("recordExpense", [
+    U256("delta"),
+    U64("valueDate"),
+    B32("refHash"),
+  ] as const),
+] as const;
+
+export type EvmMinterCashFn = (typeof minterCashAbi)[number]["name"];
+
+export const EVM_RAMP_DIRECTIONS = ["UsdcToBank", "BankToUsdc"] as const;
+
+export type EvmMinterCashCall =
+  | {
+      fn: "recordWireIn";
+      receiver: string;
+      amountRaw: string;
+      valueDate: number;
+      refHash: string;
+    }
+  | { fn: "assignWireIn"; id: number; receiver: string }
+  | { fn: "returnWireIn"; id: number; refHash: string }
+  | {
+      fn: "settleWireOut";
+      id: number;
+      amountRaw: string;
+      valueDate: number;
+      refHash: string;
+    }
+  | { fn: "cancelWireOut"; id: number }
+  | {
+      fn: "openRamp";
+      direction: (typeof EVM_RAMP_DIRECTIONS)[number];
+      amountRaw: string;
+      refHash: string;
+    }
+  | { fn: "closeRamp"; id: number; receivedRaw: string; refHash: string }
+  | {
+      fn: "recordExpense";
+      deltaRaw: string;
+      valueDate: number;
+      refHash: string;
+    };
+
+export function evmMinterCashSelector(name: EvmMinterCashFn): Hex {
+  return toFunctionSelector(minterCashAbi.find((f) => f.name === name)!);
+}
+
+function minterCashArgs(call: EvmMinterCashCall): readonly unknown[] {
+  const who = `encodeEvmMinterCashCalldata(${call.fn})`;
+  const date = (v: number) => {
+    if (!Number.isSafeInteger(v) || v <= 0) failField(who, "valueDate", v);
+    return BigInt(v);
+  };
+  const positive = (field: string, v: string) => {
+    const n = uintField(who, field, v);
+    if (n === 0n) failField(who, field, v);
+    return n;
+  };
+  const ref = (v: string) => checkRefHash(who, v);
+  const id = (v: number) => idField(who, "id", v);
+  const to = (v: string) => requireAddress(who, "receiver", v);
+  switch (call.fn) {
+    case "recordWireIn":
+      return [
+        to(call.receiver),
+        positive("amountRaw", call.amountRaw),
+        date(call.valueDate),
+        ref(call.refHash),
+      ];
+    case "assignWireIn":
+      return [id(call.id), to(call.receiver)];
+    case "returnWireIn":
+      return [id(call.id), ref(call.refHash)];
+    case "settleWireOut":
+      return [
+        id(call.id),
+        positive("amountRaw", call.amountRaw),
+        date(call.valueDate),
+        ref(call.refHash),
+      ];
+    case "cancelWireOut":
+      return [id(call.id)];
+    case "openRamp": {
+      const direction = EVM_RAMP_DIRECTIONS.indexOf(call.direction);
+      if (direction < 0) failField(who, "direction", call.direction);
+      return [
+        direction,
+        positive("amountRaw", call.amountRaw),
+        ref(call.refHash),
+      ];
+    }
+    case "closeRamp":
+      return [
+        id(call.id),
+        uintField(who, "receivedRaw", call.receivedRaw),
+        ref(call.refHash),
+      ];
+    case "recordExpense":
+      return [
+        positive("deltaRaw", call.deltaRaw),
+        date(call.valueDate),
+        ref(call.refHash),
+      ];
+  }
+}
+
+export function encodeEvmMinterCashCalldata(call: EvmMinterCashCall): Hex {
+  return encodeFunctionData({
+    abi: minterCashAbi,
+    functionName: call.fn,
+    args: minterCashArgs(call),
+  } as never);
+}
+
+export interface ExecuteEvmMinterCashParams {
+  accessManager: string;
+  minter: string;
+  caller: string;
+  chainId: number;
+  call: EvmMinterCashCall;
+  onStageChange?: (stage: RelayStage) => void;
+}
+
+export async function executeEvmMinterCash({
+  accessManager,
+  minter,
+  caller,
+  chainId,
+  call,
+  onStageChange,
+}: ExecuteEvmMinterCashParams): Promise<{ hash: Hex }> {
+  const who = `${call.fn}Evm`;
+  const managerAddress = requireAddress(who, "accessManager", accessManager);
+  const minterAddress = requireAddress(who, "minter", minter);
+  requireAddress(who, "caller", caller);
+  const calldata = encodeEvmMinterCashCalldata(call);
+  const { hash } = await sendEvmContractCallChecked(who, {
+    abi: [...accessManagerAbi, ...evmMinterErrorAbi],
+    address: managerAddress,
+    functionName: "execute",
+    args: [minterAddress, calldata],
+    value: 0n,
+    account: caller,
+    chainId,
+    onStageChange,
+  });
+  return { hash };
+}
+
 function isMissingFunction(err: unknown): boolean {
   if (!(err instanceof BaseError)) return false;
   const zero = err.walk((e) => e instanceof ContractFunctionZeroDataError);

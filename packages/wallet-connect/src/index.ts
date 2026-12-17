@@ -549,6 +549,16 @@ export type {
   RepayEvmLoanParams,
   DisburseEvmLoanParams,
   EvmDisburseArgs,
+  EvmMinterCashFn,
+  EvmMinterCashCall,
+  ExecuteEvmMinterCashParams,
+} from "./evm/contracts/minter";
+export {
+  minterCashAbi,
+  EVM_RAMP_DIRECTIONS,
+  evmMinterCashSelector,
+  encodeEvmMinterCashCalldata,
+  executeEvmMinterCash,
 } from "./evm/contracts/minter";
 
 export {
