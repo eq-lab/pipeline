@@ -1538,7 +1538,8 @@ and, for `AccessManager.execute`, the `canCall(wallet, target, selector)` refusa
   received: those columns show "—", and the close result shows the amount sent. The pool summary
   reads booked bank cash (`useEvmMinterBankCash`); in-flight and total assets show "—" (no
   pool-state view on the 0bbec7b Minter).
-- Not yet on Arbitrum One: the LP bank-deposit mint (`-useLpBankDeposits.ts`). EVM settlement
+- LP bank-deposit mint on Arbitrum One (`-useLpBankDeposits.ts`): see "Mint PLUSD → EVM
+  sessions (#2840)" under LP bank deposits. EVM settlement
   addresses on LP counterparty pages already show (`settlementAddressRows`, network-independent). Tests run against a mocked EVM provider; the Fordefi stand-in run is #2876.
 
 ### Scale handling (both flows; verified against `-useLoanDetail.ts` / `useLoanWaterfall.ts`)
@@ -2121,10 +2122,13 @@ column is `whitespace-nowrap`, so 9-digit amounts do not wrap at the 16% share.
   capital-wallet receivers say "capital wallet" instead of "lender". A failed read shows "Could not
   read this receiver's PLUSD authorisation. Try again." with Retry. A flip between open and confirm
   shows the notice and does not mint.
-- **EVM sessions until #1501.** The receiver is resolved and shown in the scope line, but
-  `Mint PLUSD` is disabled with "PLUSD minting on {chain} is not available in the Trustee app
-  yet." as the first reason; `record_wire_in` is never called with an EVM receiver. #1501 replaces
-  that gate with the EVM write and inherits the dialog and re-read unchanged.
+- **EVM sessions (#2840).** The trustee wallet is the session chain's (`useChainWallet`); the
+  role line reads `canCall` for `recordWireIn` on the Arbitrum AccessManager; the mint needs
+  `VITE_EVM_MINTER_ADDRESS` and `VITE_EVM_ACCESS_MANAGER_ADDRESS` ("On-chain PLUSD minting is not
+  configured for this environment." otherwise). The dialog and re-reads are unchanged, except that
+  no PLUSD authorisation is read (a receiver the 0bbec7b Minter refuses reverts with
+  `MinterReceiverNotAllowed`); `useRecordWireIn` checks `refHashSeen` and sends `recordWireIn`
+  through `AccessManager.execute`.
 - **States** — idle (`Mint PLUSD`) → `Awaiting signature…` → `Submitting…` → `Confirming…`
   as the button's own label while in flight, then the `Pending` chip over `Waiting for the
   indexer` until the served `is_minted` flips. The pending set is in-memory only, bounded to ~2 min, and only
