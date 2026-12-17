@@ -18,7 +18,7 @@ use crate::metadata_fetcher::MetadataFetcher;
 /// Note: `metadataURI` is a mutable field on-chain (stored in `MutableLoanData.metadataURI`).
 /// The IPFS document shape is unchanged — this DTO deserialises the same fields.
 /// The on-chain URI itself is tracked in `LoanSnapshot.metadata_uri_onchain`.
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LoanMetadataJson {
     pub originator: String,

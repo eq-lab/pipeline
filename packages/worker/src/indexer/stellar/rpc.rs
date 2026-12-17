@@ -375,10 +375,14 @@ impl StellarRpc {
             .await
             .with_context(|| format!("Soroban RPC call {method} failed"))?;
 
-        let resp_json: SorobanRpcResponse = resp
-            .json()
-            .await
-            .with_context(|| format!("Failed to parse Soroban RPC response for {method}"))?;
+        let status = resp.status();
+        let text = resp.text().await.with_context(|| {
+            format!("Failed to read Soroban RPC response for {method} (http {status})")
+        })?;
+        let resp_json: SorobanRpcResponse = serde_json::from_str(&text).with_context(|| {
+            let snippet: String = text.chars().take(200).collect();
+            format!("Failed to parse Soroban RPC response for {method} (http {status}, body: {snippet:?})")
+        })?;
 
         if let Some(err) = resp_json.error {
             anyhow::bail!(
