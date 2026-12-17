@@ -23,6 +23,13 @@ export const apiTxRecorder: TxRecorder = {
         json({ chain_id: ENV.STELLAR_CHAIN_ID, xdr }),
       )
     ).hash,
+  pendingXdrs: async () =>
+    (
+      await apiFetch<{ items: { unsigned_xdr: string }[] }>(
+        "/v1/trustee-transactions?status=not_on_chain&limit=200",
+      )
+    ).items.map((t) => t.unsigned_xdr),
+  confirm: (message) => window.confirm(message),
   reportSignedHash: (hash, signedHash) =>
     apiFetch(
       `/v1/trustee-transactions/${ENV.STELLAR_CHAIN_ID}/${hash}/signed-hash`,

@@ -1,5 +1,5 @@
 // spec: GitHub issue #2845 — every trustee Stellar transaction is recorded by the API before the wallet signs it (fail closed).
-import { TransactionBuilder } from "@stellar/stellar-sdk";
+import { TransactionBuilder, xdr as stellarXdr } from "@stellar/stellar-sdk";
 import { getNetworkPassphrase } from "./chain";
 import type { StellarWalletState } from "./useStellarWallet";
 
@@ -8,7 +8,24 @@ export type SignTransaction = StellarWalletState["signTransaction"];
 export interface TxRecorder {
   record(unsignedXdr: string): Promise<string>;
   reportSignedHash(hash: string, signedHash: string): Promise<unknown>;
+  pendingXdrs?(): Promise<string[]>;
+  confirm?(message: string): boolean | Promise<boolean>;
 }
+
+export const PENDING_SAME_VAULT_WARNING =
+  "Another transaction from this vault is still waiting for approvals. Fordefi may reorder them; this one may land under a different hash.";
+
+const sourceOf = (xdr: string) => {
+  try {
+    return stellarXdr.TransactionEnvelope.fromXDR(xdr, "base64")
+      .v1()
+      .tx()
+      .sourceAccount()
+      .toXDR("base64");
+  } catch {
+    return null;
+  }
+};
 
 export class TxNotRecordedError extends Error {
   constructor(reason: string) {
@@ -39,6 +56,16 @@ export function recordThenSign(
     if (!recorder) throw new TxNotRecordedError("No recorder is configured.");
     const passphrase = opts?.networkPassphrase ?? getNetworkPassphrase();
     const hash = txHash(xdr, passphrase);
+    const source = sourceOf(xdr);
+    const pending = (await recorder.pendingXdrs?.().catch(() => [])) ?? [];
+    if (
+      source &&
+      pending.some((p) => p !== xdr && sourceOf(p) === source) &&
+      recorder.confirm &&
+      !(await recorder.confirm(PENDING_SAME_VAULT_WARNING))
+    ) {
+      throw new Error("Signing cancelled.");
+    }
     let recorded: string;
     try {
       recorded = await recorder.record(xdr);

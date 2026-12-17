@@ -9,6 +9,7 @@ import {
   TransactionBuilder,
 } from "@stellar/stellar-sdk";
 import {
+  PENDING_SAME_VAULT_WARNING,
   recordThenSign,
   SignedHashMismatchError,
   TxNotRecordedError,
@@ -109,6 +110,21 @@ describe("recordThenSign", () => {
     await expect(
       recordThenSign(signer(build("300")), rec)(xdr, opts),
     ).rejects.toThrow(SignedHashMismatchError);
+  });
+
+  it("asks before signing when another record from the same account is pending", async () => {
+    const pendingXdrs = async () => [build("500").toXDR()];
+    const rec = { ...recorder(async () => hash), pendingXdrs };
+    const no = vi.fn(() => false);
+    const sign = signer();
+    await expect(
+      recordThenSign(sign, { ...rec, confirm: no })(xdr, opts),
+    ).rejects.toThrow(/cancelled/);
+    expect(no).toHaveBeenCalledWith(PENDING_SAME_VAULT_WARNING);
+    expect(sign).not.toHaveBeenCalled();
+    const yes = vi.fn(() => true);
+    await recordThenSign(sign, { ...rec, confirm: yes })(xdr, opts);
+    expect(sign).toHaveBeenCalledTimes(1);
   });
 
   it("throws instead of passing through without a recorder", async () => {

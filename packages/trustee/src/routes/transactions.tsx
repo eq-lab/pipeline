@@ -101,7 +101,7 @@ function Warnings({ tx }: { tx: TrusteeTransaction }) {
           Unknown contract or undescribed function — verify before approving.
         </p>
       )}
-      {tx.signed_hash_mismatch && (
+      {tx.signed_hash_mismatch && !tx.landed_hash && (
         <p role="alert" className={WARNING_CLASS}>
           Signed hash mismatch: the signed transaction hash is{" "}
           <code>{tx.signed_hash_mismatch}</code>, not this one.
@@ -228,7 +228,10 @@ function TxModal({
               {tx.ledger} · {formatIsoDateTimeUtc(tx.closed_at)}
             </KeyValueRow>
           )}
-          <KeyValueRow label="Hash" isLast>
+          <KeyValueRow
+            label={tx.landed_hash ? "Signed as" : "Hash"}
+            isLast={!tx.landed_hash}
+          >
             <button
               type="button"
               title="Copy hash"
@@ -238,6 +241,18 @@ function TxModal({
               {tx.hash}
             </button>
           </KeyValueRow>
+          {tx.landed_hash && (
+            <KeyValueRow label="Landed as" isLast>
+              <button
+                type="button"
+                title="Copy hash"
+                className="break-all"
+                onClick={() => copyHash(tx.landed_hash!)}
+              >
+                {tx.landed_hash}
+              </button>
+            </KeyValueRow>
+          )}
           <details>
             <summary tabIndex={0}>Raw XDR</summary>
             <pre className="break-all whitespace-pre-wrap">
