@@ -1,9 +1,10 @@
 // spec: docs/frontend/trustee-flows.md#security-records-card
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { useStellarWallet } from "@pipeline/wallet-connect";
+import { useChainWallet } from "@/lib/chainWallet";
 import {
   checkCoverageConfigured,
+  securityAgentConfigured,
   securityMarksConfigured,
   useSecurityRegistryAccess,
 } from "@/api/useSecurityMarks";
@@ -424,17 +425,19 @@ export function SecurityRecordsCard({
   chainId: number | null | undefined;
   loanId: string;
 }) {
-  const { address, isConnected } = useStellarWallet();
+  const { address, isConnected } = useChainWallet(chainId);
   const stellar = stellarOnlyActionReason(chainId) === null;
   const available = stellar && securityMarksConfigured();
   const panelReady = (view.panel?.length ?? 0) > 0;
-  const inspectionsAvailable =
-    stellar && checkCoverageConfigured() && securityMarksConfigured();
+  const inspectionsAvailable = stellar
+    ? checkCoverageConfigured() && securityMarksConfigured()
+    : securityAgentConfigured(chainId);
   const connected = isConnected && !!address;
   const access = useSecurityRegistryAccess("revalue", available);
   const enterAccess = useSecurityRegistryAccess(
     "record_inspection",
     inspectionsAvailable,
+    chainId,
   );
   const state = accessState(access.data);
   const enterState = accessState(enterAccess.data);

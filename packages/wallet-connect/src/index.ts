@@ -445,6 +445,19 @@ export type {
   EvmSecurityCallParams,
   RelayEvmSecurityRegistryParams,
 } from "./evm/contracts/securityRegistry";
+export {
+  EVM_SECURITY_AGENT_FUNCTIONS,
+  EVM_SECURITY_AMOUNT_DECIMALS,
+  callEvmSecurityAgent,
+  encodeEvmSecurityAgentCalldata,
+  evmSecurityAgentSelector,
+  readEvmSecurityAgentAccess,
+} from "./evm/contracts/securityAgent";
+export type {
+  EvmSecurityAgentAddresses,
+  EvmSecurityAgentCall,
+  EvmSecurityAgentFn,
+} from "./evm/contracts/securityAgent";
 
 export {
   evmLoanRegistryRiskCouncilAbi,

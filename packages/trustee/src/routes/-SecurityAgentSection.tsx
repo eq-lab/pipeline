@@ -8,9 +8,10 @@ import {
   SECURITY_PROTECTIONS,
   SECURITY_UNITS,
   sha256FileHex,
-  useStellarWallet,
   type SecurityAgentFn,
 } from "@pipeline/wallet-connect";
+import { useChainWallet } from "@/lib/chainWallet";
+import { chainAmountDecimals } from "@/lib/targetChains";
 import { useSecurityAgent } from "@/api/useSecurityAgent";
 import { useSecurityRegistryAccess } from "@/api/useSecurityMarks";
 import {
@@ -268,16 +269,16 @@ export function SecurityAgentSection({
   chainId: number | null | undefined;
   loanId: number;
 }) {
-  const { address, isConnected } = useStellarWallet();
+  const { address, isConnected, kind } = useChainWallet(chainId);
   const [fn, setFn] = useState<SecurityAgentFn>("register");
   const [form, setForm] = useState<SecurityAgentForm>(EMPTY_AGENT_FORM);
   const [done, setDone] = useState<string | null>(null);
-  const access = useSecurityRegistryAccess(fn, true);
+  const access = useSecurityRegistryAccess(fn, true, chainId);
   const agent = useSecurityAgent();
   const connected = isConnected && !!address;
   const state = accessState(access.data);
   const blocked = !connected || state === "no-role";
-  const formError = agentFormError(fn, form);
+  const formError = agentFormError(fn, form, chainAmountDecimals(chainId));
   const pending = agent.isPending;
   const error = agent.error
     ? securityAgentErrorCopy(
@@ -325,7 +326,9 @@ export function SecurityAgentSection({
           className={NOTE_CLASS}
           style={{ color: INK_MUTED }}
         >
-          Connect a Stellar wallet to act as the Security agent.{" "}
+          {kind === "evm"
+            ? "Connect the Security agent's Arbitrum One vault."
+            : "Connect a Stellar wallet to act as the Security agent."}{" "}
           <ConnectWalletLink />
         </p>
       )}

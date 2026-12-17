@@ -25,6 +25,7 @@ vi.mock("@pipeline/wallet-connect", () => ({
   checkCoverage: (...args: unknown[]) => checkCoverageMock(...args),
   readCanCall: (...args: unknown[]) => readCanCallMock(...args),
   useStellarWallet: () => walletState,
+  useEvmWallet: () => ({ address: undefined, isConnected: false }),
 }));
 vi.mock("./useRiskCouncil", () => ({
   SECURITY_NOT_CONFIGURED:

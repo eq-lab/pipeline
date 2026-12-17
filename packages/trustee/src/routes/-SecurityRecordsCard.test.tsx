@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/auth/useCanAct", () => ({ useCanAct: () => true }));
 vi.mock("@pipeline/wallet-connect", () => ({
   useStellarWallet: () => mocks.wallet,
+  useEvmWallet: () => ({ address: undefined, isConnected: false }),
   useConnectModal: () => ({ open: vi.fn() }),
   securityReasonHash: async (text: string) => `hash:${text}`,
   isSecurityBenchmark: (v: string) => /^[A-Za-z0-9_]{1,32}$/.test(v),
@@ -49,6 +50,7 @@ vi.mock("@/api/useSecurityInspections", () => ({
 vi.mock("@/api/useSecurityMarks", () => ({
   securityMarksConfigured: () => mocks.configured,
   checkCoverageConfigured: () => mocks.configured,
+  securityAgentConfigured: () => false,
   useSecurityRegistryAccess: (fn: string) =>
     fn === "record_inspection" ? mocks.enterAccess : mocks.access,
   useRevalue: () => ({
