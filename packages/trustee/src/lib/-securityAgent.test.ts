@@ -21,6 +21,11 @@ describe("security agent form", () => {
     expect(accessState({ immediate: false, delay: 86400 })).toBe("no-role");
   });
 
+  it("lets a delayed role through only where the write path schedules (EVM)", () => {
+    expect(accessState({ immediate: false, delay: 86400 }, true)).toBe("ok");
+    expect(accessState({ immediate: false, delay: 0 }, true)).toBe("no-role");
+  });
+
   it("asks for a record id and a sha256 before a hash action", () => {
     expect(agentFormError("perfect", form())).toMatch(/record id/);
     expect(agentFormError("perfect", form({ recordId: "3" }))).toMatch(

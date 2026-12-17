@@ -32,6 +32,7 @@ export interface InspectionEntered {
   recordId: number;
   hash: string;
   inspectionId: number | null;
+  readyAt?: number;
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -99,6 +100,7 @@ export function InspectionDialog({
         recordId: seed.recordId,
         hash: done.hash,
         inspectionId: done.inspectionId,
+        ...(done.readyAt === undefined ? {} : { readyAt: done.readyAt }),
       });
     } catch {
       return;

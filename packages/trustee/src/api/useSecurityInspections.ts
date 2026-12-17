@@ -21,6 +21,8 @@ export interface RecordInspectionInput {
 export interface RecordInspectionResult {
   hash: string;
   inspectionId: number | null;
+  /** Set when a delayed role scheduled the inspection instead of sending it. */
+  readyAt?: number;
 }
 
 export function useRecordInspection() {
@@ -37,7 +39,7 @@ export function useRecordInspection() {
         ...rpc(),
       }),
     async (input, ctx) => {
-      const { hash, id } = await callEvmSecurityAgent({
+      const { hash, id, readyAt } = await callEvmSecurityAgent({
         ...evmSecurityAgentAddresses(),
         ...ctx,
         call: {
@@ -46,7 +48,11 @@ export function useRecordInspection() {
           inspection: input.inspection,
         },
       });
-      return { hash, inspectionId: id };
+      return {
+        hash,
+        inspectionId: id,
+        ...(readyAt === undefined ? {} : { readyAt }),
+      };
     },
   );
 }

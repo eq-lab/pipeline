@@ -20,7 +20,11 @@ import {
   type NewSecurityRecordInput,
   type SecurityAgentCall,
 } from "../../stellar/contracts/securityRegistry";
-import { readEvmCanCall } from "./accessManager";
+import {
+  readEvmCanCall,
+  readEvmOperationSchedule,
+  relayEvm,
+} from "./accessManager";
 import { requireAddress } from "./args";
 import { evmSecurityErrorAbi } from "./securityRegistry";
 import { sendEvmContractCall } from "./write";
@@ -430,7 +434,12 @@ export async function callEvmSecurityAgent({
   chainId,
   onStageChange,
   ...addresses
-}: CallEvmSecurityAgentParams): Promise<{ hash: string; id: number | null }> {
+}: CallEvmSecurityAgentParams): Promise<{
+  hash: string;
+  id: number | null;
+  /** Set when the call was scheduled instead of sent: when it can be sent. */
+  readyAt?: number;
+}> {
   const target = evmSecurityAgentTarget(call.fn, addresses);
   requireAddress("callEvmSecurityAgent", "target", target);
   const callArgs = args(call);
@@ -439,13 +448,39 @@ export async function callEvmSecurityAgent({
     caller,
     addresses,
   );
-  if (!immediate) {
-    // shortcut: a role with an execution delay is refused, not scheduled; the Security agent and inspection operator roles have delay 0. Upgrade if a deployment sets a delay.
+  if (!immediate && delay === 0) {
     throw new Error(
-      delay > 0
-        ? `This role has a ${delay} s execution delay on the AccessManager; the app does not schedule this action.`
-        : `The connected wallet ${caller} cannot call this action on ${target}. Connect the vault that holds its role.`,
+      `The connected wallet ${caller} cannot call this action on ${target}. Connect the vault that holds its role.`,
     );
+  }
+  if (!immediate) {
+    // A delayed role schedules on the AccessManager, then the vault calls the
+    // target itself once ready (the target consumes the schedule); never
+    // `execute`, since attest stores msg.sender and recordInspection refuses a relay.
+    // shortcut: the pending operation is found again only by submitting the same inputs; no list of scheduled Security agent operations. Upgrade if delayed roles are used in practice.
+    const schedule = {
+      accessManager: addresses.accessManager,
+      caller,
+      target,
+      data: encodeEvmSecurityAgentCalldata(call),
+    };
+    const { readyAt } = await readEvmOperationSchedule(schedule);
+    if (readyAt === 0) {
+      const { hash } = await relayEvm({
+        ...schedule,
+        mode: "schedule",
+        chainId,
+        errorAbi: evmSecurityErrorAbi,
+        onStageChange,
+      });
+      const scheduled = await readEvmOperationSchedule(schedule);
+      return { hash, id: null, readyAt: scheduled.readyAt };
+    }
+    if (readyAt > Date.now() / 1000) {
+      throw new Error(
+        `This action is scheduled on the AccessManager and can be sent from ${new Date(readyAt * 1000).toISOString()}. Submit it again with the same inputs then.`,
+      );
+    }
   }
   const abi = [...abiFor(call.fn), ...evmSecurityErrorAbi];
   const { hash, receipt } = await sendEvmContractCall({

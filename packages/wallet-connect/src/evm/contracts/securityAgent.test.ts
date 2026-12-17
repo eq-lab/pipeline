@@ -207,12 +207,56 @@ describe("Security agent and inspection on Arbitrum One", () => {
     expect(wagmi.writeContract).not.toHaveBeenCalled();
   });
 
-  it("refuses a role with an execution delay", async () => {
-    wagmi.readContract.mockResolvedValue([false, 3600]);
-    await expect(send(INVENTORY[1]![0])).rejects.toThrow(
-      /3600 s execution delay/,
-    );
-    expect(wagmi.writeContract).not.toHaveBeenCalled();
+  describe("a role with an execution delay", () => {
+    const [call] = INVENTORY[3]!;
+    const OP = `0x${"0f".repeat(32)}`;
+    function delayed(...readyAts: number[]) {
+      wagmi.readContract.mockImplementation(
+        async (_cfg: unknown, { functionName }: { functionName: string }) => {
+          if (functionName === "canCall") return [false, 3600];
+          if (functionName === "hashOperation") return OP;
+          return readyAts.length > 1 ? readyAts.shift() : readyAts[0];
+        },
+      );
+    }
+
+    it("schedules the call on the AccessManager when nothing is scheduled", async () => {
+      delayed(0, 1_900_000_000);
+      await expect(send(call)).resolves.toEqual({
+        hash: TX,
+        id: null,
+        readyAt: 1_900_000_000,
+      });
+      const hashOp = wagmi.readContract.mock.calls.find(
+        ([, c]) => c.functionName === "hashOperation",
+      )![1];
+      expect(hashOp.args).toEqual([
+        VAULT,
+        REGISTRY,
+        encodeEvmSecurityAgentCalldata(call),
+      ]);
+      expect(wagmi.writeContract).toHaveBeenCalledTimes(1);
+      expect(wagmi.writeContract.mock.calls[0]![1]).toMatchObject({
+        address: AM,
+        functionName: "schedule",
+        args: [REGISTRY, encodeEvmSecurityAgentCalldata(call), 0],
+      });
+    });
+
+    it("refuses before readyAt without a signature", async () => {
+      delayed(Math.floor(Date.now() / 1000) + 600);
+      await expect(send(call)).rejects.toThrow(/scheduled.*can be sent from/);
+      expect(wagmi.writeContract).not.toHaveBeenCalled();
+    });
+
+    it("calls the target directly once ready, never execute", async () => {
+      delayed(Math.floor(Date.now() / 1000) - 1);
+      await expect(send(call)).resolves.toEqual({ hash: TX, id: null });
+      expect(wagmi.writeContract.mock.calls[0]![1]).toMatchObject({
+        address: REGISTRY,
+        functionName: "attest",
+      });
+    });
   });
 
   it("refuses a wallet on the wrong chain", async () => {
