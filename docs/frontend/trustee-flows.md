@@ -1491,8 +1491,8 @@ and, for `AccessManager.execute`, the `canCall(wallet, target, selector)` refusa
 | Settle wire out (`settle_wire_out`) | `AM.execute(minter, settleWireOut(uint256,uint256,uint64,bytes32))` | `useSettleWireOut` |
 | Cancel wire out (`cancel_wire_out`) | `AM.execute(minter, cancelWireOut(uint256))` | `useCancelWireOut` |
 | Assign / return escrowed wire | `AM.execute(minter, assignWireIn(uint256,address))` / `returnWireIn(uint256,bytes32)` | `useAssignWireIn` / `useReturnWireIn` |
-| Open / close ramp | `AM.execute(minter, openRamp(uint8,uint256,bytes32))` (`UsdcToBank` 0, `BankToUsdc` 1) / `closeRamp(uint256,uint256,bytes32)` | `useOpenRamp` / `useCloseRamp` (hook arm; table not wired yet) |
-| Expense / bank charge (`record_expense`) | `AM.execute(minter, recordExpense(uint256,uint64,bytes32))` | `useRecordExpense` (hook arm; table not wired yet) |
+| Open / close ramp | `AM.execute(minter, openRamp(uint8,uint256,bytes32))` (`UsdcToBank` 0, `BankToUsdc` 1) / `closeRamp(uint256,uint256,bytes32)` | `useOpenRamp` / `useCloseRamp` (`-conversions.ts`) |
+| Expense / bank charge (`record_expense`) | `AM.execute(minter, recordExpense(uint256,uint64,bytes32))` | `useRecordExpense` (`-conversions.ts`) |
 
 - `executeEvmMinterCash({ accessManager, minter, caller, chainId, call })` (wallet-connect) encodes
   the call (ids, positive 6-dp raw amounts, positive value date, non-zero `0x` ref hash, ramp
