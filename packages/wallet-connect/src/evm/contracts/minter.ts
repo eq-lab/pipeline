@@ -979,6 +979,268 @@ function readMinterWord(minter: Address, slot: Hex): Promise<Hex> {
   });
 }
 
+// MinterStorage field indices in pipeline-contracts@0bbec7b
+// (src/minter/MinterUpgradeable.sol). The Minter has no getters for wires or
+// ramps, so the trustee reads them through extsload.
+export const MINTER_NEXT_WIRE_IN_ID_FIELD = 11n;
+export const MINTER_NEXT_WIRE_OUT_ID_FIELD = 12n;
+export const MINTER_NEXT_RAMP_ID_FIELD = 13n;
+export const MINTER_WIRES_IN_FIELD = 15n;
+export const MINTER_WIRES_OUT_FIELD = 16n;
+export const MINTER_RAMPS_FIELD = 17n;
+
+export const EVM_WIRE_IN_STATUSES = [
+  "Direct",
+  "Escrowed",
+  "Assigned",
+  "Returned",
+] as const;
+export const EVM_WIRE_OUT_STATUSES = [
+  "Pending",
+  "Settled",
+  "Cancelled",
+] as const;
+
+export type EvmWireInStatus = (typeof EVM_WIRE_IN_STATUSES)[number];
+export type EvmWireOutStatus = (typeof EVM_WIRE_OUT_STATUSES)[number];
+export type EvmRampDirection = (typeof EVM_RAMP_DIRECTIONS)[number];
+
+export interface EvmWireInRecord {
+  id: number;
+  status: EvmWireInStatus;
+  amount: string;
+}
+
+export interface EvmWireOutRecord {
+  id: number;
+  lp: Address;
+  status: EvmWireOutStatus;
+  amount: string;
+}
+
+export interface EvmRampRecord {
+  id: number;
+  direction: EvmRampDirection;
+  closed: boolean;
+  amount: string;
+}
+
+export interface EvmMinterCounters {
+  nextWireInId: number;
+  nextWireOutId: number;
+  nextRampId: number;
+}
+
+export function evmMinterMappingSlot(field: bigint, id: number | bigint): Hex {
+  return keccak256(
+    encodeAbiParameters(
+      [{ type: "uint256" }, { type: "uint256" }],
+      [BigInt(id), BigInt(MINTER_STORAGE_SLOT) + field],
+    ),
+  );
+}
+
+function safeCount(who: string, word: Hex): number {
+  const n = BigInt(word);
+  if (n > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error(`${who}: counter ${n} exceeds the safe integer range`);
+  }
+  return Number(n);
+}
+
+function enumAt<T extends readonly string[]>(
+  who: string,
+  values: T,
+  raw: bigint,
+): T[number] {
+  const value = values[Number(raw)];
+  if (raw >= BigInt(values.length) || value === undefined) {
+    throw new Error(`${who}: unknown enum value ${raw}`);
+  }
+  return value;
+}
+
+export async function readEvmMinterCounters({
+  minter,
+}: {
+  minter: string;
+}): Promise<EvmMinterCounters> {
+  const who = "readEvmMinterCounters";
+  const address = requireAddress(who, "minter", minter);
+  const [wireIn, wireOut, ramp] = await Promise.all([
+    readMinterWord(address, minterSlot(MINTER_NEXT_WIRE_IN_ID_FIELD)),
+    readMinterWord(address, minterSlot(MINTER_NEXT_WIRE_OUT_ID_FIELD)),
+    readMinterWord(address, minterSlot(MINTER_NEXT_RAMP_ID_FIELD)),
+  ]);
+  return {
+    nextWireInId: safeCount(who, wireIn),
+    nextWireOutId: safeCount(who, wireOut),
+    nextRampId: safeCount(who, ramp),
+  };
+}
+
+async function readStructWords(
+  minter: Address,
+  field: bigint,
+  id: number,
+): Promise<[bigint, bigint]> {
+  const base = BigInt(evmMinterMappingSlot(field, id));
+  const [head, amount] = await Promise.all([
+    readMinterWord(minter, toHex(base, { size: 32 })),
+    readMinterWord(minter, toHex(base + 1n, { size: 32 })),
+  ]);
+  return [BigInt(head), BigInt(amount)];
+}
+
+async function requireExisting(
+  who: string,
+  minter: Address,
+  counterField: bigint,
+  id: number,
+  missing: string,
+): Promise<void> {
+  idField(who, "id", id);
+  const next = safeCount(
+    who,
+    await readMinterWord(minter, minterSlot(counterField)),
+  );
+  if (id >= next) throw new Error(`${who}: ${missing} (id ${id})`);
+}
+
+export async function readEvmWireOutRecord({
+  minter,
+  id,
+  checked = true,
+}: {
+  minter: string;
+  id: number;
+  checked?: boolean;
+}): Promise<EvmWireOutRecord> {
+  const who = "readEvmWireOutRecord";
+  const address = requireAddress(who, "minter", minter);
+  if (checked) {
+    await requireExisting(
+      who,
+      address,
+      MINTER_NEXT_WIRE_OUT_ID_FIELD,
+      id,
+      "MinterNonExistentWireOut",
+    );
+  }
+  const [head, amount] = await readStructWords(
+    address,
+    MINTER_WIRES_OUT_FIELD,
+    id,
+  );
+  return {
+    id,
+    lp: getAddress(toHex(head & ((1n << 160n) - 1n), { size: 20 })),
+    status: enumAt(who, EVM_WIRE_OUT_STATUSES, (head >> 160n) & 0xffn),
+    amount: amount.toString(),
+  };
+}
+
+export async function readEvmWireInRecord({
+  minter,
+  id,
+  checked = true,
+}: {
+  minter: string;
+  id: number;
+  checked?: boolean;
+}): Promise<EvmWireInRecord> {
+  const who = "readEvmWireInRecord";
+  const address = requireAddress(who, "minter", minter);
+  if (checked) {
+    await requireExisting(
+      who,
+      address,
+      MINTER_NEXT_WIRE_IN_ID_FIELD,
+      id,
+      "MinterNonExistentWireIn",
+    );
+  }
+  const [head, amount] = await readStructWords(
+    address,
+    MINTER_WIRES_IN_FIELD,
+    id,
+  );
+  return {
+    id,
+    status: enumAt(who, EVM_WIRE_IN_STATUSES, head & 0xffn),
+    amount: amount.toString(),
+  };
+}
+
+export async function readEvmRampRecord({
+  minter,
+  id,
+  checked = true,
+}: {
+  minter: string;
+  id: number;
+  checked?: boolean;
+}): Promise<EvmRampRecord> {
+  const who = "readEvmRampRecord";
+  const address = requireAddress(who, "minter", minter);
+  if (checked) {
+    await requireExisting(
+      who,
+      address,
+      MINTER_NEXT_RAMP_ID_FIELD,
+      id,
+      "MinterNonExistentRamp",
+    );
+  }
+  const [head, amount] = await readStructWords(address, MINTER_RAMPS_FIELD, id);
+  return {
+    id,
+    direction: enumAt(who, EVM_RAMP_DIRECTIONS, head & 0xffn),
+    closed: ((head >> 8n) & 0xffn) !== 0n,
+    amount: amount.toString(),
+  };
+}
+
+async function readAll<T>(
+  count: number,
+  read: (id: number) => Promise<T>,
+): Promise<T[]> {
+  return Promise.all(Array.from({ length: count }, (_, id) => read(id)));
+}
+
+export async function readEvmWireOutRecords({
+  minter,
+}: {
+  minter: string;
+}): Promise<EvmWireOutRecord[]> {
+  const { nextWireOutId } = await readEvmMinterCounters({ minter });
+  return readAll(nextWireOutId, (id) =>
+    readEvmWireOutRecord({ minter, id, checked: false }),
+  );
+}
+
+export async function readEvmWireInRecords({
+  minter,
+}: {
+  minter: string;
+}): Promise<EvmWireInRecord[]> {
+  const { nextWireInId } = await readEvmMinterCounters({ minter });
+  return readAll(nextWireInId, (id) =>
+    readEvmWireInRecord({ minter, id, checked: false }),
+  );
+}
+
+export async function readEvmRampRecords({
+  minter,
+}: {
+  minter: string;
+}): Promise<EvmRampRecord[]> {
+  const { nextRampId } = await readEvmMinterCounters({ minter });
+  return readAll(nextRampId, (id) =>
+    readEvmRampRecord({ minter, id, checked: false }),
+  );
+}
+
 export async function readEvmMinterPaused({
   minter,
 }: {
