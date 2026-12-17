@@ -82,6 +82,12 @@ describe("useLoanDetail (#1537)", () => {
     expect(result.current.hero.title).toBe("Hoodi Co · Lithium");
   });
 
+  it("reads the loan book of the loan's own chain, not the active network (#2837)", () => {
+    renderHook(() => useLoanDetail(560048, "4"));
+    expect(mockUseLoanBook).toHaveBeenCalledWith(560048);
+    expect(mockUseLoanBook).not.toHaveBeenCalledWith();
+  });
+
   it("opens the on-chain actions on Stellar and on the configured EVM chain", () => {
     const evm = renderHook(() => useLoanDetail(560048, "4"));
     expect(evm.result.current.hero.title).toBe("Hoodi Co · Lithium");

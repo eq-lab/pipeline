@@ -821,7 +821,7 @@ export function useLoanPendingOps({
   extraServed?: ReadonlyArray<PendingOperation>;
   extraFetchedAt?: number;
 }): PendingOpItem[] {
-  const loanBook = useLoanBook();
+  const loanBook = useLoanBook(chainId);
   const session = useScheduledOps(chainId);
   const executed = useExecutedOperations(chainId);
   const everServed = useServedOperationIds(chainId);

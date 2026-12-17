@@ -3292,7 +3292,10 @@ With EVM on, the sidebar account chip shows a **Stellar / Arbitrum One** switch
 `localStorage` (`pipeline.trustee.network`, survives a reload; Stellar by default and always
 Stellar with EVM off). `useLoanBook()` without a filter, `useAuditLog`, `useAttentionCounts` and
 `useLoanSubmissions` (client-side by `target_chain_id`) follow it, so lists, badges and the log show
-one network at a time. The sidebar wallet entry shows the active network's wallet.
+one network at a time. A loan's own pages (detail, record repayment / coupon, recovery, risk
+council) read the loan book (and the recovery dialog the audit log) of the loan's chain from the
+route, so a loan opened from the chain filter or a link is found whatever the active network. The
+sidebar wallet entry shows the active network's wallet.
 
 - **EVM is Arbitrum One only.** `VITE_EVM_CHAIN_ID` defaults to 42161 and `VITE_EVM_RPC_URL` to
   `https://arb1.arbitrum.io/rpc`; a production build with another chain id keeps EVM off. Dev

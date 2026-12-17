@@ -38,8 +38,10 @@ export interface UseAuditLogResult {
   refetch: () => void;
 }
 
-export function useAuditLog(): UseAuditLogResult {
-  const chainId = useActiveChainId();
+/** `chain` pins one chain (a loan's own page); omitted, the active network's feed. */
+export function useAuditLog(chain?: number): UseAuditLogResult {
+  const activeChainId = useActiveChainId();
+  const chainId = chain ?? activeChainId;
   const query = useQuery<AuditLogResponse, Error>({
     queryKey: ["audit-log", chainId],
     queryFn: () =>

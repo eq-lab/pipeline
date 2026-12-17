@@ -142,7 +142,7 @@ export function useRiskCouncilLoanBase(
   chainId: number,
   loanIdParam: string,
 ): LoanBase {
-  const loanBook = useLoanBook();
+  const loanBook = useLoanBook(chainId);
   const entry = findLoanEntry(loanBook.data?.loans, chainId, loanIdParam);
   const parsed = Number(loanIdParam);
   const loanId = Number.isInteger(parsed) && parsed >= 0 ? parsed : null;

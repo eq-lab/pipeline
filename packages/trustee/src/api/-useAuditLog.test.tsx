@@ -88,6 +88,19 @@ describe("useAuditLog", () => {
     ]);
   });
 
+  it("fetches a pinned chain's feed whatever the active network (#2837)", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify(FIXTURE), { status: 200 }),
+    );
+    const { result } = renderHook(() => useAuditLog(560048), {
+      wrapper: makeWrapper(),
+    });
+    await waitFor(() => expect(result.current.data).toEqual(FIXTURE));
+    expect(String(fetchMock.mock.calls[0]?.[0] ?? "")).toMatch(
+      /\/v1\/audit-log\?chain_id=560048$/,
+    );
+  });
+
   it("surfaces a non-2xx response as an error", async () => {
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ error: "boom" }), { status: 500 }),
