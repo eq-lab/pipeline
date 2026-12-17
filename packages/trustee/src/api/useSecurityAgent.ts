@@ -20,7 +20,7 @@ export interface SecurityAgentInput {
 export function useSecurityAgent() {
   return useSecurityWrite<
     SecurityAgentInput,
-    { hash: string; recordId: number | null }
+    { hash: string; recordId: number | null; readyAt?: number }
   >(
     checkCoverageConfigured,
     (input, ctx) =>
@@ -33,12 +33,16 @@ export function useSecurityAgent() {
         ...rpc(),
       }),
     async (input, ctx) => {
-      const { hash, id } = await callEvmSecurityAgent({
+      const { hash, id, readyAt } = await callEvmSecurityAgent({
         ...evmSecurityAgentAddresses(),
         ...ctx,
         call: input.call,
       });
-      return { hash, recordId: input.call.fn === "register" ? id : null };
+      return {
+        hash,
+        recordId: input.call.fn === "register" ? id : null,
+        ...(readyAt === undefined ? {} : { readyAt }),
+      };
     },
   );
 }

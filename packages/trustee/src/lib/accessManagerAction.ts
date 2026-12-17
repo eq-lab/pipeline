@@ -31,6 +31,10 @@ export function formatReadyAt(readyAtSeconds: number): string {
   return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
 }
 
+export function scheduledCopy(hash: string, readyAt: number): string {
+  return `Scheduled on the AccessManager. Transaction ${hash}. Submit the same action with the same inputs from ${formatReadyAt(readyAt)} to send it.`;
+}
+
 export function stageLabel(stage: string | null, idle: string): string {
   switch (stage) {
     case "awaiting-signature":

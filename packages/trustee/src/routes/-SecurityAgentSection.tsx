@@ -11,7 +11,7 @@ import {
   type SecurityAgentFn,
 } from "@pipeline/wallet-connect";
 import { useChainWallet } from "@/lib/chainWallet";
-import { chainAmountDecimals } from "@/lib/targetChains";
+import { chainAmountDecimals, isStellarTarget } from "@/lib/targetChains";
 import { useSecurityAgent } from "@/api/useSecurityAgent";
 import { useSecurityRegistryAccess } from "@/api/useSecurityMarks";
 import {
@@ -19,7 +19,7 @@ import {
   RefreshWalletButton,
 } from "@/components/ConnectWalletLink";
 import { INK_MUTED } from "@/components/detail/detailTokens";
-import { stageLabel } from "@/lib/accessManagerAction";
+import { scheduledCopy, stageLabel } from "@/lib/accessManagerAction";
 import {
   EMPTY_AGENT_FORM,
   RELEASE_HELP,
@@ -276,7 +276,7 @@ export function SecurityAgentSection({
   const access = useSecurityRegistryAccess(fn, true, chainId);
   const agent = useSecurityAgent();
   const connected = isConnected && !!address;
-  const state = accessState(access.data);
+  const state = accessState(access.data, !isStellarTarget(chainId));
   const blocked = !connected || state === "no-role";
   const formError = agentFormError(fn, form, chainAmountDecimals(chainId));
   const pending = agent.isPending;
@@ -299,6 +299,10 @@ export function SecurityAgentSection({
         chainId,
         call: buildAgentCall(fn, form, loanId),
       });
+      if (result.readyAt !== undefined) {
+        setDone(scheduledCopy(result.hash, result.readyAt));
+        return;
+      }
       const id =
         result.recordId ?? (needsRecord ? Number(form.recordId) : null);
       setDone(
