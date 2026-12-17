@@ -152,9 +152,9 @@ pub struct TrusteeEvmTransaction {
     pub initiator_email: Option<String>,
     pub initiator_role: String,
     pub created_at: String,
-    /// `not_on_chain`, `executed`, `failed` or `abandoned`.
+    /// `not_on_chain`, `executed`, `failed`, `unknown` or `abandoned`.
     pub status: String,
-    /// 0x-prefixed hash the wallet reported.
+    /// 0x-prefixed hash that landed, else the one the wallet reported.
     pub hash: Option<String>,
     pub abandoned_by: Option<String>,
     pub abandoned_at: Option<String>,
@@ -186,7 +186,7 @@ impl From<TrusteeEvmTxRow> for TrusteeEvmTransaction {
             initiator_role: r.initiator_role,
             created_at: iso_utc(&r.created_at),
             status: r.status,
-            hash: r.reported_hash.map(|h| format!("0x{h}")),
+            hash: r.landed_hash.or(r.reported_hash).map(|h| format!("0x{h}")),
             abandoned_by: r.abandoned_by,
             abandoned_at: r.abandoned_at.as_ref().map(iso_utc),
         }
