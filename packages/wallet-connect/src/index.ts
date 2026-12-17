@@ -402,9 +402,12 @@ export {
   sendEvmContractCall,
   sendEvmContractCallChecked,
   setEvmAccessManager,
-  readPendingEvmTxs,
+  setEvmTxRecorder,
+  EvmTxNotRecordedError,
+  EvmTxPendingError,
 } from "./evm/contracts/write";
 export type {
+  EvmTxRecorder,
   ReadEvmContractParams,
   SendEvmContractCallParams,
   SendEvmContractCallResult,

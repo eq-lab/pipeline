@@ -11,7 +11,9 @@ import {
   StellarWalletProvider,
   ConnectModalProvider,
   setEvmAccessManager,
+  setEvmTxRecorder,
 } from "@pipeline/wallet-connect";
+import { apiEvmTxRecorder } from "@/api/evmTxRecorder";
 import { useActiveNetwork } from "@/lib/activeNetwork";
 import { routeTree } from "./routeTree.gen";
 import { ENV } from "@/lib/env";
@@ -41,6 +43,7 @@ setStellarInclusionFeeConfig({
   fallback: ENV.STELLAR_INCLUSION_FEE_FALLBACK,
 });
 setEvmAccessManager(ENV.EVM_ACCESS_MANAGER_ADDRESS);
+setEvmTxRecorder(apiEvmTxRecorder);
 void loadE2EWallet();
 
 function ActiveNetworkConnectModalProvider({
