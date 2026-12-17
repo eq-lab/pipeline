@@ -193,7 +193,11 @@ export function useSettleWireOut(): UseWireOutMutationResult<SettleWireOutInput>
         onStageChange,
         ...rpc(),
       }),
-    (input) => ({ fn: "settleWireOut", ...input }),
+    ({ refHash, ...input }) => ({
+      fn: "settleWireOut",
+      ...input,
+      refHash: refHash.startsWith("0x") ? refHash : `0x${refHash}`,
+    }),
   );
 }
 
