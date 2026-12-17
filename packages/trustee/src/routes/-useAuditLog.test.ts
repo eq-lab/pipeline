@@ -3,6 +3,7 @@ import { describe, it, expect } from "vitest";
 import type { AuditLogItem } from "@/api/useAuditLog";
 import {
   buildAuditRows,
+  buildLoanNames,
   formatReference,
   resolveScopeLabel,
 } from "./-useAuditLog";
@@ -67,6 +68,33 @@ describe("resolveScopeLabel", () => {
   it("uses the server label for protocol-scoped events (null loan id)", () => {
     const item = makeItem({ scope: { loan_id: null, label: "Protocol" } });
     expect(resolveScopeLabel(item, names)).toBe("Protocol");
+  });
+});
+
+describe("buildLoanNames (#2902)", () => {
+  const loan = (loan_id: string, originator: string, commodity: string) => ({
+    chain_id: 99_000_002,
+    loan_id,
+    originator,
+    commodity,
+  });
+
+  it("joins both, keeps one, and skips a loan with neither so the server label shows", () => {
+    const map = buildLoanNames([
+      loan("1", "Acme", "Copper"),
+      loan("2", " Acme ", ""),
+      loan("3", "", "Copper"),
+      loan("0", "", "  "),
+    ]);
+    expect(map.get("99000002:1")).toBe("Acme — Copper");
+    expect(map.get("99000002:2")).toBe("Acme");
+    expect(map.get("99000002:3")).toBe("Copper");
+    expect(map.has("99000002:0")).toBe(false);
+    const item = makeItem({
+      chain_id: 99_000_002,
+      scope: { loan_id: "0", label: "Loan #0" },
+    });
+    expect(resolveScopeLabel(item, map)).toBe("Loan #0");
   });
 });
 
