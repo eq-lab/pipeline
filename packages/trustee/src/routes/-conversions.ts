@@ -1,9 +1,8 @@
 // spec: docs/frontend/trustee-flows.md#cash-management--conversions-and-bank-charges
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  parseUsdDollarsToI128,
+  readEvmRefHashSeen,
   readWireInRefHashSeen,
-  useStellarWallet,
   wireInReturnRefHash,
   type MinterRamp,
   type RampDirection,
@@ -11,10 +10,15 @@ import {
 import { useSessionState } from "@/auth/sessionStore";
 import { useCashBook, type CashBookRamp } from "@/api/useCashBook";
 import {
+  fetchEvmMinterPaused,
+  fetchEvmRamp,
   fetchMinterPaused,
   fetchMinterRamp,
   useCloseRamp,
   useConversionAccess,
+  useEvmMinterBankCash,
+  useEvmMinterPaused,
+  useEvmRampRecords,
   useMinterPaused,
   useMinterPoolState,
   useMinterRamps,
@@ -22,7 +26,11 @@ import {
   useRecordExpense,
   type ConversionFn,
 } from "@/api/useConversions";
+import { EVM_PLUSD_DECIMALS } from "@/api/useWireOuts";
 import { ENV } from "@/lib/env";
+import { useChainWallet } from "@/lib/chainWallet";
+import { evmMinterCashConfigured } from "@/lib/evmMinterCash";
+import { rawToDecimal, SAC_DECIMALS } from "@/utils/stellarSacUnits";
 import { targetChainLabel } from "@/lib/targetChains";
 import { cashBookError } from "@/lib/wireEscrow";
 import {
@@ -32,6 +40,7 @@ import {
   conversionErrorCopy,
   expenseFormError,
   openFormError,
+  parseAmountRaw,
   parseReceivedRaw,
   rampRowState,
   rampStateLabel,
@@ -40,7 +49,6 @@ import {
 } from "@/lib/conversions";
 import {
   REUSED_BANK_REFERENCE_COPY,
-  rawToDecimal7,
   todayUtcDateInput,
   valueDateSeconds,
 } from "@/lib/wireOut";
@@ -93,6 +101,8 @@ export interface OpenDialogState {
   refHash: string | null;
   error: UserFacingError | null;
   submitting: boolean;
+  /** PLUSD decimals of the chain: 7 on Stellar (default), 6 on Arbitrum One. */
+  decimals?: number;
 }
 
 export type ClosePhase = "reading" | "open" | "closed" | "read-error";
@@ -106,6 +116,7 @@ export interface CloseDialogState {
   refHash: string | null;
   error: UserFacingError | null;
   submitting: boolean;
+  decimals?: number;
 }
 
 export interface ExpenseDialogState {
@@ -115,6 +126,7 @@ export interface ExpenseDialogState {
   refHash: string | null;
   error: UserFacingError | null;
   submitting: boolean;
+  decimals?: number;
 }
 
 export type ConversionResult =
@@ -146,6 +158,7 @@ export function closeValidation(state: CloseDialogState): string | null {
     receivedInput: state.receivedInput,
     amountRaw: state.ramp.amount,
     reference: state.reference,
+    decimals: state.decimals,
   });
 }
 
@@ -173,7 +186,9 @@ export function useConversionsSection() {
   const kind = chainKindOf(chainId);
   const chainLabel = targetChainLabel(chainId);
   const stellar = kind === "stellar";
-  const wallet = useStellarWallet();
+  const evm = kind === "evm";
+  const decimals = evm ? EVM_PLUSD_DECIMALS : SAC_DECIMALS;
+  const wallet = useChainWallet(chainId);
   const openMutation = useOpenRamp();
   const closeMutation = useCloseRamp();
   const expenseMutation = useRecordExpense();
@@ -202,24 +217,59 @@ export function useConversionsSection() {
     [],
   );
 
-  const minterConfigured = !!ENV.STELLAR_YIELD_MINTER_ID;
-  const configured =
-    minterConfigured && !!ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID;
+  const minterConfigured = evm
+    ? !!ENV.EVM_MINTER_ADDRESS
+    : !!ENV.STELLAR_YIELD_MINTER_ID;
+  const configured = evm
+    ? evmMinterCashConfigured()
+    : minterConfigured && !!ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID;
   const poolState = useMinterPoolState(stellar);
-  const paused = useMinterPaused(stellar);
-  const cashBook = useCashBook(chainId, {
-    enabled: stellar,
-    refetchMs: fastPoll ? CONVERSION_PENDING_REFETCH_MS : CONVERSION_REFETCH_MS,
-  });
-  const served = useMemo(() => cashBook.data?.ramps ?? [], [cashBook.data]);
+  const evmBankCash = useEvmMinterBankCash(evm);
+  const stellarPaused = useMinterPaused(stellar);
+  const evmPaused = useEvmMinterPaused(evm);
+  const paused = evm ? evmPaused : stellarPaused;
+  const refetchMs = fastPoll
+    ? CONVERSION_PENDING_REFETCH_MS
+    : CONVERSION_REFETCH_MS;
+  const cashBook = useCashBook(chainId, { enabled: stellar, refetchMs });
+  const evmList = useEvmRampRecords(evm, refetchMs);
+  const served = useMemo<CashBookRamp[]>(
+    () =>
+      evm
+        ? (evmList.data ?? []).map((r) => ({
+            id: r.id,
+            status: r.closed ? "Closed" : "Open",
+            direction: r.direction,
+            amount: rawToDecimal(r.amount, EVM_PLUSD_DECIMALS),
+            // Not stored in the 0bbec7b Ramp struct (events only).
+            opened_at: "",
+            open_ref_hash: "",
+          }))
+        : (cashBook.data?.ramps ?? []),
+    [evm, evmList.data, cashBook.data],
+  );
   const openServed = served.filter((r) => r.status === "Open");
-  const reads = useMinterRamps(
+  const stellarReads = useMinterRamps(
     openServed.map((r) => r.id),
     stellar,
   );
+  // On Arbitrum One the list itself is the chain read: no indexer lag.
+  const reads = evm
+    ? openServed.map((r) => {
+        const record = evmList.data?.find((x) => x.id === r.id);
+        return {
+          data: record
+            ? { ...record, openedAt: 0, closedAt: 0, received: "" }
+            : undefined,
+          isPending: false,
+          isError: false,
+        };
+      })
+    : stellarReads;
+  const source = evm ? evmList : cashBook;
 
   const connected = wallet.isConnected && !!wallet.address;
-  const accessEnabled = stellar && connected;
+  const accessEnabled = (stellar || evm) && connected;
   const access: Record<ConversionFn, ReturnType<typeof useConversionAccess>> = {
     open_ramp: useConversionAccess("open_ramp", accessEnabled),
     close_ramp: useConversionAccess("close_ramp", accessEnabled),
@@ -256,6 +306,7 @@ export function useConversionsSection() {
   });
 
   const minterMismatch =
+    stellar &&
     !!cashBook.data &&
     minterConfigured &&
     cashBook.data.minter !== ENV.STELLAR_YIELD_MINTER_ID;
@@ -265,6 +316,8 @@ export function useConversionsSection() {
     !!expenseDialog?.submitting;
 
   function minterCheckReason(): string | null {
+    // On Arbitrum One the list is read from ENV.EVM_MINTER_ADDRESS itself.
+    if (evm) return null;
     if (cashBook.data) return minterMismatch ? MINTER_MISMATCH_COPY : null;
     if (cashBook.isError)
       return "Could not verify the server's cash-book minter.";
@@ -318,14 +371,34 @@ export function useConversionsSection() {
   async function referenceSeen(
     refHash: string,
   ): Promise<UserFacingError | null> {
-    const seen = await readWireInRefHashSeen({
-      minterId: ENV.STELLAR_YIELD_MINTER_ID,
-      refHash,
-      ...rpcOptions(),
-    });
+    const seen = evm
+      ? await readEvmRefHashSeen({
+          minter: ENV.EVM_MINTER_ADDRESS,
+          refHash: `0x${refHash.replace(/^0x/, "")}`,
+        })
+      : await readWireInRefHashSeen({
+          minterId: ENV.STELLAR_YIELD_MINTER_ID,
+          refHash,
+          ...rpcOptions(),
+        });
     return seen
       ? failure(REUSED_BANK_REFERENCE_COPY, `ref_hash_seen(${refHash}) is true`)
       : null;
+  }
+
+  function fetchRamp(id: number): Promise<MinterRamp> {
+    return evm ? fetchEvmRamp(id) : fetchMinterRamp(id);
+  }
+
+  function fetchPaused(): Promise<boolean> {
+    return evm ? fetchEvmMinterPaused() : fetchMinterPaused();
+  }
+
+  /** The validated amount in the chain's raw units, as a string. */
+  function amountRaw(input: string): string {
+    const raw = parseAmountRaw(input, decimals);
+    if (raw === null) throw new Error(`Invalid amount: ${input}`);
+    return raw.toString();
   }
 
   // ── Open ──────────────────────────────────────────────────────────────────
@@ -345,6 +418,7 @@ export function useConversionsSection() {
       refHash: null,
       error: null,
       submitting: false,
+      decimals,
     });
   }
 
@@ -383,7 +457,7 @@ export function useConversionsSection() {
         patchOpen({ submitting: false, refHash, error: reused });
         return;
       }
-      if (await fetchMinterPaused()) {
+      if (await fetchPaused()) {
         if (mine !== token.current) return;
         patchOpen({
           submitting: false,
@@ -396,7 +470,7 @@ export function useConversionsSection() {
       try {
         ({ hash } = await openMutation.mutateAsync({
           direction,
-          amountRaw: parseUsdDollarsToI128(amountInput).toString(),
+          amountRaw: amountRaw(amountInput),
           refHash,
         }));
       } catch (error) {
@@ -406,7 +480,7 @@ export function useConversionsSection() {
         });
         return;
       }
-      void poolState.refetch();
+      void refetchSummary();
       startPendingWindow();
       setLastResult({
         kind: "opened",
@@ -445,10 +519,11 @@ export function useConversionsSection() {
       refHash: null,
       error: null,
       submitting: false,
+      decimals,
     };
     setCloseDialog({ ...base, phase: "reading" });
     try {
-      const ramp = await fetchMinterRamp(row.id);
+      const ramp = await fetchRamp(row.id);
       if (mine !== token.current) return;
       setCloseDialog({ ...base, ramp, phase: ramp.closed ? "closed" : "open" });
     } catch (error) {
@@ -484,7 +559,7 @@ export function useConversionsSection() {
     if (!closeDialog || closeDialog.phase !== "open" || busy) return;
     if (closeValidation(closeDialog) !== null) return;
     const { row, receivedInput, reference } = closeDialog;
-    const received = parseReceivedRaw(receivedInput);
+    const received = parseReceivedRaw(receivedInput, decimals);
     if (received === null) return;
     const mine = token.current;
     patchClose({ submitting: true, error: null });
@@ -496,7 +571,7 @@ export function useConversionsSection() {
         patchClose({ submitting: false, refHash, error: reused });
         return;
       }
-      const chain = await fetchMinterRamp(row.id);
+      const chain = await fetchRamp(row.id);
       if (mine !== token.current) return;
       if (chain.closed) {
         patchClose({
@@ -514,6 +589,7 @@ export function useConversionsSection() {
         receivedInput,
         amountRaw: chain.amount,
         reference,
+        decimals,
       });
       if (mismatch !== null) {
         patchClose({
@@ -541,7 +617,7 @@ export function useConversionsSection() {
         return;
       }
       startPendingWindow();
-      setLastResult(await afterClose(row.id, hash));
+      setLastResult(await afterClose(row.id, hash, received));
       token.current += 1;
       setCloseDialog(null);
     } catch (error) {
@@ -556,14 +632,17 @@ export function useConversionsSection() {
   async function afterClose(
     id: number,
     hash: string,
+    submitted: bigint,
   ): Promise<ConversionResult> {
     try {
-      const chain = await fetchMinterRamp(id);
+      const chain = await fetchRamp(id);
+      // The 0bbec7b Ramp struct does not store `received`; show what was sent.
+      const received = chain.received || submitted.toString();
       return {
         kind: "closed",
         id,
         hash,
-        received: rawToDecimal7(chain.received),
+        received: rawToDecimal(received, decimals),
       };
     } catch {
       return { kind: "close-unverified", id, hash };
@@ -587,6 +666,7 @@ export function useConversionsSection() {
       refHash: null,
       error: null,
       submitting: false,
+      decimals,
     });
   }
 
@@ -627,7 +707,7 @@ export function useConversionsSection() {
       let hash: string;
       try {
         ({ hash } = await expenseMutation.mutateAsync({
-          deltaRaw: parseUsdDollarsToI128(amountInput).toString(),
+          deltaRaw: amountRaw(amountInput),
           valueDate: valueDateSeconds(valueDateInput),
           refHash,
         }));
@@ -638,7 +718,7 @@ export function useConversionsSection() {
         });
         return;
       }
-      void poolState.refetch();
+      void refetchSummary();
       setLastResult({
         kind: "expense",
         hash,
@@ -658,40 +738,67 @@ export function useConversionsSection() {
 
   // ── View model ────────────────────────────────────────────────────────────
 
-  const listError = cashBook.error
-    ? cashBookError(cashBook.error, chainLabel)
-    : null;
-  const state: ConversionSectionState = !stellar
+  const listError = !source.error
+    ? null
+    : evm
+      ? failure(
+          `Could not read conversions from the minter on ${chainLabel}.`,
+          source.error.message,
+        )
+      : cashBookError(source.error, chainLabel);
+  const supported = stellar || (evm && !!ENV.EVM_MINTER_ADDRESS);
+  const state: ConversionSectionState = !supported
     ? "unsupported"
-    : cashBook.isPending
+    : source.isPending
       ? "loading"
-      : cashBook.isError && !cashBook.data
+      : source.isError && !source.data
         ? "error"
         : rows.length === 0
           ? "empty"
           : "ready";
 
+  // On Arbitrum One only booked bank cash is read; the 0bbec7b Minter has no
+  // pool-state view, so in-flight and total assets show "—".
+  const poolRead = evm ? evmBankCash : poolState;
   const summaryError: UserFacingError | null = !minterConfigured
-    ? failure(NOT_CONFIGURED_COPY, "VITE_STELLAR_YIELD_MINTER_ID is empty")
-    : poolState.isError
+    ? failure(
+        NOT_CONFIGURED_COPY,
+        evm
+          ? "VITE_EVM_MINTER_ADDRESS is empty"
+          : "VITE_STELLAR_YIELD_MINTER_ID is empty",
+      )
+    : poolRead.isError
       ? failure(
           "Could not read the minter's pool state.",
-          poolState.error.message,
+          poolRead.error.message,
         )
       : null;
-  const summaryState: PoolSummaryState = !stellar
+  const summaryState: PoolSummaryState = !supported
     ? "unsupported"
     : summaryError
       ? "error"
-      : poolState.data
+      : poolRead.data !== undefined
         ? "ready"
         : "loading";
-  const pool = poolState.data;
-  const sourceMinter = ENV.STELLAR_YIELD_MINTER_ID
-    ? `${ENV.STELLAR_YIELD_MINTER_ID.slice(0, 4)}…${ENV.STELLAR_YIELD_MINTER_ID.slice(-4)}`
+  const pool = evm
+    ? evmBankCash.data === undefined
+      ? undefined
+      : {
+          bankCash: evmBankCash.data,
+          inFlight: undefined,
+          totalAssets: undefined,
+          readFailed: false,
+        }
+    : poolState.data;
+  const minterId = evm ? ENV.EVM_MINTER_ADDRESS : ENV.STELLAR_YIELD_MINTER_ID;
+  const sourceMinter = minterId
+    ? `${minterId.slice(0, evm ? 6 : 4)}…${minterId.slice(-4)}`
     : "—";
   const dollars = (raw: string | undefined) =>
-    raw === undefined ? "—" : formatUsdExact(rawToDecimal7(raw));
+    raw === undefined ? "—" : formatUsdExact(rawToDecimal(raw, decimals));
+  function refetchSummary() {
+    return evm ? evmBankCash.refetch() : poolState.refetch();
+  }
 
   return {
     chainLabel,
@@ -705,12 +812,12 @@ export function useConversionsSection() {
       totalAssets: dollars(pool?.totalAssets),
       readFailed: pool?.readFailed ?? false,
       sourceMinter,
-      retry: () => void poolState.refetch(),
+      retry: () => void refetchSummary(),
     },
     state,
     emptyMessage: `No conversions on ${chainLabel}.`,
     error: state === "error" ? listError : null,
-    refresh: () => void cashBook.refetch(),
+    refresh: () => void source.refetch(),
     rows,
     actionReason,
     minterMismatch,

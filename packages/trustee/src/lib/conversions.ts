@@ -10,8 +10,12 @@ import { formatDelayHours } from "@/lib/accessManagerAction";
 import {
   REUSED_BANK_REFERENCE_COPY,
   WIRE_OUT_REFERENCE_MAX,
-  rawToDecimal7,
 } from "@/lib/wireOut";
+import {
+  parseExactAmount,
+  rawToDecimal,
+  SAC_DECIMALS,
+} from "@/utils/stellarSacUnits";
 import {
   parseSorobanContractErrorCode,
   toUserError,
@@ -110,23 +114,34 @@ export function rampStateReason(state: RampChainState): string | null {
   }
 }
 
-export function parseReceivedRaw(input: string): bigint | null {
-  const trimmed = input.trim();
-  if (/^0+(\.0{1,7})?$/.test(trimmed)) return 0n;
+/**
+ * A positive dollar amount in raw units of the chain's PLUSD decimals
+ * (7 on Stellar, 6 on Arbitrum One); null when it is not one.
+ */
+export function parseAmountRaw(
+  input: string,
+  decimals: number = SAC_DECIMALS,
+): bigint | null {
   try {
-    return parseUsdDollarsToI128(trimmed);
+    if (decimals === SAC_DECIMALS) return parseUsdDollarsToI128(input);
+    const raw = parseExactAmount(input.replace(/[$,\s]/g, ""), decimals);
+    return raw !== null && raw > 0n ? raw : null;
   } catch {
     return null;
   }
 }
 
-function amountValid(input: string): boolean {
-  try {
-    parseUsdDollarsToI128(input);
-    return true;
-  } catch {
-    return false;
-  }
+export function parseReceivedRaw(
+  input: string,
+  decimals: number = SAC_DECIMALS,
+): bigint | null {
+  const trimmed = input.trim();
+  if (new RegExp(`^0+(\\.0{1,${decimals}})?$`).test(trimmed)) return 0n;
+  return parseAmountRaw(trimmed, decimals);
+}
+
+function amountValid(input: string, decimals: number): boolean {
+  return parseAmountRaw(input, decimals) !== null;
 }
 
 function referenceError(reference: string, empty: string): string | null {
@@ -142,15 +157,20 @@ export interface OpenFormInput {
   direction: RampDirection | null;
   amountInput: string;
   reference: string;
+  /** PLUSD decimals of the chain: 7 on Stellar (default), 6 on Arbitrum One. */
+  decimals?: number;
 }
 
 export function openFormError({
   direction,
   amountInput,
   reference,
+  decimals = SAC_DECIMALS,
 }: OpenFormInput): string | null {
   if (direction === null) return "Choose a direction.";
-  if (!amountValid(amountInput)) return "Enter the amount to convert.";
+  if (!amountValid(amountInput, decimals)) {
+    return "Enter the amount to convert.";
+  }
   return referenceError(reference, "Enter the transfer reference.");
 }
 
@@ -158,17 +178,19 @@ export interface CloseFormInput {
   receivedInput: string;
   amountRaw: string;
   reference: string;
+  decimals?: number;
 }
 
 export function closeFormError({
   receivedInput,
   amountRaw,
   reference,
+  decimals = SAC_DECIMALS,
 }: CloseFormInput): string | null {
-  const received = parseReceivedRaw(receivedInput);
+  const received = parseReceivedRaw(receivedInput, decimals);
   if (received === null) return "Enter the amount received.";
   if (received > BigInt(amountRaw)) {
-    return `The amount received cannot exceed the opened amount (${rawToDecimal7(amountRaw)}).`;
+    return `The amount received cannot exceed the opened amount (${rawToDecimal(amountRaw, decimals)}).`;
   }
   return referenceError(reference, "Enter the closing reference.");
 }
@@ -178,6 +200,7 @@ export interface ExpenseFormInput {
   valueDateInput: string;
   today: string;
   reference: string;
+  decimals?: number;
 }
 
 export function expenseFormError({
@@ -185,8 +208,9 @@ export function expenseFormError({
   valueDateInput,
   today,
   reference,
+  decimals = SAC_DECIMALS,
 }: ExpenseFormInput): string | null {
-  if (!amountValid(amountInput)) return "Enter the charge amount.";
+  if (!amountValid(amountInput, decimals)) return "Enter the charge amount.";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(valueDateInput)) {
     return "Enter the value date.";
   }

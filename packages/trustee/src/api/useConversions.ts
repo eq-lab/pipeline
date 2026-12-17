@@ -13,6 +13,9 @@ import {
   readMinterPaused,
   readMinterPoolState,
   readMinterRamp,
+  readEvmMinterBankCash,
+  readEvmMinterPaused,
+  readEvmRampRecord,
   readEvmRampRecords,
   recordExpense,
   useStellarWallet,
@@ -58,6 +61,41 @@ export function useEvmRampRecords(enabled: boolean, refetchMs: number) {
     staleTime: 0,
     retry: false,
     queryFn: () => readEvmRampRecords({ minter: ENV.EVM_MINTER_ADDRESS }),
+  });
+}
+
+/**
+ * One EVM ramp as the Stellar-shaped `MinterRamp` the section uses. The
+ * 0bbec7b Ramp struct stores direction, closed and amount only; the opening
+ * and closing times and the amount received live in events.
+ */
+export async function fetchEvmRamp(id: number): Promise<MinterRamp> {
+  const ramp = await readEvmRampRecord({ minter: ENV.EVM_MINTER_ADDRESS, id });
+  return { ...ramp, openedAt: 0, closedAt: 0, received: "" };
+}
+
+export function fetchEvmMinterPaused(): Promise<boolean> {
+  return readEvmMinterPaused({ minter: ENV.EVM_MINTER_ADDRESS });
+}
+
+export function useEvmMinterPaused(enabled: boolean) {
+  return useQuery<boolean, Error>({
+    queryKey: ["evm-minter-paused", ENV.EVM_MINTER_ADDRESS],
+    enabled: enabled && !!ENV.EVM_MINTER_ADDRESS,
+    staleTime: 30_000,
+    retry: false,
+    queryFn: fetchEvmMinterPaused,
+  });
+}
+
+/** Booked bank cash on the EVM Minter (raw, 6 dp). */
+export function useEvmMinterBankCash(enabled: boolean) {
+  return useQuery<string, Error>({
+    queryKey: ["evm-minter-bank-cash", ENV.EVM_MINTER_ADDRESS],
+    enabled: enabled && !!ENV.EVM_MINTER_ADDRESS,
+    refetchInterval: 30_000,
+    retry: false,
+    queryFn: () => readEvmMinterBankCash({ minter: ENV.EVM_MINTER_ADDRESS }),
   });
 }
 

@@ -38,9 +38,17 @@ vi.mock("@/api/useConversions", () => ({
   useOpenRamp: vi.fn(),
   useCloseRamp: vi.fn(),
   useRecordExpense: vi.fn(),
+  fetchEvmMinterPaused: vi.fn(),
+  fetchEvmRamp: vi.fn(),
+  useEvmMinterBankCash: vi.fn(() => ({ data: undefined, isError: false })),
+  useEvmMinterPaused: vi.fn(() => ({ data: undefined, isPending: true })),
+  useEvmRampRecords: vi.fn(() => ({ data: undefined, isPending: true })),
 }));
+vi.mock("@/api/useWireOuts", () => ({ EVM_PLUSD_DECIMALS: 6 }));
 vi.mock("@pipeline/wallet-connect", () => ({
   useStellarWallet: vi.fn(),
+  useEvmWallet: vi.fn(() => ({ isConnected: false, address: undefined })),
+  readEvmRefHashSeen: vi.fn(),
   readWireInRefHashSeen: vi.fn(),
   wireInReturnRefHash: vi.fn(),
   parseUsdDollarsToI128: (value: string) => {

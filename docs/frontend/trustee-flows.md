@@ -422,10 +422,11 @@ this section. Custody accounts sign their own USDC moves; the console never co-s
 ### Chain scope
 
 Per-network: the chain is `useSessionState().chainId` (`ENV.STELLAR_CHAIN_ID` only with no session),
-shown as a chip (`cash-management-conversions-chain`). An EVM session renders "Conversions and bank
-charges on {chain} are not available in the Trustee app yet." and sends no `/v1/cash-book` request and
-makes no `pool_state`, `paused` or `ramp` read (no EVM cash book is served; the EVM write client from
-#1942 has no cash-management bindings yet).
+shown as a chip (`cash-management-conversions-chain`). An EVM session with `VITE_EVM_MINTER_ADDRESS`
+reads the ramps, paused flag and bank cash from the EVM Minter (see "Arbitrum One cash actions
+(#2840)"); without one it renders "Conversions and bank charges on {chain} are not available in the
+Trustee app yet." and sends no `/v1/cash-book` request and makes no `pool_state`, `paused` or `ramp`
+read.
 
 ### Pool summary
 
@@ -1529,8 +1530,15 @@ and, for `AccessManager.execute`, the `canCall(wallet, target, selector)` refusa
   `closeRamp` / `recordExpense`; `useOpenRamp` / `useCloseRamp` / `useRecordExpense` send
   `executeEvmMinterCash` with a `0x` ref hash; `useEvmRampRecords` (`["evm-minter-ramps", minter]`)
   lists the Minter's ramps.
-- Not yet on Arbitrum One: the conversions table (`-conversions.ts`: list from `useEvmRampRecords`,
-  pool state, 6-dp forms) and the LP bank-deposit mint (`-useLpBankDeposits.ts`). EVM settlement
+- Conversions table on Arbitrum One (`-conversions.ts`): rows come from `useEvmRampRecords` (no
+  cash book, no indexer lag; status is `closed` on the Minter), amounts at 6 dp. Open, close and
+  expense forms parse 6 dp (`parseAmountRaw` / `parseReceivedRaw` with `decimals`), check
+  `refHashSeen` on the Minter, re-read `paused` (`fetchEvmMinterPaused`) before opening and the ramp
+  (`fetchEvmRamp`) before closing. The 0bbec7b Ramp struct stores no open/close time or amount
+  received: those columns show "—", and the close result shows the amount sent. The pool summary
+  reads booked bank cash (`useEvmMinterBankCash`); in-flight and total assets show "—" (no
+  pool-state view on the 0bbec7b Minter).
+- Not yet on Arbitrum One: the LP bank-deposit mint (`-useLpBankDeposits.ts`). EVM settlement
   addresses on LP counterparty pages already show (`settlementAddressRows`, network-independent). Tests run against a mocked EVM provider; the Fordefi stand-in run is #2876.
 
 ### Scale handling (both flows; verified against `-useLoanDetail.ts` / `useLoanWaterfall.ts`)
