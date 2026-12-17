@@ -151,7 +151,6 @@ export interface LoanSecurityResponse {
   refresh_pending?: boolean;
   paused?: boolean;
   inspectors?: string[];
-  /** `false` on EVM: recording is final, nothing awaits approval. */
   inspection_approval?: boolean;
   records?: LoanSecurityRecord[];
   terms?: LoanSecurityTerms | null;
