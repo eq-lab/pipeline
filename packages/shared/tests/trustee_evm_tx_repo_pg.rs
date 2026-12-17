@@ -105,3 +105,41 @@ async fn pending_lock_reported_hash_and_abandon() {
     assert!(!pending);
     assert_ne!(again.record_id, first.record_id);
 }
+
+#[tokio::test]
+async fn concurrent_identical_requests_record_one_and_lock_the_rest() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let chain_id = 9_000_000_000
+        + i64::from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos(),
+        );
+
+    let tasks: Vec<_> = (0..8)
+        .map(|_| {
+            let pool = pool.clone();
+            tokio::spawn(async move { record_or_get_pending(&pool, &new_tx(chain_id)).await })
+        })
+        .collect();
+    let mut results = Vec::new();
+    for t in tasks {
+        results.push(t.await.unwrap().unwrap());
+    }
+
+    assert_eq!(results.iter().filter(|(_, pending)| !pending).count(), 1);
+    let id = results[0].0.record_id;
+    assert!(results.iter().all(|(row, _)| row.record_id == id));
+    let (count,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM trustee_evm_transactions WHERE chain_id = $1")
+            .bind(chain_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(count, 1);
+}
