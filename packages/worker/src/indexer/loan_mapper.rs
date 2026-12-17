@@ -443,18 +443,20 @@ impl<A: LoanAddress, Id: LoanId> LoanEventMapper<A, Id> {
         let uri = mutable.metadata_uri.clone();
 
         // 4. Fetch off-chain IPFS JSON
-        let json = self
-            .fetcher
-            .fetch_metadata(&uri)
-            .await
-            .with_context(|| format!("LoanDrawn: metadata fetch failed (uri={uri})"))?;
+        let (json, onchain_uri) = match self.fetcher.fetch_metadata(&uri).await {
+            Ok(json) => (json, uri),
+            Err(e) => {
+                tracing::error!(loan_id = %loan_id, uri = %uri, error = ?e, "LoanDrawn: metadata fetch failed, recording event without IPFS fields");
+                (LoanMetadataJson::default(), String::new())
+            }
+        };
 
         Ok(compose_drawn_snapshot(
             json,
             &immutable,
             &mutable,
             &cumulative,
-            uri,
+            onchain_uri,
         ))
     }
 
@@ -523,25 +525,31 @@ impl<A: LoanAddress, Id: LoanId> LoanEventMapper<A, Id> {
         };
 
         // IPFS re-fetch: if metadataURI changed on-chain, re-fetch and update IPFS fields.
-        let refreshed_json = maybe_fetch_refreshed_json(
+        let prior_onchain_uri = prior.metadata_uri_onchain.clone();
+        let refetch_failed;
+        let refreshed_json = match maybe_fetch_refreshed_json(
             &*self.fetcher,
-            &prior.metadata_uri_onchain,
+            &prior_onchain_uri,
             &mutable.metadata_uri,
         )
         .await
-        .with_context(|| {
-            format!(
-                "{}: IPFS re-fetch failed after URI change (loan_id={loan_id})",
-                self.event.event_name
-            )
-        })?;
+        {
+            Ok(json) => {
+                refetch_failed = false;
+                json
+            }
+            Err(e) => {
+                tracing::error!(loan_id = %loan_id, event = %self.event.event_name, error = ?e, "IPFS re-fetch failed, keeping prior IPFS fields");
+                refetch_failed = true;
+                None
+            }
+        };
 
-        Ok(compose_lifecycle_snapshot(
-            prior,
-            mutable,
-            &cumulative,
-            refreshed_json,
-        ))
+        let mut snapshot = compose_lifecycle_snapshot(prior, mutable, &cumulative, refreshed_json);
+        if refetch_failed {
+            snapshot.metadata_uri_onchain = prior_onchain_uri;
+        }
+        Ok(snapshot)
     }
 
     /// EVM-only path: reconstructs the cumulative total from indexed rows (#1434 D3).
