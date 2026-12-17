@@ -39,9 +39,9 @@ mod loan_registry {
             uint256 oetAlloc;
         }
         event PaymentRecorded(uint256 indexed loanId, uint256 indexed repaymentId, RepaymentData repayment, uint256 outstanding);
-        event PaymentUnrecorded(uint256 indexed loanId, uint256 indexed repaymentId, uint256 outstanding);
+        event PaymentUnrecorded(uint256 indexed loanId, uint256 indexed repaymentId, uint256 outstanding, uint256 interestRestored);
         event LoanDefaulted(uint256 indexed loanId, uint256 outstanding, uint256 moved);
-        event LoanWrittenDown(uint256 indexed loanId, uint256 amount, uint256 outstanding, uint256 burned, uint256 unabsorbed);
+        event LoanWrittenDown(uint256 indexed loanId, uint256 amount, uint256 outstanding, uint256 burned, uint256 covered, uint256 unabsorbed);
         event InterestAdjusted(uint256 indexed loanId, int256 delta, bytes32 reasonHash);
         event LoanClosed(uint256 indexed loanId, uint8 indexed reason);
         event LoanRolledOver(uint256 indexed loanId, uint32 newRate, uint64 newMaturityTimestamp);
@@ -57,7 +57,7 @@ mod minter {
         event WireInReturned(uint256 indexed id, uint256 amount, bytes32 refHash);
         event CashDisbursed(uint256 indexed loanId, uint256 entryId, uint256 amount, uint64 valueDate, bytes32 refHash);
         event CashDisbursementReversed(uint256 indexed loanId, uint256 entryId, uint256 originalId, uint256 amount, bytes32 refHash);
-        event CashRepaid(uint256 indexed loanId, uint256 repaymentId, uint256 saleId, uint256 cash, uint256 interestMinted, uint256 feeShares, uint64 valueDate, bytes32 refHash);
+        event CashRepaid(uint256 indexed loanId, uint256 repaymentId, uint256 saleId, uint256 cash, uint256 fees, uint64 valueDate, bytes32 refHash);
         event CashRepaymentReversed(uint256 indexed loanId, uint256 repaymentId, uint256 cash, bytes32 refHash);
         event WireOutRequested(uint256 indexed id, address indexed lp, uint256 amount);
         event WireOutSettled(uint256 indexed id, uint256 amount, uint64 valueDate, bytes32 refHash);
@@ -67,7 +67,7 @@ mod minter {
         event CashRecorded(uint8 indexed reason, uint256 entryId, int256 delta, uint64 valueDate, bytes32 refHash);
         event CashCorrected(uint256 indexed originalId, uint256 entryId, int256 delta, bytes32 reasonHash);
         event MintCorrected(uint256 amount, bytes32 refHash);
-        event LossAbsorbed(uint256 requested, uint256 pulled);
+        event LossAbsorbed(uint256 requested, uint256 pulled, uint256 covered);
     }
 }
 
@@ -303,6 +303,7 @@ pub fn parse_payment_unrecorded(log: &Log) -> Option<ContractLog> {
             "loan_id": decoded.loanId.to_string(),
             "repayment_id": decoded.repaymentId.to_string(),
             "outstanding": decoded.outstanding.to_string(),
+            "interest_restored": decoded.interestRestored.to_string(),
         }),
     })
 }
@@ -361,6 +362,7 @@ pub fn parse_loan_written_down(log: &Log) -> Option<ContractLog> {
             "amount": decoded.amount.to_string(),
             "outstanding": decoded.outstanding.to_string(),
             "burned": decoded.burned.to_string(),
+            "covered": decoded.covered.to_string(),
             "unabsorbed": decoded.unabsorbed.to_string(),
         }),
     })
@@ -567,8 +569,9 @@ pub fn parse_cash_repaid(log: &Log) -> Option<ContractLog> {
                 "repayment_id": decoded.repaymentId.to_string(),
                 "sale_id": decoded.saleId.to_string(),
                 "cash": decoded.cash.to_string(),
-                "interest_minted": decoded.interestMinted.to_string(),
-                "fee_shares": decoded.feeShares.to_string(),
+                // shortcut: 0bbec7b books yield via YieldBooked, not per repayment; wire YieldBooked into the yield total in the follow-up.
+                "interest_minted": "0",
+                "fees": decoded.fees.to_string(),
                 "value_date": decoded.valueDate.to_string(),
                 "ref_hash": hex::encode(decoded.refHash.as_slice()),
         }),
@@ -704,6 +707,7 @@ pub fn parse_loss_absorbed(log: &Log) -> Option<ContractLog> {
         json!({
                 "requested": decoded.requested.to_string(),
                 "pulled": decoded.pulled.to_string(),
+                "covered": decoded.covered.to_string(),
         }),
     )
 }

@@ -1,5 +1,5 @@
 // spec: docs/frontend/wallet-flows.md#trustee-evm-contract-client
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const wagmi = vi.hoisted(() => ({
   calls: [] as string[],
@@ -9,6 +9,7 @@ const wagmi = vi.hoisted(() => ({
   estimateContractGas: vi.fn(),
   writeContract: vi.fn(),
   waitForTransactionReceipt: vi.fn(),
+  getTransaction: vi.fn(),
   readContract: vi.fn(),
   getStorageAt: vi.fn(),
   getBytecode: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock("@wagmi/core", () => ({
   simulateContract: wagmi.simulateContract,
   writeContract: wagmi.writeContract,
   waitForTransactionReceipt: wagmi.waitForTransactionReceipt,
+  getTransaction: wagmi.getTransaction,
   readContract: wagmi.readContract,
   getStorageAt: wagmi.getStorageAt,
   getBytecode: wagmi.getBytecode,
@@ -30,6 +32,7 @@ vi.mock("../config", () => ({ initEvmWalletConnect: () => ({ id: "cfg" }) }));
 import {
   ContractFunctionExecutionError,
   ContractFunctionRevertedError,
+  TransactionNotFoundError,
   UserRejectedRequestError,
   encodeErrorResult,
 } from "viem";
@@ -38,8 +41,10 @@ import {
   EVM_TX_GAS_CAP,
   readEvmContract,
   readEvmContractCode,
+  readPendingEvmTxs,
   sendEvmContractCall,
   sendEvmContractCallChecked,
+  setEvmAccessManager,
 } from "./write";
 
 const ACCOUNT = "0xAbCdEf0000000000000000000000000000000001";
@@ -95,6 +100,7 @@ describe("sendEvmContractCall", () => {
       wagmi.calls.push("receipt");
       return RECEIPT;
     });
+    wagmi.getTransaction.mockResolvedValue({ hash: HASH });
   });
 
   it("simulates, estimates, writes and waits for the receipt in order", async () => {
@@ -122,19 +128,94 @@ describe("sendEvmContractCall", () => {
     expect(wagmi.writeContract.mock.calls[0]![1].gas).toBe(EVM_TX_GAS_CAP);
   });
 
-  it("switches chain only on a mismatch", async () => {
-    await sendEvmContractCall(params());
-    expect(wagmi.switchChain).not.toHaveBeenCalled();
+  it("refuses a wallet on another chain, naming the address, without switching", async () => {
     wagmi.getConnection.mockReturnValue({
       address: ACCOUNT.toLowerCase(),
       chainId: 1,
     });
-    await sendEvmContractCall(params());
-    expect(wagmi.switchChain).toHaveBeenCalledWith(
-      { id: "cfg" },
-      { chainId: 560048 },
+    await expect(sendEvmContractCall(params())).rejects.toThrow(
+      `Wrong network: the connected wallet ${ACCOUNT.toLowerCase()} is on chain 1`,
     );
-    expect(wagmi.calls.slice(-5)[0]).toBe("switch");
+    expect(wagmi.switchChain).not.toHaveBeenCalled();
+    expect(wagmi.calls).toEqual([]);
+  });
+
+  it("sends once: a retry after a lost receipt (or a reload) waits for the stored hash", async () => {
+    wagmi.waitForTransactionReceipt.mockRejectedValueOnce(new Error("timeout"));
+    await expect(sendEvmContractCall(params())).rejects.toThrow("timeout");
+    expect(readPendingEvmTxs(560048)).not.toEqual({});
+    expect(readPendingEvmTxs(42161)).toEqual({});
+    wagmi.calls.length = 0;
+    const result = await sendEvmContractCall(params());
+    expect(result.hash).toBe(HASH);
+    expect(wagmi.calls).toEqual(["receipt"]);
+    expect(wagmi.writeContract).toHaveBeenCalledTimes(1);
+    expect(readPendingEvmTxs(560048)).toEqual({});
+  });
+
+  it("drops a stored hash the RPC does not know and sends again", async () => {
+    wagmi.waitForTransactionReceipt.mockRejectedValueOnce(new Error("timeout"));
+    await expect(sendEvmContractCall(params())).rejects.toThrow("timeout");
+    wagmi.getTransaction.mockRejectedValueOnce(
+      new TransactionNotFoundError({ hash: HASH as `0x${string}` }),
+    );
+    wagmi.calls.length = 0;
+    await sendEvmContractCall(params());
+    expect(wagmi.calls).toEqual(["simulate", "estimate", "write", "receipt"]);
+    expect(readPendingEvmTxs(560048)).toEqual({});
+  });
+
+  it("keeps the stored hash when the lookup fails for another reason", async () => {
+    wagmi.waitForTransactionReceipt.mockRejectedValueOnce(new Error("timeout"));
+    await expect(sendEvmContractCall(params())).rejects.toThrow("timeout");
+    wagmi.getTransaction.mockRejectedValueOnce(new Error("rpc down"));
+    await expect(sendEvmContractCall(params())).rejects.toThrow("rpc down");
+    expect(wagmi.writeContract).toHaveBeenCalledTimes(1);
+    expect(readPendingEvmTxs(560048)).not.toEqual({});
+  });
+
+  describe("AccessManager role check", () => {
+    const AM = "0x00000000000000000000000000000000000000bb";
+    const amAbi = [
+      {
+        type: "function",
+        name: "execute",
+        stateMutability: "payable",
+        inputs: [
+          { name: "target", type: "address" },
+          { name: "data", type: "bytes" },
+        ],
+        outputs: [{ name: "", type: "uint32" }],
+      },
+    ] as const;
+    const execute = () =>
+      params({
+        abi: amAbi,
+        address: AM,
+        functionName: "execute",
+        args: [TARGET, "0x1d492b02"],
+      });
+    afterEach(() => setEvmAccessManager(""));
+
+    it("refuses before any prompt when canCall is false with no delay", async () => {
+      setEvmAccessManager(AM);
+      wagmi.readContract.mockResolvedValue([false, 0]);
+      await expect(sendEvmContractCall(execute())).rejects.toThrow(
+        `The connected wallet ${ACCOUNT.toLowerCase()} cannot call this action`,
+      );
+      expect(wagmi.readContract.mock.calls[0]![1]).toMatchObject({
+        functionName: "canCall",
+        args: [ACCOUNT.toLowerCase(), TARGET, "0x1d492b02"],
+      });
+      expect(wagmi.writeContract).not.toHaveBeenCalled();
+    });
+
+    it("sends when canCall is immediate", async () => {
+      setEvmAccessManager(AM);
+      wagmi.readContract.mockResolvedValue([true, 0]);
+      await sendEvmContractCall(execute());
+      expect(wagmi.writeContract).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("passes the value to the simulation and the write", async () => {

@@ -249,7 +249,7 @@ export function useRecordRepayment(
   chainId: number,
   loanId: string,
 ): RecordRepaymentView {
-  const loanBook = useLoanBook();
+  const loanBook = useLoanBook(chainId);
   const decimals = chainAmountDecimals(chainId);
   const toUsd = (baseUnits: string | undefined) =>
     baseUnitsToUsd(baseUnits, decimals);

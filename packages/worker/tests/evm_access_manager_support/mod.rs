@@ -44,7 +44,9 @@ sol! {
     function reverseRepay(uint256 loanId, uint256 repaymentId, bytes32 refHash);
     function reverseDisburse(uint256 loanId, uint256 amount, bytes32 refHash, uint256 originalId);
     function releaseWithConsent(uint256 recordId, bytes32 consentHash);
-    function resolveFlag(uint256 recordId, uint8 outcome, bytes32 reasonHash);
+    function resolveFlag(uint256 recordId, uint256 inspectionId, uint8 outcome, bytes32 reasonHash);
+    function applyInspection(uint256 recordId, uint256 inspectionId, uint64 inspectedAt, uint256 quantity, bool becameLatest, bool flagged, uint256 countedRecordId);
+    function payDown(uint256 recordId, uint256 newQuantity, bytes32 evidenceHash);
     function setInspectors(address[] newInspectors);
     function setTerms(uint256 loanId, Terms newTerms);
     function grantRole(uint64 roleId, address account, uint32 executionDelay);
@@ -67,11 +69,12 @@ pub const ROLE_GRANTED_TOPIC: &str =
     "0xf98448b987f1428e0e230e1f3c6e2ce15b5693eaf31827fbd0b1ec4b424ae7cf";
 
 pub const SET_DEFAULT_ID: &str = "2684102af1943361aad66e07f9ab2ba06e5a8ea5ff5458c52dddb483435e4a05";
+// The resolveFlag goldens carry the 0bbec7b calldata resolveFlag(3, 2, 1, 0x..ab), selector 0xa74e813c.
 pub const RESOLVE_FLAG_ID: &str =
-    "a9d01ee005655bef891c93ead7d918a30f25e9451169a66d438805761d7d58bf";
+    "378e06824679fd9e0b537da90472e10e86180a4a067cf36e7e7d939c24509169";
 pub const SET_DEFAULT_DATA: &str =
     "0xe0da6b660000000000000000000000000000000000000000000000000000000000000007";
-pub const RESOLVE_FLAG_DATA: &str = "0xdf84b5b30000000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000ab";
+pub const RESOLVE_FLAG_DATA: &str = "0xa74e813c00000000000000000000000000000000000000000000000000000000000000030000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000ab";
 pub const SET_DEFAULT_WHEN: u64 = 1_794_937_208;
 pub const RESOLVE_FLAG_WHEN: u64 = 1_794_940_810;
 
@@ -98,17 +101,17 @@ pub const GOLDEN_EXECUTE_SET_DEFAULT: (&[&str], &str, u64) = (
 pub const GOLDEN_SCHEDULE_RESOLVE_FLAG: (&[&str], &str, u64) = (
     &[
         SCHEDULE_TOPIC,
-        "0xa9d01ee005655bef891c93ead7d918a30f25e9451169a66d438805761d7d58bf",
+        "0x378e06824679fd9e0b537da90472e10e86180a4a067cf36e7e7d939c24509169",
         "0x0000000000000000000000000000000000000000000000000000000000000001",
     ],
-    "0x000000000000000000000000000000000000000000000000000000006afc9f8a00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000009fe46736679d2d9a65f0992f2272de9f3c7fa6e000000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000064df84b5b30000000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000ab00000000000000000000000000000000000000000000000000000000",
+    "0x000000000000000000000000000000000000000000000000000000006afc9f8a00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000009fe46736679d2d9a65f0992f2272de9f3c7fa6e000000000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000084a74e813c00000000000000000000000000000000000000000000000000000000000000030000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000ab00000000000000000000000000000000000000000000000000000000",
     11,
 );
 
 pub const GOLDEN_CANCEL_RESOLVE_FLAG: (&[&str], &str, u64) = (
     &[
         CANCEL_TOPIC,
-        "0xa9d01ee005655bef891c93ead7d918a30f25e9451169a66d438805761d7d58bf",
+        "0x378e06824679fd9e0b537da90472e10e86180a4a067cf36e7e7d939c24509169",
         "0x0000000000000000000000000000000000000000000000000000000000000001",
     ],
     "0x",
@@ -118,7 +121,7 @@ pub const GOLDEN_CANCEL_RESOLVE_FLAG: (&[&str], &str, u64) = (
 pub const GOLDEN_RESCHEDULE_RESOLVE_FLAG: (&[&str], &str, u64) = (
     &[
         SCHEDULE_TOPIC,
-        "0xa9d01ee005655bef891c93ead7d918a30f25e9451169a66d438805761d7d58bf",
+        "0x378e06824679fd9e0b537da90472e10e86180a4a067cf36e7e7d939c24509169",
         "0x0000000000000000000000000000000000000000000000000000000000000002",
     ],
     GOLDEN_SCHEDULE_RESOLVE_FLAG.1,
@@ -208,6 +211,7 @@ pub fn adjust_interest_data(loan: u64, delta: i64) -> Vec<u8> {
 pub fn resolve_flag_data(record: u64, outcome: u8) -> Vec<u8> {
     resolveFlagCall {
         recordId: U256::from(record),
+        inspectionId: U256::from(2),
         outcome,
         reasonHash: B256::repeat_byte(0xab),
     }
@@ -268,46 +272,31 @@ pub fn terms() -> Terms {
     }
 }
 
-pub mod f92d719 {
-    use alloy::sol;
-    sol! {
-        struct Terms {
-            uint32 advanceRatioBps;
-            uint32 marginCallRatioBps;
-            uint64 curePeriod;
-            uint64 priceStaleAfter;
-            uint8 paymentTerm;
-            uint64 gracePeriod;
-            uint32 defaultRate;
-            uint64 attestationInterval;
-            uint64 inspectionInterval;
-            uint32 toleranceBps;
-            uint32 gradeToleranceBps;
-            uint64 marginCallAt;
-        }
-        function setTerms(uint256 loanId, Terms newTerms) external;
-    }
-}
-
-pub fn set_terms_f92d719_data(loan: u64) -> Vec<u8> {
-    f92d719::setTermsCall {
-        loanId: U256::from(loan),
-        newTerms: f92d719::Terms {
-            advanceRatioBps: 6000,
-            marginCallRatioBps: 7500,
-            curePeriod: 259_200,
-            priceStaleAfter: 86_400,
-            paymentTerm: 1,
-            gracePeriod: 432_000,
-            defaultRate: 20_000,
-            attestationInterval: 604_800,
-            inspectionInterval: 2_592_000,
-            toleranceBps: 500,
-            gradeToleranceBps: 200,
-            marginCallAt: 0,
-        },
+pub fn apply_inspection_data(record: u64, counted: u64) -> Vec<u8> {
+    applyInspectionCall {
+        recordId: U256::from(record),
+        inspectionId: U256::from(4),
+        inspectedAt: 1_800_000_000,
+        quantity: U256::from(950),
+        becameLatest: true,
+        flagged: false,
+        countedRecordId: U256::from(counted),
     }
     .abi_encode()
+}
+
+pub fn pay_down_data(record: u64) -> Vec<u8> {
+    payDownCall {
+        recordId: U256::from(record),
+        newQuantity: U256::from(400),
+        evidenceHash: B256::repeat_byte(0x0e),
+    }
+    .abi_encode()
+}
+
+/// Hoodi-era 12-field `setTerms` calldata (selector 0x36b14cd2); not deployed at 0bbec7b.
+pub fn set_terms_hoodi_selector_data() -> Vec<u8> {
+    hex::decode("36b14cd2").expect("hex")
 }
 
 pub fn set_terms_data(loan: u64) -> Vec<u8> {

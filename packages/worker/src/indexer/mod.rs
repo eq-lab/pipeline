@@ -3,7 +3,6 @@ pub mod access_manager_evm_sync;
 pub mod access_manager_sync;
 pub mod asset_transfers;
 pub mod chain_poller;
-pub mod collateral_registry_parsers;
 pub mod config;
 pub mod cursor;
 pub mod deal_token_parsers;
@@ -58,24 +57,6 @@ use security_registry_views::EvmSecurityViewSource;
 use shared::access_manager_repo::AccessManagerRepo;
 use supervise::spawn_supervised;
 
-pub fn parse_collateral_registry_contracts(
-    chain_id: i64,
-    raw: Option<&str>,
-    others: &[Address],
-) -> Result<Vec<Address>> {
-    let Some(raw) = raw else {
-        return Ok(vec![]);
-    };
-    let key = format!("CHAIN_{chain_id}_EVM_INDEXER_COLLATERAL_REGISTRY_ADDRESS");
-    let addr: Address = raw
-        .parse()
-        .with_context(|| format!("{key} must be a valid EVM address, got '{raw}'"))?;
-    if others.contains(&addr) {
-        anyhow::bail!("{key} must differ from every other configured indexer contract address");
-    }
-    Ok(vec![addr])
-}
-
 pub async fn run_indexer_job(settings: IndexerJobSettings, pool: PgPool) -> Result<()> {
     let repo = Arc::new(EventRepo::new(pool.clone()));
     let chain_id = settings.chain_id;
@@ -126,17 +107,6 @@ pub async fn run_indexer_job(settings: IndexerJobSettings, pool: PgPool) -> Resu
     let loan_registry_checksum = loan_registry_contracts[0].to_checksum(None);
     let loan_registry_address = loan_registry_contracts[0];
     let minter_address = yield_minter_contracts[0];
-    let collateral_registry_contracts = parse_collateral_registry_contracts(
-        settings.chain_id,
-        settings.collateral_registry_address.as_deref(),
-        &[
-            dm_contracts[0],
-            wq_contracts[0],
-            splusd_contracts[0],
-            loan_registry_contracts[0],
-            yield_minter_contracts[0],
-        ],
-    )?;
 
     // Shared deps for loan mappers.
     // `LoanRegistryReader` implements all three resolver traits; we upcast to trait objects.
@@ -175,11 +145,6 @@ pub async fn run_indexer_job(settings: IndexerJobSettings, pool: PgPool) -> Resu
         ("LOAN_REGISTRY_ADDRESS", loan_registry_contracts[0]),
         ("MINTER_ADDRESS", yield_minter_contracts[0]),
     ];
-    core_roles.extend(
-        collateral_registry_contracts
-            .iter()
-            .map(|a| ("COLLATERAL_REGISTRY_ADDRESS", *a)),
-    );
 
     if let Some(sr) = &settings.security_registry {
         for (label, addr) in [
@@ -224,7 +189,6 @@ pub async fn run_indexer_job(settings: IndexerJobSettings, pool: PgPool) -> Resu
             splusd_contracts,
             loan_registry_contracts,
             yield_minter_contracts,
-            collateral_registry_contracts,
             security_registry: settings
                 .security_registry
                 .map(|sr| (sr.registry, sr.record_nft)),

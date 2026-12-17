@@ -51,9 +51,15 @@ export function formatMoveBps(bps: unknown): string {
 
 export type AccessState = "checking" | "ok" | "no-role";
 
-export function accessState(access: CanCall | undefined): AccessState {
+/** `schedulable`: the write path schedules a delayed role (EVM Security agent). */
+export function accessState(
+  access: CanCall | undefined,
+  schedulable = false,
+): AccessState {
   if (access == null) return "checking";
-  return access.immediate ? "ok" : "no-role";
+  return access.immediate || (schedulable && access.delay > 0)
+    ? "ok"
+    : "no-role";
 }
 
 export interface RevalueSeed {

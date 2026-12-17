@@ -73,6 +73,7 @@ export const HASH_ERROR =
 export function agentFormError(
   fn: SecurityAgentFn,
   form: SecurityAgentForm,
+  decimals = 7,
 ): string | null {
   const id = (value: string, what: string) =>
     ID.test(value.trim()) ? null : `Enter ${what}.`;
@@ -83,9 +84,9 @@ export function agentFormError(
       return (
         id(form.lotId, "the lot id (0 for a new lot)") ??
         (r.commodity.trim() === "" ? "Enter the commodity." : null) ??
-        (/^\d+(\.\d{1,7})?$/.test(r.quantity.trim())
+        (new RegExp(`^\\d+(\\.\\d{1,${decimals}})?$`).test(r.quantity.trim())
           ? null
-          : "Enter the reference quantity (at most 7 decimals).") ??
+          : `Enter the reference quantity (at most ${decimals} decimals).`) ??
         (r.region.trim() === "" ? "Enter the region." : null) ??
         (r.controlReference.trim() === ""
           ? "Enter the control reference."

@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  readEvmRefHashSeen,
   readPlusdAuthorization,
   readWireInRefHashSeen,
   wireInReturnRefHash,
@@ -9,22 +10,27 @@ import {
   type PlusdAuthorization,
   type RelayStage,
 } from "@pipeline/wallet-connect";
-import { useStellarWallet } from "@/api/stellarWallet";
 import { useSessionState } from "@/auth/sessionStore";
 import { fetchLp } from "@/api/useLp";
 import { useLps, type LpSummary } from "@/api/useLps";
 import { useCashBook, type CashBookWireIn } from "@/api/useCashBook";
 import {
   ensureMinterPlusdId,
+  fetchEvmWireIn,
   fetchMinterWireIn,
   useAssignWireIn,
+  useEvmWireInRecords,
   useMinterPlusdId,
   useMinterWireIns,
   useReturnWireIn,
   useWireEscrowAccess,
   type WireEscrowFn,
 } from "@/api/useEscrowedWires";
+import { EVM_PLUSD_DECIMALS } from "@/api/useWireOuts";
 import { ENV } from "@/lib/env";
+import { useChainWallet } from "@/lib/chainWallet";
+import { evmMinterCashConfigured } from "@/lib/evmMinterCash";
+import { rawToDecimal } from "@/utils/stellarSacUnits";
 import { targetChainLabel } from "@/lib/targetChains";
 import {
   NOT_IN_ESCROW_COPY,
@@ -37,7 +43,7 @@ import {
   wireEscrowErrorCopy,
   type OnChainRowState,
 } from "@/lib/wireEscrow";
-import { chainKindOf } from "./-settlementAddresses";
+import { chainKindOf, type SettlementChainKind } from "./-settlementAddresses";
 import { formatIsoDateTimeUtc } from "@/utils/formatDate";
 import { formatUsdExact } from "@/utils/formatUsd";
 import { toError, type UserFacingError } from "@/utils/userError";
@@ -135,9 +141,31 @@ export function returnReferenceError(reference: string): string | null {
   return null;
 }
 
-export function lpOptions(lps: LpSummary[] | undefined): LpSummary[] {
+type LpAddressFields = Pick<
+  LpSummary,
+  | "stellar_address"
+  | "address_linked_at"
+  | "evm_address"
+  | "evm_address_linked_at"
+>;
+
+/** The lender's linked settlement address on the given chain kind, or null. */
+export function linkedReceiver(
+  lp: LpAddressFields,
+  kind: SettlementChainKind = "stellar",
+): string | null {
+  if (kind === "evm") {
+    return lp.evm_address && lp.evm_address_linked_at ? lp.evm_address : null;
+  }
+  return lp.stellar_address && lp.address_linked_at ? lp.stellar_address : null;
+}
+
+export function lpOptions(
+  lps: LpSummary[] | undefined,
+  kind: SettlementChainKind = "stellar",
+): LpSummary[] {
   return (lps ?? [])
-    .filter((lp) => !!lp.stellar_address && !!lp.address_linked_at)
+    .filter((lp) => linkedReceiver(lp, kind) !== null)
     .sort((a, b) => a.legal_name.localeCompare(b.legal_name));
 }
 
@@ -162,7 +190,8 @@ export function useEscrowedWiresSection() {
   const kind = chainKindOf(chainId);
   const chainLabel = targetChainLabel(chainId);
   const stellar = kind === "stellar";
-  const wallet = useStellarWallet();
+  const evm = kind === "evm";
+  const wallet = useChainWallet(chainId);
   const queryClient = useQueryClient();
   const lpsQuery = useLps();
   const assignMutation = useAssignWireIn();
@@ -180,19 +209,47 @@ export function useEscrowedWiresSection() {
     enabled: stellar,
     refetchMs: fastPoll ? ESCROW_PENDING_REFETCH_MS : ESCROW_REFETCH_MS,
   });
-  const served = useMemo(
-    () =>
-      (cashBook.data?.wire_ins ?? []).filter((w) => w.status === "Escrowed"),
-    [cashBook.data],
+  const evmList = useEvmWireInRecords(
+    evm,
+    fastPoll ? ESCROW_PENDING_REFETCH_MS : ESCROW_REFETCH_MS,
   );
-  const reads = useMinterWireIns(
+  const served = useMemo<CashBookWireIn[]>(
+    () =>
+      evm
+        ? (evmList.data ?? [])
+            .filter((w) => w.status === "Escrowed")
+            .map((w) => ({
+              id: w.id,
+              status: w.status,
+              receiver: "",
+              amount: rawToDecimal(w.amount, EVM_PLUSD_DECIMALS),
+              // Not stored in the 0bbec7b WireIn struct (events only).
+              value_date: "",
+              ref_hash: "",
+              recorded_at: "",
+            }))
+        : (cashBook.data?.wire_ins ?? []).filter(
+            (w) => w.status === "Escrowed",
+          ),
+    [evm, evmList.data, cashBook.data],
+  );
+  const stellarReads = useMinterWireIns(
     served.map((w) => w.id),
     stellar,
   );
+  // On Arbitrum One the list itself is the chain read: no indexer lag.
+  const reads = evm
+    ? served.map((w) => ({
+        data: evmList.data?.find((r) => r.id === w.id),
+        isPending: false,
+        isError: false,
+      }))
+    : stellarReads;
   useMinterPlusdId(stellar);
+  const source = evm ? evmList : cashBook;
 
   const connected = wallet.isConnected && !!wallet.address;
-  const accessEnabled = stellar && connected;
+  const accessEnabled = (stellar || evm) && connected;
   const assignAccess = useWireEscrowAccess("assign_wire_in", accessEnabled);
   const returnAccess = useWireEscrowAccess("return_wire_in", accessEnabled);
 
@@ -247,6 +304,7 @@ export function useEscrowedWiresSection() {
   }, []);
 
   const minterMismatch =
+    stellar &&
     !!cashBook.data &&
     !!ENV.STELLAR_YIELD_MINTER_ID &&
     cashBook.data.minter !== ENV.STELLAR_YIELD_MINTER_ID;
@@ -256,10 +314,11 @@ export function useEscrowedWiresSection() {
     if (!connected) {
       return "Connect your trustee wallet to act on escrowed wires.";
     }
-    if (
-      !ENV.STELLAR_YIELD_MINTER_ID ||
-      !ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID
-    ) {
+    const configured = evm
+      ? evmMinterCashConfigured()
+      : !!ENV.STELLAR_YIELD_MINTER_ID &&
+        !!ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID;
+    if (!configured) {
       return "Escrowed-wire actions are not configured for this environment.";
     }
     if (minterMismatch) {
@@ -279,7 +338,25 @@ export function useEscrowedWiresSection() {
     return null;
   }
 
-  const lps = lpOptions(lpsQuery.data?.lps);
+  const lps = lpOptions(lpsQuery.data?.lps, kind);
+
+  function fetchWire(id: number): Promise<MinterWireIn> {
+    return evm ? fetchEvmWireIn(id) : fetchMinterWireIn(id);
+  }
+
+  function readAuthorization(receiver: string): Promise<PlusdAuthorization> {
+    // There is no Stellar-style PLUSD holder authorisation on EVM; a receiver
+    // the 0bbec7b Minter refuses reverts with MinterReceiverNotAllowed.
+    if (evm) return Promise.resolve("authorized");
+    return ensureMinterPlusdId(queryClient).then((plusdId) =>
+      readPlusdAuthorization({
+        plusdId,
+        address: receiver,
+        rpcUrl: ENV.STELLAR_RPC_URL,
+        networkPassphrase: ENV.STELLAR_NETWORK_PASSPHRASE,
+      }),
+    );
+  }
 
   function closeAssign() {
     if (assign?.submitting) return;
@@ -308,7 +385,8 @@ export function useEscrowedWiresSection() {
     const row = assign.row;
     const lp = lps.find((candidate) => candidate.id === lpId);
     const mine = ++token.current;
-    if (!lp || !lp.stellar_address) {
+    const linked = lp ? linkedReceiver(lp, kind) : null;
+    if (!lp || linked === null) {
       setAssign({
         row,
         lpId: null,
@@ -320,7 +398,7 @@ export function useEscrowedWiresSection() {
       });
       return;
     }
-    const receiver = lp.stellar_address;
+    const receiver = linked;
     setAssign({
       row,
       lpId: lp.id,
@@ -331,13 +409,7 @@ export function useEscrowedWiresSection() {
       submitting: false,
     });
     try {
-      const plusdId = await ensureMinterPlusdId(queryClient);
-      const phase = await readPlusdAuthorization({
-        plusdId,
-        address: receiver,
-        rpcUrl: ENV.STELLAR_RPC_URL,
-        networkPassphrase: ENV.STELLAR_NETWORK_PASSPHRASE,
-      });
+      const phase = await readAuthorization(receiver);
       if (mine !== token.current) return;
       setAssign({
         row,
@@ -376,7 +448,7 @@ export function useEscrowedWiresSection() {
     try {
       const fresh = await fetchLp(lpId);
       if (mine !== token.current) return;
-      if (fresh.stellar_address !== receiver || !fresh.address_linked_at) {
+      if (linkedReceiver(fresh, kind) !== receiver) {
         setAssign({
           row,
           lpId: null,
@@ -390,18 +462,12 @@ export function useEscrowedWiresSection() {
         void lpsQuery.refetch();
         return;
       }
-      const chain = await fetchMinterWireIn(row.id);
+      const chain = await fetchWire(row.id);
       if (chain.status !== "Escrowed") {
         patch({ submitting: false, error: notInEscrow(chain) });
         return;
       }
-      const plusdId = await ensureMinterPlusdId(queryClient);
-      const auth: PlusdAuthorization = await readPlusdAuthorization({
-        plusdId,
-        address: receiver,
-        rpcUrl: ENV.STELLAR_RPC_URL,
-        networkPassphrase: ENV.STELLAR_NETWORK_PASSPHRASE,
-      });
+      const auth: PlusdAuthorization = await readAuthorization(receiver);
       if (auth !== "authorized") {
         patch({ submitting: false, phase: auth });
         return;
@@ -437,7 +503,7 @@ export function useEscrowedWiresSection() {
     fallbackReceiver: string,
   ): Promise<EscrowResult> {
     try {
-      const chain = await fetchMinterWireIn(id);
+      const chain = await fetchWire(id);
       return {
         kind: "assigned",
         id,
@@ -493,12 +559,17 @@ export function useEscrowedWiresSection() {
     patch({ submitting: true, error: null });
     try {
       const refHash = await wireInReturnRefHash(reference);
-      const seen = await readWireInRefHashSeen({
-        minterId: ENV.STELLAR_YIELD_MINTER_ID,
-        refHash,
-        rpcUrl: ENV.STELLAR_RPC_URL,
-        networkPassphrase: ENV.STELLAR_NETWORK_PASSPHRASE,
-      });
+      const seen = evm
+        ? await readEvmRefHashSeen({
+            minter: ENV.EVM_MINTER_ADDRESS,
+            refHash: `0x${refHash.replace(/^0x/, "")}`,
+          })
+        : await readWireInRefHashSeen({
+            minterId: ENV.STELLAR_YIELD_MINTER_ID,
+            refHash,
+            rpcUrl: ENV.STELLAR_RPC_URL,
+            networkPassphrase: ENV.STELLAR_NETWORK_PASSPHRASE,
+          });
       if (mine !== token.current) return;
       if (seen) {
         patch({
@@ -512,7 +583,7 @@ export function useEscrowedWiresSection() {
         });
         return;
       }
-      const chain = await fetchMinterWireIn(row.id);
+      const chain = await fetchWire(row.id);
       if (chain.status !== "Escrowed") {
         patch({ submitting: false, error: notInEscrow(chain) });
         return;
@@ -527,7 +598,7 @@ export function useEscrowedWiresSection() {
         });
         return;
       }
-      setLastResult(await afterReturn(row.id, hash));
+      setLastResult(await afterReturn(row.id, hash, refHash));
       token.current += 1;
       setRet(null);
     } catch (error) {
@@ -539,14 +610,18 @@ export function useEscrowedWiresSection() {
     }
   }
 
-  async function afterReturn(id: number, hash: string): Promise<EscrowResult> {
+  async function afterReturn(
+    id: number,
+    hash: string,
+    refHash: string,
+  ): Promise<EscrowResult> {
     try {
-      const chain = await fetchMinterWireIn(id);
+      const chain = await fetchWire(id);
       return {
         kind: "returned",
         id,
         hash,
-        returnRef: chain.returnRef,
+        returnRef: chain.returnRef || refHash,
         status: chain.status,
       };
     } catch {
@@ -554,14 +629,20 @@ export function useEscrowedWiresSection() {
     }
   }
 
-  const error = cashBook.error
-    ? cashBookError(cashBook.error, chainLabel)
-    : null;
-  const state: EscrowSectionState = !stellar
+  const error = !source.error
+    ? null
+    : evm
+      ? readFailure(
+          `Could not read escrowed wires from the minter on ${chainLabel}.`,
+          source.error,
+        )
+      : cashBookError(source.error, chainLabel);
+  const supported = stellar || (evm && !!ENV.EVM_MINTER_ADDRESS);
+  const state: EscrowSectionState = !supported
     ? "unsupported"
-    : cashBook.isPending
+    : source.isPending
       ? "loading"
-      : cashBook.isError && !cashBook.data
+      : source.isError && !source.data
         ? "error"
         : rows.length === 0
           ? "empty"
@@ -573,7 +654,7 @@ export function useEscrowedWiresSection() {
     state,
     unsupportedReason: `Escrowed wires on ${chainLabel} are not available in the Trustee app yet.`,
     error: state === "error" ? error : null,
-    refresh: () => void cashBook.refetch(),
+    refresh: () => void source.refetch(),
     rows,
     actionReason,
     minterMismatch,

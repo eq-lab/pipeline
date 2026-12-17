@@ -509,7 +509,7 @@ describe("Cash Management route — Bank income tab", () => {
     expect(screen.getByTestId("cash-management-income-open")).toBeEnabled();
   });
 
-  it("disables Book income with the EVM reason on an EVM session", () => {
+  it("hides Book income on an EVM session (no recordIncome at 0bbec7b)", () => {
     mockSession.mockReturnValue({
       status: "authenticated",
       address: "0xabc",
@@ -518,11 +518,11 @@ describe("Cash Management route — Bank income tab", () => {
     });
     renderRoute();
     fireEvent.click(screen.getByTestId("cash-management-tab-income"));
-    expect(screen.getByTestId("cash-management-income-open")).toBeDisabled();
+    expect(screen.queryByTestId("cash-management-income-open")).toBeNull();
     expect(
       screen.getByTestId("cash-management-income-open-reason"),
     ).toHaveTextContent(
-      "Booking bank income on Hoodi is not available in the Trustee app yet.",
+      "Booking bank income is not offered on Hoodi: the deployed contracts have no recordIncome.",
     );
     expect(mockUseRole).toHaveBeenCalledWith("record_income", false);
   });

@@ -168,7 +168,7 @@ LP-counterparties lookup links to `?tab=escrow`.
 
 ### Bank income tab (#1762)
 
-`routes/-cash-management-income.ts` (`useBankIncome`), `routes/-BankIncomeDialog.tsx`, `api/useRecordIncome.ts`. The tab shows the session chain chip (`useSessionState().chainId ?? ENV.STELLAR_CHAIN_ID`), "Bank interest booked by the Cash reporter is minted into the vault." and a **Book income** button. On an EVM session the button is disabled with "Booking bank income on {chain} is not available in the Trustee app yet." (TD-152).
+`routes/-cash-management-income.ts` (`useBankIncome`), `routes/-BankIncomeDialog.tsx`, `api/useRecordIncome.ts`. The tab shows the session chain chip (`useSessionState().chainId ?? ENV.STELLAR_CHAIN_ID`), "Bank interest booked by the Cash reporter is minted into the vault." and a **Book income** button. On an EVM session the button is hidden and the tab reads "Booking bank income is not offered on {chain}: the deployed contracts have no recordIncome." (#2851: `pipeline-contracts@0bbec7b` has no `recordIncome`; yield enters through `mintYield` → `YieldBooked`).
 
 - Dialog fields: Amount (USD, at most 2 decimals), Value date (`type="date"`, default and max today UTC, sent as UTC-midnight Unix seconds), Bank reference.
 - Validation copy, in order: "Enter an amount greater than 0 with at most 2 decimal places.", "Enter the bank's reference for this income.", "Enter the value date.", "The value date cannot be in the future."
@@ -250,9 +250,10 @@ and the dialog shell of `MintConfirmDialog` (`useLpReviewDialog`).
 
 Per-network: the chain is `useSessionState().chainId` (`ENV.STELLAR_CHAIN_ID` only with no session), shown
 as a chip (`cash-management-escrow-chain`) and the sub-line "Unmatched incoming wires held by the minter
-on {chain} — assign each to its lender or return it." An EVM session renders "Escrowed wires on {chain}
-are not available in the Trustee app yet." and fetches nothing (the API serves no EVM cash book; the
-EVM write client from #1942 has no cash-management bindings yet).
+on {chain} — assign each to its lender or return it." An EVM session reads the wires from the EVM
+Minter (see [Arbitrum One cash actions (#2840)](#arbitrum-one-cash-actions-2840)); with no
+`VITE_EVM_MINTER_ADDRESS` it renders "Escrowed wires on {chain} are not available in the Trustee app
+yet." and fetches nothing (the API serves no EVM cash book).
 
 ### Data sourcing
 
@@ -333,8 +334,10 @@ files target this section and the withdrawals spec section above.
 Per-network: the chain is `useSessionState().chainId` (`ENV.STELLAR_CHAIN_ID` only with no session),
 shown as a chip (`cash-management-wireouts-chain`) and the sub-line "Lender bank withdrawals held in
 escrow by the minter on {chain} — settle once the wire is sent, or cancel to return the PLUSD." An EVM
-session renders "Bank wire-outs on {chain} are not available in the Trustee app yet." and fetches nothing
-(no EVM cash book is served; the EVM write client from #1942 has no cash-management bindings yet).
+session lists the Minter's wire-outs straight from the chain (no EVM cash book is served; see
+[Arbitrum One cash actions (#2840)](#arbitrum-one-cash-actions-2840)); with no
+`VITE_EVM_MINTER_ADDRESS` it renders "Bank wire-outs on {chain} are not available in the Trustee app
+yet." and fetches nothing.
 
 ### Data sourcing
 
@@ -432,10 +435,11 @@ this section. Custody accounts sign their own USDC moves; the console never co-s
 ### Chain scope
 
 Per-network: the chain is `useSessionState().chainId` (`ENV.STELLAR_CHAIN_ID` only with no session),
-shown as a chip (`cash-management-conversions-chain`). An EVM session renders "Conversions and bank
-charges on {chain} are not available in the Trustee app yet." and sends no `/v1/cash-book` request and
-makes no `pool_state`, `paused` or `ramp` read (no EVM cash book is served; the EVM write client from
-#1942 has no cash-management bindings yet).
+shown as a chip (`cash-management-conversions-chain`). An EVM session with `VITE_EVM_MINTER_ADDRESS`
+reads the ramps, paused flag and bank cash from the EVM Minter (see "Arbitrum One cash actions
+(#2840)"); without one it renders "Conversions and bank charges on {chain} are not available in the
+Trustee app yet." and sends no `/v1/cash-book` request and makes no `pool_state`, `paused` or `ramp`
+read.
 
 ### Pool summary
 
@@ -870,7 +874,9 @@ Per record (`records[]`), everything verbatim from the served value:
   (`#id`, "latest" when `is_lot_latest`), Inspector (`inspector`, `AddressText`), Certificate
   (`certificate_no`), Kind, Inspected, Quantity (+ record unit), Grade (`formatDecimal7`),
   Entered (address + date), Approved (address + date; "Awaiting approval" when `approved_by` is
-  null and `complete !== false`; `—` otherwise), the three variances in bps, a "Flagged" pill, the
+  null, `complete !== false` and the top-level `inspection_approval` is not `false`; `—` otherwise,
+  so an EVM inspection, final at recording, never reads "Awaiting approval" (#2910)), the three
+  variances in bps, a "Flagged" pill, the
   resolution ([Security inspections (#1857)](#security-inspections-1857)); there is no action column.
 - **Latest inspection** row under Counted quantity: "{`lot.latest_quantity`} {unit} · Inspection
   #{`lot.latest_inspection_id`} · {`lot.latest_inspected_at`}", `—` when no latest inspection is
@@ -1245,6 +1251,28 @@ A "Security agent" section inside the Security actions card (Stellar loans, once
 - **Release.** Allowed only while the record is pending, for insurance, at zero outstanding, or when LTV without the record stays at or below the advance ratio. The section prints that rule, and again beside a failed release: otherwise it needs the Risk Council's `release_with_consent`.
 - **After each action.** The envelope is simulated first (a contract error is named through `securityAgentErrorCopy`: `SecurityRegistry` error name and code, with plain copy for the common ones); after the transaction confirms, `loan-security` is refetched and the Security records card shows the record's status from the backend. Nothing is computed on the client.
 
+#### Arbitrum One (#2839)
+
+On a loan of `ENV.EVM_CHAIN_ID` the Security actions card shows only this section, and the Security records card offers Enter inspection ([Security inspections](#security-inspections-1857)); revalue, extension consent and check coverage stay Stellar only. Signing is the connected Arbitrum vault through Fordefi (`useChainWallet`, submit-once `sendEvmContractCall`, #2837).
+
+| Action | Stellar | Arbitrum One target | Function | Selector |
+|---|---|---|---|---|
+| Register a record | `register` | SecurityRegistry | `register(uint256,uint256,(uint8,uint8,uint256,uint256,(uint8,string,string,bytes32,bytes32,(uint8,string),(uint8,bytes32)[])))` | `0x900b983d` |
+| Perfect | `perfect` | SecurityRegistry | `perfect(uint256,bytes32)` | `0x4ac32d56` |
+| Hand over | `handover` | SecurityRegistry | `handover(uint256,uint256,bytes32)` | `0x104ac8bd` |
+| Confirm (attest) | `attest` | SecurityRegistry | `attest(uint256)` | `0x4af6ffc2` |
+| Attach a document | `add_doc` | RecordNft | `addDoc(uint256,uint8,bytes32)` | `0x11797870` |
+| Release | `release` | SecurityRegistry | `release(uint256,bytes32)` | `0xdd20edf9` |
+| Report a mandate breach | `report_mandate_breach` | SecurityRegistry | `reportMandateBreach(uint256,bytes32)` | `0xa776f9c8` |
+| Start enforcement | `start_enforcement` | SecurityRegistry | `startEnforcement(uint256)` | `0x816a6ba5` |
+| Mark enforced | `mark_enforced` | SecurityRegistry | `markEnforced(uint256,bytes32)` | `0xb435cbc2` |
+| Enter inspection | `record_inspection` | RecordNft | `recordInspection(uint256,(address,uint8,uint64,uint256,uint256,bytes32,bytes32,string,string))` | `0x0fed76e2` |
+
+- **Direct call, gated by `canCall`.** Every function is `restricted` on its target, `attest` stores `msg.sender` and `recordInspection` reverts `SecurityRecordNftDirectCallOnly` when the AccessManager relays it, so the vault calls the target itself, never `AccessManager.execute`. Before any signature `callEvmSecurityAgent` reads `canCall(vault, target, selector)` on `ENV.EVM_ACCESS_MANAGER_ADDRESS`: `immediate` sends; `delay > 0` (both roles have delay 0 today, #2883) reads `getSchedule(hashOperation(vault, target, calldata))`: none or expired → `AccessManager.schedule(target, calldata, 0)` and the section shows "Scheduled … Submit the same action with the same inputs from <readyAt>"; not yet ready → refused with the time; ready → the vault calls the target itself, which consumes the schedule (still never `execute`). The section and the Enter inspection button count a delayed role as allowed on EVM (`accessState(access, true)`); otherwise "Connect the vault that holds its role." The section's no-role notice uses the same read (`useSecurityRegistryAccess(fn, enabled, chainId)`). A wallet on another chain is refused by `sendEvmContractCall` (wrong network).
+- **Encoding** (`encodeEvmSecurityAgentCalldata`, `packages/wallet-connect/src/evm/contracts/securityAgent.ts`, signatures checked against the vendored `pipeline-contracts@0bbec7b` by `vendoredAbiGuard.test.ts`). Ids `uint256`; enums `uint8` ordinals in declaration order (`Protection`, `Unit`, `Perfection`, `ControlKind`, `DocKind`, `InspectionKind`, same lists as Stellar); hashes `bytes32` from 64 hex; quantity and grade at 6 decimals (`value = quantity × price / 1e6`), so the register form allows at most 6 decimals on Arbitrum One. The new record id and inspection id come from the `RecordRegistered` / `InspectionRecorded` log of the target.
+- **Config:** `VITE_EVM_ACCESS_MANAGER_ADDRESS`, `VITE_EVM_SECURITY_REGISTRY_ADDRESS`, `VITE_EVM_SECURITY_RECORD_NFT_ADDRESS`; with one missing the section and Enter inspection are hidden. Contract errors carry the SecurityRegistry and RecordNft custom-error names in the details; no extra copy.
+- Tests use a mocked EVM provider; the run through the Fordefi stand-in on a local chain is #2876.
+
 ### Repayment recovery (#1711)
 
 Procedure, roles and contract facts: [loan-repayment-recovery.md](../product-specs/loan-repayment-recovery.md). No Figma: the card and dialog reuse the loan-detail card and the shared dialog shell (`DisbursementConfirmDialog`).
@@ -1459,6 +1487,75 @@ Rollover, Update lifecycle, Close loan, Record coupon / repayment (and recovery 
 | 33 | Disburse config | the four `VITE_STELLAR_*` ids | `VITE_EVM_MINTER_ADDRESS`, `VITE_EVM_ACCESS_MANAGER_ADDRESS`, `VITE_EVM_LOAN_REGISTRY_ADDRESS`, new `VITE_EVM_DEAL_TOKEN_FACTORY_ADDRESS` |
 
 Not in the app: booking EVM bank cash (#1501), scheduling a lifecycle write.
+
+### Arbitrum One cash actions (#2840)
+
+Inventory of the cash reporter and trustee actions on Arbitrum One (pipeline-contracts@0bbec7b,
+vendored; `vendoredAbiGuard.test.ts` checks every bound signature). Every write is signed by the
+connected Fordefi vault through `sendEvmContractCall` (#2837): wrong-chain refusal, submit-once,
+and, for `AccessManager.execute`, the `canCall(wallet, target, selector)` refusal before any prompt.
+
+| Action (Stellar) | Arbitrum One call | Hook |
+|---|---|---|
+| Record deposit / wire in (`record_wire_in`) | `AM.execute(minter, recordWireIn(address,uint256,uint64,bytes32))` | `useRecordWireIn` |
+| Record income (`record_income`) | none in 0bbec7b (no `recordIncome`); stays Stellar only | `useRecordIncome` |
+| Repay / record payment (`repay`) | direct `Minter.repay(uint256,(7×uint256),uint64,bytes32,uint256)` `0x87d2050a` | `useRecordPayment` |
+| Disburse (`disburse`) | `AM.execute(minter, disburse(uint256,uint256,uint64,bytes32))` `0x1d492b02` | `useDisburse` |
+| Draw, close loan, lifecycle, rollover | `AM.execute(registry, …)` ([EVM (#1574)](#evm-1574)) | `useDrawLoan`, `useCloseLoan`, `useUpdateLifecycle`, `useRollover` |
+| Deal token | DealTokenFactory ([EVM (#1892)](#evm-1892)) | `useDealToken` |
+| Settle wire out (`settle_wire_out`) | `AM.execute(minter, settleWireOut(uint256,uint256,uint64,bytes32))` | `useSettleWireOut` |
+| Cancel wire out (`cancel_wire_out`) | `AM.execute(minter, cancelWireOut(uint256))` | `useCancelWireOut` |
+| Assign / return escrowed wire | `AM.execute(minter, assignWireIn(uint256,address))` / `returnWireIn(uint256,bytes32)` | `useAssignWireIn` / `useReturnWireIn` |
+| Open / close ramp | `AM.execute(minter, openRamp(uint8,uint256,bytes32))` (`UsdcToBank` 0, `BankToUsdc` 1) / `closeRamp(uint256,uint256,bytes32)` | `useOpenRamp` / `useCloseRamp` (`-conversions.ts`) |
+| Expense / bank charge (`record_expense`) | `AM.execute(minter, recordExpense(uint256,uint64,bytes32))` | `useRecordExpense` (`-conversions.ts`) |
+
+- `executeEvmMinterCash({ accessManager, minter, caller, chainId, call })` (wallet-connect) encodes
+  the call (ids, positive 6-dp raw amounts, positive value date, non-zero `0x` ref hash, ramp
+  direction name; invalid input throws before any RPC) and sends `AM.execute(minter, calldata)`,
+  value 0. The selector for the role line is `evmMinterCashSelector(fn)`.
+- `lib/evmMinterCash.ts`: `runEvmMinterCash` goes through `evmPreflight` (chain gate, config
+  `VITE_EVM_ACCESS_MANAGER_ADDRESS` + `VITE_EVM_MINTER_ADDRESS`, "EVM wallet not connected.");
+  `readEvmMinterCashAccess` reads the role line (`immediate`, `delay`) on the Arbitrum AccessManager.
+- With the network switch on Arbitrum One, `useSettleWireOut` / `useCancelWireOut` and
+  `useWireOutAccess` take the EVM arm; `useRecordWireIn` reads `refHashSeen` on the Minter, sends
+  the amount at 6 dp and returns `wireId: null` (the `WireInRecorded` id is not read from the
+  receipt). `useCashReporterAccess("record_wire_in")` has an EVM selector now.
+- EVM Minter reads (wallet-connect, `extsload` on the 0bbec7b `MinterStorage` layout, since the
+  Minter has no getters): counters `nextWireInId` / `nextWireOutId` / `nextRampId` (fields 11-13),
+  `wiresIn` (15: status byte, amount), `wiresOut` (16: lp in the low 160 bits, status byte, amount),
+  `ramps` (17: direction byte, closed byte, amount). `readEvmWireOutRecord` / `readEvmWireInRecord` /
+  `readEvmRampRecord` refuse an id at or past the counter and an unknown enum value;
+  `readEvm{WireOut,WireIn,Ramp}Records` list every id below the counter.
+- Bank wire-outs on Arbitrum One: `useEvmWireOutRecords` (`["evm-minter-wire-outs", minter]`) is the
+  list and the on-chain read at once (rows are `confirmed` while Pending; no indexer lag). Amounts are
+  6-dp PLUSD (`EVM_PLUSD_DECIMALS`): the settle form pre-fills and compares at 6 dp, and settle sends
+  the id and raw amount re-read from the Minter (`fetchEvmWireOutRecord`) after `refHashSeen` on the
+  Minter. Cancel has no PLUSD holder authorisation to check (plain ERC-20 transfer back). The Minter
+  stores no request time, reference or lender link, so those columns show "—" and the bank account
+  is "not linked to a lender".
+- Escrowed wires on Arbitrum One: `useEvmWireInRecords` (`["evm-minter-wire-ins", minter]`) is the
+  list and the on-chain read; rows are the `Escrowed` wire-ins, amounts at 6 dp. The assign picker
+  lists lenders with a linked EVM address (`evm_address` + `evm_address_linked_at`) and re-reads the
+  lender and the wire (`fetchEvmWireIn`) on confirm; there is no PLUSD holder authorisation to read
+  (a receiver the Minter refuses reverts with `MinterReceiverNotAllowed`). Return checks
+  `refHashSeen` on the Minter and sends the `0x` ref hash. The Minter stores no value date,
+  reference or record time, so those columns show "—". `useWireEscrowAccess` reads `canCall` for
+  `assignWireIn` / `returnWireIn`.
+- Conversions hooks on Arbitrum One: `useConversionAccess` reads `canCall` for `openRamp` /
+  `closeRamp` / `recordExpense`; `useOpenRamp` / `useCloseRamp` / `useRecordExpense` send
+  `executeEvmMinterCash` with a `0x` ref hash; `useEvmRampRecords` (`["evm-minter-ramps", minter]`)
+  lists the Minter's ramps.
+- Conversions table on Arbitrum One (`-conversions.ts`): rows come from `useEvmRampRecords` (no
+  cash book, no indexer lag; status is `closed` on the Minter), amounts at 6 dp. Open, close and
+  expense forms parse 6 dp (`parseAmountRaw` / `parseReceivedRaw` with `decimals`), check
+  `refHashSeen` on the Minter, re-read `paused` (`fetchEvmMinterPaused`) before opening and the ramp
+  (`fetchEvmRamp`) before closing. The 0bbec7b Ramp struct stores no open/close time or amount
+  received: those columns show "—", and the close result shows the amount sent. The pool summary
+  reads booked bank cash (`useEvmMinterBankCash`); in-flight and total assets show "—" (no
+  pool-state view on the 0bbec7b Minter).
+- LP bank-deposit mint on Arbitrum One (`-useLpBankDeposits.ts`): see "Mint PLUSD → EVM
+  sessions (#2840)" under LP bank deposits. EVM settlement
+  addresses on LP counterparty pages already show (`settlementAddressRows`, network-independent). Tests run against a mocked EVM provider; the Fordefi stand-in run is #2876.
 
 ### Scale handling (both flows; verified against `-useLoanDetail.ts` / `useLoanWaterfall.ts`)
 
@@ -2040,10 +2137,13 @@ column is `whitespace-nowrap`, so 9-digit amounts do not wrap at the 16% share.
   capital-wallet receivers say "capital wallet" instead of "lender". A failed read shows "Could not
   read this receiver's PLUSD authorisation. Try again." with Retry. A flip between open and confirm
   shows the notice and does not mint.
-- **EVM sessions until #1501.** The receiver is resolved and shown in the scope line, but
-  `Mint PLUSD` is disabled with "PLUSD minting on {chain} is not available in the Trustee app
-  yet." as the first reason; `record_wire_in` is never called with an EVM receiver. #1501 replaces
-  that gate with the EVM write and inherits the dialog and re-read unchanged.
+- **EVM sessions (#2840).** The trustee wallet is the session chain's (`useChainWallet`); the
+  role line reads `canCall` for `recordWireIn` on the Arbitrum AccessManager; the mint needs
+  `VITE_EVM_MINTER_ADDRESS` and `VITE_EVM_ACCESS_MANAGER_ADDRESS` ("On-chain PLUSD minting is not
+  configured for this environment." otherwise). The dialog and re-reads are unchanged, except that
+  no PLUSD authorisation is read (a receiver the 0bbec7b Minter refuses reverts with
+  `MinterReceiverNotAllowed`); `useRecordWireIn` checks `refHashSeen` and sends `recordWireIn`
+  through `AccessManager.execute`.
 - **States** — idle (`Mint PLUSD`) → `Awaiting signature…` → `Submitting…` → `Confirming…`
   as the button's own label while in flight, then the `Pending` chip over `Waiting for the
   indexer` until the served `is_minted` flips. The pending set is in-memory only, bounded to ~2 min, and only
@@ -2624,9 +2724,10 @@ On the current Stellar contracts `LoanRegistry.draw_loan` and `rollover` belong 
 (pipeline-stellar-contracts #47, "Credit policy v2"), and the council's members hold the role with
 an execution delay. An immediate `AccessManager.execute` from a trustee key fails with
 `Error(Contract, #1)`, so on Stellar both calls take the Risk Council path: `schedule`, then
-`execute` once the delay has passed, as the [Risk Council actions](#risk-council-actions) do. EVM
-is unchanged (immediate `AccessManager.execute`, [EVM draw](#chain-first-approve-ordering-831),
-[EVM (#1574)](#evm-1574)).
+`execute` once the delay has passed, as the [Risk Council actions](#risk-council-actions) do. On
+Arbitrum One (#2838) both take the same path through the Arbitrum AccessManager: `canCall` on the
+`drawLoan` / `rollover` selector, then `AccessManager.execute`, or `schedule(target, calldata, 0)`
+and `execute` after `readyAt` ([Arbitrum One Risk Council inventory](#arbitrum-one-risk-council-inventory-2838)).
 
 - **Client.** `relayCouncilLoan({ mode, call, accessManagerId, registryId, caller, … })`
   (`wallet-connect/src/stellar/contracts/loanRegistry.ts`) sends the AccessManager's `schedule`
@@ -2640,7 +2741,12 @@ is unchanged (immediate `AccessManager.execute`, [EVM draw](#chain-first-approve
   `execute-now`, `schedule`, `execute-scheduled` or `no-role`, and a one-second clock counts down
   to `readyAt`. While the wallet is missing or the read is pending or failed, Approve stays
   disabled with "Connect your Risk Council wallet.", "Checking this wallet's permissions…" or
-  "Could not verify this wallet's Risk Council role." For an EVM chain the action is `execute-now`.
+  "Could not verify this wallet's Risk Council role." On Arbitrum One the role and the schedule are
+  read from the Arbitrum AccessManager (`readEvmCanCall` with `evmCouncilLoanSelector`,
+  `readEvmCouncilLoanSchedule`). The clock and expiry come from the shared
+  `useScheduledOperation(canCall, schedule)` (`api/useCouncilLoan.ts`), which the per-loan Risk
+  Council pages use too: past `readyAt + 604800` the schedule counts as gone (`readyAt` 0), so the
+  action falls back to `schedule` and Execute is never offered on an expired operation (#2805).
 - **Origination.** A wallet without the role (`no-role`) does not see Approve. A delayed member's
   confirm button reads "Schedule draw"; confirming schedules the draw and closes the dialog without
   recording the review. The page then shows the schedule under the footer
@@ -2763,6 +2869,29 @@ The target is `ENV.EVM_LOAN_REGISTRY_ADDRESS` and the AccessManager `ENV.EVM_ACC
 
 Live data: QA runs in #1945 on the stage env. Not in this issue: `default_breach` (TD-189). Rollover, Update lifecycle, Record coupon / repayment, Close loan and Disburse on EVM are [#1574](#evm-1574).
 
+### Arbitrum One Risk Council inventory (#2838)
+
+Every Risk Council action of the Stellar pages on Arbitrum One (`pipeline-contracts@0bbec7b`, signatures checked against the vendored sources by `vendoredAbiGuard.test.ts`). Each goes through the Arbitrum AccessManager (`EVM_ACCESS_MANAGER_ADDRESS`), signed by the connected Risk Council vault through Fordefi (submit-once `sendEvmContractCall`, #2837): `canCall(vault, target, selector)`; `immediate` runs one `execute(target, calldata)`; a delay runs `schedule(target, calldata, 0)`, then `execute` once `readyAt` has passed (Execute disabled before, schedule again after `readyAt + 604800`); `delay` 0 without `immediate` is refused before any signature (`refuseWithoutRole`). A wallet on another chain is refused before any read. A pending schedule blocks a second one: the form's button becomes Execute while `getSchedule` is non-zero, and the AccessManager reverts `AccessManagerAlreadyScheduled` (`schedule:9` copy).
+
+| Page | Action (Stellar fn) | Target (`ENV`) | Function | Selector |
+|---|---|---|---|---|
+| Origination detail | Approve & draw (`draw_loan`) | LoanRegistry (`EVM_LOAN_REGISTRY_ADDRESS`) | `drawLoan(string,(bytes32,uint256,uint256,uint256,uint256,uint32,uint64,uint64))` | `0x675ebc7d` |
+| Loan detail, Matured | Roll over (`rollover`) | LoanRegistry | `rollover(uint256,uint32,uint64)` | `0x0971a074` |
+| Escalate | Declare default (`set_default`) | LoanRegistry | `setDefault(uint256)` | `0xe0da6b66` |
+| Amend economics | Amend (`amend_economics`) | LoanRegistry | `amendEconomics(uint256,uint32,uint64)` | `0x00b14774` |
+| Amend economics | Adjust interest (`adjust_interest`) | LoanRegistry | `adjustInterest(uint256,int256,bytes32)` | `0x6d10dec4` |
+| Default resolution | Write down (`write_down`) | LoanRegistry | `writeDown(uint256,uint256)` | `0x5bd45aa1` |
+| Default resolution | Close defaulted (`close_defaulted`) | LoanRegistry | `closeDefaulted(uint256,uint8)` | `0x7892936e` |
+| Default resolution | Cure (`cure`) | LoanRegistry | `cure(uint256)` | `0xb7e5262a` |
+| Security | Set terms (`set_terms`) | SecurityRegistry (`EVM_SECURITY_REGISTRY_ADDRESS`) | `setTerms(uint256,Terms)` (15 fields) | `0x45f225f5` |
+| Security | Resolve flag (`resolve_flag`) | SecurityRegistry | `resolveFlag(uint256,uint256,uint8,bytes32)` | `0xa74e813c` |
+| Security | Release with consent (`release_with_consent`) | SecurityRegistry | `releaseWithConsent(uint256,bytes32)` | `0x115f901f` |
+| Inspector panel | Set inspectors (`set_inspectors`) | RecordNft (`EVM_SECURITY_RECORD_NFT_ADDRESS`) | `setInspectors(address[])` | `0xa84489a4` |
+| Loan detail, Repayment recovery | Reverse repayment (`reverse_repay`) | Minter (`EVM_MINTER_ADDRESS`) | `reverseRepay(uint256,uint256,bytes32)` | `0x0cff7536` |
+| Origination detail | Register debt token (`register_deal`) | DealTokenFactory | `registerDeal(uint256)` | `0x19da0d36` |
+
+Hooks: draw and rollover `useCouncilLoan` with `useDrawLoan` / `useRollover` (`drawEvmLoan` / `rolloverEvmLoan` take `mode`; a scheduled draw returns no loan id); the per-loan pages `useRiskCouncilAccess` / `useRiskCouncilRelay` and `usePendingOperationExecute`; reversal `useRepaymentRecovery`; debt token `useDealToken`. Tests (mocked EVM provider, no anvil; the Fordefi stand-in run is #2876): `wallet-connect/src/evm/contracts/riskCouncilActions.test.ts` and `trusteeActions.test.ts` pin, per row, the selector of the calldata, `canCall` before any signature, schedule then execute of the same calldata, the no-role refusal and the wrong-chain refusal; `trustee/src/api/-useCouncilLoan.test.tsx` covers the Arbitrum reads and the expiry fallback.
+
 ### Errors, config and roles
 
 - Generic `toUserError` plus local AM copy (`RISK_COUNCIL_AM_ERROR_COPY`): `execute:6` nothing scheduled, `execute:7` not ready, `execute:8` expired ("Schedule it again"), `schedule:9` "This operation is already scheduled. It may have been scheduled outside the indexed window; the scheduling wallet can execute it once it is ready." Local because Soroban codes collide across contracts.
@@ -2828,23 +2957,22 @@ The security page and the inspector panel run the same model on EVM, one-to-one 
 
 | Function | Target (`ENV`) | Logical call |
 |---|---|---|
-| `setTerms(uint256, Terms)`: `0x45f225f5` (`150631a`) or `0x36b14cd2` (`f92d719`), per the detected build | SecurityRegistry (`EVM_SECURITY_REGISTRY_ADDRESS`) | `set_terms` |
+| `setTerms(uint256, Terms)`: `0x45f225f5` (the 15-field `Terms`, deployed at `0bbec7b`) | SecurityRegistry (`EVM_SECURITY_REGISTRY_ADDRESS`) | `set_terms` |
 | `resolveFlag(uint256, uint8, bytes32)` | SecurityRegistry | `resolve_flag` |
 | `releaseWithConsent(uint256, bytes32)` | SecurityRegistry | `release_with_consent` |
 | `setInspectors(address[])` | RecordNft (`EVM_SECURITY_RECORD_NFT_ADDRESS`) | `set_inspectors` |
 
-The AccessManager is `EVM_ACCESS_MANAGER_ADDRESS`. Nothing is read from `authority()` or `recordNft()`; a missing address gives "On-chain SecurityRegistry actions are not configured for this environment." The logical calls stay chain-neutral (`SecurityRegistryCall`, snake_case `fn`), so `CouncilCall`, `councilTarget`, `riskCouncilCallKey`, the session store and the labels are reused. `SecurityTermsInput` gains the optional `defaultRatioBps` and `originatorFeeRate`: the Stellar encoder throws when either is present, the `terms15` EVM encoder throws when either is missing, the `terms12` one when either is present (as Stellar). `set_terms` takes the detected `termsShape`; there is no default. Solidity names come from `EVM_SECURITY_FUNCTION_NAMES`, selectors from the ABI (`evmSecuritySelector`, never hard-coded).
+The AccessManager is `EVM_ACCESS_MANAGER_ADDRESS`. Nothing is read from `authority()` or `recordNft()`; a missing address gives "On-chain SecurityRegistry actions are not configured for this environment." The logical calls stay chain-neutral (`SecurityRegistryCall`, snake_case `fn`), so `CouncilCall`, `councilTarget`, `riskCouncilCallKey`, the session store and the labels are reused. `SecurityTermsInput` gains the optional `defaultRatioBps` and `originatorFeeRate`: the Stellar encoder throws when either is present, the EVM encoder throws when either is missing. EVM has one `setTerms` shape (#2862: the Hoodi `f92d719` 12-field `setTerms` `0x36b14cd2` and its `termsShape` parameter are removed). Solidity names come from `EVM_SECURITY_FUNCTION_NAMES`, selectors from the ABI (`evmSecuritySelector`, never hard-coded).
 
 **Encoding** (`encodeEvmSecurityRegistryCalldata`):
 
-- `Terms` is the 15-field tuple in declaration order: `advanceRatioBps`, `marginCallRatioBps`, `defaultRatioBps` (`u32`), `curePeriod`, `priceStaleAfter` (`u64`), `paymentTerm` (`uint8`), `gracePeriod` (`u64`), `defaultRate`, `originatorFeeRate` (`u32`), `attestationInterval`, `inspectionInterval` (`u64`), `toleranceBps`, `gradeToleranceBps` (`u32`), `marginCallAt`, `defaultBreachAt` (`u64`). `marginCallAt` and `defaultBreachAt` are always `0`: the contract keeps its own. Ids are `uint256` encoded from the same safe integer (the API keeps loan ids to `u32`). On `f92d719` (`terms12`) `Terms` is the 12-field tuple `advanceRatioBps, marginCallRatioBps, curePeriod, priceStaleAfter, paymentTerm, gracePeriod, defaultRate, attestationInterval, inspectionInterval, toleranceBps, gradeToleranceBps, marginCallAt` (`evmSecurityRegistryTerms12Abi`), `marginCallAt = 0`: the Stellar field set in Solidity order.
-- Enums are `uint8` ordinals in declaration order: `PaymentTerm` is `Lc, Dp, Da, OpenAccount`; `FlagOutcome` is `Accepted, TopUpRequired, Escalated`. Hashes are `bytes32` from `/^[0-9a-f]{64}$/` sent as `0x` + hex (sha256 of the trimmed text, as on Stellar).
+- `Terms` is the 15-field tuple in declaration order: `advanceRatioBps`, `marginCallRatioBps`, `defaultRatioBps` (`u32`), `curePeriod`, `priceStaleAfter` (`u64`), `paymentTerm` (`uint8`), `gracePeriod` (`u64`), `defaultRate`, `originatorFeeRate` (`u32`), `attestationInterval`, `inspectionInterval` (`u64`), `toleranceBps`, `gradeToleranceBps` (`u32`), `marginCallAt`, `defaultBreachAt` (`u64`). `marginCallAt` and `defaultBreachAt` are always `0`: the contract keeps its own. Ids are `uint256` encoded from the same safe integer (the API keeps loan ids to `u32`).- Enums are `uint8` ordinals in declaration order: `PaymentTerm` is `Lc, Dp, Da, OpenAccount`; `FlagOutcome` is `Accepted, TopUpRequired, Escalated`. Hashes are `bytes32` from `/^[0-9a-f]{64}$/` sent as `0x` + hex (sha256 of the trimmed text, as on Stellar).
 - `setInspectors` takes EIP-55 addresses, no duplicates (case-insensitive). The RecordNft stores an `EnumerableSet`: duplicates are dropped silently and `inspectors()` returns insertion order.
 - `setTerms` reverts `SecurityRegistryInvalidRatio` unless `advance ≤ margin call ≤ default` (`150631a`; `advance ≤ margin call` on `f92d719`); the form checks both before encoding.
 
-**Deployed build (#2082).** `readEvmSecurityTermsShape` reads the EIP-1967 implementation of `EVM_SECURITY_REGISTRY_ADDRESS` (the address itself when the slot is zero), walks its opcodes and looks for the `setTerms` `PUSH4`: `0x45f225f5` alone is `terms15`, `0x36b14cd2` alone is `terms12`, anything else is an error. While the read loads, the Set terms card shows "Checking the SecurityRegistry build…" instead of the form (so it never grows from 10 to 12 inputs); on error it shows "Could not identify the SecurityRegistry build — Set terms is unavailable." with the details behind the usual details link and a Retry button, and no form. Stellar never reads it. Key `["evm-security-terms-shape", address]`, `staleTime` and `gcTime` infinite, `retry: 2`; fetched only for `set_terms` and shared by the form, `canCall` selector, schedule lookup, relay and the stored calldata. No env key: the chain is the source of truth, and neither `terms()` nor the API can tell the build before the first terms exist.
+**Deployed build (#2082, #2862).** On EVM the build is fixed: `pipeline-contracts@0bbec7b` has only the 15-field `setTerms`, so `useSecurityTermsShape` returns `terms15` without a chain read (the bytecode probe `readEvmSecurityTermsShape` is removed). On Stellar the build is read from the registry's contract spec; while that read loads, the Set terms card shows "Checking the SecurityRegistry build…" instead of the form (so it never grows from 10 to 12 inputs); on error it shows "Could not identify the SecurityRegistry build — Set terms is unavailable." with the details behind the usual details link and a Retry button, and no form.
 
-**Form.** On a `terms15` registry, Set terms adds "Default ratio (%)" (bps, after "Margin call ratio (%)", placeholder "e.g. 90") and "Originator fee rate (%)" (1e6 scale like the default rate, after "Default rate (%)", placeholder "e.g. 1"), each prefilled from `terms.default_ratio_bps` and `terms.originator_fee_rate` and echoed ("= 9000 bps", "= 10000 (1e6 scale)"). The second ratio rule has its own inline error: "The default ratio must be at least the margin call ratio." (the first keeps "The margin call ratio must be at least the advance ratio."; the view shows the first failing one). The current-terms card and the pending rows show the two extra rows when the value is served. `termsFieldsFor(termsShape)` gives the field list; the view iterates `view.setTerms.fields`. The build comes from `useSecurityTermsShape(chainId)` on both chains (EVM: the selector probe; Stellar: the registry's contract spec, #2712), so a 15-field Stellar registry gets the same two inputs. On `terms12`, and while the build is unknown, the form has the 10 inputs, the first rule only, and no extras in the call (`buildSetTermsCall(loanId, values, termsShape)` is `null` until the build is known).
+**Form.** On a `terms15` registry, Set terms adds "Default ratio (%)" (bps, after "Margin call ratio (%)", placeholder "e.g. 90") and "Originator fee rate (%)" (1e6 scale like the default rate, after "Default rate (%)", placeholder "e.g. 1"), each prefilled from `terms.default_ratio_bps` and `terms.originator_fee_rate` and echoed ("= 9000 bps", "= 10000 (1e6 scale)"). The second ratio rule has its own inline error: "The default ratio must be at least the margin call ratio." (the first keeps "The margin call ratio must be at least the advance ratio."; the view shows the first failing one). The current-terms card and the pending rows show the two extra rows when the value is served. `termsFieldsFor(termsShape)` gives the field list; the view iterates `view.setTerms.fields`. The build comes from `useSecurityTermsShape(chainId)` on both chains (EVM: always `terms15`; Stellar: the registry's contract spec, #2712), so a 15-field Stellar registry gets the same two inputs. On `terms12`, and while the build is unknown, the form has the 10 inputs, the first rule only, and no extras in the call (`buildSetTermsCall(loanId, values, termsShape)` is `null` until the build is known).
 
 **Inspector panel.** Reads `RecordNft.inspectors()` on chain (`readEvmSecurityInspectors`, EIP-55 strings), the EVM counterpart of the Stellar read (TD-186). The add field reads "Add inspector (EVM address)" with placeholder "0x…" and the validation copy "Enter a valid EVM address (0x…)."; an added address is normalised to EIP-55 and duplicates are caught case-insensitively.
 
@@ -2876,8 +3004,7 @@ The AccessManager is `EVM_ACCESS_MANAGER_ADDRESS`. Nothing is read from `authori
 | 18 | Amounts | 7 dp | 6 dp served strings; these pages convert none | PLUSD has 6 decimals |
 | 19 | `default_breach` | not served | served, not shown (TD-189) | EVM-only concept |
 | 20 | Risk Council delay | 24 h execution delay | deployment-set; 0 on Hoodi, so `execute` runs at once and nothing is scheduled | Accepted difference; both paths handled |
-| 21 | Contract build | one build per network, nothing to detect | detected per session from the SR implementation bytecode (`readEvmSecurityTermsShape`): `terms15` (`150631a`) or `terms12` (`f92d719`, Hoodi); unknown is an error: the card shows the reason with a Retry and no form, and the form is held while the build loads | Contracts and deployments are never changed, so the client adapts to the deployed build; Hoodi has no loans or terms, so `terms()` and the API cannot tell, and an env key could drift |
-| 22 | Terms on `f92d719` | 10 inputs, `advance ≤ margin call`; `defaultRatioBps` / `originatorFeeRate` refused if present | the same 10 inputs, the same rule and the same refusal; `setTerms` `0x36b14cd2` with the 12-field tuple, `marginCallAt = 0` | `f92d719` `Terms` is the Stellar field set; absent fields are handled as Stellar handles them (binding directive) |
+| 21 | Contract build | read from the registry's contract spec (`terms15` or `terms12`) | one build: `0bbec7b` (Arbitrum One), 15-field `Terms` (#2862 removed the Hoodi `f92d719` 12-field shape and its bytecode probe) | The deployed EVM contracts have one `setTerms` shape |
 | 23 | Pending `set_terms` args | 12-key snake_case map | 15 camelCase keys (`150631a`) or 12 (`f92d719`: no `defaultRatioBps`, `originatorFeeRate`, `defaultBreachAt`); a 12-key row renders the Stellar rows | The worker decodes both selectors (#2070); Execute sends the served `calldata` either way |
 
 ## Risk Council pending operations
@@ -3301,6 +3428,44 @@ the extension asks for. If the extension is not available, the modal opens with 
 extension not found" message and an install link to fordefi.com instead of the list. With the e2e
 test wallet registered the list is kept so the test can pick it.
 
+### Network switch (#2837)
+
+With EVM on, the sidebar account chip shows a **Stellar / Arbitrum One** switch
+(`trustee-network-switch`). `lib/activeNetwork.ts` holds the one active network, persisted in
+`localStorage` (`pipeline.trustee.network`, survives a reload; Stellar by default and always
+Stellar with EVM off). `useLoanBook()` without a filter, `useAuditLog`, `useAttentionCounts` and
+`useLoanSubmissions` (client-side by `target_chain_id`) follow it, so lists, badges and the log show
+one network at a time. The per-network pages that read `useSessionState().chainId` (Risk Council
+hub and inspectors, cash management, conversions, wire-outs, escrowed wires, withdrawal queue,
+capital allocation, ramp events, LP bank deposits) follow it too: while signed in, the session
+snapshot's `chainId` is the active network's chain, not the chain stored with the login. A loan's own pages (detail, record repayment / coupon, recovery, risk
+council) read the loan book (and the recovery dialog the audit log) of the loan's chain from the
+route, so a loan opened from the chain filter or a link is found whatever the active network. The
+sidebar wallet entry shows the active network's wallet.
+
+- **EVM is Arbitrum One only.** `VITE_EVM_CHAIN_ID` defaults to 42161 and `VITE_EVM_RPC_URL` to
+  `https://arb1.arbitrum.io/rpc`; a production build with another chain id keeps EVM off. Dev
+  builds (the local anvil stand, unit tests) accept any chain id.
+- **Fordefi EVM connect.** `main.tsx` passes the active network to `ConnectModalProvider`
+  (`chain`); with `wallets: "fordefi-only"` and `chain="evm"`, **Connect wallet** connects the
+  Fordefi EIP-6963 provider (`FORDEFI_EVM_RDNS`) directly, with no wallet list; a missing extension
+  opens the modal for the install link.
+- **Refusal before signing** (`sendEvmContractCall`): a wallet on another chain is refused with
+  "Wrong network: the connected wallet 0x… is on chain N. Switch it to Arbitrum One (42161) …"
+  (no automatic `switchChain`). For an `AccessManager.execute` / `schedule` call
+  (`setEvmAccessManager(ENV.EVM_ACCESS_MANAGER_ADDRESS)` at bootstrap), `canCall(wallet, target,
+  selector)` is read first; `(false, 0)` is refused with "The connected wallet 0x… cannot call this
+  action on 0x…". Roles are the same on both networks (#2836); the dashboard holds no vault address.
+- **Role lines** keep reading `canCall` on the Arbitrum AccessManager (`readEvmCanCall`), with the
+  delay from the contract.
+- **Submit once.** After the wallet returns the hash, it is stored under
+  `pipeline.evm.pendingTx.<chainId>` (key: account, target, calldata, value) until the receipt
+  arrives. A retry of the same call (after a lost receipt, a network switch or a reload) waits for
+  the stored hash and never sends a second transaction. A stored hash the RPC no longer knows
+  (`getTransaction` answers not found: the transaction was dropped and never mined) is cleared and
+  the call is sent again (#2878); any other lookup error keeps the entry.
+- **Refresh wallet** (`useRefreshWallet`) disconnects and reconnects the active network's wallet.
+
 ### Wallet menu (#2755)
 
 One person often holds several trustee roles, each on its own Fordefi vault, so the wallet can be
@@ -3467,7 +3632,7 @@ sidebar account chip's avatar glyph paints white (`text-white` on the wrapper �
 `AvatarIcon` fills with `currentColor`), matching its white ring on the dark sidebar (#1102).
 
 **EVM is off by default (#2711).** `VITE_EVM_ENABLED=true` turns it back on; unset, the dashboard is
-Stellar only. `ENV.EVM_DISABLED` (the inverse) removes the EVM chain from `TARGET_CHAINS` (origination
+Stellar only; with it on, the [network switch](#network-switch-2837) picks one network at a time. `ENV.EVM_DISABLED` (the inverse) removes the EVM chain from `TARGET_CHAINS` (origination
 and loans pickers/filters), makes `loanActionChainReason` / `drawChainReason` report "Stellar only" for
 an EVM loan (so every EVM write, preflight and action stays unreachable), makes `useLoanBook()` with
 no chain filter ask for the Stellar chain only (no EVM loan reaches a list), sends the Stellar

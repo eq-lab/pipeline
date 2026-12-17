@@ -32,7 +32,7 @@ If a Stellar claim still fails with the deadline-expired contract error (`Error(
 
 ## Designed v2.3 model (not deployed on EVM)
 
-The designed model parks USDC in an **Intake Wallet** and writes a per-lender ticket (`deposit(amount)`, `Pending -> Claimed | Refunded`). The Relayer signs an EIP-712 `ClaimAttestation { actionId, holder, amount, approvedAt, deadline, nonce }` with a `kytAttestor` key; `claim(depositId, att, sig)` verifies it, writes the `WhitelistRegistry` entry, moves USDC from the Intake Wallet to the Capital Wallet and mints PLUSD. Additional designed features: per-lender and global 24h caps, a `maxTotalSupply` ceiling reserving `outstandingTickets`, a 30-day `claimWindow` with a lender `refund(depositId)`, and Trustee `markRefunded` after a KYT soft-fail refund. None of these exist in `hoodi-v5`; the interfaces are in [smart-contracts-interfaces.md](./smart-contracts-interfaces.md).
+The designed model parks USDC in an **Intake Wallet** and writes a per-lender ticket (`deposit(amount)`, `Pending -> Claimed | Refunded`). The Relayer signs an EIP-712 `ClaimAttestation { actionId, holder, amount, approvedAt, deadline, nonce }` with a `kytAttestor` key; `claim(depositId, att, sig)` verifies it, writes the `WhitelistRegistry` entry, moves USDC from the Intake Wallet to the Capital Wallet and mints PLUSD. Additional designed features: per-lender and global 24h caps, a `maxTotalSupply` ceiling reserving `outstandingTickets`, a 30-day `claimWindow` with a lender `refund(depositId)`, and Trustee `markRefunded` after a KYT soft-fail refund. None of these exist in the deployed contracts (`pipeline-contracts@0bbec7b`, Arbitrum One); the interfaces are in [smart-contracts-interfaces.md](./smart-contracts-interfaces.md).
 
 ---
 

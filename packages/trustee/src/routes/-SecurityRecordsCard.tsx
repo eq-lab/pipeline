@@ -1,9 +1,11 @@
 // spec: docs/frontend/trustee-flows.md#security-records-card
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { useStellarWallet } from "@/api/stellarWallet";
+import { scheduledCopy } from "@/lib/accessManagerAction";
+import { useChainWallet } from "@/lib/chainWallet";
 import {
   checkCoverageConfigured,
+  securityAgentConfigured,
   securityMarksConfigured,
   useSecurityRegistryAccess,
 } from "@/api/useSecurityMarks";
@@ -407,7 +409,9 @@ function InspectionResult({
       className="font-[family-name:var(--font-body)] text-[13px] leading-[18.2px] break-all"
       style={{ color: INK }}
     >
-      {`${result.inspectionId == null ? "Inspection" : `Inspection #${result.inspectionId}`} entered on record #${result.recordId}. Transaction ${result.hash}. Variances and any flag show once indexed.`}{" "}
+      {result.readyAt !== undefined
+        ? scheduledCopy(result.hash, result.readyAt)
+        : `${result.inspectionId == null ? "Inspection" : `Inspection #${result.inspectionId}`} entered on record #${result.recordId}. Transaction ${result.hash}. Variances and any flag show once indexed.`}{" "}
       <button type="button" className="underline" onClick={onDismiss}>
         Dismiss
       </button>
@@ -424,20 +428,22 @@ export function SecurityRecordsCard({
   chainId: number | null | undefined;
   loanId: string;
 }) {
-  const { address, isConnected } = useStellarWallet();
+  const { address, isConnected } = useChainWallet(chainId);
   const stellar = stellarOnlyActionReason(chainId) === null;
   const available = stellar && securityMarksConfigured();
   const panelReady = (view.panel?.length ?? 0) > 0;
-  const inspectionsAvailable =
-    stellar && checkCoverageConfigured() && securityMarksConfigured();
+  const inspectionsAvailable = stellar
+    ? checkCoverageConfigured() && securityMarksConfigured()
+    : securityAgentConfigured(chainId);
   const connected = isConnected && !!address;
   const access = useSecurityRegistryAccess("revalue", available);
   const enterAccess = useSecurityRegistryAccess(
     "record_inspection",
     inspectionsAvailable,
+    chainId,
   );
   const state = accessState(access.data);
-  const enterState = accessState(enterAccess.data);
+  const enterState = accessState(enterAccess.data, !stellar);
   const [editing, setEditing] = useState<SecurityRecordView | null>(null);
   const [entering, setEntering] = useState<SecurityRecordView | null>(null);
   const [result, setResult] = useState<RevalueResult | null>(null);

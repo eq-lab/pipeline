@@ -10,17 +10,33 @@ import {
 import {
   assignWireIn,
   readCanCall,
+  readEvmWireInRecord,
+  readEvmWireInRecords,
   readMinterPlusdId,
   readMinterWireIn,
   returnWireIn,
   type CanCall,
+  type EvmMinterCashCall,
+  type EvmWireInRecord,
   type MinterWireIn,
   type RelayStage,
 } from "@pipeline/wallet-connect";
 import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
+import { useActiveNetwork } from "@/lib/activeNetwork";
+import { useChainWallet } from "@/lib/chainWallet";
+import {
+  evmMinterCashConfigured,
+  readEvmMinterCashAccess,
+  runEvmMinterCash,
+} from "@/lib/evmMinterCash";
 
 export type WireEscrowFn = "assign_wire_in" | "return_wire_in";
+
+const EVM_FN = {
+  assign_wire_in: "assignWireIn",
+  return_wire_in: "returnWireIn",
+} as const;
 
 const NOT_CONFIGURED =
   "Escrowed-wire actions are not configured for this environment.";
@@ -47,6 +63,36 @@ export function fetchMinterWireIn(id: number): Promise<MinterWireIn> {
     minterId: ENV.STELLAR_YIELD_MINTER_ID,
     id,
     ...rpc(),
+  });
+}
+
+export function evmWireInsKey(minter: string) {
+  return ["evm-minter-wire-ins", minter] as const;
+}
+
+function fromEvm(record: EvmWireInRecord): MinterWireIn {
+  // The 0bbec7b WireIn struct stores status and amount only; the receiver,
+  // value date and references live in events, which this read does not scan.
+  return { ...record, receiver: "", refHash: "", returnRef: "", valueDate: 0 };
+}
+
+export async function fetchEvmWireIn(id: number): Promise<MinterWireIn> {
+  return fromEvm(
+    await readEvmWireInRecord({ minter: ENV.EVM_MINTER_ADDRESS, id }),
+  );
+}
+
+export function useEvmWireInRecords(enabled: boolean, refetchMs: number) {
+  return useQuery<MinterWireIn[], Error>({
+    queryKey: evmWireInsKey(ENV.EVM_MINTER_ADDRESS),
+    enabled: enabled && !!ENV.EVM_MINTER_ADDRESS,
+    refetchInterval: refetchMs,
+    staleTime: 0,
+    retry: false,
+    queryFn: async () =>
+      (await readEvmWireInRecords({ minter: ENV.EVM_MINTER_ADDRESS })).map(
+        fromEvm,
+      ),
   });
 }
 
@@ -86,14 +132,17 @@ export function useMinterPlusdId(enabled = true) {
 }
 
 export function useWireEscrowAccess(fn: WireEscrowFn, enabled: boolean) {
-  const { address } = useStellarWallet();
+  const evm = useActiveNetwork() === "evm";
+  const { address } = useChainWallet(evm ? ENV.EVM_CHAIN_ID : null);
+  const ready = evm ? evmMinterCashConfigured() : configured();
   return useQuery<CanCall, Error>({
     queryKey: ["wire-escrow-access", address, fn],
-    enabled: enabled && !!address && configured(),
+    enabled: enabled && !!address && ready,
     staleTime: 30_000,
     retry: false,
     queryFn: () => {
-      if (!configured()) throw new Error(NOT_CONFIGURED);
+      if (!ready) throw new Error(NOT_CONFIGURED);
+      if (evm) return readEvmMinterCashAccess(address!, EVM_FN[fn]);
       return readCanCall({
         accessManagerId: ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
         caller: address!,
@@ -132,14 +181,25 @@ function useWireEscrowMutation<I extends { id: number }>(
       onStageChange: (stage: RelayStage) => void;
     },
   ) => Promise<{ hash: string }>,
+  evmCall: (input: I) => EvmMinterCashCall,
 ): UseWireEscrowMutationResult<I> {
   const { address, isConnected, signTransaction } = useStellarWallet();
+  const evm = useActiveNetwork() === "evm";
+  const evmWallet = useChainWallet(ENV.EVM_CHAIN_ID);
   const [stage, setStage] = useState<RelayStage | null>(null);
   const queryClient = useQueryClient();
 
   const mutation = useMutation<{ hash: string }, Error, I>({
     mutationFn: async (input) => {
       setStage(null);
+      if (evm) {
+        return runEvmMinterCash(
+          evmWallet,
+          evmCall(input),
+          NOT_CONFIGURED,
+          setStage,
+        );
+      }
       if (!configured()) throw new Error(NOT_CONFIGURED);
       if (!isConnected || !address) {
         throw new Error("Stellar wallet not connected.");
@@ -152,6 +212,9 @@ function useWireEscrowMutation<I extends { id: number }>(
     },
     onSuccess: (_result, { id }) => {
       void queryClient.invalidateQueries({ queryKey: ["cash-book"] });
+      void queryClient.invalidateQueries({
+        queryKey: evmWireInsKey(ENV.EVM_MINTER_ADDRESS),
+      });
       void queryClient.invalidateQueries({
         queryKey: minterWireInKey(ENV.STELLAR_YIELD_MINTER_ID, id),
       });
@@ -185,6 +248,7 @@ export function useAssignWireIn(): UseWireEscrowMutationResult<AssignWireInput> 
         onStageChange,
         ...rpc(),
       }),
+    ({ id, receiver }) => ({ fn: "assignWireIn", id, receiver }),
   );
 }
 
@@ -201,5 +265,10 @@ export function useReturnWireIn(): UseWireEscrowMutationResult<ReturnWireInput> 
         onStageChange,
         ...rpc(),
       }),
+    ({ id, refHash }) => ({
+      fn: "returnWireIn",
+      id,
+      refHash: refHash.startsWith("0x") ? refHash : `0x${refHash}`,
+    }),
   );
 }

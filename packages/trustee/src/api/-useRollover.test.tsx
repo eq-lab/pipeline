@@ -295,6 +295,7 @@ describe("useRollover (EVM arm)", () => {
       loanId: 4488,
       newRateBps: 1450,
       newMaturity: 1_790_000_000,
+      mode: "schedule",
     });
   });
 

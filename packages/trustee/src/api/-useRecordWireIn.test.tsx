@@ -18,6 +18,7 @@ vi.mock("@pipeline/wallet-connect", () => ({
   recordWireIn: (...args: unknown[]) => recordWireInMock(...args),
   readRefHashSeen: (...args: unknown[]) => readRefHashSeenMock(...args),
   useStellarWallet: () => stellarWalletState,
+  useEvmWallet: () => ({ address: undefined, isConnected: false }),
 }));
 
 const ENV_CONFIGURED = {
@@ -27,11 +28,15 @@ const ENV_CONFIGURED = {
     "CAPL5WN3FAUAD3TTUNU7NTEMKCW24D7GM7UXJMNYRS6BHO3WTAJKAIFK",
 };
 
-let envMock = { ...ENV_CONFIGURED };
+let envMock: Record<string, unknown> = { ...ENV_CONFIGURED };
 
 vi.mock("@/lib/env", () => ({
   get ENV() {
-    return envMock;
+    try {
+      return envMock;
+    } catch {
+      return { EVM_DISABLED: true };
+    }
   },
 }));
 

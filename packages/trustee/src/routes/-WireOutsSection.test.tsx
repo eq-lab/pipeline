@@ -44,9 +44,20 @@ vi.mock("@/api/useWireOuts", () => ({
   useSettleWireOut: vi.fn(),
   useCancelWireOut: vi.fn(),
   fetchWireOutRecord: vi.fn(),
+  fetchEvmWireOutRecord: vi.fn(),
+  useEvmWireOutRecords: () => ({
+    data: undefined,
+    isPending: true,
+    isError: false,
+    error: null,
+    refetch: () => undefined,
+  }),
+  EVM_PLUSD_DECIMALS: 6,
 }));
 vi.mock("@pipeline/wallet-connect", () => ({
   useStellarWallet: vi.fn(),
+  useEvmWallet: () => ({ isConnected: false, address: undefined }),
+  readEvmRefHashSeen: vi.fn(),
   useConnectModal: () => ({ open: vi.fn() }),
   readPlusdAuthorization: vi.fn(),
   readWireInRefHashSeen: vi.fn(),

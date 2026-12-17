@@ -162,8 +162,8 @@ fn an_asset_collision_names_the_job_level_key() {
 #[test]
 fn plusd_is_never_claimed_as_a_dynamic_deal_token() {
     let registry = DealTokenRegistry::new(FACTORY).excluding(Some(PLUSD));
-    let log = deal_registered(U256::from(1u64), PLUSD, CARGO, 10, 0);
-    assert_eq!(registry.observe(&log), vec![CARGO]);
+    let log = deal_registered_debt_only(U256::from(1u64), PLUSD, 10, 0);
+    assert!(registry.observe(&log).is_empty());
     assert!(registry.lookup(&PLUSD).is_none());
     assert!(!registry.addresses().contains(&PLUSD));
     let seeded = DealTokenRegistry::new(FACTORY).excluding(Some(PLUSD));

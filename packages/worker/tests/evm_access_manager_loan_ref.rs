@@ -227,7 +227,7 @@ async fn an_unset_security_registry_leaves_the_loan_unresolved() {
         .await
         .unwrap();
     let op = store.ops().remove(0).new;
-    assert_eq!(op.function, "0xdf84b5b3");
+    assert_eq!(op.function, "0xa74e813c");
     assert_eq!(op.record_id, None);
     assert_eq!(op.loan_id, None);
 }

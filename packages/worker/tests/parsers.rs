@@ -36,9 +36,9 @@ alloy::sol! {
         uint256 oetAlloc;
     }
     event PaymentRecorded(uint256 indexed loanId, uint256 indexed repaymentId, RepaymentData repayment, uint256 outstanding);
-    event PaymentUnrecorded(uint256 indexed loanId, uint256 indexed repaymentId, uint256 outstanding);
+    event PaymentUnrecorded(uint256 indexed loanId, uint256 indexed repaymentId, uint256 outstanding, uint256 interestRestored);
     event LoanDefaulted(uint256 indexed loanId, uint256 outstanding, uint256 moved);
-    event LoanWrittenDown(uint256 indexed loanId, uint256 amount, uint256 outstanding, uint256 burned, uint256 unabsorbed);
+    event LoanWrittenDown(uint256 indexed loanId, uint256 amount, uint256 outstanding, uint256 burned, uint256 covered, uint256 unabsorbed);
     event InterestAdjusted(uint256 indexed loanId, int256 delta, bytes32 reasonHash);
     event LoanClosed(uint256 indexed loanId, uint8 indexed reason);
     event LoanRolledOver(uint256 indexed loanId, uint32 newRate, uint64 newMaturityTimestamp);
@@ -356,6 +356,7 @@ fn payment_unrecorded_decodes() {
     let loan_id = U256::from(42u64);
     let repayment_id = U256::from(1u64);
     let outstanding = U256::from(900u64);
+    let interest_restored = U256::from(35u64);
 
     let topic1: FixedBytes<32> = loan_id.into();
     let topic2: FixedBytes<32> = repayment_id.into();
@@ -363,6 +364,7 @@ fn payment_unrecorded_decodes() {
         loanId: loan_id,
         repaymentId: repayment_id,
         outstanding,
+        interestRestored: interest_restored,
     }
     .encode_data();
 
@@ -378,6 +380,10 @@ fn payment_unrecorded_decodes() {
     assert_eq!(ev.params["loan_id"], loan_id.to_string());
     assert_eq!(ev.params["repayment_id"], repayment_id.to_string());
     assert_eq!(ev.params["outstanding"], outstanding.to_string());
+    assert_eq!(
+        ev.params["interest_restored"],
+        interest_restored.to_string()
+    );
 }
 
 #[test]
@@ -390,6 +396,7 @@ fn payment_unrecorded_not_claimed_by_payment_recorded_parser() {
         loanId: loan_id,
         repaymentId: repayment_id,
         outstanding: U256::from(1u64),
+        interestRestored: U256::ZERO,
     }
     .encode_data();
     let log = make_log(
@@ -588,7 +595,9 @@ fn loan_written_down_decodes() {
     let amount = U256::MAX;
     let outstanding = U256::MAX;
     let burned = U256::MAX;
-    let unabsorbed = U256::MAX;
+    // 0bbec7b adds `covered` between `burned` and `unabsorbed`; distinct values pin the order.
+    let covered = U256::from(7_000u64);
+    let unabsorbed = U256::from(3_000u64);
 
     let topic1: FixedBytes<32> = loan_id.into();
     let data = LoanWrittenDown {
@@ -596,6 +605,7 @@ fn loan_written_down_decodes() {
         amount,
         outstanding,
         burned,
+        covered,
         unabsorbed,
     }
     .encode_data();
@@ -607,6 +617,7 @@ fn loan_written_down_decodes() {
     assert_eq!(ev.params["amount"], amount.to_string());
     assert_eq!(ev.params["outstanding"], outstanding.to_string());
     assert_eq!(ev.params["burned"], burned.to_string());
+    assert_eq!(ev.params["covered"], covered.to_string());
     assert_eq!(ev.params["unabsorbed"], unabsorbed.to_string());
 }
 

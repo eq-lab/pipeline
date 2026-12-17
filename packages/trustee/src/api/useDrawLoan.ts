@@ -70,6 +70,7 @@ export function useDrawLoan(): UseDrawLoanResult {
           caller,
           chainId: evmChainId,
           args,
+          mode,
           onStageChange: setStage,
         });
       }

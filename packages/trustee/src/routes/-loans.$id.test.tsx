@@ -181,11 +181,13 @@ vi.mock("./-SecurityActionsCard", () => ({
 vi.mock("@/api/useSecurityMarks", () => ({
   securityMarksConfigured: () => false,
   checkCoverageConfigured: () => false,
+  securityAgentConfigured: () => false,
   useSecurityRegistryAccess: () => ({ data: undefined }),
 }));
 
 vi.mock("@pipeline/wallet-connect", () => ({
   useStellarWallet: () => ({ address: null, isConnected: false }),
+  useEvmWallet: () => ({ address: undefined, isConnected: false }),
 }));
 
 import { Route } from "./loans.$id";

@@ -21,6 +21,7 @@ import {
   toNewInspection,
   type InspectionFormInput,
 } from "@/lib/securityInspections";
+import { chainAmountDecimals } from "@/lib/targetChains";
 import { truncateAddress } from "@/lib/truncateAddress";
 import { todayUtcDateInput } from "@/lib/wireOut";
 import { useLpReviewDialog } from "./-useLpReviewDialog";
@@ -31,6 +32,7 @@ export interface InspectionEntered {
   recordId: number;
   hash: string;
   inspectionId: number | null;
+  readyAt?: number;
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -62,7 +64,12 @@ export function InspectionDialog({
   );
   const pending = record.isPending;
   const dialogRef = useLpReviewDialog<HTMLDivElement>(onClose, pending);
-  const formError = inspectionFormError(form, panel, todayUtcDateInput());
+  const formError = inspectionFormError(
+    form,
+    panel,
+    todayUtcDateInput(),
+    chainAmountDecimals(chainId),
+  );
   const measures = form.kind === "" || inspectionMeasuresQuantity(form.kind);
   const error = record.error
     ? inspectionErrorCopy(
@@ -93,6 +100,7 @@ export function InspectionDialog({
         recordId: seed.recordId,
         hash: done.hash,
         inspectionId: done.inspectionId,
+        ...(done.readyAt === undefined ? {} : { readyAt: done.readyAt }),
       });
     } catch {
       return;

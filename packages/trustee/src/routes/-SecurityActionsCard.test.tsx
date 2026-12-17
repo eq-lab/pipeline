@@ -22,11 +22,13 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("@pipeline/wallet-connect", () => ({
   useStellarWallet: () => mocks.wallet,
+  useEvmWallet: () => ({ address: undefined, isConnected: false }),
   useConnectModal: () => ({ open: vi.fn() }),
   securityReasonHash: async (text: string) => `hash:${text.trim()}`,
 }));
 vi.mock("@/api/useSecurityMarks", () => ({
   checkCoverageConfigured: () => mocks.coverageConfigured,
+  securityAgentConfigured: () => false,
   securityMarksConfigured: () => mocks.marksConfigured,
   useCheckCoverage: () => mocks.coverage,
   useRecordExtensionConsent: () => mocks.consent,

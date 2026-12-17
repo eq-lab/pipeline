@@ -46,7 +46,7 @@ beforeEach(() => {
 });
 
 describe("useAttentionCounts", () => {
-  it("requests the bare path with the bearer token and returns the body", async () => {
+  it("requests the active network's counts with the bearer token and returns the body", async () => {
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify(BODY), { status: 200 }),
     );
@@ -54,7 +54,7 @@ describe("useAttentionCounts", () => {
     const { result } = renderHook(() => useAttentionCounts(), { wrapper });
     await waitFor(() => expect(result.current.data).toEqual(BODY));
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
-      "http://localhost:8080/v1/attention-counts",
+      "http://localhost:8080/v1/attention-counts?chain_id=99000001",
     );
     const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
     expect(headers.get("Authorization")).toBe("Bearer test-token");
@@ -74,14 +74,11 @@ describe("useAttentionCounts", () => {
     );
     const { queryClient, wrapper } = setup();
     renderHook(() => useAttentionCounts(), { wrapper });
+    const queryKey = [...attentionCountsKey, 99_000_001];
     await waitFor(() =>
-      expect(
-        queryClient.getQueryCache().find({ queryKey: attentionCountsKey }),
-      ).toBeDefined(),
+      expect(queryClient.getQueryCache().find({ queryKey })).toBeDefined(),
     );
-    const options = queryClient
-      .getQueryCache()
-      .find({ queryKey: attentionCountsKey })!.options;
+    const options = queryClient.getQueryCache().find({ queryKey })!.options;
     expect((options as { refetchInterval?: number }).refetchInterval).toBe(
       30_000,
     );

@@ -17,38 +17,57 @@ vi.mock("@/api/useWireOuts", () => ({
   useSettleWireOut: vi.fn(),
   useCancelWireOut: vi.fn(),
   fetchWireOutRecord: vi.fn(),
+  fetchEvmWireOutRecord: vi.fn(),
+  useEvmWireOutRecords: vi.fn(),
+  EVM_PLUSD_DECIMALS: 6,
 }));
 vi.mock("@pipeline/wallet-connect", () => ({
   useStellarWallet: vi.fn(),
+  useEvmWallet: vi.fn(),
   readPlusdAuthorization: vi.fn(),
   readWireInRefHashSeen: vi.fn(),
+  readEvmRefHashSeen: vi.fn(),
   wireInReturnRefHash: vi.fn(),
   parseUsdDollarsToI128: vi.fn(),
 }));
-vi.mock("@/lib/env", () => ({
+const env = vi.hoisted(() => ({
   ENV: {
     STELLAR_CHAIN_ID: 99_000_001,
     EVM_CHAIN_ID: 560048,
     STELLAR_YIELD_MINTER_ID: "CMINTER",
     STELLAR_LOAN_REGISTRY_EXECUTOR_ID: "CAM",
+    EVM_MINTER_ADDRESS: "",
+    EVM_ACCESS_MANAGER_ADDRESS: "",
   },
 }));
+vi.mock("@/lib/env", () => env);
 
 import { useCashBook } from "@/api/useCashBook";
 import { useSessionState } from "@/auth/sessionStore";
 import { useMinterPlusdId } from "@/api/useEscrowedWires";
 import {
+  fetchEvmWireOutRecord,
+  fetchWireOutRecord,
   useCancelWireOut,
+  useEvmWireOutRecords,
   useSettleWireOut,
   useWireOutAccess,
   useWireOutRecords,
 } from "@/api/useWireOuts";
-import { useStellarWallet } from "@pipeline/wallet-connect";
+import {
+  readEvmRefHashSeen,
+  readPlusdAuthorization,
+  readWireInRefHashSeen,
+  useEvmWallet,
+  useStellarWallet,
+  wireInReturnRefHash,
+} from "@pipeline/wallet-connect";
 import {
   WIRE_OUT_PENDING_REFETCH_MS,
   WIRE_OUT_PENDING_WINDOW_MS,
   WIRE_OUT_REFETCH_MS,
   plusdAmount,
+  settleValidation,
   useWireOutsSection,
   wireOutResultMessage,
 } from "./-wire-outs";
@@ -107,6 +126,19 @@ beforeEach(() => {
     isConnected: true,
     address: "GTRUSTEE",
   } as unknown as ReturnType<typeof useStellarWallet>);
+  vi.mocked(useEvmWallet).mockReturnValue({
+    isConnected: false,
+    address: undefined,
+  } as unknown as ReturnType<typeof useEvmWallet>);
+  vi.mocked(useEvmWireOutRecords).mockReturnValue({
+    data: undefined,
+    isPending: true,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  } as unknown as ReturnType<typeof useEvmWireOutRecords>);
+  env.ENV.EVM_MINTER_ADDRESS = "";
+  env.ENV.EVM_ACCESS_MANAGER_ADDRESS = "";
   vi.mocked(useMinterPlusdId).mockReturnValue(
     {} as ReturnType<typeof useMinterPlusdId>,
   );
@@ -164,6 +196,113 @@ describe("useWireOutsSection state", () => {
     const { result } = renderHook(() => useWireOutsSection(), { wrapper });
     expect(result.current.state).toBe("unsupported");
     expect(mockCashBook.mock.calls[0]![1].enabled).toBe(false);
+  });
+});
+
+describe("useWireOutsSection on Arbitrum One (EVM minter reads)", () => {
+  const MINTER = "0x00000000000000000000000000000000000000cc";
+  const LP = "0x00000000000000000000000000000000000000dd";
+  const PENDING = {
+    id: 3,
+    lp: LP,
+    amount: "10500000",
+    requestedAt: 0,
+    status: "Pending",
+    refHash: "",
+  };
+
+  beforeEach(() => {
+    env.ENV.EVM_MINTER_ADDRESS = MINTER;
+    env.ENV.EVM_ACCESS_MANAGER_ADDRESS =
+      "0x00000000000000000000000000000000000000bb";
+    mockSession.mockReturnValue({
+      chainId: 560048,
+    } as unknown as ReturnType<typeof useSessionState>);
+    vi.mocked(useEvmWallet).mockReturnValue({
+      isConnected: true,
+      address: "0xabcdef0000000000000000000000000000000001",
+    } as unknown as ReturnType<typeof useEvmWallet>);
+    vi.mocked(useEvmWireOutRecords).mockReturnValue({
+      data: [
+        PENDING,
+        { ...PENDING, id: 4, status: "Settled", amount: "1000000" },
+      ],
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useEvmWireOutRecords>);
+  });
+
+  it("lists the minter's wire-outs in 6-decimal PLUSD, not the Stellar cash book", () => {
+    const { result } = renderHook(() => useWireOutsSection(), { wrapper });
+    expect(result.current.state).toBe("ready");
+    expect(mockCashBook.mock.calls[0]![1].enabled).toBe(false);
+    expect(vi.mocked(useEvmWireOutRecords).mock.calls[0]![0]).toBe(true);
+    expect(
+      result.current.rows.map((r) => [r.id, r.status, r.amount, r.chainState]),
+    ).toEqual([
+      [3, "Pending", "10.5 PLUSD", "confirmed"],
+      [4, "Settled", "1 PLUSD", null],
+    ]);
+    expect(
+      result.current.actionReason(result.current.rows[0]!, "settle_wire_out"),
+    ).toBeNull();
+  });
+
+  it("settles with the EVM id, the 6-dp chain amount and a ref hash checked on the EVM minter", async () => {
+    const hex = "ab".repeat(32);
+    vi.mocked(wireInReturnRefHash).mockResolvedValue(hex);
+    vi.mocked(readEvmRefHashSeen).mockResolvedValue(false);
+    vi.mocked(fetchEvmWireOutRecord).mockResolvedValue(
+      PENDING as Awaited<ReturnType<typeof fetchEvmWireOutRecord>>,
+    );
+    const mutation = {
+      mutateAsync: vi.fn().mockResolvedValue({ hash: "0x99" }),
+      isPending: false,
+      error: null,
+      stage: null,
+      reset: vi.fn(),
+    };
+    vi.mocked(useSettleWireOut).mockReturnValue(mutation);
+
+    const { result } = renderHook(() => useWireOutsSection(), { wrapper });
+    act(() => result.current.openSettle(result.current.rows[0]!));
+    expect(result.current.settle?.amountInput).toBe("10.5");
+    act(() => result.current.setReference("WIRE-REF-1"));
+    await act(async () => {
+      await result.current.confirmSettle();
+    });
+
+    expect(readEvmRefHashSeen).toHaveBeenCalledWith({
+      minter: MINTER,
+      refHash: `0x${hex}`,
+    });
+    expect(readWireInRefHashSeen).not.toHaveBeenCalled();
+    expect(fetchWireOutRecord).not.toHaveBeenCalled();
+    expect(mutation.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 3, amountRaw: "10500000", refHash: hex }),
+    );
+  });
+
+  it("refuses an amount that differs at the 6th decimal", async () => {
+    vi.mocked(wireInReturnRefHash).mockResolvedValue("ab".repeat(32));
+    const { result } = renderHook(() => useWireOutsSection(), { wrapper });
+    act(() => result.current.openSettle(result.current.rows[0]!));
+    act(() => result.current.setAmountInput("10.500001"));
+    act(() => result.current.setReference("WIRE-REF-1"));
+    expect(settleValidation(result.current.settle!)).toMatch(
+      /full requested amount \(10\.5 PLUSD\)/,
+    );
+  });
+
+  it("cancels without a Stellar PLUSD authorisation read", async () => {
+    const { result } = renderHook(() => useWireOutsSection(), { wrapper });
+    await act(async () => {
+      await result.current.openCancel(result.current.rows[0]!);
+    });
+    expect(result.current.cancel?.phase).toBe("authorized");
+    expect(readPlusdAuthorization).not.toHaveBeenCalled();
   });
 });
 

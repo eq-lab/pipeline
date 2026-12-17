@@ -235,7 +235,6 @@ sol! {
         struct RepaymentData { uint256 offtakerReceived; uint256 seniorPrincipalRepaid; uint256 seniorInterest; uint256 equityDistributed; uint256 mgmtFee; uint256 perfFee; uint256 oetAlloc; }
         function assignWireIn(uint256 id, address receiver) external;
         function cancelWireOut(uint256 id) external;
-        function cancelYield(uint256 amount, uint256 epoch, bytes32 refHash) external;
         function closeRamp(uint256 id, uint256 received, bytes32 refHash) external;
         function correctVaultMint(uint256 amount, bytes32 refHash) external;
         function decreaseTxLimit(uint256 newTxLimit) external;
@@ -247,8 +246,9 @@ sol! {
         function pause() external;
         function recordCorrection(int256 delta, bytes32 reasonHash, uint256 originalId) external;
         function recordExpense(uint256 delta, uint64 valueDate, bytes32 refHash) external;
-        function recordIncome(uint256 delta, uint64 valueDate, bytes32 refHash) external;
+        function mintYield(uint256 amount) external;
         function recordWireIn(address receiver, uint256 amount, uint64 valueDate, bytes32 refHash) external;
+        function releaseForCarveOut(uint256 amount) external;
         function releaseYield() external;
         function repay(uint256 loanId, RepaymentData repaymentData, uint64 valueDate, bytes32 refHash, uint256 saleId) external;
         function requestWireOut(uint256 amount) external;
@@ -258,7 +258,9 @@ sol! {
         function setAuthority(address newAuthority) external;
         function setCustodians(address[] newCustodians) external;
         function setTreasury(address newTreasury) external;
+        function setYieldCustodians(address source, address destination) external;
         function settleWireOut(uint256 id, uint256 amount, uint64 valueDate, bytes32 refHash) external;
+        function stakeFee(uint256 loanId, uint256 repaymentId) external;
         function unpause() external;
         function upgradeToAndCall(address newImplementation, bytes data) external;
     }
@@ -270,19 +272,20 @@ sol! {
         struct RecordDetails { uint8 perfection; string commodity; string region; bytes32 siteHash; bytes32 releaseCondition; Control control; Doc[] docs; }
         struct NewRecord { uint8 protection; uint8 unit; uint256 referenceQuantity; uint256 referenceGrade; RecordDetails details; }
         struct Terms { uint32 advanceRatioBps; uint32 marginCallRatioBps; uint32 defaultRatioBps; uint64 curePeriod; uint64 priceStaleAfter; uint8 paymentTerm; uint64 gracePeriod; uint32 defaultRate; uint32 originatorFeeRate; uint64 attestationInterval; uint64 inspectionInterval; uint32 toleranceBps; uint32 gradeToleranceBps; uint64 marginCallAt; uint64 defaultBreachAt; }
-        function applyInspection(uint256 recordId, uint256 inspectionId, uint64 inspectedAt, uint256 quantity, bool measuresQuantity, bool flagged) external;
+        function applyInspection(uint256 recordId, uint256 inspectionId, uint64 inspectedAt, uint256 quantity, bool becameLatest, bool flagged, uint256 countedRecordId) external;
         function attest(uint256 recordId) external;
         function checkCoverage(uint256 loanId) external;
         function handover(uint256 fromRecordId, uint256 toRecordId, bytes32 evidenceHash) external;
         function markEnforced(uint256 recordId, bytes32 proceedsHash) external;
         function pause() external;
+        function payDown(uint256 recordId, uint256 newQuantity, bytes32 evidenceHash) external;
         function perfect(uint256 recordId, bytes32 evidenceHash) external;
         function recordExtensionConsent(uint256 loanId, uint64 newMaturity, bytes32 consentHash) external;
         function register(uint256 loanId, uint256 lotId, NewRecord newRecord) external;
         function release(uint256 recordId, bytes32 reasonHash) external;
         function releaseWithConsent(uint256 recordId, bytes32 consentHash) external;
         function reportMandateBreach(uint256 loanId, bytes32 evidenceHash) external;
-        function resolveFlag(uint256 recordId, uint8 outcome, bytes32 reasonHash) external;
+        function resolveFlag(uint256 recordId, uint256 inspectionId, uint8 outcome, bytes32 reasonHash) external;
         function revalue(uint256 recordId, uint256 valuePerUnit, bytes32 benchmark, bytes32 reportHash) external;
         function setAuthority(address newAuthority) external;
         function setLoanRegistry(address newLoanRegistry) external;
@@ -293,12 +296,6 @@ sol! {
     }
 
     #[sol(abi)]
-    interface SecurityRegistryF92d719Abi {
-        struct Terms { uint32 advanceRatioBps; uint32 marginCallRatioBps; uint64 curePeriod; uint64 priceStaleAfter; uint8 paymentTerm; uint64 gracePeriod; uint32 defaultRate; uint64 attestationInterval; uint64 inspectionInterval; uint32 toleranceBps; uint32 gradeToleranceBps; uint64 marginCallAt; }
-        function setTerms(uint256 loanId, Terms newTerms) external;
-    }
-
-    #[sol(abi)]
     interface RecordNftAbi {
         struct Control { uint8 kind; string ref; }
         struct Doc { uint8 kind; bytes32 hash; }
@@ -306,7 +303,6 @@ sol! {
         struct NewInspection { address inspector; uint8 kind; uint64 inspectedAt; uint256 quantity; uint256 grade; bytes32 siteHash; bytes32 certificateHash; string region; string certificateNo; }
         function addDoc(uint256 recordId, uint8 kind, bytes32 hash) external;
         function addEvidence(uint256 recordId, uint8 kind, bytes32 hash) external;
-        function approveInspection(uint256 inspectionId) external;
         function burn(uint256 recordId) external;
         function mint(address to, uint256 recordId, RecordDetails newDetails) external;
         function recordInspection(uint256 recordId, NewInspection newInspection) external;
@@ -315,6 +311,17 @@ sol! {
         function setSecurityRegistry(address newSecurityRegistry) external;
         function upgradeToAndCall(address newImplementation, bytes data) external;
     }
+
+    /// Only for the role-vault check (`fordefi_role_check`); not a decoding target.
+    #[sol(abi)]
+    interface DealTokenFactoryAbi {
+        function registerDeal(uint256 loanId) external;
+    }
+}
+
+/// The selector of `name` in a vendored 0bbec7b ABI (none of the 0bbec7b functions is overloaded).
+pub fn selector_by_name(abi: &JsonAbi, name: &str) -> Option<[u8; 4]> {
+    abi.function(name)?.first().map(|f| f.selector().0)
 }
 
 type AbiTable = HashMap<[u8; 4], Function>;
@@ -337,11 +344,7 @@ fn abi_tables() -> &'static AbiTables {
     TABLES.get_or_init(|| AbiTables {
         loan_registry: build_table(&LoanRegistryAbi::abi::contract()),
         minter: build_table(&MinterAbi::abi::contract()),
-        security_registry: {
-            let mut t = build_table(&SecurityRegistryAbi::abi::contract());
-            t.extend(build_table(&SecurityRegistryF92d719Abi::abi::contract()));
-            t
-        },
+        security_registry: build_table(&SecurityRegistryAbi::abi::contract()),
         record_nft: build_table(&RecordNftAbi::abi::contract()),
     })
 }

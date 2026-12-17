@@ -36,8 +36,10 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@/api/useLp", () => ({ useLp: vi.fn(), fetchLp: vi.fn() }));
 vi.mock("@/auth/sessionStore", () => ({ useSessionState: vi.fn() }));
 vi.mock("@/api/useRecordWireIn", () => ({ useRecordWireIn: vi.fn() }));
+const walletFn = vi.hoisted(() => vi.fn());
 vi.mock("@pipeline/wallet-connect", () => ({
-  useStellarWallet: vi.fn(),
+  useStellarWallet: walletFn,
+  useEvmWallet: walletFn,
   useConnectModal: () => ({ open: vi.fn() }),
   readPlusdAuthorization: vi.fn(),
 }));
@@ -77,6 +79,8 @@ const envMock = vi.hoisted(() => ({
     "GCAPITAL00000000000000000000000000000000000000000000000",
   STELLAR_YIELD_MINTER_ID:
     "CAPL5WN3FAUAD3TTUNU7NTEMKCW24D7GM7UXJMNYRS6BHO3WTAJKAIFK",
+  EVM_MINTER_ADDRESS: "0x00000000000000000000000000000000000000cc",
+  EVM_ACCESS_MANAGER_ADDRESS: "0x00000000000000000000000000000000000000bb",
 }));
 
 vi.mock("@/lib/env", () => ({
@@ -854,30 +858,42 @@ describe("LpBankDepositsSection — mint PLUSD", () => {
     expect(mintAsync).not.toHaveBeenCalled();
   });
 
-  it("disables the action and never reads or mints on an EVM session", () => {
+  it("mints on an EVM session to the linked EVM address without a Stellar trustline read", async () => {
     session(560048);
     lp({
       evm_address: LP_EVM,
       evm_address_linked_at: "2026-09-01T00:00:00Z",
     });
+    mintAsync.mockResolvedValueOnce({ hash: "0xtx", wireId: null });
     list({ data: { deposits: [DEPOSIT] } });
     renderSection();
 
-    expect(screen.getByTestId("lp-deposits-mint-scope")).toHaveTextContent(
-      "Mints on Hoodi to",
-    );
     expect(screen.getByTestId("lp-deposits-receiver")).toHaveAttribute(
       "title",
       LP_EVM,
     );
-    const button = screen.getByRole("button", { name: "Mint PLUSD" });
-    expect(button).toBeDisabled();
-    expect(screen.getAllByRole("row")[1]).toHaveTextContent(
-      "PLUSD minting on Hoodi is not available in the Trustee app yet.",
+    await openMintDialog();
+    await confirmMint();
+
+    expect(mockAuth).not.toHaveBeenCalled();
+    expect(mintAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ depositId: 3, receiver: LP_EVM }),
     );
-    fireEvent.click(button);
-    expect(mockFetchLp).not.toHaveBeenCalled();
-    expect(mintAsync).not.toHaveBeenCalled();
+  });
+
+  it("disables the EVM mint when the EVM minter is not configured", () => {
+    session(560048);
+    envMock.EVM_MINTER_ADDRESS = "";
+    try {
+      list({ data: { deposits: [DEPOSIT] } });
+      renderSection();
+      expect(screen.getByRole("button", { name: "Mint PLUSD" })).toBeDisabled();
+      expect(screen.getAllByRole("row")[1]).toHaveTextContent(
+        "On-chain PLUSD minting is not configured for this environment.",
+      );
+    } finally {
+      envMock.EVM_MINTER_ADDRESS = "0x00000000000000000000000000000000000000cc";
+    }
   });
 
   it("resolves the EVM capital wallet for an EVM session with no EVM address", () => {
@@ -947,12 +963,15 @@ describe("LpBankDepositsSection — mint PLUSD", () => {
     });
   });
 
-  it("does not run the role read on an EVM session", () => {
+  it("runs the role read on an EVM session", () => {
     session(560048);
     list({ data: { deposits: [DEPOSIT] } });
     renderSection();
 
-    expect(roleMock.calls.every((c) => c.enabled === false)).toBe(true);
+    expect(roleMock.calls.at(-1)).toEqual({
+      fn: "record_wire_in",
+      enabled: true,
+    });
   });
 
   it("disables the action when the minter id is unset", () => {

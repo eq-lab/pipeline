@@ -6,7 +6,11 @@ import {
 } from "@pipeline/wallet-connect";
 import type { WireOutFn } from "@/api/useWireOuts";
 import { formatDelayHours } from "@/lib/accessManagerAction";
-import { rawToDecimal, SAC_DECIMALS } from "@/utils/stellarSacUnits";
+import {
+  parseExactAmount,
+  rawToDecimal,
+  SAC_DECIMALS,
+} from "@/utils/stellarSacUnits";
 import {
   parseSorobanContractErrorCode,
   toUserError,
@@ -134,11 +138,24 @@ export interface SettleFormInput {
   valueDateInput: string;
   today: string;
   reference: string;
+  /** PLUSD decimals of the chain: 7 on Stellar (default), 6 on Arbitrum One. */
+  decimals?: number;
 }
 
-function amountMatches(amountInput: string, amountRaw: string): boolean | null {
+function amountMatches(
+  amountInput: string,
+  amountRaw: string,
+  decimals: number,
+): boolean | null {
   try {
-    return parseUsdDollarsToI128(amountInput) === BigInt(amountRaw);
+    if (decimals === SAC_DECIMALS) {
+      return parseUsdDollarsToI128(amountInput) === BigInt(amountRaw);
+    }
+    const parsed = parseExactAmount(
+      amountInput.replace(/[$,\s]/g, ""),
+      decimals,
+    );
+    return parsed === null ? null : parsed === BigInt(amountRaw);
   } catch {
     return null;
   }
@@ -150,11 +167,12 @@ export function settleFormError({
   valueDateInput,
   today,
   reference,
+  decimals = SAC_DECIMALS,
 }: SettleFormInput): string | null {
-  const matches = amountMatches(amountInput, amountRaw);
+  const matches = amountMatches(amountInput, amountRaw, decimals);
   if (matches === null) return "Enter the amount wired.";
   if (!matches) {
-    return `The minter settles only the full requested amount (${rawToDecimal7(amountRaw)} PLUSD). If a different amount was wired, cancel this request instead.`;
+    return `The minter settles only the full requested amount (${rawToDecimal(amountRaw, decimals)} PLUSD). If a different amount was wired, cancel this request instead.`;
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(valueDateInput)) {
     return "Enter the value date.";

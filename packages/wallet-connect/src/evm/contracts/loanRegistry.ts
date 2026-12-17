@@ -2,15 +2,22 @@
 import {
   encodeFunctionData,
   parseEventLogs,
+  toFunctionSelector,
+  type AbiFunction,
   type Hex,
   type TransactionReceipt,
 } from "viem";
 import type {
+  OperationSchedule,
+  RelayMode,
+} from "../../stellar/contracts/accessManager";
+import type {
+  CouncilLoanCall,
   DrawLoanArgs,
   DrawLoanStage,
   RolloverStage,
 } from "../../stellar/contracts/loanRegistry";
-import { accessManagerAbi } from "./accessManager";
+import { accessManagerAbi, readEvmOperationSchedule } from "./accessManager";
 import { requireAddress } from "./args";
 import {
   EVM_CLOSURE_REASONS,
@@ -180,7 +187,14 @@ export interface DrawEvmLoanParams {
   caller: string;
   chainId: number;
   args: DrawLoanArgs;
+  mode?: RelayMode;
   onStageChange?: (stage: DrawLoanStage) => void;
+}
+
+function managerCall(mode: RelayMode, target: Hex, calldata: Hex) {
+  return mode === "schedule"
+    ? { functionName: mode, args: [target, calldata, 0] }
+    : { functionName: mode, args: [target, calldata], value: 0n };
 }
 
 export interface DrawEvmLoanResult {
@@ -194,6 +208,7 @@ export async function drawEvmLoan({
   caller,
   chainId,
   args,
+  mode = "execute",
   onStageChange,
 }: DrawEvmLoanParams): Promise<DrawEvmLoanResult> {
   const managerAddress = requireAddress(
@@ -208,14 +223,16 @@ export async function drawEvmLoan({
   const { hash, receipt } = await sendEvmContractCallChecked("drawEvmLoan", {
     abi: [...accessManagerAbi, ...evmLoanRegistryErrorAbi],
     address: managerAddress,
-    functionName: "execute",
-    args: [registryAddress, calldata],
-    value: 0n,
+    ...managerCall(mode, registryAddress, calldata),
     account: caller,
     chainId,
     onStageChange,
   });
-  return { hash, loanId: readEvmDrawnLoanId(receipt, registryAddress) };
+  return {
+    hash,
+    loanId:
+      mode === "execute" ? readEvmDrawnLoanId(receipt, registryAddress) : null,
+  };
 }
 
 export const evmLoanRegistryLifecycleAbi = [
@@ -340,6 +357,7 @@ export interface EvmLoanRegistryCallParams {
   registry: string;
   caller: string;
   chainId: number;
+  mode?: RelayMode;
   onStageChange?: (stage: RolloverStage) => void;
 }
 
@@ -350,6 +368,7 @@ async function sendLifecycle(
     registry,
     caller,
     chainId,
+    mode = "execute",
     onStageChange,
   }: EvmLoanRegistryCallParams,
   encode: () => Hex,
@@ -361,9 +380,7 @@ async function sendLifecycle(
   const { hash } = await sendEvmContractCallChecked(who, {
     abi: [...accessManagerAbi, ...evmLoanRegistryErrorAbi],
     address: managerAddress,
-    functionName: "execute",
-    args: [registryAddress, calldata],
-    value: 0n,
+    ...managerCall(mode, registryAddress, calldata),
     account: caller,
     chainId,
     onStageChange,
@@ -384,6 +401,37 @@ export function rolloverEvmLoan({
   return sendLifecycle("rolloverEvmLoan", base, () =>
     encodeEvmRolloverCalldata(loanId, newRateBps, newMaturity),
   );
+}
+
+export function encodeEvmCouncilLoanCalldata(call: CouncilLoanCall): Hex {
+  return call.fn === "draw_loan"
+    ? encodeEvmDrawLoanCalldata(call.args)
+    : encodeEvmRolloverCalldata(call.loanId, call.newRateBps, call.newMaturity);
+}
+
+export function evmCouncilLoanSelector(fn: CouncilLoanCall["fn"]): Hex {
+  const abi =
+    fn === "draw_loan" ? evmLoanRegistryDrawAbi : evmLoanRegistryLifecycleAbi;
+  const name = fn === "draw_loan" ? "drawLoan" : "rollover";
+  const item = abi.find((e) => e.type === "function" && e.name === name);
+  return toFunctionSelector(item as AbiFunction);
+}
+
+export function readEvmCouncilLoanSchedule({
+  call,
+  registry,
+  ...rest
+}: {
+  call: CouncilLoanCall;
+  accessManager: string;
+  registry: string;
+  caller: string;
+}): Promise<OperationSchedule> {
+  return readEvmOperationSchedule({
+    ...rest,
+    target: registry,
+    data: encodeEvmCouncilLoanCalldata(call),
+  });
 }
 
 export function updateEvmMutable({

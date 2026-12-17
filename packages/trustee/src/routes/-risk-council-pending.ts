@@ -445,13 +445,18 @@ export function decodeEvmSecurityCall(
       return terms !== null ? { fn: "set_terms", loanId: id, terms } : null;
     }
     case "resolve_flag": {
-      const outcome = enumOrdinal<FlagOutcome>(args[1], FLAG_OUTCOMES);
-      return args.length === 3 && outcome !== null && isHash(args[2])
+      const inspectionId = evmId(args[1]);
+      const outcome = enumOrdinal<FlagOutcome>(args[2], FLAG_OUTCOMES);
+      return args.length === 4 &&
+        inspectionId !== null &&
+        outcome !== null &&
+        isHash(args[3])
         ? {
             fn: "resolve_flag",
             recordId: id,
+            inspectionId,
             outcome,
-            reasonHash: args[2],
+            reasonHash: args[3],
           }
         : null;
     }
@@ -816,7 +821,7 @@ export function useLoanPendingOps({
   extraServed?: ReadonlyArray<PendingOperation>;
   extraFetchedAt?: number;
 }): PendingOpItem[] {
-  const loanBook = useLoanBook();
+  const loanBook = useLoanBook(chainId);
   const session = useScheduledOps(chainId);
   const executed = useExecutedOperations(chainId);
   const everServed = useServedOperationIds(chainId);

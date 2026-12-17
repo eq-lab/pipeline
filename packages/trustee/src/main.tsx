@@ -1,5 +1,5 @@
 import "./index.css";
-import { StrictMode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -10,7 +10,9 @@ import {
   EvmWalletProvider,
   StellarWalletProvider,
   ConnectModalProvider,
+  setEvmAccessManager,
 } from "@pipeline/wallet-connect";
+import { useActiveNetwork } from "@/lib/activeNetwork";
 import { routeTree } from "./routeTree.gen";
 import { ENV } from "@/lib/env";
 import { AppErrorBoundary, AppErrorView } from "@/components/AppErrorBoundary";
@@ -38,7 +40,21 @@ setStellarInclusionFeeConfig({
   cap: ENV.STELLAR_INCLUSION_FEE_CAP,
   fallback: ENV.STELLAR_INCLUSION_FEE_FALLBACK,
 });
+setEvmAccessManager(ENV.EVM_ACCESS_MANAGER_ADDRESS);
 void loadE2EWallet();
+
+function ActiveNetworkConnectModalProvider({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  const network = useActiveNetwork();
+  return (
+    <ConnectModalProvider chain={network === "evm" ? "evm" : "soroban"}>
+      {children}
+    </ConnectModalProvider>
+  );
+}
 
 // Module-level singleton so StrictMode's double-mount doesn't create two
 // clients. spec: docs/frontend/trustee-flows.md#app-bootstrap--providers.
@@ -67,12 +83,12 @@ createRoot(rootElement).render(
     <QueryClientProvider client={queryClient}>
       <EvmWalletProvider>
         <StellarWalletProvider>
-          <ConnectModalProvider>
+          <ActiveNetworkConnectModalProvider>
             <ConnectWalletOnDemand />
             <AppErrorBoundary router={router}>
               <RouterProvider router={router} />
             </AppErrorBoundary>
-          </ConnectModalProvider>
+          </ActiveNetworkConnectModalProvider>
         </StellarWalletProvider>
       </EvmWalletProvider>
     </QueryClientProvider>

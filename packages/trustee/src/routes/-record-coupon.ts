@@ -250,7 +250,7 @@ export function useRecordCoupon(
   chainId: number,
   loanId: string,
 ): RecordCouponView {
-  const loanBook = useLoanBook();
+  const loanBook = useLoanBook(chainId);
   const decimals = chainAmountDecimals(chainId);
   const toUsd = (baseUnits: string | undefined) =>
     baseUnitsToUsd(baseUnits, decimals);

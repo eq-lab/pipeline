@@ -29,6 +29,26 @@ vi.mock("@pipeline/wallet-connect", () => ({
   readMinterPoolState: (...a: unknown[]) =>
     walletMock.readMinterPoolState(...a),
   readMinterPaused: (...a: unknown[]) => walletMock.readMinterPaused(...a),
+  useEvmWallet: () => ({ address: EVM_WALLET, isConnected: true }),
+  readEvmRampRecords: (...a: unknown[]) => evmMock.ramps(...a),
+}));
+
+const EVM_WALLET = "0x00000000000000000000000000000000000000e1";
+const EVM_MINTER = "0x00000000000000000000000000000000000000cc";
+const evmMock = vi.hoisted(() => ({
+  network: "stellar" as "stellar" | "evm",
+  configured: true,
+  run: vi.fn(),
+  access: vi.fn(),
+  ramps: vi.fn(),
+}));
+vi.mock("@/lib/activeNetwork", () => ({
+  useActiveNetwork: () => evmMock.network,
+}));
+vi.mock("@/lib/evmMinterCash", () => ({
+  evmMinterCashConfigured: () => evmMock.configured,
+  runEvmMinterCash: (...a: unknown[]) => evmMock.run(...a),
+  readEvmMinterCashAccess: (...a: unknown[]) => evmMock.access(...a),
 }));
 
 const envMock = vi.hoisted(() => ({
@@ -36,6 +56,8 @@ const envMock = vi.hoisted(() => ({
   STELLAR_NETWORK_PASSPHRASE: "Test",
   STELLAR_YIELD_MINTER_ID: "CMINTER",
   STELLAR_LOAN_REGISTRY_EXECUTOR_ID: "CAM",
+  EVM_CHAIN_ID: 42161,
+  EVM_MINTER_ADDRESS: "0x00000000000000000000000000000000000000cc",
 }));
 vi.mock("@/lib/env", () => ({
   get ENV() {
@@ -45,6 +67,7 @@ vi.mock("@/lib/env", () => ({
 
 import {
   useCloseRamp,
+  useEvmRampRecords,
   useConversionAccess,
   useMinterPaused,
   useMinterPoolState,
@@ -79,6 +102,102 @@ beforeEach(() => {
   ]) {
     fn.mockReset();
   }
+  evmMock.network = "stellar";
+  evmMock.configured = true;
+  evmMock.run.mockReset();
+  evmMock.access.mockReset();
+  evmMock.ramps.mockReset();
+});
+
+describe("on Arbitrum One", () => {
+  beforeEach(() => {
+    evmMock.network = "evm";
+  });
+
+  it.each([
+    ["open_ramp", "openRamp"],
+    ["close_ramp", "closeRamp"],
+    ["record_expense", "recordExpense"],
+  ] as const)(
+    "%s reads canCall for the Minter's %s with the EVM wallet",
+    async (fn, evmFn) => {
+      evmMock.access.mockResolvedValue({ immediate: true, delay: 0 });
+      const { result } = renderHook(() => useConversionAccess(fn, true), {
+        wrapper,
+      });
+      await waitFor(() => expect(result.current.data?.immediate).toBe(true));
+      expect(evmMock.access).toHaveBeenCalledWith(EVM_WALLET, evmFn);
+      expect(walletMock.readCanCall).not.toHaveBeenCalled();
+    },
+  );
+
+  it("stays disabled when the EVM minter is not configured", () => {
+    evmMock.configured = false;
+    renderHook(() => useConversionAccess("open_ramp", true), { wrapper });
+    expect(evmMock.access).not.toHaveBeenCalled();
+  });
+
+  it("lists the Minter's ramps", async () => {
+    const ramps = [
+      { id: 0, direction: "UsdcToBank", closed: false, amount: "5000000" },
+    ];
+    evmMock.ramps.mockResolvedValue(ramps);
+    const { result } = renderHook(() => useEvmRampRecords(true, 30_000), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.data).toEqual(ramps));
+    expect(evmMock.ramps).toHaveBeenCalledWith({ minter: EVM_MINTER });
+  });
+
+  it("open, close and expense execute through the AccessManager with 0x ref hashes", async () => {
+    evmMock.run.mockResolvedValue({ hash: "0xh" });
+    const spy = vi.spyOn(client, "invalidateQueries");
+    const open = renderHook(() => useOpenRamp(), { wrapper });
+    const close = renderHook(() => useCloseRamp(), { wrapper });
+    const expense = renderHook(() => useRecordExpense(), { wrapper });
+    await act(async () => {
+      await open.result.current.mutateAsync({
+        direction: "BankToUsdc",
+        amountRaw: "5000000",
+        refHash: HASH,
+      });
+      await close.result.current.mutateAsync({
+        id: 4,
+        receivedRaw: "4990000",
+        refHash: HASH,
+      });
+      await expense.result.current.mutateAsync({
+        deltaRaw: "25000000",
+        valueDate: 1_700_000_000,
+        refHash: HASH,
+      });
+    });
+    expect(evmMock.run.mock.calls.map((c) => c[1])).toEqual([
+      {
+        fn: "openRamp",
+        direction: "BankToUsdc",
+        amountRaw: "5000000",
+        refHash: `0x${HASH}`,
+      },
+      { fn: "closeRamp", id: 4, receivedRaw: "4990000", refHash: `0x${HASH}` },
+      {
+        fn: "recordExpense",
+        deltaRaw: "25000000",
+        valueDate: 1_700_000_000,
+        refHash: `0x${HASH}`,
+      },
+    ]);
+    expect(evmMock.run.mock.calls[0]![0]).toMatchObject({
+      kind: "evm",
+      address: EVM_WALLET,
+    });
+    expect(walletMock.openRamp).not.toHaveBeenCalled();
+    expect(walletMock.closeRamp).not.toHaveBeenCalled();
+    expect(walletMock.recordExpense).not.toHaveBeenCalled();
+    expect(spy).toHaveBeenCalledWith({
+      queryKey: ["evm-minter-ramps", EVM_MINTER],
+    });
+  });
 });
 
 describe("useConversionAccess", () => {

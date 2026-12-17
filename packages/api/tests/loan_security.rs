@@ -1703,6 +1703,15 @@ fn evm_quantities_grades_and_inspections_are_6dp() {
 }
 
 #[test]
+fn inspection_approval_follows_the_chain_params() {
+    assert_eq!(build_evm(&evm_rows(), None)["inspection_approval"], false);
+    assert_eq!(
+        build(&LoanSecurityRows::default(), None)["inspection_approval"],
+        true
+    );
+}
+
+#[test]
 fn evm_repayments_are_6dp() {
     let mut rows = evm_rows();
     rows.records.push(record(2, "WarehousePledge", "Enforced"));
@@ -1716,6 +1725,29 @@ fn evm_repayments_are_6dp() {
     assert_eq!(rep["cash"], "100.000000");
     assert_eq!(rep["interest_minted"], "5.000000");
     assert_eq!(rep["fee_shares"], "0.250000");
+    assert!(rep["fees"].is_null());
+}
+
+/// #2851: the worker writes 0bbec7b EVM `CashRepaid` rows with `fees` and no `fee_shares`;
+/// such a repayment must still be listed, not skipped as unreadable.
+#[test]
+fn an_evm_0bbec7b_repayment_with_fees_and_no_fee_shares_is_listed() {
+    let mut rows = evm_rows();
+    rows.records.push(record(2, "WarehousePledge", "Enforced"));
+    let mut r = repayment(2, 3, None);
+    r.params["cash"] = json!((100 * U6).to_string());
+    r.params["interest_minted"] = json!("0");
+    if let Some(obj) = r.params.as_object_mut() {
+        obj.remove("fee_shares");
+    }
+    r.params["fees"] = json!((2 * U6).to_string());
+    rows.repayments = vec![r];
+    let v = build_evm(&rows, None);
+    let reps = v["records"][1]["repayments"].as_array().unwrap();
+    assert_eq!(reps.len(), 1, "{v}");
+    assert_eq!(reps[0]["cash"], "100.000000");
+    assert_eq!(reps[0]["fees"], "2.000000");
+    assert!(reps[0]["fee_shares"].is_null());
 }
 
 #[test]

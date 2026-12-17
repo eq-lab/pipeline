@@ -14,6 +14,8 @@ import {
   subscribeSession,
   _resetSessionStoreForTests,
 } from "./sessionStore";
+import { ENV } from "@/lib/env";
+import { setActiveNetwork } from "@/lib/activeNetwork";
 
 const SAMPLE = {
   token: "jwt-token",
@@ -42,6 +44,26 @@ describe("sessionStore — basic get/set", () => {
     expect(getSessionToken()).toBe("jwt-token");
     expect(getSessionState().status).toBe("authenticated");
     expect(getSessionState().address).toBe(SAMPLE.address);
+  });
+
+  it("the per-network pages' chainId follows the active network switch (#2837)", () => {
+    localStorage.clear();
+    setSession({
+      ...SAMPLE,
+      chainId: ENV.STELLAR_CHAIN_ID,
+      expiresAt: Date.now() + 60_000,
+    });
+    const listener = vi.fn();
+    const unsubscribe = subscribeSession(listener);
+    expect(getSessionState().chainId).toBe(ENV.STELLAR_CHAIN_ID);
+
+    setActiveNetwork("evm");
+    expect(listener).toHaveBeenCalled();
+    expect(getSessionState().chainId).toBe(ENV.EVM_CHAIN_ID);
+
+    setActiveNetwork("stellar");
+    expect(getSessionState().chainId).toBe(ENV.STELLAR_CHAIN_ID);
+    unsubscribe();
   });
 
   it("setSession(undefined) clears the token and returns to unauthenticated", () => {

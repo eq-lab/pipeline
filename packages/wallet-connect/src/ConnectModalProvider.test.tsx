@@ -30,6 +30,7 @@ import { getWalletConnectConfig, setWalletConnectConfig } from "./config";
 // Avoid pulling in the full ConnectWalletModal rendering machinery (wagmi, appkit,
 // stellar kit, createPortal, etc.) in the unit test environment.
 vi.mock("./ConnectWalletModal", () => ({
+  FORDEFI_EVM_RDNS: "com.fordefi",
   ConnectWalletModal: ({
     open,
     onDismiss,
@@ -56,6 +57,10 @@ const connectors = vi.hoisted(() => ({
 }));
 vi.mock("./stellar/useStellarWallet", () => ({
   useStellarConnectors: () => connectors,
+}));
+const evmConnectors = vi.hoisted(() => ({ connectWallet: vi.fn() }));
+vi.mock("./evm/useEvmWallet", () => ({
+  useEvmConnectors: () => evmConnectors,
 }));
 
 // ── Tests: no-op outside provider ────────────────────────────────────────────
@@ -285,6 +290,27 @@ describe("ConnectModalProvider — fordefi-only open() routing (#2759)", () => {
     await user.click(screen.getByRole("button", { name: "Open Modal" }));
 
     expect(connectors.connectFordefi).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByTestId("connect-wallet-modal"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("connects the Fordefi EVM provider directly on the EVM network (#2837)", async () => {
+    setWalletConnectConfig({ ...baseConfig, wallets: "fordefi-only" });
+    const user = userEvent.setup();
+    render(
+      <ConnectModalProvider chain="evm">
+        <ConsumerButton />
+      </ConnectModalProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Open Modal" }));
+
+    expect(evmConnectors.connectWallet).toHaveBeenCalledWith(
+      "com.fordefi",
+      expect.any(Function),
+    );
+    expect(connectors.connectFordefi).not.toHaveBeenCalled();
     expect(
       screen.queryByTestId("connect-wallet-modal"),
     ).not.toBeInTheDocument();

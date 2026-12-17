@@ -345,7 +345,7 @@ fn valuation_row_renders_plain_integers() {
 
 #[test]
 fn event_name_lists_are_complete_and_disjoint() {
-    assert_eq!(SECURITY_LOAN_EVENT_NAMES.len(), 21);
+    assert_eq!(SECURITY_LOAN_EVENT_NAMES.len(), 22);
     assert_eq!(SECURITY_CONTRACT_EVENT_NAMES.len(), 4);
     for n in SECURITY_LOAN_EVENT_NAMES {
         assert!(!SECURITY_CONTRACT_EVENT_NAMES.contains(&n));
@@ -458,6 +458,42 @@ fn fold_evm(events: &[SecurityEventRow], loan: Option<&Snapshot<LoanView>>) -> L
         loan,
         &EVM_SECURITY_PARAMS,
     )
+}
+
+/// #2851: 0bbec7b has no InspectionApproved; the record NFT emits variances on
+/// InspectionRecorded and RecordFlagged on the counted record, which may differ.
+#[test]
+fn evm_0bbec7b_record_flagged_sets_flagged_by_on_the_flagged_record() {
+    let p = fold_evm(
+        &[
+            registered(1, 10, "5", "WarehousePledge"),
+            registered(2, 10, "6", "WarehousePledge"),
+            ev(
+                3,
+                "SecurityInspectionRecorded",
+                11,
+                json!({"loan_id": "1", "record_id": "5", "inspection_id": "4", "lot_id": "1",
+                       "inspector": "0xabc", "kind": "StockCount",
+                       "variance_reference_bps": -250, "variance_previous_bps": 120,
+                       "variance_grade_bps": -40, "out_of_tolerance": true}),
+            ),
+            ev(
+                4,
+                "SecurityRecordFlagged",
+                11,
+                json!({"loan_id": "1", "record_id": "6", "inspection_id": "4"}),
+            ),
+        ],
+        None,
+    );
+    let rec = |id: i64| p.records.iter().find(|r| r.record_id == id).unwrap();
+    assert_eq!(rec(6).flagged_by, Some(4));
+    assert_eq!(rec(5).flagged_by, Some(0));
+    let insp = &p.inspections[0];
+    assert_eq!(insp.flagged, Some(true));
+    assert_eq!(insp.variance_reference_bps, Some(-250));
+    assert_eq!(insp.variance_previous_bps, Some(120));
+    assert_eq!(insp.variance_grade_bps, Some(-40));
 }
 
 fn terms_params(extras: bool) -> Value {

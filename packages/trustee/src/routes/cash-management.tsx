@@ -781,7 +781,7 @@ function CashManagement() {
                 </span>
               )}
             </div>
-            {mayBookIncome && (
+            {mayBookIncome && income.kind !== "evm" && (
               <button
                 type="button"
                 data-testid="cash-management-income-open"

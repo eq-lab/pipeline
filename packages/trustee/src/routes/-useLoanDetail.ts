@@ -520,7 +520,7 @@ export function useLoanDetail(
   chainId: number,
   loanId: string,
 ): UseLoanDetailResult {
-  const loanBook = useLoanBook();
+  const loanBook = useLoanBook(chainId);
   const security = useLoanSecurity(chainId, loanId);
   const financials = useLoanFinancials(chainId, loanId);
   const deal = useLoanDeal(

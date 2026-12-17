@@ -43,3 +43,24 @@ pub fn parse_roles(raw: Option<&str>) -> Result<Option<RoleMap>, serde_json::Err
         Some(raw) => serde_json::from_str(raw).map(Some),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn held(raw: &str, vault: &str) -> bool {
+        let roles = parse_roles(Some(raw)).unwrap().unwrap();
+        roles["trustee"].held_by(|_| false, |v| v == vault)
+    }
+
+    #[test]
+    fn a_role_is_held_through_its_stellar_or_its_arbitrum_vault() {
+        let stellar_only = r#"{"trustee":{"app_roles":["staff","trustee"],"vaults":{"99000001":{"vault_id":"s","vault_address":"G"}}}}"#;
+        assert!(held(stellar_only, "s"));
+        assert!(!held(stellar_only, "other"));
+        let both = r#"{"trustee":{"app_roles":["staff","trustee"],"vaults":{"99000001":{"vault_id":"s","vault_address":"G"},"42161":{"vault_id":"a","vault_address":"0x"}}}}"#;
+        assert!(held(both, "s"));
+        assert!(held(both, "a"));
+        assert!(!held(both, "other"));
+    }
+}

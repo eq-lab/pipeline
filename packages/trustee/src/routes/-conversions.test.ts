@@ -17,9 +17,17 @@ vi.mock("@/api/useConversions", () => ({
   useOpenRamp: vi.fn(),
   useCloseRamp: vi.fn(),
   useRecordExpense: vi.fn(),
+  fetchEvmMinterPaused: vi.fn(),
+  fetchEvmRamp: vi.fn(),
+  useEvmMinterBankCash: vi.fn(),
+  useEvmMinterPaused: vi.fn(),
+  useEvmRampRecords: vi.fn(),
 }));
+vi.mock("@/api/useWireOuts", () => ({ EVM_PLUSD_DECIMALS: 6 }));
 vi.mock("@pipeline/wallet-connect", () => ({
   useStellarWallet: vi.fn(),
+  useEvmWallet: vi.fn(),
+  readEvmRefHashSeen: vi.fn(),
   readWireInRefHashSeen: vi.fn(),
   wireInReturnRefHash: async (reference: string) =>
     createHash("sha256").update(reference.trim()).digest("hex"),
@@ -40,6 +48,8 @@ const envMock = vi.hoisted(() => ({
   STELLAR_NETWORK_PASSPHRASE: "Test",
   STELLAR_YIELD_MINTER_ID: "CMINTERABCDEFGHIJKLMNOP1234",
   STELLAR_LOAN_REGISTRY_EXECUTOR_ID: "CAM",
+  EVM_MINTER_ADDRESS: "",
+  EVM_ACCESS_MANAGER_ADDRESS: "",
 }));
 vi.mock("@/lib/env", () => ({
   get ENV() {
@@ -50,10 +60,15 @@ vi.mock("@/lib/env", () => ({
 import { useCashBook } from "@/api/useCashBook";
 import { useSessionState } from "@/auth/sessionStore";
 import {
+  fetchEvmMinterPaused,
+  fetchEvmRamp,
   fetchMinterPaused,
   fetchMinterRamp,
   useCloseRamp,
   useConversionAccess,
+  useEvmMinterBankCash,
+  useEvmMinterPaused,
+  useEvmRampRecords,
   useMinterPaused,
   useMinterPoolState,
   useMinterRamps,
@@ -61,7 +76,9 @@ import {
   useRecordExpense,
 } from "@/api/useConversions";
 import {
+  readEvmRefHashSeen,
   readWireInRefHashSeen,
+  useEvmWallet,
   useStellarWallet,
 } from "@pipeline/wallet-connect";
 import {
@@ -204,6 +221,28 @@ beforeEach(() => {
     isConnected: true,
     address: "GTRUSTEE",
   } as unknown as ReturnType<typeof useStellarWallet>);
+  vi.mocked(useEvmWallet).mockReturnValue({
+    isConnected: false,
+    address: undefined,
+  } as unknown as ReturnType<typeof useEvmWallet>);
+  vi.mocked(useEvmRampRecords).mockReturnValue({
+    data: undefined,
+    isPending: true,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  } as unknown as ReturnType<typeof useEvmRampRecords>);
+  vi.mocked(useEvmMinterBankCash).mockReturnValue({
+    data: undefined,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  } as unknown as ReturnType<typeof useEvmMinterBankCash>);
+  vi.mocked(useEvmMinterPaused).mockReturnValue({
+    data: undefined,
+    isPending: true,
+    isError: false,
+  } as unknown as ReturnType<typeof useEvmMinterPaused>);
   mockSeen.mockResolvedValue(false);
   mockFetchPaused.mockResolvedValue(false);
   mockFetchRamp.mockResolvedValue(chainRamp() as never);
@@ -235,7 +274,7 @@ function render() {
   return renderHook(() => useConversionsSection());
 }
 
-describe("EVM session", () => {
+describe("EVM session without an EVM minter", () => {
   it("is unsupported, fetches nothing and reads nothing from the chain", () => {
     mockSession.mockReturnValue({
       chainId: 560048,
@@ -252,6 +291,205 @@ describe("EVM session", () => {
     expect(mockPool).toHaveBeenCalledWith(false);
     expect(mockPaused).toHaveBeenCalledWith(false);
     expect(mockReads.mock.calls.every((c) => c[1] === false)).toBe(true);
+  });
+});
+
+describe("on an EVM chain (Minter reads, 6-decimal amounts)", () => {
+  const EVM_MINTER = "0x00000000000000000000000000000000000000cc";
+
+  beforeEach(() => {
+    envMock.EVM_MINTER_ADDRESS = EVM_MINTER;
+    envMock.EVM_ACCESS_MANAGER_ADDRESS =
+      "0x00000000000000000000000000000000000000bb";
+    mockSession.mockReturnValue({
+      chainId: 560048,
+    } as unknown as ReturnType<typeof useSessionState>);
+    vi.mocked(useStellarWallet).mockReturnValue({
+      isConnected: false,
+      address: undefined,
+    } as unknown as ReturnType<typeof useStellarWallet>);
+    vi.mocked(useEvmWallet).mockReturnValue({
+      isConnected: true,
+      address: "0x00000000000000000000000000000000000000e1",
+    } as unknown as ReturnType<typeof useEvmWallet>);
+    vi.mocked(useEvmRampRecords).mockReturnValue({
+      data: [
+        { id: 0, direction: "UsdcToBank", closed: true, amount: "5000000" },
+        { id: 1, direction: "BankToUsdc", closed: false, amount: "1234500000" },
+      ],
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useEvmRampRecords>);
+    vi.mocked(useEvmMinterBankCash).mockReturnValue({
+      data: "7341220000",
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useEvmMinterBankCash>);
+    vi.mocked(useEvmMinterPaused).mockReturnValue({
+      data: false,
+      isPending: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useEvmMinterPaused>);
+    vi.mocked(fetchEvmMinterPaused).mockResolvedValue(false);
+    vi.mocked(fetchEvmRamp).mockResolvedValue({
+      id: 1,
+      direction: "BankToUsdc",
+      closed: false,
+      amount: "1234500000",
+      openedAt: 0,
+      closedAt: 0,
+      received: "",
+    });
+    vi.mocked(readEvmRefHashSeen).mockResolvedValue(false);
+  });
+
+  afterEach(() => {
+    envMock.EVM_MINTER_ADDRESS = "";
+    envMock.EVM_ACCESS_MANAGER_ADDRESS = "";
+  });
+
+  it("lists ramps from the EVM minter at 6 dp, not the Stellar cash book", () => {
+    const { result } = render();
+    expect(result.current.state).toBe("ready");
+    expect(mockCashBook.mock.calls.every((c) => c[1].enabled === false)).toBe(
+      true,
+    );
+    expect(vi.mocked(useEvmRampRecords).mock.calls[0]![0]).toBe(true);
+    expect(
+      result.current.rows.map((r) => [
+        r.id,
+        r.status,
+        r.amountRaw,
+        r.chainState,
+      ]),
+    ).toEqual([
+      [0, "Closed", "5", null],
+      [1, "Open", "1234.5", "confirmed"],
+    ]);
+    expect(result.current.summary).toMatchObject({
+      state: "ready",
+      bankCash: "$7,341.22",
+      inFlight: "—",
+      totalAssets: "—",
+    });
+    expect(result.current.actionReason("open_ramp")).toBeNull();
+    expect(
+      result.current.actionReason("close_ramp", result.current.rows[1]),
+    ).toBeNull();
+  });
+
+  it("opens with a 6-dp raw amount after refHashSeen on the EVM minter", async () => {
+    const { result } = render();
+    act(() => result.current.openOpen());
+    act(() => result.current.setOpenDirection("UsdcToBank"));
+    act(() => result.current.setOpenAmount("12.5"));
+    act(() => result.current.setOpenReference("RAMP-1"));
+    await act(async () => {
+      await result.current.confirmOpen();
+    });
+    expect(readEvmRefHashSeen).toHaveBeenCalledWith({
+      minter: EVM_MINTER,
+      refHash: `0x${sha("RAMP-1")}`,
+    });
+    expect(mockSeen).not.toHaveBeenCalled();
+    expect(fetchEvmMinterPaused).toHaveBeenCalled();
+    expect(mockFetchPaused).not.toHaveBeenCalled();
+    expect(openAsync).toHaveBeenCalledWith({
+      direction: "UsdcToBank",
+      amountRaw: "12500000",
+      refHash: sha("RAMP-1"),
+    });
+  });
+
+  it("refuses 7 decimals on EVM before signing", async () => {
+    const { result } = render();
+    act(() => result.current.openOpen());
+    act(() => result.current.setOpenDirection("UsdcToBank"));
+    act(() => result.current.setOpenAmount("1.0000001"));
+    act(() => result.current.setOpenReference("RAMP-1"));
+    await act(async () => {
+      await result.current.confirmOpen();
+    });
+    expect(openAsync).not.toHaveBeenCalled();
+  });
+
+  it("closes against the EVM ramp amount and signs received at 6 dp", async () => {
+    const { result } = render();
+    await act(async () => {
+      await result.current.openClose(result.current.rows[1]!);
+    });
+    expect(fetchEvmRamp).toHaveBeenCalledWith(1);
+    expect(mockFetchRamp).not.toHaveBeenCalled();
+    act(() => result.current.setReceivedInput("1234.4"));
+    act(() => result.current.setCloseReference("CLOSE-1"));
+    await act(async () => {
+      await result.current.confirmClose();
+    });
+    expect(closeAsync).toHaveBeenCalledWith({
+      id: 1,
+      receivedRaw: "1234400000",
+      refHash: sha("CLOSE-1"),
+    });
+    expect(result.current.lastResult).toMatchObject({
+      kind: "closed",
+      id: 1,
+      received: "1234.4",
+    });
+  });
+
+  it("blocks received above the EVM ramp amount", async () => {
+    const { result } = render();
+    await act(async () => {
+      await result.current.openClose(result.current.rows[1]!);
+    });
+    act(() => result.current.setReceivedInput("1234.500001"));
+    act(() => result.current.setCloseReference("CLOSE-1"));
+    await act(async () => {
+      await result.current.confirmClose();
+    });
+    expect(closeAsync).not.toHaveBeenCalled();
+  });
+
+  it("books an expense with a 6-dp delta and blocks a seen reference", async () => {
+    const { result } = render();
+    act(() => result.current.openExpense());
+    act(() => result.current.setExpenseAmount("25"));
+    act(() => result.current.setExpenseDate("2026-11-02"));
+    act(() => result.current.setExpenseReference("FEE-1"));
+    await act(async () => {
+      await result.current.confirmExpense();
+    });
+    expect(expenseAsync).toHaveBeenCalledWith({
+      deltaRaw: "25000000",
+      valueDate: Date.UTC(2026, 10, 2) / 1000,
+      refHash: sha("FEE-1"),
+    });
+
+    vi.mocked(readEvmRefHashSeen).mockResolvedValue(true);
+    expenseAsync.mockClear();
+    act(() => result.current.openExpense());
+    act(() => result.current.setExpenseAmount("25"));
+    act(() => result.current.setExpenseDate("2026-11-02"));
+    act(() => result.current.setExpenseReference("FEE-1"));
+    await act(async () => {
+      await result.current.confirmExpense();
+    });
+    expect(expenseAsync).not.toHaveBeenCalled();
+    expect(result.current.expenseDialog?.error).not.toBeNull();
+  });
+
+  it("refuses actions while the EVM minter is paused (open only)", () => {
+    vi.mocked(useEvmMinterPaused).mockReturnValue({
+      data: true,
+      isPending: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useEvmMinterPaused>);
+    const { result } = render();
+    expect(result.current.actionReason("open_ramp")).toMatch(/paused/);
+    expect(result.current.actionReason("record_expense")).toBeNull();
   });
 });
 

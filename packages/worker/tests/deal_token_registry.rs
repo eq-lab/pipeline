@@ -7,22 +7,11 @@ use pipeline_worker::indexer::poller::DynamicAddressSource;
 use shared::contract_logs_repo::DealRegistrationRow;
 
 #[test]
-fn observe_registers_both_tokens_idempotently() {
+fn observe_ignores_hoodi_deal_registered_with_cargo() {
     let reg = DealTokenRegistry::new(FACTORY);
     let log = deal_registered(U256::from(4u64), DEBT, CARGO, 10, 0);
-    let mut added = reg.observe(&log);
-    added.sort();
-    let mut expected = vec![DEBT, CARGO];
-    expected.sort();
-    assert_eq!(added, expected);
-
-    let debt = reg.lookup(&DEBT).unwrap();
-    assert_eq!(debt.loan_id, "4");
-    assert_eq!(debt.kind, DealTokenKind::Debt);
-    assert_eq!(reg.lookup(&CARGO).unwrap().kind, DealTokenKind::Cargo);
-
     assert!(reg.observe(&log).is_empty());
-    assert_eq!(reg.addresses().len(), 2);
+    assert!(reg.addresses().is_empty());
 }
 
 #[test]
@@ -49,9 +38,6 @@ fn observe_excludes_plusd_debt_only() {
 #[test]
 fn observe_ignores_non_factory_emitter() {
     let reg = DealTokenRegistry::new(FACTORY);
-    let mut log = deal_registered(U256::from(4u64), DEBT, CARGO, 10, 0);
-    log.inner.address = SPLUSD;
-    assert!(reg.observe(&log).is_empty());
     let mut head = deal_registered_debt_only(U256::from(4u64), DEBT, 10, 1);
     head.inner.address = SPLUSD;
     assert!(reg.observe(&head).is_empty());

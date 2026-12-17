@@ -110,11 +110,17 @@ never fails. Unknown keys and env vars are ignored.
 | api, worker | `FORDEFI_ROLES` | JSON: signing role → `{ group?, app_roles, vaults? }`. `vaults` maps a chain id to `{ vault_id, vault_address }`; access comes from the vault's vault groups. `group` (Fordefi user-group id or name) is read only for a role without `vaults`. Set the same value on both. API: absent → email sessions have no roles. Worker: invites only users that hold one of these roles; absent → nobody is invited (roles of existing accounts are unaffected). |
 | api | `FORDEFI_ROLE_SYNC_MAX_AGE_SECS` | Staleness bound, default 3 × `FORDEFI_ROLE_SYNC_INTERVAL_SECS` (900). |
 
-Example (`99000001` is the Stellar chain id):
+**Arbitrum One vaults (#2836).** A signing role may also list a vault for chain `42161` (Fordefi
+`arbitrum_mainnet`), in its own vault group permitted to the same user group. Access to *either*
+vault grants the role: roles are common to all networks, with no per-network roles in the API or
+`/me` and no vault address sent to the dashboard. What a person can do on a network is decided by its
+AccessManager (`canCall` for the connected address in the dashboard). A Stellar-only value keeps working.
+
+Example (`99000001` is the Stellar chain id; the trustee also has an Arbitrum One vault):
 
 ```json
 {
-  "trustee":              { "app_roles": ["staff", "trustee"],             "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
+  "trustee":              { "app_roles": ["staff", "trustee"],             "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" }, "42161": { "vault_id": "<uuid>", "vault_address": "0x…" } } },
   "cash_reporter":        { "app_roles": ["staff", "cash_reporter"],       "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
   "risk_council":         { "app_roles": ["staff", "risk_council"],        "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },
   "security_agent":       { "app_roles": ["staff", "security_agent"],      "vaults": { "99000001": { "vault_id": "<uuid>", "vault_address": "G…" } } },

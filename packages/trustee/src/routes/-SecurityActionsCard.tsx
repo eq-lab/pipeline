@@ -5,6 +5,7 @@ import { securityReasonHash } from "@pipeline/wallet-connect";
 import { useStellarWallet } from "@/api/stellarWallet";
 import {
   checkCoverageConfigured,
+  securityAgentConfigured,
   securityMarksConfigured,
   useCheckCoverage,
   useRecordExtensionConsent,
@@ -316,7 +317,20 @@ export function SecurityActionsCard({
   loanId: number | null;
 }) {
   const stellar = stellarOnlyActionReason(chainId) === null;
-  if (view.state === "hidden" || !stellar || loanId === null) return null;
+  if (view.state === "hidden" || loanId === null) return null;
+  if (!stellar) {
+    if (!securityAgentConfigured(chainId)) return null;
+    return (
+      <div
+        className={`${CARD_CLASS} gap-[16px] p-[26px]`}
+        style={cardStyle()}
+        data-testid="loan-detail-security-actions"
+      >
+        <CardTitle>Security actions</CardTitle>
+        <SecurityAgentSection chainId={chainId} loanId={loanId} />
+      </div>
+    );
+  }
   const coverage = checkCoverageConfigured();
   const marks = securityMarksConfigured();
   if (!coverage && !marks) return null;

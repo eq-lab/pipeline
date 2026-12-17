@@ -31,12 +31,17 @@ import {
 } from "@tanstack/react-router";
 import { TrusteeSidebar } from "./TrusteeSidebar";
 import { TRUSTEE_NAV_ITEMS } from "@/lib/nav";
+import { setActiveNetwork } from "@/lib/activeNetwork";
 
 const mockSignOut = vi.fn();
 const mockOpenConnectModal = vi.fn();
 const mockDisconnect = vi.fn();
 const mockConnect = vi.fn();
 let mockStellarWallet: { isConnected: boolean; address?: string } = {
+  isConnected: false,
+};
+const mockEvmDisconnect = vi.fn();
+let mockEvmWallet: { isConnected: boolean; address?: string } = {
   isConnected: false,
 };
 
@@ -47,7 +52,7 @@ vi.mock("@pipeline/wallet-connect", async (importOriginal) => ({
     disconnect: mockDisconnect,
     connect: mockConnect,
   }),
-  useEvmWallet: () => ({ isConnected: false }),
+  useEvmWallet: () => ({ ...mockEvmWallet, disconnect: mockEvmDisconnect }),
   useConnectModal: () => ({ open: mockOpenConnectModal }),
 }));
 
@@ -156,6 +161,9 @@ beforeEach(() => {
   mockOpenConnectModal.mockClear();
   mockDisconnect.mockClear();
   mockStellarWallet = { isConnected: false };
+  mockEvmDisconnect.mockClear();
+  mockEvmWallet = { isConnected: false };
+  localStorage.clear();
   mockBadgeCounts.value = {};
   mockSessionState = {
     address: "ops@example.com",
@@ -392,6 +400,24 @@ describe("TrusteeSidebar", () => {
       "Audit Log",
       "Transactions",
     ]);
+  });
+
+  it("on Arbitrum One, Disconnect disconnects the EVM wallet, not the Stellar one (#2837)", async () => {
+    mockStellarWallet = { isConnected: true, address: GB };
+    mockEvmWallet = {
+      isConnected: true,
+      address: "0xAbCdEf0000000000000000000000000000000001",
+    };
+    setActiveNetwork("evm");
+    renderSidebar();
+    await openMenu();
+    expect(screen.getByTestId("trustee-wallet")).toHaveAttribute(
+      "title",
+      "0xAbCdEf0000000000000000000000000000000001",
+    );
+    fireEvent.click(screen.getByTestId("trustee-wallet-disconnect"));
+    expect(mockEvmDisconnect).toHaveBeenCalledTimes(1);
+    expect(mockDisconnect).not.toHaveBeenCalled();
   });
 
   it("renders the avatar glyph in white on the dark sidebar (#1102)", async () => {

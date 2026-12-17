@@ -27,7 +27,8 @@
  */
 import React, { useCallback, useRef, useState } from "react";
 import { ConnectModalContext } from "./ConnectModalContext";
-import { ConnectWalletModal } from "./ConnectWalletModal";
+import { ConnectWalletModal, FORDEFI_EVM_RDNS } from "./ConnectWalletModal";
+import { useEvmConnectors } from "./evm/useEvmWallet";
 import type { WalletTab } from "./ConnectWalletModal";
 import { useWalletGate } from "./WalletGateContext";
 import { getWalletConnectConfig } from "./config";
@@ -36,9 +37,11 @@ import { useStellarConnectors } from "./stellar/useStellarWallet";
 export function ConnectModalProvider({
   children,
   signMessageOnly = false,
+  chain,
 }: {
   children: React.ReactNode;
   signMessageOnly?: boolean;
+  chain?: WalletTab;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const { openGate } = useWalletGate();
@@ -63,11 +66,25 @@ export function ConnectModalProvider({
   // #2759: a Fordefi-only app connects Fordefi directly (the e2e build with its
   // test wallet keeps the list); the modal then opens only for the
   // "extension not found" message.
+  // #2837: `chain="evm"` (the trustee's active network) connects the Fordefi
+  // EVM provider directly instead.
+  const { connectWallet: connectEvmWallet } = useEvmConnectors();
   const open = useCallback(() => {
     const direct =
       getWalletConnectConfig().wallets === "fordefi-only" && !e2eWalletId;
+    if (direct && chain === "evm") {
+      openGate(() => connectEvmWallet(FORDEFI_EVM_RDNS, openModal));
+      return;
+    }
     openGate(direct ? () => void connectFordefi(openModal) : openModal);
-  }, [openGate, openModal, connectFordefi, e2eWalletId]);
+  }, [
+    openGate,
+    openModal,
+    connectFordefi,
+    connectEvmWallet,
+    e2eWalletId,
+    chain,
+  ]);
 
   const close = useCallback(() => setIsOpen(false), []);
 

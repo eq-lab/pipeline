@@ -13,8 +13,14 @@ import {
   readMinterPaused,
   readMinterPoolState,
   readMinterRamp,
+  readEvmMinterBankCash,
+  readEvmMinterPaused,
+  readEvmRampRecord,
+  readEvmRampRecords,
   recordExpense,
   type CanCall,
+  type EvmMinterCashCall,
+  type EvmRampRecord,
   type MinterPoolState,
   type MinterRamp,
   type RampDirection,
@@ -22,8 +28,76 @@ import {
 } from "@pipeline/wallet-connect";
 import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
+import { useActiveNetwork } from "@/lib/activeNetwork";
+import { useChainWallet } from "@/lib/chainWallet";
+import {
+  evmMinterCashConfigured,
+  readEvmMinterCashAccess,
+  runEvmMinterCash,
+} from "@/lib/evmMinterCash";
 
 export type ConversionFn = "open_ramp" | "close_ramp" | "record_expense";
+
+const EVM_FN = {
+  open_ramp: "openRamp",
+  close_ramp: "closeRamp",
+  record_expense: "recordExpense",
+} as const;
+
+function evmRef(refHash: string): string {
+  return refHash.startsWith("0x") ? refHash : `0x${refHash}`;
+}
+
+export function evmRampsKey(minter: string) {
+  return ["evm-minter-ramps", minter] as const;
+}
+
+/** Every ramp on the EVM Minter (0bbec7b `ramps`: direction, closed, amount). */
+export function useEvmRampRecords(enabled: boolean, refetchMs: number) {
+  return useQuery<EvmRampRecord[], Error>({
+    queryKey: evmRampsKey(ENV.EVM_MINTER_ADDRESS),
+    enabled: enabled && !!ENV.EVM_MINTER_ADDRESS,
+    refetchInterval: refetchMs,
+    staleTime: 0,
+    retry: false,
+    queryFn: () => readEvmRampRecords({ minter: ENV.EVM_MINTER_ADDRESS }),
+  });
+}
+
+/**
+ * One EVM ramp as the Stellar-shaped `MinterRamp` the section uses. The
+ * 0bbec7b Ramp struct stores direction, closed and amount only; the opening
+ * and closing times and the amount received live in events.
+ */
+export async function fetchEvmRamp(id: number): Promise<MinterRamp> {
+  const ramp = await readEvmRampRecord({ minter: ENV.EVM_MINTER_ADDRESS, id });
+  return { ...ramp, openedAt: 0, closedAt: 0, received: "" };
+}
+
+export function fetchEvmMinterPaused(): Promise<boolean> {
+  return readEvmMinterPaused({ minter: ENV.EVM_MINTER_ADDRESS });
+}
+
+export function useEvmMinterPaused(enabled: boolean) {
+  return useQuery<boolean, Error>({
+    queryKey: ["evm-minter-paused", ENV.EVM_MINTER_ADDRESS],
+    enabled: enabled && !!ENV.EVM_MINTER_ADDRESS,
+    staleTime: 30_000,
+    retry: false,
+    queryFn: fetchEvmMinterPaused,
+  });
+}
+
+/** Booked bank cash on the EVM Minter (raw, 6 dp). */
+export function useEvmMinterBankCash(enabled: boolean) {
+  return useQuery<string, Error>({
+    queryKey: ["evm-minter-bank-cash", ENV.EVM_MINTER_ADDRESS],
+    enabled: enabled && !!ENV.EVM_MINTER_ADDRESS,
+    refetchInterval: 30_000,
+    retry: false,
+    queryFn: () => readEvmMinterBankCash({ minter: ENV.EVM_MINTER_ADDRESS }),
+  });
+}
 
 const NOT_CONFIGURED =
   "Conversion and bank-charge actions are not configured for this environment.";
@@ -99,14 +173,17 @@ export function useMinterPaused(enabled: boolean) {
 }
 
 export function useConversionAccess(fn: ConversionFn, enabled: boolean) {
-  const { address } = useStellarWallet();
+  const evm = useActiveNetwork() === "evm";
+  const { address } = useChainWallet(evm ? ENV.EVM_CHAIN_ID : null);
+  const ready = evm ? evmMinterCashConfigured() : configured();
   return useQuery<CanCall, Error>({
     queryKey: ["conversion-access", address, fn],
-    enabled: enabled && !!address && configured(),
+    enabled: enabled && !!address && ready,
     staleTime: 30_000,
     retry: false,
     queryFn: () => {
-      if (!configured()) throw new Error(NOT_CONFIGURED);
+      if (!ready) throw new Error(NOT_CONFIGURED);
+      if (evm) return readEvmMinterCashAccess(address!, EVM_FN[fn]);
       return readCanCall({
         accessManagerId: ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
         caller: address!,
@@ -153,14 +230,25 @@ interface RunContext {
 function useConversionMutation<I>(
   run: (input: I, ctx: RunContext) => Promise<{ hash: string }>,
   rampId: (input: I) => number | null,
+  evmCall: (input: I) => EvmMinterCashCall,
 ): UseConversionMutationResult<I> {
   const { address, isConnected, signTransaction } = useStellarWallet();
+  const evm = useActiveNetwork() === "evm";
+  const evmWallet = useChainWallet(ENV.EVM_CHAIN_ID);
   const [stage, setStage] = useState<RelayStage | null>(null);
   const queryClient = useQueryClient();
 
   const mutation = useMutation<{ hash: string }, Error, I>({
     mutationFn: async (input) => {
       setStage(null);
+      if (evm) {
+        return runEvmMinterCash(
+          evmWallet,
+          evmCall(input),
+          NOT_CONFIGURED,
+          setStage,
+        );
+      }
       if (!configured()) throw new Error(NOT_CONFIGURED);
       if (!isConnected || !address) {
         throw new Error("Stellar wallet not connected.");
@@ -173,6 +261,9 @@ function useConversionMutation<I>(
     },
     onSuccess: (_result, input) => {
       void queryClient.invalidateQueries({ queryKey: ["cash-book"] });
+      void queryClient.invalidateQueries({
+        queryKey: evmRampsKey(ENV.EVM_MINTER_ADDRESS),
+      });
       void queryClient.invalidateQueries({
         queryKey: minterPoolStateKey(ENV.STELLAR_YIELD_MINTER_ID),
       });
@@ -217,6 +308,12 @@ export function useOpenRamp(): UseConversionMutationResult<OpenRampInput> {
         ...rpc(),
       }),
     () => null,
+    ({ direction, amountRaw, refHash }) => ({
+      fn: "openRamp",
+      direction,
+      amountRaw,
+      refHash: evmRef(refHash),
+    }),
   );
 }
 
@@ -238,6 +335,12 @@ export function useCloseRamp(): UseConversionMutationResult<CloseRampInput> {
         ...rpc(),
       }),
     ({ id }) => id,
+    ({ id, receivedRaw, refHash }) => ({
+      fn: "closeRamp",
+      id,
+      receivedRaw,
+      refHash: evmRef(refHash),
+    }),
   );
 }
 
@@ -259,5 +362,11 @@ export function useRecordExpense(): UseConversionMutationResult<RecordExpenseInp
         ...rpc(),
       }),
     () => null,
+    ({ deltaRaw, valueDate, refHash }) => ({
+      fn: "recordExpense",
+      deltaRaw,
+      valueDate,
+      refHash: evmRef(refHash),
+    }),
   );
 }

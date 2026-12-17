@@ -1133,9 +1133,12 @@ describe("decodeEvmSecurityCall", () => {
         gradeToleranceBps: 25,
       },
     });
-    expect(decodeEvmSecurityCall("resolve_flag", ["3", 1, HASH_A])).toEqual({
+    expect(
+      decodeEvmSecurityCall("resolve_flag", ["3", "2", 1, HASH_A]),
+    ).toEqual({
       fn: "resolve_flag",
       recordId: 3,
+      inspectionId: 2,
       outcome: "TopUpRequired",
       reasonHash: HASH_A,
     });
@@ -1167,9 +1170,15 @@ describe("decodeEvmSecurityCall", () => {
     expect(
       decodeEvmSecurityCall("set_terms", ["7", { ...terms, extra: 1 }]),
     ).toBeNull();
-    expect(decodeEvmSecurityCall("resolve_flag", ["3", 3, HASH_A])).toBeNull();
     expect(
-      decodeEvmSecurityCall("resolve_flag", ["3", 1.5, HASH_A]),
+      decodeEvmSecurityCall("resolve_flag", ["3", "2", 3, HASH_A]),
+    ).toBeNull();
+    expect(
+      decodeEvmSecurityCall("resolve_flag", ["3", "2", 1.5, HASH_A]),
+    ).toBeNull();
+    expect(decodeEvmSecurityCall("resolve_flag", ["3", 1, HASH_A])).toBeNull();
+    expect(
+      decodeEvmSecurityCall("resolve_flag", ["3", 2, 1, HASH_A]),
     ).toBeNull();
   });
 

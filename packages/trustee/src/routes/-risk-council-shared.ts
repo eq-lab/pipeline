@@ -8,11 +8,9 @@ import {
   type CouncilCall,
   type RiskCouncilLoanState,
 } from "@/api/useRiskCouncil";
-import { useNowSec } from "@/api/useCouncilLoan";
+import { useScheduledOperation } from "@/api/useCouncilLoan";
 import { scheduleText } from "@/components/CouncilSchedule";
 import {
-  accessAction,
-  EXPIRATION_SECONDS,
   evmCouncilErrorCopy,
   formatDelayHours,
   NO_LONGER_SCHEDULED,
@@ -142,7 +140,7 @@ export function useRiskCouncilLoanBase(
   chainId: number,
   loanIdParam: string,
 ): LoanBase {
-  const loanBook = useLoanBook();
+  const loanBook = useLoanBook(chainId);
   const entry = findLoanEntry(loanBook.data?.loans, chainId, loanIdParam);
   const parsed = Number(loanIdParam);
   const loanId = Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
@@ -221,15 +219,10 @@ export function useRiskCouncilActionView({
   const found = delayedWithoutCall
     ? { operationId: "", readyAt: 0 }
     : (access.data?.schedule ?? undefined);
-  const readyAt = found?.readyAt ?? 0;
-  const now = useNowSec(
-    readyAt,
-    readyAt > 0 ? readyAt + EXPIRATION_SECONDS : 0,
+  const { action, readyAt, remainingSec, expired } = useScheduledOperation(
+    canCall,
+    found,
   );
-  const expired = readyAt > 0 && now >= readyAt + EXPIRATION_SECONDS;
-  const schedule = expired && found ? { ...found, readyAt: 0 } : found;
-  const action = accessAction(canCall, schedule);
-  const remainingSec = Math.max(0, Math.ceil(readyAt - now));
   const mode =
     action === "execute-now" || action === "execute-scheduled"
       ? "execute"

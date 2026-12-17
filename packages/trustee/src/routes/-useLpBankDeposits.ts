@@ -22,8 +22,11 @@ import {
   type UserFacingError,
 } from "@/utils/userError";
 import { ensureMinterPlusdId } from "@/api/useEscrowedWires";
-import { readPlusdAuthorization } from "@pipeline/wallet-connect";
-import { useStellarWallet } from "@/api/stellarWallet";
+import {
+  readPlusdAuthorization,
+  type PlusdAuthorization,
+} from "@pipeline/wallet-connect";
+import { useChainWallet } from "@/lib/chainWallet";
 import {
   formatIsoDateTimeUtc,
   nowUtcDateTimeInput,
@@ -259,7 +262,9 @@ export function useLpBankDepositsSection(
   );
   const lpQuery = useLp(lpId);
   const mutation = useRecordBankDeposit();
-  const wallet = useStellarWallet();
+  const wallet = useChainWallet(
+    useSessionState().chainId ?? ENV.STELLAR_CHAIN_ID,
+  );
   const mint = useRecordWireIn();
   const queryClient = useQueryClient();
   const initialRef = useRef(
@@ -327,20 +332,22 @@ export function useLpBankDepositsSection(
   const receiver = wireInReceiver(lpQuery.data, kind, capitalWallets);
   const roleReason = useCashReporterAccess(
     "record_wire_in",
-    kind === "stellar",
+    true,
+    chainId,
   ).reason;
+  const mintConfigured =
+    kind === "evm"
+      ? !!ENV.EVM_MINTER_ADDRESS && !!ENV.EVM_ACCESS_MANAGER_ADDRESS
+      : !!ENV.STELLAR_YIELD_MINTER_ID;
 
   const mintDisabledReason = useCallback(
     (row: DepositRow): string | null => {
-      if (kind === "evm") {
-        return `PLUSD minting on ${chainLabel} is not available in the Trustee app yet.`;
-      }
       const matchedReason = matchedChainReason(row, chainId);
       if (matchedReason !== null) return matchedReason;
       if (!wallet.isConnected || !wallet.address) {
         return "Connect your trustee wallet to mint PLUSD.";
       }
-      if (!ENV.STELLAR_YIELD_MINTER_ID) {
+      if (!mintConfigured) {
         return "On-chain PLUSD minting is not configured for this environment.";
       }
       if (roleReason !== null) return roleReason;
@@ -357,9 +364,8 @@ export function useLpBankDepositsSection(
       return null;
     },
     [
-      kind,
       chainId,
-      chainLabel,
+      mintConfigured,
       wallet.isConnected,
       wallet.address,
       roleReason,
@@ -439,7 +445,12 @@ export function useLpBankDepositsSection(
     };
   }
 
-  async function readReceiverAuthorization(address: string) {
+  async function readReceiverAuthorization(
+    address: string,
+  ): Promise<PlusdAuthorization> {
+    // There is no Stellar-style PLUSD holder authorisation on EVM; a receiver
+    // the 0bbec7b Minter refuses reverts with MinterReceiverNotAllowed.
+    if (kind === "evm") return "authorized";
     return readPlusdAuthorization({
       plusdId: await ensureMinterPlusdId(queryClient),
       address,
