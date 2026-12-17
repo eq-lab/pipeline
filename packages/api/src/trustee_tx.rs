@@ -383,7 +383,9 @@ pub fn decode(xdr_b64: &str, chain: &StellarTxChain) -> Result<DecodedTx, String
                     contract_address: t_addr,
                     function: t_fn,
                 });
-                let when = when.as_ref().map_or_else(String::new, |w| format!(" — when {w}"));
+                let when = when
+                    .as_ref()
+                    .map_or_else(String::new, |w| format!(" — when {w}"));
                 (
                     format!("{label} via AccessManager: {inner}{when}"),
                     t_spec.is_some(),
