@@ -241,11 +241,16 @@ function formatLatestInspection(record: LoanSecurityRecord): string {
 function inspectionRow(
   inspection: LoanSecurityInspection,
   unit: unknown,
+  approvalExists: boolean,
 ): SecurityInspectionRow {
   let approved: SecurityInspectionRow["approved"] = null;
   if (typeof inspection.approved_by === "string") {
     approved = formatActor(inspection.approved_by, inspection.approved_at);
-  } else if (inspection.approved_by == null && inspection.complete !== false) {
+  } else if (
+    approvalExists &&
+    inspection.approved_by == null &&
+    inspection.complete !== false
+  ) {
     approved = "awaiting";
   }
   return {
@@ -274,6 +279,7 @@ function recordView(
   record: LoanSecurityRecord,
   index: number,
   panel: string[] | null,
+  approvalExists: boolean,
 ): SecurityRecordView {
   const recordId = verbatim(record.record_id);
   const title = `Record #${recordId} · ${verbatim(record.protection)}`;
@@ -311,7 +317,7 @@ function recordView(
         ? record.attested_by
         : null,
     inspections: (record.inspections ?? []).map((inspection) =>
-      inspectionRow(inspection ?? {}, record.unit),
+      inspectionRow(inspection ?? {}, record.unit, approvalExists),
     ),
     revalue: seed,
     revalueRows: seed == null ? [] : revalueRows(record),
@@ -365,7 +371,9 @@ export function buildSecurityRecords(
   }
   return {
     state: "ready",
-    records: records.map((r, i) => recordView(r ?? {}, i, panel)),
+    records: records.map((r, i) =>
+      recordView(r ?? {}, i, panel, result.data?.inspection_approval !== false),
+    ),
     panel,
     paused,
     tolerances,

@@ -307,6 +307,8 @@ pub struct LoanSecurityResponse {
     pub loan_status: Option<String>,
     pub paused: Option<bool>,
     pub inspectors: Vec<String>,
+    /// The chain has a separate inspection approval step (Stellar); `false` on EVM, where recording is final.
+    pub inspection_approval: bool,
     /// The projection or the valuation snapshot lags the loan's newest indexed logs.
     pub refresh_pending: bool,
     pub terms: Option<SecurityTermsDto>,
@@ -1227,6 +1229,7 @@ pub fn build_security_response(
                 .as_ref()
                 .and_then(|(s, _)| s.inspectors.as_ref()),
         ),
+        inspection_approval: params.inspection_approval,
         refresh_pending,
         terms: terms.map(terms_dto),
         valuation: rows

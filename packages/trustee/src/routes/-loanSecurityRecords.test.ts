@@ -250,6 +250,24 @@ describe("buildSecurityRecords", () => {
     expect(approvedOf({ approved_by: null, complete: false })).toBeNull();
   });
 
+  it("never marks an inspection awaiting on a chain without inspection approval (EVM)", () => {
+    const base = withRecords([
+      { inspections: [{ approved_by: null, complete: true }] },
+    ]);
+    const evm = securityResult({
+      data: { ...base.data, inspection_approval: false },
+    });
+    const inspection = buildSecurityRecords(evm).records[0]?.inspections[0];
+    expect(inspection?.approved).toBeNull();
+    expect(inspection?.awaitingApproval).toBe(false);
+    const stellar = securityResult({
+      data: { ...base.data, inspection_approval: true },
+    });
+    expect(
+      buildSecurityRecords(stellar).records[0]?.inspections[0]?.approved,
+    ).toBe("awaiting");
+  });
+
   it("does not throw on an empty record or inspection", () => {
     expect(() =>
       buildSecurityRecords(withRecords([{ inspections: [{}] }, {}])),

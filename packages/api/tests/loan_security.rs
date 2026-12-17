@@ -1702,6 +1702,15 @@ fn evm_quantities_grades_and_inspections_are_6dp() {
 }
 
 #[test]
+fn inspection_approval_follows_the_chain_params() {
+    assert_eq!(build_evm(&evm_rows(), None)["inspection_approval"], false);
+    assert_eq!(
+        build(&LoanSecurityRows::default(), None)["inspection_approval"],
+        true
+    );
+}
+
+#[test]
 fn evm_repayments_are_6dp() {
     let mut rows = evm_rows();
     rows.records.push(record(2, "WarehousePledge", "Enforced"));
