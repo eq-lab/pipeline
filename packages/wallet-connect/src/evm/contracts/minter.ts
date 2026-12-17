@@ -765,6 +765,196 @@ export async function disburseEvmLoan({
   return { hash };
 }
 
+const fn = <N extends string, I extends readonly unknown[]>(
+  name: N,
+  inputs: I,
+) =>
+  ({
+    type: "function",
+    name,
+    stateMutability: "nonpayable",
+    inputs,
+    outputs: [],
+  }) as const;
+
+const U256 = (name: string) => ({ name, type: "uint256" }) as const;
+const U64 = (name: string) => ({ name, type: "uint64" }) as const;
+const B32 = (name: string) => ({ name, type: "bytes32" }) as const;
+
+export const minterCashAbi = [
+  fn("recordWireIn", [
+    { name: "receiver", type: "address" },
+    U256("amount"),
+    U64("valueDate"),
+    B32("refHash"),
+  ] as const),
+  fn("assignWireIn", [
+    U256("id"),
+    { name: "receiver", type: "address" },
+  ] as const),
+  fn("returnWireIn", [U256("id"), B32("refHash")] as const),
+  fn("settleWireOut", [
+    U256("id"),
+    U256("amount"),
+    U64("valueDate"),
+    B32("refHash"),
+  ] as const),
+  fn("cancelWireOut", [U256("id")] as const),
+  fn("openRamp", [
+    { name: "direction", type: "uint8" },
+    U256("amount"),
+    B32("refHash"),
+  ] as const),
+  fn("closeRamp", [U256("id"), U256("received"), B32("refHash")] as const),
+  fn("recordExpense", [
+    U256("delta"),
+    U64("valueDate"),
+    B32("refHash"),
+  ] as const),
+] as const;
+
+export type EvmMinterCashFn = (typeof minterCashAbi)[number]["name"];
+
+export const EVM_RAMP_DIRECTIONS = ["UsdcToBank", "BankToUsdc"] as const;
+
+export type EvmMinterCashCall =
+  | {
+      fn: "recordWireIn";
+      receiver: string;
+      amountRaw: string;
+      valueDate: number;
+      refHash: string;
+    }
+  | { fn: "assignWireIn"; id: number; receiver: string }
+  | { fn: "returnWireIn"; id: number; refHash: string }
+  | {
+      fn: "settleWireOut";
+      id: number;
+      amountRaw: string;
+      valueDate: number;
+      refHash: string;
+    }
+  | { fn: "cancelWireOut"; id: number }
+  | {
+      fn: "openRamp";
+      direction: (typeof EVM_RAMP_DIRECTIONS)[number];
+      amountRaw: string;
+      refHash: string;
+    }
+  | { fn: "closeRamp"; id: number; receivedRaw: string; refHash: string }
+  | {
+      fn: "recordExpense";
+      deltaRaw: string;
+      valueDate: number;
+      refHash: string;
+    };
+
+export function evmMinterCashSelector(name: EvmMinterCashFn): Hex {
+  return toFunctionSelector(minterCashAbi.find((f) => f.name === name)!);
+}
+
+function minterCashArgs(call: EvmMinterCashCall): readonly unknown[] {
+  const who = `encodeEvmMinterCashCalldata(${call.fn})`;
+  const date = (v: number) => {
+    if (!Number.isSafeInteger(v) || v <= 0) failField(who, "valueDate", v);
+    return BigInt(v);
+  };
+  const positive = (field: string, v: string) => {
+    const n = uintField(who, field, v);
+    if (n === 0n) failField(who, field, v);
+    return n;
+  };
+  const ref = (v: string) => checkRefHash(who, v);
+  const id = (v: number) => idField(who, "id", v);
+  const to = (v: string) => requireAddress(who, "receiver", v);
+  switch (call.fn) {
+    case "recordWireIn":
+      return [
+        to(call.receiver),
+        positive("amountRaw", call.amountRaw),
+        date(call.valueDate),
+        ref(call.refHash),
+      ];
+    case "assignWireIn":
+      return [id(call.id), to(call.receiver)];
+    case "returnWireIn":
+      return [id(call.id), ref(call.refHash)];
+    case "settleWireOut":
+      return [
+        id(call.id),
+        positive("amountRaw", call.amountRaw),
+        date(call.valueDate),
+        ref(call.refHash),
+      ];
+    case "cancelWireOut":
+      return [id(call.id)];
+    case "openRamp": {
+      const direction = EVM_RAMP_DIRECTIONS.indexOf(call.direction);
+      if (direction < 0) failField(who, "direction", call.direction);
+      return [
+        direction,
+        positive("amountRaw", call.amountRaw),
+        ref(call.refHash),
+      ];
+    }
+    case "closeRamp":
+      return [
+        id(call.id),
+        uintField(who, "receivedRaw", call.receivedRaw),
+        ref(call.refHash),
+      ];
+    case "recordExpense":
+      return [
+        positive("deltaRaw", call.deltaRaw),
+        date(call.valueDate),
+        ref(call.refHash),
+      ];
+  }
+}
+
+export function encodeEvmMinterCashCalldata(call: EvmMinterCashCall): Hex {
+  return encodeFunctionData({
+    abi: minterCashAbi,
+    functionName: call.fn,
+    args: minterCashArgs(call),
+  } as never);
+}
+
+export interface ExecuteEvmMinterCashParams {
+  accessManager: string;
+  minter: string;
+  caller: string;
+  chainId: number;
+  call: EvmMinterCashCall;
+  onStageChange?: (stage: RelayStage) => void;
+}
+
+export async function executeEvmMinterCash({
+  accessManager,
+  minter,
+  caller,
+  chainId,
+  call,
+  onStageChange,
+}: ExecuteEvmMinterCashParams): Promise<{ hash: Hex }> {
+  const who = `${call.fn}Evm`;
+  const managerAddress = requireAddress(who, "accessManager", accessManager);
+  const minterAddress = requireAddress(who, "minter", minter);
+  requireAddress(who, "caller", caller);
+  const calldata = encodeEvmMinterCashCalldata(call);
+  const { hash } = await sendEvmContractCallChecked(who, {
+    abi: [...accessManagerAbi, ...evmMinterErrorAbi],
+    address: managerAddress,
+    functionName: "execute",
+    args: [minterAddress, calldata],
+    value: 0n,
+    account: caller,
+    chainId,
+    onStageChange,
+  });
+  return { hash };
+}
+
 function isMissingFunction(err: unknown): boolean {
   if (!(err instanceof BaseError)) return false;
   const zero = err.walk((e) => e instanceof ContractFunctionZeroDataError);
@@ -787,6 +977,268 @@ function readMinterWord(minter: Address, slot: Hex): Promise<Hex> {
     functionName: "extsload",
     args: [slot],
   });
+}
+
+// MinterStorage field indices in pipeline-contracts@0bbec7b
+// (src/minter/MinterUpgradeable.sol). The Minter has no getters for wires or
+// ramps, so the trustee reads them through extsload.
+export const MINTER_NEXT_WIRE_IN_ID_FIELD = 11n;
+export const MINTER_NEXT_WIRE_OUT_ID_FIELD = 12n;
+export const MINTER_NEXT_RAMP_ID_FIELD = 13n;
+export const MINTER_WIRES_IN_FIELD = 15n;
+export const MINTER_WIRES_OUT_FIELD = 16n;
+export const MINTER_RAMPS_FIELD = 17n;
+
+export const EVM_WIRE_IN_STATUSES = [
+  "Direct",
+  "Escrowed",
+  "Assigned",
+  "Returned",
+] as const;
+export const EVM_WIRE_OUT_STATUSES = [
+  "Pending",
+  "Settled",
+  "Cancelled",
+] as const;
+
+export type EvmWireInStatus = (typeof EVM_WIRE_IN_STATUSES)[number];
+export type EvmWireOutStatus = (typeof EVM_WIRE_OUT_STATUSES)[number];
+export type EvmRampDirection = (typeof EVM_RAMP_DIRECTIONS)[number];
+
+export interface EvmWireInRecord {
+  id: number;
+  status: EvmWireInStatus;
+  amount: string;
+}
+
+export interface EvmWireOutRecord {
+  id: number;
+  lp: Address;
+  status: EvmWireOutStatus;
+  amount: string;
+}
+
+export interface EvmRampRecord {
+  id: number;
+  direction: EvmRampDirection;
+  closed: boolean;
+  amount: string;
+}
+
+export interface EvmMinterCounters {
+  nextWireInId: number;
+  nextWireOutId: number;
+  nextRampId: number;
+}
+
+export function evmMinterMappingSlot(field: bigint, id: number | bigint): Hex {
+  return keccak256(
+    encodeAbiParameters(
+      [{ type: "uint256" }, { type: "uint256" }],
+      [BigInt(id), BigInt(MINTER_STORAGE_SLOT) + field],
+    ),
+  );
+}
+
+function safeCount(who: string, word: Hex): number {
+  const n = BigInt(word);
+  if (n > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error(`${who}: counter ${n} exceeds the safe integer range`);
+  }
+  return Number(n);
+}
+
+function enumAt<T extends readonly string[]>(
+  who: string,
+  values: T,
+  raw: bigint,
+): T[number] {
+  const value = values[Number(raw)];
+  if (raw >= BigInt(values.length) || value === undefined) {
+    throw new Error(`${who}: unknown enum value ${raw}`);
+  }
+  return value;
+}
+
+export async function readEvmMinterCounters({
+  minter,
+}: {
+  minter: string;
+}): Promise<EvmMinterCounters> {
+  const who = "readEvmMinterCounters";
+  const address = requireAddress(who, "minter", minter);
+  const [wireIn, wireOut, ramp] = await Promise.all([
+    readMinterWord(address, minterSlot(MINTER_NEXT_WIRE_IN_ID_FIELD)),
+    readMinterWord(address, minterSlot(MINTER_NEXT_WIRE_OUT_ID_FIELD)),
+    readMinterWord(address, minterSlot(MINTER_NEXT_RAMP_ID_FIELD)),
+  ]);
+  return {
+    nextWireInId: safeCount(who, wireIn),
+    nextWireOutId: safeCount(who, wireOut),
+    nextRampId: safeCount(who, ramp),
+  };
+}
+
+async function readStructWords(
+  minter: Address,
+  field: bigint,
+  id: number,
+): Promise<[bigint, bigint]> {
+  const base = BigInt(evmMinterMappingSlot(field, id));
+  const [head, amount] = await Promise.all([
+    readMinterWord(minter, toHex(base, { size: 32 })),
+    readMinterWord(minter, toHex(base + 1n, { size: 32 })),
+  ]);
+  return [BigInt(head), BigInt(amount)];
+}
+
+async function requireExisting(
+  who: string,
+  minter: Address,
+  counterField: bigint,
+  id: number,
+  missing: string,
+): Promise<void> {
+  idField(who, "id", id);
+  const next = safeCount(
+    who,
+    await readMinterWord(minter, minterSlot(counterField)),
+  );
+  if (id >= next) throw new Error(`${who}: ${missing} (id ${id})`);
+}
+
+export async function readEvmWireOutRecord({
+  minter,
+  id,
+  checked = true,
+}: {
+  minter: string;
+  id: number;
+  checked?: boolean;
+}): Promise<EvmWireOutRecord> {
+  const who = "readEvmWireOutRecord";
+  const address = requireAddress(who, "minter", minter);
+  if (checked) {
+    await requireExisting(
+      who,
+      address,
+      MINTER_NEXT_WIRE_OUT_ID_FIELD,
+      id,
+      "MinterNonExistentWireOut",
+    );
+  }
+  const [head, amount] = await readStructWords(
+    address,
+    MINTER_WIRES_OUT_FIELD,
+    id,
+  );
+  return {
+    id,
+    lp: getAddress(toHex(head & ((1n << 160n) - 1n), { size: 20 })),
+    status: enumAt(who, EVM_WIRE_OUT_STATUSES, (head >> 160n) & 0xffn),
+    amount: amount.toString(),
+  };
+}
+
+export async function readEvmWireInRecord({
+  minter,
+  id,
+  checked = true,
+}: {
+  minter: string;
+  id: number;
+  checked?: boolean;
+}): Promise<EvmWireInRecord> {
+  const who = "readEvmWireInRecord";
+  const address = requireAddress(who, "minter", minter);
+  if (checked) {
+    await requireExisting(
+      who,
+      address,
+      MINTER_NEXT_WIRE_IN_ID_FIELD,
+      id,
+      "MinterNonExistentWireIn",
+    );
+  }
+  const [head, amount] = await readStructWords(
+    address,
+    MINTER_WIRES_IN_FIELD,
+    id,
+  );
+  return {
+    id,
+    status: enumAt(who, EVM_WIRE_IN_STATUSES, head & 0xffn),
+    amount: amount.toString(),
+  };
+}
+
+export async function readEvmRampRecord({
+  minter,
+  id,
+  checked = true,
+}: {
+  minter: string;
+  id: number;
+  checked?: boolean;
+}): Promise<EvmRampRecord> {
+  const who = "readEvmRampRecord";
+  const address = requireAddress(who, "minter", minter);
+  if (checked) {
+    await requireExisting(
+      who,
+      address,
+      MINTER_NEXT_RAMP_ID_FIELD,
+      id,
+      "MinterNonExistentRamp",
+    );
+  }
+  const [head, amount] = await readStructWords(address, MINTER_RAMPS_FIELD, id);
+  return {
+    id,
+    direction: enumAt(who, EVM_RAMP_DIRECTIONS, head & 0xffn),
+    closed: ((head >> 8n) & 0xffn) !== 0n,
+    amount: amount.toString(),
+  };
+}
+
+async function readAll<T>(
+  count: number,
+  read: (id: number) => Promise<T>,
+): Promise<T[]> {
+  return Promise.all(Array.from({ length: count }, (_, id) => read(id)));
+}
+
+export async function readEvmWireOutRecords({
+  minter,
+}: {
+  minter: string;
+}): Promise<EvmWireOutRecord[]> {
+  const { nextWireOutId } = await readEvmMinterCounters({ minter });
+  return readAll(nextWireOutId, (id) =>
+    readEvmWireOutRecord({ minter, id, checked: false }),
+  );
+}
+
+export async function readEvmWireInRecords({
+  minter,
+}: {
+  minter: string;
+}): Promise<EvmWireInRecord[]> {
+  const { nextWireInId } = await readEvmMinterCounters({ minter });
+  return readAll(nextWireInId, (id) =>
+    readEvmWireInRecord({ minter, id, checked: false }),
+  );
+}
+
+export async function readEvmRampRecords({
+  minter,
+}: {
+  minter: string;
+}): Promise<EvmRampRecord[]> {
+  const { nextRampId } = await readEvmMinterCounters({ minter });
+  return readAll(nextRampId, (id) =>
+    readEvmRampRecord({ minter, id, checked: false }),
+  );
 }
 
 export async function readEvmMinterPaused({

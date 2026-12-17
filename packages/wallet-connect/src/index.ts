@@ -549,6 +549,31 @@ export type {
   RepayEvmLoanParams,
   DisburseEvmLoanParams,
   EvmDisburseArgs,
+  EvmMinterCashFn,
+  EvmMinterCashCall,
+  ExecuteEvmMinterCashParams,
+} from "./evm/contracts/minter";
+export {
+  minterCashAbi,
+  EVM_RAMP_DIRECTIONS,
+  evmMinterCashSelector,
+  encodeEvmMinterCashCalldata,
+  executeEvmMinterCash,
+  EVM_WIRE_IN_STATUSES,
+  EVM_WIRE_OUT_STATUSES,
+  readEvmMinterCounters,
+  readEvmWireOutRecord,
+  readEvmWireOutRecords,
+  readEvmWireInRecord,
+  readEvmWireInRecords,
+  readEvmRampRecord,
+  readEvmRampRecords,
+} from "./evm/contracts/minter";
+export type {
+  EvmMinterCounters,
+  EvmRampRecord,
+  EvmWireInRecord,
+  EvmWireOutRecord,
 } from "./evm/contracts/minter";
 
 export {

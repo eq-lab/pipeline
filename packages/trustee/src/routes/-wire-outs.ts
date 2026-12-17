@@ -2,9 +2,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  readEvmRefHashSeen,
   readPlusdAuthorization,
   readWireInRefHashSeen,
-  useStellarWallet,
   wireInReturnRefHash,
   type PlusdAuthorization,
   type WireOutRecord,
@@ -13,15 +13,21 @@ import { useSessionState } from "@/auth/sessionStore";
 import { useCashBook, type CashBookWireOut } from "@/api/useCashBook";
 import { ensureMinterPlusdId, useMinterPlusdId } from "@/api/useEscrowedWires";
 import {
+  EVM_PLUSD_DECIMALS,
+  fetchEvmWireOutRecord,
   fetchWireOutRecord,
   useCancelWireOut,
+  useEvmWireOutRecords,
   useSettleWireOut,
   useWireOutAccess,
   useWireOutRecords,
   type WireOutFn,
 } from "@/api/useWireOuts";
 import { ENV } from "@/lib/env";
+import { useChainWallet } from "@/lib/chainWallet";
+import { evmMinterCashConfigured } from "@/lib/evmMinterCash";
 import { targetChainLabel } from "@/lib/targetChains";
+import { rawToDecimal, SAC_DECIMALS } from "@/utils/stellarSacUnits";
 import { cashBookError } from "@/lib/wireEscrow";
 import type { SettlementBankAccountDetails } from "@/api/useLp";
 import {
@@ -31,7 +37,6 @@ import {
 import {
   NOT_PENDING_COPY,
   REUSED_BANK_REFERENCE_COPY,
-  rawToDecimal7,
   settleFormError,
   todayUtcDateInput,
   valueDateSeconds,
@@ -87,6 +92,8 @@ export interface SettleDialogState {
   refHash: string | null;
   error: UserFacingError | null;
   submitting: boolean;
+  /** PLUSD decimals of the chain; absent means Stellar (7). */
+  decimals?: number;
 }
 
 export type CancelPhase =
@@ -135,6 +142,7 @@ export function settleValidation(state: SettleDialogState): string | null {
     valueDateInput: state.valueDateInput,
     today: todayUtcDateInput(),
     reference: state.reference,
+    decimals: state.decimals,
   });
 }
 
@@ -166,7 +174,9 @@ export function useWireOutsSection() {
   const kind = chainKindOf(chainId);
   const chainLabel = targetChainLabel(chainId);
   const stellar = kind === "stellar";
-  const wallet = useStellarWallet();
+  const evm = kind === "evm";
+  const decimals = evm ? EVM_PLUSD_DECIMALS : SAC_DECIMALS;
+  const wallet = useChainWallet(chainId);
   const queryClient = useQueryClient();
   const settleMutation = useSettleWireOut();
   const cancelMutation = useCancelWireOut();
@@ -186,16 +196,41 @@ export function useWireOutsSection() {
     enabled: stellar,
     refetchMs: fastPoll ? WIRE_OUT_PENDING_REFETCH_MS : WIRE_OUT_REFETCH_MS,
   });
-  const served = useMemo(() => cashBook.data?.wire_outs ?? [], [cashBook.data]);
+  const evmList = useEvmWireOutRecords(
+    evm,
+    fastPoll ? WIRE_OUT_PENDING_REFETCH_MS : WIRE_OUT_REFETCH_MS,
+  );
+  const served = useMemo<CashBookWireOut[]>(
+    () =>
+      evm
+        ? (evmList.data ?? []).map((w) => ({
+            id: w.id,
+            status: w.status,
+            lp: w.lp,
+            amount: rawToDecimal(w.amount, EVM_PLUSD_DECIMALS),
+            requested_at: "",
+          }))
+        : (cashBook.data?.wire_outs ?? []),
+    [evm, evmList.data, cashBook.data],
+  );
   const pendingServed = served.filter((w) => w.status === "Pending");
-  const reads = useWireOutRecords(
+  const stellarReads = useWireOutRecords(
     pendingServed.map((w) => w.id),
     stellar,
   );
+  // On Arbitrum One the list itself is the chain read: no indexer lag.
+  const reads = evm
+    ? pendingServed.map((w) => ({
+        data: evmList.data?.find((r) => r.id === w.id),
+        isPending: false,
+        isError: false,
+      }))
+    : stellarReads;
   useMinterPlusdId(stellar);
+  const source = evm ? evmList : cashBook;
 
   const connected = wallet.isConnected && !!wallet.address;
-  const accessEnabled = stellar && connected;
+  const accessEnabled = (stellar || evm) && connected;
   const settleAccess = useWireOutAccess("settle_wire_out", accessEnabled);
   const cancelAccess = useWireOutAccess("cancel_wire_out", accessEnabled);
 
@@ -274,10 +309,11 @@ export function useWireOutsSection() {
     if (!connected) {
       return "Connect your trustee wallet to act on bank wire-outs.";
     }
-    if (
-      !ENV.STELLAR_YIELD_MINTER_ID ||
-      !ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID
-    ) {
+    const configured = evm
+      ? evmMinterCashConfigured()
+      : !!ENV.STELLAR_YIELD_MINTER_ID &&
+        !!ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID;
+    if (!configured) {
       return "Bank wire-out actions are not configured for this environment.";
     }
     if (minterMismatch) {
@@ -319,12 +355,13 @@ export function useWireOutsSection() {
     setSettle({
       row,
       record: row.record,
-      amountInput: rawToDecimal7(row.record.amount),
+      amountInput: rawToDecimal(row.record.amount, decimals),
       valueDateInput: todayUtcDateInput(),
       reference: "",
       refHash: null,
       error: null,
       submitting: false,
+      decimals,
     });
   }
 
@@ -358,11 +395,16 @@ export function useWireOutsSection() {
     patchSettle({ submitting: true, error: null });
     try {
       const refHash = await wireInReturnRefHash(reference);
-      const seen = await readWireInRefHashSeen({
-        minterId: ENV.STELLAR_YIELD_MINTER_ID,
-        refHash,
-        ...rpcOptions(),
-      });
+      const seen = evm
+        ? await readEvmRefHashSeen({
+            minter: ENV.EVM_MINTER_ADDRESS,
+            refHash: `0x${refHash.replace(/^0x/, "")}`,
+          })
+        : await readWireInRefHashSeen({
+            minterId: ENV.STELLAR_YIELD_MINTER_ID,
+            refHash,
+            ...rpcOptions(),
+          });
       if (mine !== token.current) return;
       if (seen) {
         patchSettle({
@@ -376,7 +418,7 @@ export function useWireOutsSection() {
         });
         return;
       }
-      const chain = await fetchWireOutRecord(row.id);
+      const chain = await fetchRecord(row.id);
       if (mine !== token.current) return;
       if (chain.status !== "Pending") {
         patchSettle({ submitting: false, error: notPending(chain) });
@@ -388,6 +430,7 @@ export function useWireOutsSection() {
         valueDateInput,
         today: todayUtcDateInput(),
         reference,
+        decimals,
       });
       if (mismatch !== null) {
         patchSettle({
@@ -429,7 +472,7 @@ export function useWireOutsSection() {
 
   async function afterSettle(id: number, hash: string): Promise<WireOutResult> {
     try {
-      const chain = await fetchWireOutRecord(id);
+      const chain = await fetchRecord(id);
       return { kind: "settled", id, hash, status: chain.status };
     } catch {
       return { kind: "unverified", id, hash, action: "settled" };
@@ -443,7 +486,14 @@ export function useWireOutsSection() {
     cancelMutation.reset();
   }
 
+  function fetchRecord(id: number): Promise<WireOutRecord> {
+    return evm ? fetchEvmWireOutRecord(id) : fetchWireOutRecord(id);
+  }
+
   async function readAuthorization(lp: string): Promise<PlusdAuthorization> {
+    // The 0bbec7b cancelWireOut returns PLUSD with a plain ERC-20 transfer:
+    // there is no Stellar-style holder authorisation to check on EVM.
+    if (evm) return "authorized";
     const plusdId = await ensureMinterPlusdId(queryClient);
     return readPlusdAuthorization({
       plusdId,
@@ -485,7 +535,7 @@ export function useWireOutsSection() {
     const mine = token.current;
     patchCancel({ submitting: true, error: null });
     try {
-      const chain = await fetchWireOutRecord(row.id);
+      const chain = await fetchRecord(row.id);
       if (mine !== token.current) return;
       if (chain.status !== "Pending") {
         patchCancel({ submitting: false, error: notPending(chain) });
@@ -525,21 +575,27 @@ export function useWireOutsSection() {
     lp: string,
   ): Promise<WireOutResult> {
     try {
-      const chain = await fetchWireOutRecord(id);
+      const chain = await fetchRecord(id);
       return { kind: "cancelled", id, hash, status: chain.status, lp };
     } catch {
       return { kind: "unverified", id, hash, action: "cancelled" };
     }
   }
 
-  const error = cashBook.error
-    ? cashBookError(cashBook.error, chainLabel)
-    : null;
-  const state: WireOutSectionState = !stellar
+  const error = !source.error
+    ? null
+    : evm
+      ? readFailure(
+          `Could not read bank wire-outs from the minter on ${chainLabel}.`,
+          source.error,
+        )
+      : cashBookError(source.error, chainLabel);
+  const supported = stellar || (evm && !!ENV.EVM_MINTER_ADDRESS);
+  const state: WireOutSectionState = !supported
     ? "unsupported"
-    : cashBook.isPending
+    : source.isPending
       ? "loading"
-      : cashBook.isError && !cashBook.data
+      : source.isError && !source.data
         ? "error"
         : rows.length === 0
           ? "empty"
@@ -552,7 +608,7 @@ export function useWireOutsSection() {
     unsupportedReason: `Bank wire-outs on ${chainLabel} are not available in the Trustee app yet.`,
     emptyMessage: `No bank wire-outs on ${chainLabel}.`,
     error: state === "error" ? error : null,
-    refresh: () => void cashBook.refetch(),
+    refresh: () => void source.refetch(),
     rows,
     actionReason,
     isBankAccountOpen: (id: number) => expandedBankIds.has(id),
