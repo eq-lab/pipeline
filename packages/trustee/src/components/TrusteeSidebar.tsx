@@ -488,7 +488,7 @@ function AccountChip() {
         open={menuOpen}
         setOpen={setMenuOpen}
         onChangeWallet={refreshWallet}
-        onDisconnect={stellar.disconnect}
+        onDisconnect={active.disconnect}
         onSignOut={() => {
           void navigate({ to: "/", replace: true });
           signOut();

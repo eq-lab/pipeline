@@ -31,12 +31,17 @@ import {
 } from "@tanstack/react-router";
 import { TrusteeSidebar } from "./TrusteeSidebar";
 import { TRUSTEE_NAV_ITEMS } from "@/lib/nav";
+import { setActiveNetwork } from "@/lib/activeNetwork";
 
 const mockSignOut = vi.fn();
 const mockOpenConnectModal = vi.fn();
 const mockDisconnect = vi.fn();
 const mockConnect = vi.fn();
 let mockStellarWallet: { isConnected: boolean; address?: string } = {
+  isConnected: false,
+};
+const mockEvmDisconnect = vi.fn();
+let mockEvmWallet: { isConnected: boolean; address?: string } = {
   isConnected: false,
 };
 
@@ -47,7 +52,7 @@ vi.mock("@pipeline/wallet-connect", async (importOriginal) => ({
     disconnect: mockDisconnect,
     connect: mockConnect,
   }),
-  useEvmWallet: () => ({ isConnected: false }),
+  useEvmWallet: () => ({ ...mockEvmWallet, disconnect: mockEvmDisconnect }),
   useConnectModal: () => ({ open: mockOpenConnectModal }),
 }));
 
@@ -147,6 +152,9 @@ beforeEach(() => {
   mockOpenConnectModal.mockClear();
   mockDisconnect.mockClear();
   mockStellarWallet = { isConnected: false };
+  mockEvmDisconnect.mockClear();
+  mockEvmWallet = { isConnected: false };
+  localStorage.clear();
   mockBadgeCounts.value = {};
   mockSessionState = {
     address: "ops@example.com",
@@ -359,6 +367,23 @@ describe("TrusteeSidebar", () => {
     expect(screen.queryByText(full)).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("trustee-wallet-disconnect"));
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("on Arbitrum One, Disconnect disconnects the EVM wallet, not the Stellar one (#2837)", async () => {
+    mockStellarWallet = {
+      isConnected: true,
+      address: "GABCDEF0000000000000000000000000000000000000000000002A1B",
+    };
+    mockEvmWallet = {
+      isConnected: true,
+      address: "0xAbCdEf0000000000000000000000000000000001",
+    };
+    setActiveNetwork("evm");
+    renderSidebar();
+    fireEvent.click(await screen.findByTestId("trustee-wallet"));
+    fireEvent.click(screen.getByTestId("trustee-wallet-disconnect"));
+    expect(mockEvmDisconnect).toHaveBeenCalledTimes(1);
+    expect(mockDisconnect).not.toHaveBeenCalled();
   });
 
   it("without a wallet the menu's wallet group is only Connect wallet (#2763)", async () => {
