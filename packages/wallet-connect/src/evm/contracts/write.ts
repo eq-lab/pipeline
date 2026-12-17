@@ -4,6 +4,7 @@ import {
   getConnection,
   getPublicClient,
   getStorageAt,
+  getTransaction,
   readContract,
   simulateContract,
   waitForTransactionReceipt,
@@ -12,6 +13,7 @@ import {
 import {
   BaseError,
   ContractFunctionRevertedError,
+  TransactionNotFoundError,
   encodeFunctionData,
   type Abi,
   type Address,
@@ -135,6 +137,10 @@ export async function sendEvmContractCall({
     String(value ?? 0n),
   ].join("|");
   let hash = readPendingEvmTxs(chainId)[pendingKey];
+  if (hash && (await isDroppedTx(config, hash, chainId))) {
+    writePendingEvmTx(chainId, pendingKey, undefined);
+    hash = undefined;
+  }
   if (!hash) {
     await refuseWithoutRole(address, functionName, args, connection.address);
     await simulateContract(config, request as never);
@@ -189,6 +195,20 @@ async function refuseWithoutRole(
       `The connected wallet ${caller} cannot call this action on ${target}. Connect the vault that holds its role.`,
     );
   }
+}
+
+function isDroppedTx(
+  config: ReturnType<typeof initEvmWalletConnect>,
+  hash: Hex,
+  chainId: number,
+): Promise<boolean> {
+  return getTransaction(config, { hash, chainId }).then(
+    () => false,
+    (err: unknown) => {
+      if (err instanceof TransactionNotFoundError) return true;
+      throw err;
+    },
+  );
 }
 
 const pendingStorageKey = (chainId: number) =>

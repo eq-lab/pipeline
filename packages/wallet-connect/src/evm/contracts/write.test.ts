@@ -9,6 +9,7 @@ const wagmi = vi.hoisted(() => ({
   estimateContractGas: vi.fn(),
   writeContract: vi.fn(),
   waitForTransactionReceipt: vi.fn(),
+  getTransaction: vi.fn(),
   readContract: vi.fn(),
   getStorageAt: vi.fn(),
   getBytecode: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock("@wagmi/core", () => ({
   simulateContract: wagmi.simulateContract,
   writeContract: wagmi.writeContract,
   waitForTransactionReceipt: wagmi.waitForTransactionReceipt,
+  getTransaction: wagmi.getTransaction,
   readContract: wagmi.readContract,
   getStorageAt: wagmi.getStorageAt,
   getBytecode: wagmi.getBytecode,
@@ -30,6 +32,7 @@ vi.mock("../config", () => ({ initEvmWalletConnect: () => ({ id: "cfg" }) }));
 import {
   ContractFunctionExecutionError,
   ContractFunctionRevertedError,
+  TransactionNotFoundError,
   UserRejectedRequestError,
   encodeErrorResult,
 } from "viem";
@@ -97,6 +100,7 @@ describe("sendEvmContractCall", () => {
       wagmi.calls.push("receipt");
       return RECEIPT;
     });
+    wagmi.getTransaction.mockResolvedValue({ hash: HASH });
   });
 
   it("simulates, estimates, writes and waits for the receipt in order", async () => {
@@ -147,6 +151,27 @@ describe("sendEvmContractCall", () => {
     expect(wagmi.calls).toEqual(["receipt"]);
     expect(wagmi.writeContract).toHaveBeenCalledTimes(1);
     expect(readPendingEvmTxs(560048)).toEqual({});
+  });
+
+  it("drops a stored hash the RPC does not know and sends again", async () => {
+    wagmi.waitForTransactionReceipt.mockRejectedValueOnce(new Error("timeout"));
+    await expect(sendEvmContractCall(params())).rejects.toThrow("timeout");
+    wagmi.getTransaction.mockRejectedValueOnce(
+      new TransactionNotFoundError({ hash: HASH as `0x${string}` }),
+    );
+    wagmi.calls.length = 0;
+    await sendEvmContractCall(params());
+    expect(wagmi.calls).toEqual(["simulate", "estimate", "write", "receipt"]);
+    expect(readPendingEvmTxs(560048)).toEqual({});
+  });
+
+  it("keeps the stored hash when the lookup fails for another reason", async () => {
+    wagmi.waitForTransactionReceipt.mockRejectedValueOnce(new Error("timeout"));
+    await expect(sendEvmContractCall(params())).rejects.toThrow("timeout");
+    wagmi.getTransaction.mockRejectedValueOnce(new Error("rpc down"));
+    await expect(sendEvmContractCall(params())).rejects.toThrow("rpc down");
+    expect(wagmi.writeContract).toHaveBeenCalledTimes(1);
+    expect(readPendingEvmTxs(560048)).not.toEqual({});
   });
 
   describe("AccessManager role check", () => {
