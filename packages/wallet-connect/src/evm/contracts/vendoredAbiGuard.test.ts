@@ -18,6 +18,7 @@ import * as dealTokenFactory from "./dealTokenFactory";
 import * as loanRegistry from "./loanRegistry";
 import * as minter from "./minter";
 import * as riskCouncil from "./riskCouncil";
+import * as securityAgent from "./securityAgent";
 import * as securityRegistry from "./securityRegistry";
 
 const VENDOR = fileURLToPath(
@@ -105,6 +106,7 @@ const MODULES = {
   loanRegistry,
   minter,
   riskCouncil,
+  securityAgent,
   securityRegistry,
 };
 

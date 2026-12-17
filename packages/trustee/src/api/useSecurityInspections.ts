@@ -1,11 +1,13 @@
 // spec: docs/frontend/trustee-flows.md#security-inspections-1857
 import {
+  callEvmSecurityAgent,
   recordInspection,
   type NewInspectionInput,
 } from "@pipeline/wallet-connect";
 import { ENV } from "@/lib/env";
 import {
   checkCoverageConfigured,
+  evmSecurityAgentAddresses,
   rpc,
   useSecurityWrite,
 } from "./useSecurityMarks";
@@ -34,5 +36,17 @@ export function useRecordInspection() {
         onStageChange: ctx.onStageChange,
         ...rpc(),
       }),
+    async (input, ctx) => {
+      const { hash, id } = await callEvmSecurityAgent({
+        ...evmSecurityAgentAddresses(),
+        ...ctx,
+        call: {
+          fn: "record_inspection",
+          recordId: input.recordId,
+          inspection: input.inspection,
+        },
+      });
+      return { hash, inspectionId: id };
+    },
   );
 }

@@ -9,15 +9,23 @@ import {
 import {
   checkCoverage,
   readCanCall,
+  readEvmSecurityAgentAccess,
   relaySecurityRegistry,
+  useEvmWallet,
   useStellarWallet,
   type CanCall,
+  type EvmSecurityAgentFn,
   type RelayStage,
   type SecurityAgentFn,
   type SecurityRegistryCall,
 } from "@pipeline/wallet-connect";
 import { ENV } from "@/lib/env";
-import { stellarOnlyActionReason } from "@/lib/targetChains";
+import { useChainWallet } from "@/lib/chainWallet";
+import {
+  isStellarTarget,
+  loanActionChainReason,
+  stellarOnlyActionReason,
+} from "@/lib/targetChains";
 import { SECURITY_NOT_CONFIGURED } from "./useRiskCouncil";
 
 export type { RelayStage };
@@ -62,6 +70,31 @@ export function checkCoverageConfigured(): boolean {
   return !!ENV.STELLAR_SECURITY_REGISTRY_ID;
 }
 
+export function evmSecurityAgentAddresses() {
+  return {
+    accessManager: ENV.EVM_ACCESS_MANAGER_ADDRESS,
+    registry: ENV.EVM_SECURITY_REGISTRY_ADDRESS,
+    recordNft: ENV.EVM_SECURITY_RECORD_NFT_ADDRESS,
+  };
+}
+
+export function evmSecurityAgentConfigured(): boolean {
+  return Object.values(evmSecurityAgentAddresses()).every(Boolean);
+}
+
+export function securityAgentConfigured(
+  chainId: number | null | undefined,
+): boolean {
+  if (isStellarTarget(chainId)) return checkCoverageConfigured();
+  return loanActionChainReason(chainId) === null && evmSecurityAgentConfigured();
+}
+
+export interface EvmWriteContext {
+  caller: string;
+  chainId: number;
+  onStageChange: (stage: RelayStage) => void;
+}
+
 export function rpc() {
   return {
     rpcUrl: ENV.STELLAR_RPC_URL,
@@ -82,35 +115,70 @@ export function useSecurityRegistryAccess(
     | "record_inspection"
     | SecurityAgentFn,
   enabled: boolean,
+  chainId?: number | null,
 ) {
-  const { address } = useStellarWallet();
+  const { address } = useChainWallet(chainId);
+  const evm = !isStellarTarget(chainId);
   return useQuery<CanCall, Error>({
-    queryKey: ["security-marks-access", address, fn],
-    enabled: enabled && !!address && securityMarksConfigured(),
+    queryKey: ["security-marks-access", chainId ?? null, address, fn],
+    enabled:
+      enabled &&
+      !!address &&
+      (evm
+        ? fn !== "revalue" &&
+          fn !== "record_extension_consent" &&
+          securityAgentConfigured(chainId)
+        : securityMarksConfigured()),
     staleTime: 30_000,
     retry: false,
     queryFn: () =>
-      readCanCall({
-        accessManagerId: ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
-        caller: address!,
-        target: ENV.STELLAR_SECURITY_REGISTRY_ID,
-        fn,
-        ...rpc(),
-      }),
+      evm
+        ? readEvmSecurityAgentAccess(
+            fn as EvmSecurityAgentFn,
+            address!,
+            evmSecurityAgentAddresses(),
+          )
+        : readCanCall({
+            accessManagerId: ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID,
+            caller: address!,
+            target: ENV.STELLAR_SECURITY_REGISTRY_ID,
+            fn,
+            ...rpc(),
+          }),
   });
 }
 
 export function useSecurityWrite<
   I extends { chainId: number | null | undefined },
   R extends { hash: string } = { hash: string },
->(configured: () => boolean, run: (input: I, ctx: WriteContext) => Promise<R>) {
+>(
+  configured: () => boolean,
+  run: (input: I, ctx: WriteContext) => Promise<R>,
+  runEvm?: (input: I, ctx: EvmWriteContext) => Promise<R>,
+) {
   const { address, isConnected, signTransaction } = useStellarWallet();
+  const evm = useEvmWallet();
   const [stage, setStage] = useState<RelayStage | null>(null);
   const queryClient = useQueryClient();
 
   const mutation = useMutation<R, Error, I>({
     mutationFn: async (input) => {
       setStage(null);
+      if (runEvm && !isStellarTarget(input.chainId)) {
+        const reason = loanActionChainReason(input.chainId);
+        if (reason) throw new Error(reason);
+        if (!evmSecurityAgentConfigured()) {
+          throw new Error(SECURITY_NOT_CONFIGURED);
+        }
+        if (!evm.isConnected || !evm.address) {
+          throw new Error("EVM wallet not connected.");
+        }
+        return runEvm(input, {
+          caller: evm.address,
+          chainId: input.chainId!,
+          onStageChange: setStage,
+        });
+      }
       const blocked = stellarOnlyActionReason(input.chainId);
       if (blocked) throw new Error(blocked);
       if (!configured()) throw new Error(SECURITY_NOT_CONFIGURED);

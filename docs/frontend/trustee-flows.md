@@ -1232,6 +1232,28 @@ A "Security agent" section inside the Security actions card (Stellar loans, once
 - **Release.** Allowed only while the record is pending, for insurance, at zero outstanding, or when LTV without the record stays at or below the advance ratio. The section prints that rule, and again beside a failed release: otherwise it needs the Risk Council's `release_with_consent`.
 - **After each action.** The envelope is simulated first (a contract error is named through `securityAgentErrorCopy`: `SecurityRegistry` error name and code, with plain copy for the common ones); after the transaction confirms, `loan-security` is refetched and the Security records card shows the record's status from the backend. Nothing is computed on the client.
 
+#### Arbitrum One (#2839)
+
+On a loan of `ENV.EVM_CHAIN_ID` the Security actions card shows only this section, and the Security records card offers Enter inspection ([Security inspections](#security-inspections-1857)); revalue, extension consent and check coverage stay Stellar only. Signing is the connected Arbitrum vault through Fordefi (`useChainWallet`, submit-once `sendEvmContractCall`, #2837).
+
+| Action | Stellar | Arbitrum One target | Function | Selector |
+|---|---|---|---|---|
+| Register a record | `register` | SecurityRegistry | `register(uint256,uint256,(uint8,uint8,uint256,uint256,(uint8,string,string,bytes32,bytes32,(uint8,string),(uint8,bytes32)[])))` | `0x900b983d` |
+| Perfect | `perfect` | SecurityRegistry | `perfect(uint256,bytes32)` | `0x4ac32d56` |
+| Hand over | `handover` | SecurityRegistry | `handover(uint256,uint256,bytes32)` | `0x104ac8bd` |
+| Confirm (attest) | `attest` | SecurityRegistry | `attest(uint256)` | `0x4af6ffc2` |
+| Attach a document | `add_doc` | RecordNft | `addDoc(uint256,uint8,bytes32)` | `0x11797870` |
+| Release | `release` | SecurityRegistry | `release(uint256,bytes32)` | `0xdd20edf9` |
+| Report a mandate breach | `report_mandate_breach` | SecurityRegistry | `reportMandateBreach(uint256,bytes32)` | `0xa776f9c8` |
+| Start enforcement | `start_enforcement` | SecurityRegistry | `startEnforcement(uint256)` | `0x816a6ba5` |
+| Mark enforced | `mark_enforced` | SecurityRegistry | `markEnforced(uint256,bytes32)` | `0xb435cbc2` |
+| Enter inspection | `record_inspection` | RecordNft | `recordInspection(uint256,(address,uint8,uint64,uint256,uint256,bytes32,bytes32,string,string))` | `0x0fed76e2` |
+
+- **Direct call, gated by `canCall`.** Every function is `restricted` on its target, `attest` stores `msg.sender` and `recordInspection` reverts `SecurityRecordNftDirectCallOnly` when the AccessManager relays it, so the vault calls the target itself, never `AccessManager.execute`. Before any signature `callEvmSecurityAgent` reads `canCall(vault, target, selector)` on `ENV.EVM_ACCESS_MANAGER_ADDRESS`: `immediate` sends; `delay > 0` is refused ("the app does not schedule this action"; both roles have delay 0); otherwise "Connect the vault that holds its role." The section's no-role notice uses the same read (`useSecurityRegistryAccess(fn, enabled, chainId)`). A wallet on another chain is refused by `sendEvmContractCall` (wrong network).
+- **Encoding** (`encodeEvmSecurityAgentCalldata`, `packages/wallet-connect/src/evm/contracts/securityAgent.ts`, signatures checked against the vendored `pipeline-contracts@0bbec7b` by `vendoredAbiGuard.test.ts`). Ids `uint256`; enums `uint8` ordinals in declaration order (`Protection`, `Unit`, `Perfection`, `ControlKind`, `DocKind`, `InspectionKind`, same lists as Stellar); hashes `bytes32` from 64 hex; quantity and grade at 6 decimals (`value = quantity × price / 1e6`), so the register form allows at most 6 decimals on Arbitrum One. The new record id and inspection id come from the `RecordRegistered` / `InspectionRecorded` log of the target.
+- **Config:** `VITE_EVM_ACCESS_MANAGER_ADDRESS`, `VITE_EVM_SECURITY_REGISTRY_ADDRESS`, `VITE_EVM_SECURITY_RECORD_NFT_ADDRESS`; with one missing the section and Enter inspection are hidden. Contract errors carry the SecurityRegistry and RecordNft custom-error names in the details; no extra copy.
+- Tests use a mocked EVM provider; the run through the Fordefi stand-in on a local chain is #2876.
+
 ### Repayment recovery (#1711)
 
 Procedure, roles and contract facts: [loan-repayment-recovery.md](../product-specs/loan-repayment-recovery.md). No Figma: the card and dialog reuse the loan-detail card and the shared dialog shell (`DisbursementConfirmDialog`).
