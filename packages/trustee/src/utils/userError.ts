@@ -5,6 +5,10 @@
  * docs/frontend/error-handling.md#trustee-mapping-layer for why (D1).
  * spec: docs/frontend/error-handling.md
  */
+import {
+  SignedHashMismatchError,
+  TxNotRecordedError,
+} from "@pipeline/wallet-connect/record-then-sign";
 import { ApiError } from "@/api/client";
 
 export interface UserFacingError {
@@ -18,6 +22,13 @@ export interface UserFacingError {
 
 /** spec: docs/frontend/error-handling.md#trustee-mapping-layer */
 const GENERIC_MESSAGE = "Something went wrong. Please try again.";
+
+/** #2845: the API did not record the transaction, so the wallet never opened. */
+export const TX_NOT_RECORDED_MESSAGE =
+  "The transaction could not be recorded, so signing is blocked. Please try again.";
+/** #2845: the wallet signed something other than the recorded transaction. */
+export const SIGNED_HASH_MISMATCH_MESSAGE =
+  "The wallet signed a different transaction than the one recorded. Report this to the team before retrying.";
 
 /**
  * Normalizes unknown thrown values into readable `Error`s. Ported verbatim
@@ -164,6 +175,15 @@ export function toUserError(
   fallback: string = GENERIC_MESSAGE,
 ): UserFacingError {
   const details = toError(err).message;
+
+  // #2845: checked first — the not-recorded reason carries raw API text that
+  // must not be read as a wallet rejection; the wallet never opened.
+  if (err instanceof TxNotRecordedError) {
+    return { message: TX_NOT_RECORDED_MESSAGE, details, isSpecific: true };
+  }
+  if (err instanceof SignedHashMismatchError) {
+    return { message: SIGNED_HASH_MISMATCH_MESSAGE, details, isSpecific: true };
+  }
 
   if (isWalletRejection(details)) {
     return {

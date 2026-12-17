@@ -948,7 +948,7 @@ describe("usePendingOperationExecute", () => {
         target: "CSECURITY",
         fn: "set_terms",
         argsXdr: "AAAA",
-        signTransaction: mocks.sign,
+        signTransaction: expect.any(Function),
       }),
     );
     expect(executed.result.current.get("OP1")).toMatchObject({

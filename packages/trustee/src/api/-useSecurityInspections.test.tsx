@@ -140,7 +140,7 @@ describe("useRecordInspection", () => {
         caller: "GCALLER",
         recordId: 7,
         inspection: INSPECTION,
-        signTransaction: signTransactionMock,
+        signTransaction: expect.any(Function),
       }),
     );
   });

@@ -5,10 +5,10 @@ import {
   recordWireIn,
   readEvmRefHashSeen,
   readRefHashSeen,
-  useStellarWallet,
   type RecordWireInStage,
   type RecordWireInResult,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { useActiveNetwork } from "@/lib/activeNetwork";
 import { useChainWallet } from "@/lib/chainWallet";
 import { ENV } from "@/lib/env";

@@ -41,7 +41,6 @@ import {
   riskCouncilArgsXdr,
   securityRegistryArgsXdr,
   useEvmWallet,
-  useStellarWallet,
   type CanCall,
   type LoanChainState,
   type LoanMoney,
@@ -53,6 +52,7 @@ import {
   type SecurityRegistryCall,
   type SecurityTermsShape,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import type { PendingTargetKind } from "@/api/pendingOperations";
 import { otherWalletCopy } from "@/lib/accessManagerAction";
 import { pickChainWallet, useChainWallet } from "@/lib/chainWallet";

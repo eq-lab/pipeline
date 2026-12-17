@@ -5,11 +5,11 @@ import {
   drawEvmLoan,
   relayCouncilLoan,
   useEvmWallet,
-  useStellarWallet,
   type DrawLoanArgs,
   type DrawLoanStage,
   type RelayMode,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { COUNCIL_LOAN_KEY } from "@/api/useCouncilLoan";
 import { ENV } from "@/lib/env";
 import { pickChainWallet } from "@/lib/chainWallet";

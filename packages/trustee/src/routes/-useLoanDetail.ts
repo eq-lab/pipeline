@@ -13,7 +13,7 @@ import type { StatusBand } from "@/components/detail/detailTokens";
 import { formatBpsRate, formatCompactUsd } from "@/utils/formatUsd";
 import { formatEpochDate, formatMaturityDate } from "@/utils/formatDate";
 import { formatNearestPayment } from "./-useLoansTable";
-import { findLoanEntry } from "@/lib/loanRoute";
+import { findLoanEntry, loanTitle } from "@/lib/loanRoute";
 import { loanActionChainReason, targetChainLabel } from "@/lib/targetChains";
 import { toUserError } from "@/utils/userError";
 import { useLoanDeal } from "@/api/useDealToken";
@@ -269,14 +269,15 @@ export function buildHero(
       : np.overdue
         ? `payment ${np.text.toLowerCase()}`
         : `next payment ${np.text}`;
+  const title = loanTitle(entry);
   const metaParts = [
-    `Loan #${entry.loan_id}`,
+    title === `Loan #${entry.loan_id}` ? null : `Loan #${entry.loan_id}`,
     targetChainLabel(entry.chain_id),
     paymentClause,
   ].filter((p): p is string => p != null);
   return {
     backLabel: BACK_LABEL,
-    title: `${entry.originator} · ${entry.commodity}`,
+    title,
     status: { label: chip.label, band: chip.band },
     meta: metaParts.join(" · "),
   };

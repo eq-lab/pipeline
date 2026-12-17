@@ -50,7 +50,7 @@ vi.mock("@/components/useWalletRoles", () => ({
 vi.mock("@/api/auth", () => ({
   postEmailLogin: vi.fn(),
   postVerifyOtp: vi.fn(),
-  getAuthRoles: () => Promise.resolve(["staff"]),
+  getAuthMe: () => Promise.resolve({ roles: ["staff"], roleVaults: {} }),
 }));
 
 vi.mock("@/api/useAttentionCounts", () => ({

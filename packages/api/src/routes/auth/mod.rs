@@ -17,9 +17,13 @@ pub mod trustee;
 
 use std::sync::Arc;
 
+use std::collections::{BTreeMap, BTreeSet};
+
+use axum::extract::State;
 use axum::routing::get;
 use axum::{Json, Router};
-use utoipa::OpenApi;
+use serde::Serialize;
+use utoipa::{OpenApi, ToSchema};
 
 use crate::auth::{AuthClaims, Claims, SecurityAddon};
 use crate::AppState;
@@ -49,6 +53,7 @@ use crate::AppState;
         trustee::TrusteeCodeRequest,
         trustee::TrusteePasswordRequest,
         Claims,
+        MeResponse,
     )),
     modifiers(&SecurityAddon),
     tags((name = "Auth", description = "Email/password authorization"))
@@ -66,13 +71,36 @@ pub fn router() -> Router<Arc<AppState>> {
     get,
     path = "/v1/auth/me",
     responses(
-        (status = 200, description = "The session's claims, with the roles in force now", body = Claims),
+        (status = 200, description = "The session's claims, with the roles in force now", body = MeResponse),
         (status = 401, description = "Missing, invalid or expired token"),
         (status = 403, description = "account_suspended"),
     ),
     security(("bearer_auth" = [])),
     tag = "Auth"
 )]
-pub async fn me(AuthClaims(claims): AuthClaims) -> Json<Claims> {
-    Json(claims)
+pub async fn me(
+    State(state): State<Arc<AppState>>,
+    AuthClaims(claims): AuthClaims,
+) -> Json<MeResponse> {
+    let mut role_vaults: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for role in state.fordefi_roles.iter().flat_map(|c| c.roles.values()) {
+        for app_role in role.app_roles.iter().filter(|r| claims.has_role(r)) {
+            role_vaults
+                .entry(app_role.clone())
+                .or_default()
+                .extend(role.vaults.values().map(|v| v.vault_address.clone()));
+        }
+    }
+    Json(MeResponse {
+        claims,
+        role_vaults,
+    })
+}
+
+/// `/auth/me` body: the claims plus, per held role, the addresses of its Fordefi role vaults.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MeResponse {
+    #[serde(flatten)]
+    pub claims: Claims,
+    pub role_vaults: BTreeMap<String, BTreeSet<String>>,
 }

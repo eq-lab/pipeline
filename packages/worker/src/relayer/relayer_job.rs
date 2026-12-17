@@ -15,6 +15,8 @@ pub async fn run_relayer_job(
 ) -> Result<()> {
     match settings {
         RelayerSettings::Evm(s) => run_evm_relayer_inner(*s, kyc_repo, router).await,
-        RelayerSettings::Stellar(s) => run_stellar_relayer_inner(*s, kyc_repo, router).await,
+        RelayerSettings::Stellar(s) => {
+            Box::pin(run_stellar_relayer_inner(*s, kyc_repo, router)).await
+        }
     }
 }

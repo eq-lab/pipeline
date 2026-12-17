@@ -106,6 +106,19 @@ Matches the `loans.index.tsx` precedent (raw Figma literals mapped to `--color-p
   truncate served data.
 - Caption `13px` / ink-muted, `leading-[18.2px]`, `pt-[16px]`.
 
+## Transactions
+
+**Sources:** `packages/trustee/src/routes/transactions.tsx` (page), `packages/trustee/src/api/useTrusteeTransactions.ts` (query). Backed by `GET /v1/trustee-transactions` (#2843); issue #2846.
+
+- Nav entry `/transactions` for every staff member (the originator-only restriction of #2797 still applies).
+- Layout (#2886), top to bottom: status tabs (`role="tablist"`, All plus one per status, styled like the Loans tab bar), the hash search, the transaction cards, Previous / Next.
+- List newest first, paged by 50 (Previous / Next). Each transaction is a card: line 1 created time, short hash and `StatusChip`; line 2 initiator email and role; line 3 description. Clicking the short hash copies the full hash and shows the "Hash copied" toast without opening the modal. A hash search (trimmed, lower-cased before the request) and the status tab go to the API as query parameters. While the typed hash is not yet 64 hex characters no request is sent and the page shows "Enter the full 64-character transaction hash."
+- Clicking a card opens a modal (`DetailCard`, `KeyValueRow`, `StatusChip`, `AddressChip`) from the already-listed record: description, contract (name of the matching configured `VITE_STELLAR_*_ID`, else "Unknown contract", and address chip), function and one row per decoded argument, the nested target call for AccessManager `schedule`/`execute` as its own block, initiator, role, created / valid-until, status, ledger and close time when landed, full hash (click to copy, same toast), raw XDR in a collapsed block. It closes with Esc, the close button and an outside click.
+- Warnings (card and modal): `known = false` (unknown contract or undescribed function) and a non-null `signed_hash_mismatch`.
+- Status labels (tabs and chips): `not_on_chain` "Not on chain" (awaiting approvals or cancelled; attention band), `executed` "Executed" (positive), `failed` "Failed" (negative), `expired` "Expired" and `unknown` "Unknown" (neutral).
+- Re-sequencing (#2890): Fordefi sets the sequence number itself, so two pending transactions from one vault can land under other hashes than the recorded ones (the recorded hash is never on chain). The status worker links a still-pending record (`not_on_chain` or `unknown`) to an on-chain transaction with the same source account and the same host function (contract, function, args), ignoring sequence, fee and signatures, closed between the record's `created_at` and `valid_until`; candidates are the transactions that emitted events on the record's contract (plus a reported `signed_hash_mismatch` hash). One record per transaction and one transaction per record, otherwise nothing is linked. A link sets the status from the transaction, stores `landed_hash` (the recorded `hash` stays) and the modal shows "Signed as" / "Landed as"; the hash search also matches `landed_hash`. A mismatch reported at signing time (`recordThenSign`) is stored as `signed_hash_mismatch`; Fordefi usually returns the original hash and re-sequences later, so no mismatch is reported then. Before signing, if another `not_on_chain` record has the same source account, the page asks "Another transaction from this vault is still waiting for approvals. Fordefi may reorder them; this one may land under a different hash." (a browser confirm; cancelling stops the signing).
+- Not done (best effort in the issue): loan / LP names instead of ids, explorer link.
+
 ## Cash Management — On/Off-ramp
 
 **Sources:** `packages/trustee/src/routes/cash-management.tsx` (view — all tabs),
@@ -3387,8 +3400,9 @@ the sidebar Sign out click first replaces the URL with `/`. There is no server l
 ### Wallet on demand
 
 The connected wallet is not tied to the session: it only signs actions, which are still built in
-the browser and signed in the extension (`packages/wallet-connect`, unchanged). The sidebar account
-chip shows the connected wallet, or a **Connect wallet** link that opens the connect modal.
+the browser and signed in the extension (`packages/wallet-connect`, unchanged). The sidebar `⋯`
+account menu shows the connected wallet, or a **Connect wallet** item that opens the connect modal
+(#2901: the chip itself shows only the current role).
 When an action runs with no wallet connected, its hook throws `… wallet not connected.` as before;
 `ConnectWalletOnDemand` (mounted in `main.tsx`, inside `ConnectModalProvider`) watches the React
 Query mutation cache and opens the connect modal on that error (`isWalletNotConnectedError` in
@@ -3455,15 +3469,13 @@ sidebar wallet entry shows the active network's wallet.
 ### Wallet menu (#2755)
 
 One person often holds several trustee roles, each on its own Fordefi vault, so the wallet can be
-changed without signing out. The sidebar wallet entry is display only (short address; the full
-address only in the hover `title`). Clicking it opens the same `⋯` `AccountMenu`
-as the `⋯` button (#2763; no separate wallet popup), whose own wallet group sits above **Sign out**
-with a divider: **Refresh wallet** (disconnects the Stellar wallet and reopens the picker, which picks up the vault
+changed without signing out. The chip has no wallet entry (#2901); the `⋯` `AccountMenu` (one
+popup, #2763) holds the wallet group above **Sign out** with a divider: the short address (full
+address in the hover `title`, click copies it), then **Refresh wallet** (disconnects the Stellar wallet and reopens the picker, which picks up the vault
 now selected in the extension; the session is kept; #2778: the same handler, `useRefreshWallet`, backs
 a **Refresh wallet** button after every no-role notice that names the connected wallet — the shared
 Risk Council notice and the Cash reporter notice — and the access re-reads for the new address) and **Disconnect** (session kept, the entry becomes **Connect wallet**); with no
-wallet connected the group is only **Connect wallet**. The wallet entry shows the address only:
-the roles are the session's (see [Roles and menu by role](#roles-and-menu-by-role-2797)), not
+wallet connected the group is only **Connect wallet**. The roles are the session's (see [Roles and menu by role](#roles-and-menu-by-role-2797)), not
 guessed from the wallet's `can_call` (#2797 replaced `useWalletRoles` of #2788, #2761).
 
 - **Follows the extension:** `useStellarWallet` mirrors the kit's `STATE_UPDATED` address. The kit
@@ -3516,17 +3528,20 @@ trace: `docs/exec-plans/completed/issue-786-trustee-app-shell.md` "Decisions" + 
   Overview, LP Counterparties, Risk Council and Audit Log never have a badge.
   On the active item (surface background) the badge switches to the brand token with on-dark
   text so the count stays readable; inactive items keep the translucent badge.
-- **Account chip**, pinned to the bottom: avatar circle, the signed-in email, a subtitle with the
-  connected wallet ("Wallet G…ABCD") or a **Connect wallet** link ([Wallet on
-  demand](#wallet-on-demand)), and a `⋯` affordance opening a small popover menu with "Sign out"
+- **Account chip**, pinned to the bottom: avatar circle, the signed-in email, one subtitle with
+  the current role (#2901) — the role whose Fordefi vault is the connected Stellar wallet
+  (`role_vaults` of `GET /v1/auth/me`, re-read with the roles) — or "Wallet not connected" /
+  "No role for this wallet"; no network label, no wallet entry. The `⋯` popover menu holds, above
+  "Refresh wallet": "Your roles" (all roles of the session, the current one marked ✓) and the
+  connected wallet address (shortened, full on hover, click copies it with an "Address copied"
+  toast) or **Connect wallet** ([Wallet on demand](#wallet-on-demand)); then "Sign out"
   (decision #786-4), wired to `useTrusteeSession().signOut`. Renders nothing when `address` is
   undefined (never the string `"undefined"`).
 - Desktop-only for this issue (decision #786-5) — no mobile drawer/collapse; responsive behavior
   is tracked in `docs/exec-plans/tech-debt-tracker.md`.
 - Two dividers (`rgba(235,233,230,0.25)`, documented one-off — no theme token, same precedent as
   `SignInCard.tsx`): after Overview, and before the Risk Council / Audit Log group.
-- **Network switcher (#1032):** a static current-network label sits next to the wallet
-  subtitle; the `⋯` popover gains switch-network rows above "Sign out" when
+- **Network switcher (#1032):** the chip shows no network label (#2901); the `⋯` popover gains switch-network rows when
   `VITE_NETWORK_LINKS` supplies sibling deployments. Full behavior:
   [`wallet-flows.md#network-switcher-cross-deployment-links`](./wallet-flows.md#network-switcher-cross-deployment-links).
 
@@ -3544,7 +3559,7 @@ user without the `staff` role. Roles come from the API; the per-action on-chain 
 The dashboard pass is the app role `staff` (any role vault in Fordefi). The signing roles are
 `risk_council`, `trustee`, `cash_reporter`, `security_agent`, `inspection_operator`, all read from
 the session's `GET /v1/auth/me` (`TrusteeSessionProvider`), never from `can_call`. The sidebar's
-account chip lists the session's signing roles under the email, one per line. The menu and the
+account chip shows the one current role (the role vault the connected wallet is), the menu lists them all. The menu and the
 buttons follow the table; the API enforces the same roles
 ([policy table](../product-specs/api-authorization-fordefi-roles.md#policy-table)) and
 AccessManager stays the last word on chain.
@@ -3694,8 +3709,8 @@ Management, Risk Council, Audit Log. This replaced the #777 scaffold's `TRUSTEE_
 
 Typed wrappers over the email endpoints (#2710): `postEmailLogin(email, password)` →
 `POST /v1/auth/login`, `postVerifyOtp(email, code)` → `POST /v1/auth/verify-otp` (both map
-`{ token, expires_in }` to `{ token, expiresIn }`), and `getAuthRoles()` → `GET /v1/auth/me`'s
-`roles`. Contract source of truth: `packages/api/src/routes/auth/` and
+`{ token, expires_in }` to `{ token, expiresIn }`), and `getAuthMe()` → `GET /v1/auth/me`'s
+`{ roles, roleVaults }` (`role_vaults`, `{}` when absent; #2901). Contract source of truth: `packages/api/src/routes/auth/` and
 `docs/product-specs/api-authorization.md`. The wallet challenge wrappers are gone (#2710).
 
 ## Stellar transaction validity window

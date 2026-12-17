@@ -22,6 +22,17 @@ export const ROLE_LABELS: Record<string, string> = {
   originator: "Originator",
 };
 
+export function currentRole(
+  roleVaults: Record<string, string[]>,
+  wallet: string | false | undefined,
+): string | undefined {
+  return wallet
+    ? Object.keys(roleVaults).find(
+        (r) => ROLE_LABELS[r] && roleVaults[r]?.includes(wallet),
+      )
+    : undefined;
+}
+
 export function isOriginatorOnly(roles: readonly string[] | undefined) {
   return (
     !!roles?.includes("originator") &&
@@ -89,5 +100,11 @@ export const TRUSTEE_NAV_ITEMS: readonly TrusteeNavItem[] = [
     heading: "Audit Log",
     description:
       "Read-only decision monitoring and audit trail (Type 4). See docs/product-specs/trustee-dashboard.md, 'Type 4 — Decision monitoring'. Content lands in a later sub-issue of epic #775.",
+  },
+  {
+    path: "/transactions",
+    navLabel: "Transactions",
+    heading: "Transactions",
+    description: "Decoded Stellar transactions recorded for signing.",
   },
 ] as const;

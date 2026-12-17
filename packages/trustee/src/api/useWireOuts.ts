@@ -13,13 +13,13 @@ import {
   readEvmWireOutRecords,
   readWireOutRecord,
   settleWireOut,
-  useStellarWallet,
   type CanCall,
   type EvmMinterCashCall,
   type EvmWireOutRecord,
   type RelayStage,
   type WireOutRecord,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
 import { useActiveNetwork } from "@/lib/activeNetwork";
 import { useChainWallet } from "@/lib/chainWallet";

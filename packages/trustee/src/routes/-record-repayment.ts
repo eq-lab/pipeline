@@ -16,7 +16,7 @@ import { useLoanFinancials } from "@/api/useLoanFinancials";
 import type { Epoch } from "@/api/useLoanFinancials";
 import { useLoanWaterfall } from "@/api/useLoanWaterfall";
 import type { RepaymentInput } from "@/api/useRecordPayment";
-import { findLoanEntry } from "@/lib/loanRoute";
+import { findLoanEntry, loanTitle } from "@/lib/loanRoute";
 import { useCashReporterAccess } from "@/api/useCashReporterAccess";
 import { chainAmountDecimals, loanActionChainReason } from "@/lib/targetChains";
 import { formatFullUsd, formatUsdInputValue } from "@/utils/formatUsd";
@@ -442,8 +442,7 @@ export function useRecordRepayment(
     errorMessage: loanBookError?.message ?? null,
     errorDetails: loanBookError?.details ?? null,
     originator: entry?.originator ?? "—",
-    backLabel:
-      entry != null ? `‹ ${entry.originator} · ${entry.commodity}` : "‹ Loan",
+    backLabel: entry != null ? `‹ ${loanTitle(entry)}` : "‹ Loan",
     commodity: entry?.commodity ?? "—",
     finalPeriod: finalPeriod.label,
     seniorOutstandingBefore: usdFull(outstandingSeniorUsd),

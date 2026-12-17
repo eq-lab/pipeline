@@ -201,7 +201,7 @@ describe("useRecordPayment repay call", () => {
         valueDate: 1_793_059_200,
         refHash: "ab".repeat(32),
         saleId: 0,
-        signTransaction: signTransactionMock,
+        signTransaction: expect.any(Function),
       }),
     );
   });

@@ -1,9 +1,6 @@
 // spec: docs/frontend/trustee-flows.md#trustee-sidebar-figma-node-41168855-aside
-import {
-  useConnectModal,
-  useEvmWallet,
-  useStellarWallet,
-} from "@pipeline/wallet-connect";
+import { useConnectModal, useEvmWallet } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { useActiveNetwork } from "@/lib/activeNetwork";
 
 export function useRefreshWallet() {

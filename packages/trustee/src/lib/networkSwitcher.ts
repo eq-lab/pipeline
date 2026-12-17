@@ -26,8 +26,7 @@ export interface NetworkSwitcherState {
 
 /**
  * Derives the network-switcher display state from this app's env config.
- * Shared by `TrusteeSidebar`'s always-visible static label and its
- * `⋯` AccountMenu popover's switch-network rows.
+ * Used by the `⋯` AccountMenu popover's switch-network rows in `TrusteeSidebar`.
  */
 export function getNetworkSwitcherState(): NetworkSwitcherState {
   const currentNetwork = networkIdFromPassphrase(

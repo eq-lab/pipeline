@@ -12,13 +12,13 @@ import {
   readEvmSecurityAgentAccess,
   relaySecurityRegistry,
   useEvmWallet,
-  useStellarWallet,
   type CanCall,
   type EvmSecurityAgentFn,
   type RelayStage,
   type SecurityAgentFn,
   type SecurityRegistryCall,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
 import { useChainWallet } from "@/lib/chainWallet";
 import {

@@ -19,13 +19,13 @@ import {
   registerDealArgs,
   relayEvmRegisterDeal,
   useEvmWallet,
-  useStellarWallet,
   type CanCall,
   type DealRead,
   type OperationSchedule,
   type RelayMode,
   type RelayStage,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
 import { pickChainWallet, useChainWallet } from "@/lib/chainWallet";
 import {

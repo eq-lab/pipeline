@@ -18,7 +18,6 @@ import {
   readEvmRampRecord,
   readEvmRampRecords,
   recordExpense,
-  useStellarWallet,
   type CanCall,
   type EvmMinterCashCall,
   type EvmRampRecord,
@@ -27,6 +26,7 @@ import {
   type RampDirection,
   type RelayStage,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
 import { useActiveNetwork } from "@/lib/activeNetwork";
 import { useChainWallet } from "@/lib/chainWallet";

@@ -15,13 +15,13 @@ import {
   readMinterPlusdId,
   readMinterWireIn,
   returnWireIn,
-  useStellarWallet,
   type CanCall,
   type EvmMinterCashCall,
   type EvmWireInRecord,
   type MinterWireIn,
   type RelayStage,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
 import { useActiveNetwork } from "@/lib/activeNetwork";
 import { useChainWallet } from "@/lib/chainWallet";

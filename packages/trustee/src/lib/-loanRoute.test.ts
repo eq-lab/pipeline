@@ -6,7 +6,12 @@ vi.mock("@/lib/env", () => ({
 }));
 
 import type { LoanBookEntry } from "@/api/useLoanBook";
-import { findLoanEntry, loanRowKey, parseLoanRouteSearch } from "./loanRoute";
+import {
+  findLoanEntry,
+  loanRowKey,
+  loanTitle,
+  parseLoanRouteSearch,
+} from "./loanRoute";
 
 function entry(chain_id: number, loan_id: string): LoanBookEntry {
   return { chain_id, loan_id, originator: `o-${chain_id}` } as LoanBookEntry;
@@ -49,6 +54,18 @@ describe("findLoanEntry", () => {
   it("returns undefined for a missing pair or no data", () => {
     expect(findLoanEntry(loans, 99_000_001, "7")).toBeUndefined();
     expect(findLoanEntry(undefined, 99_000_001, "4")).toBeUndefined();
+  });
+});
+
+describe("loanTitle", () => {
+  const t = (originator: string, commodity: string) =>
+    loanTitle({ originator, commodity, loan_id: "0" });
+
+  it("joins both, shows one, falls back to Loan #id", () => {
+    expect(t("Acme", "Copper")).toBe("Acme · Copper");
+    expect(t(" Acme ", "")).toBe("Acme");
+    expect(t("", "Copper")).toBe("Copper");
+    expect(t("", "  ")).toBe("Loan #0");
   });
 });
 

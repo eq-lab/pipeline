@@ -5,10 +5,10 @@ import {
   relayCouncilLoan,
   rolloverEvmLoan,
   useEvmWallet,
-  useStellarWallet,
   type RelayMode,
   type RolloverStage,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { COUNCIL_LOAN_KEY, useCouncilLoan } from "@/api/useCouncilLoan";
 import { ENV } from "@/lib/env";
 import { pickChainWallet, useChainWallet } from "@/lib/chainWallet";

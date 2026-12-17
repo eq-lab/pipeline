@@ -375,10 +375,14 @@ impl StellarRpc {
             .await
             .with_context(|| format!("Soroban RPC call {method} failed"))?;
 
-        let resp_json: SorobanRpcResponse = resp
-            .json()
-            .await
-            .with_context(|| format!("Failed to parse Soroban RPC response for {method}"))?;
+        let status = resp.status();
+        let text = resp.text().await.with_context(|| {
+            format!("Failed to read Soroban RPC response for {method} (http {status})")
+        })?;
+        let resp_json: SorobanRpcResponse = serde_json::from_str(&text).with_context(|| {
+            let snippet: String = text.chars().take(200).collect();
+            format!("Failed to parse Soroban RPC response for {method} (http {status}, body: {snippet:?})")
+        })?;
 
         if let Some(err) = resp_json.error {
             anyhow::bail!(
@@ -441,6 +445,12 @@ pub struct GetTransactionResponse {
     pub envelope_xdr_base64: Option<String>,
     pub ledger: Option<u64>,
     pub oldest_ledger: Option<u64>,
+    /// Close time (Unix seconds) of `ledger`.
+    pub created_at: Option<u64>,
+    /// Close time (Unix seconds) of the oldest ledger the RPC still holds.
+    pub oldest_ledger_close_time: Option<u64>,
+    /// Close time (Unix seconds) of the latest ledger the RPC has ingested.
+    pub latest_ledger_close_time: Option<u64>,
 }
 
 pub fn parse_get_transaction(result: &Value) -> GetTransactionResponse {
@@ -456,6 +466,9 @@ pub fn parse_get_transaction(result: &Value) -> GetTransactionResponse {
         envelope_xdr_base64: text("envelopeXdr"),
         ledger: number("ledger"),
         oldest_ledger: number("oldestLedger"),
+        created_at: number("createdAt"),
+        oldest_ledger_close_time: number("oldestLedgerCloseTime"),
+        latest_ledger_close_time: number("latestLedgerCloseTime"),
     }
 }
 

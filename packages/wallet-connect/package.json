@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./e2e-wallet": "./src/stellar/e2eWallet.ts",
+    "./record-then-sign": "./src/stellar/recordThenSign.ts",
     "./e2e-evm-wallet": "./src/evm/e2eConnector.ts"
   },
   "scripts": {

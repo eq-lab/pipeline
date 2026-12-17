@@ -5,10 +5,10 @@ import {
   recordIncome,
   readRefHashSeen,
   bankReferenceRefHash,
-  useStellarWallet,
   type RecordIncomeStage,
   type RecordIncomeResult,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
 
 export type { RecordIncomeStage };

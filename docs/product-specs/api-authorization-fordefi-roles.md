@@ -30,8 +30,9 @@ vault gets it. The signing roles are named as in AccessManager: `risk_council`,
 the role of every vault they can access, and roles add up. An old email token that
 still carries `trustee` changes nothing: the roles are replaced on every request.
 `originator` comes by user group and also gets `staff` (#2821). LP signup and login, and deposit routing, are unchanged.
-`GET /v1/auth/me` returns the claims with the roles in force at that request;
-the dashboard reads its roles there.
+`GET /v1/auth/me` returns the claims with the roles in force at that request and,
+as `role_vaults`, the vault addresses of each held role (#2901);
+the dashboard reads its roles there and shows the role whose vault is the connected wallet.
 
 ## Behavior
 

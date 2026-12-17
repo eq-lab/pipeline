@@ -114,7 +114,7 @@ describe("useRecordWireIn", () => {
     expect(call.networkPassphrase).toBe(
       ENV_CONFIGURED.STELLAR_NETWORK_PASSPHRASE,
     );
-    expect(call.signTransaction).toBe(signTransactionMock);
+    expect(call.signTransaction).toEqual(expect.any(Function));
   });
 
   it("refuses a consumed ref_hash before recordWireIn is called", async () => {
