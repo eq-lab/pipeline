@@ -4,12 +4,18 @@ import { useState } from "react";
 import { InlineError, useCopyToClipboard } from "@pipeline/ui";
 import {
   TX_PAGE_SIZE,
+  isEvmTx,
   isPartialHash,
+  txKey,
+  useAbandonEvmTransaction,
   useTrusteeTransactions,
   type TargetCall,
+  type TrusteeEvmTransaction,
   type TrusteeTransaction,
+  type TrusteeTransactionItem,
   type TxStatus,
 } from "@/api/useTrusteeTransactions";
+import { isStellarTarget, targetChainLabel } from "@/lib/targetChains";
 import { AddressChip } from "@/components/detail/AddressChip";
 import { CardTitle, DetailCard } from "@/components/detail/DetailCard";
 import { KeyValueRow } from "@/components/detail/KeyValueRow";
@@ -40,6 +46,7 @@ const STATUS_LABELS: Record<TxStatus, string> = {
   failed: "Failed",
   expired: "Expired",
   unknown: "Unknown",
+  abandoned: "Abandoned",
 };
 
 const STATUS_BANDS: Record<TxStatus, StatusBand> = {
@@ -48,7 +55,25 @@ const STATUS_BANDS: Record<TxStatus, StatusBand> = {
   failed: "negative",
   expired: "neutral",
   unknown: "neutral",
+  abandoned: "neutral",
 };
+
+const ARBITRUM_ONE_CHAIN_ID = 42161;
+
+const chainLabel = (chainId: number) =>
+  chainId === ARBITRUM_ONE_CHAIN_ID
+    ? "Arbitrum One"
+    : isStellarTarget(chainId)
+      ? "Stellar"
+      : targetChainLabel(chainId);
+
+const CHAIN_FILTER: [number, string][] = [
+  [ENV.STELLAR_CHAIN_ID, "Stellar"],
+  [ARBITRUM_ONE_CHAIN_ID, "Arbitrum One"],
+];
+
+const ABANDON_CONFIRM =
+  "Mark this transaction as abandoned? If it is in fact still waiting in Fordefi, sending the same call again will create a duplicate.";
 
 const TABS: [string, string][] = [
   ["", "All"],
@@ -93,7 +118,7 @@ function StatusTabs({
   );
 }
 
-function Warnings({ tx }: { tx: TrusteeTransaction }) {
+function Warnings({ tx }: { tx: TrusteeTransactionItem }) {
   return (
     <>
       {!tx.known && (
@@ -101,7 +126,7 @@ function Warnings({ tx }: { tx: TrusteeTransaction }) {
           Unknown contract or undescribed function — verify before approving.
         </p>
       )}
-      {tx.signed_hash_mismatch && !tx.landed_hash && (
+      {!isEvmTx(tx) && tx.signed_hash_mismatch && !tx.landed_hash && (
         <p role="alert" className={WARNING_CLASS}>
           Signed hash mismatch: the signed transaction hash is{" "}
           <code>{tx.signed_hash_mismatch}</code>, not this one.
@@ -125,16 +150,18 @@ function CallRows({
   address,
   fn,
   args,
+  evm,
 }: {
   address: string;
   fn: string;
   args: TargetCall["args"];
+  evm: boolean;
 }) {
   const entries = Object.entries(args);
   return (
     <>
       <KeyValueRow label="Contract">
-        {contractName(address) ?? "Unknown contract"}{" "}
+        {evm ? "" : `${contractName(address) ?? "Unknown contract"} `}
         <AddressChip value={address} />
       </KeyValueRow>
       <KeyValueRow label="Function">
@@ -153,15 +180,142 @@ function CallRows({
   );
 }
 
+function StellarRows({ tx }: { tx: TrusteeTransaction }) {
+  const copyHash = useCopyHash();
+  return (
+    <>
+      <KeyValueRow label="Valid until">
+        {formatIsoDateTimeUtc(tx.valid_until)}
+      </KeyValueRow>
+      <KeyValueRow label="Status">
+        <StatusChip
+          band={STATUS_BANDS[tx.status]}
+          label={STATUS_LABELS[tx.status]}
+        />
+      </KeyValueRow>
+      {tx.ledger != null && (
+        <KeyValueRow label="Ledger">
+          {tx.ledger} · {formatIsoDateTimeUtc(tx.closed_at)}
+        </KeyValueRow>
+      )}
+      <KeyValueRow
+        label={tx.landed_hash ? "Signed as" : "Hash"}
+        isLast={!tx.landed_hash}
+      >
+        <button
+          type="button"
+          title="Copy hash"
+          className="break-all"
+          onClick={() => copyHash(tx.hash)}
+        >
+          {tx.hash}
+        </button>
+      </KeyValueRow>
+      {tx.landed_hash && (
+        <KeyValueRow label="Landed as" isLast>
+          <button
+            type="button"
+            title="Copy hash"
+            className="break-all"
+            onClick={() => copyHash(tx.landed_hash!)}
+          >
+            {tx.landed_hash}
+          </button>
+        </KeyValueRow>
+      )}
+      <details>
+        <summary tabIndex={0}>Raw XDR</summary>
+        <pre className="break-all whitespace-pre-wrap">{tx.unsigned_xdr}</pre>
+      </details>
+    </>
+  );
+}
+
+function EvmRows({ tx }: { tx: TrusteeEvmTransaction }) {
+  const copyHash = useCopyHash();
+  const abandon = useAbandonEvmTransaction();
+  const error = abandon.error
+    ? toUserError(abandon.error, "Failed to mark as abandoned.")
+    : null;
+  return (
+    <>
+      <KeyValueRow label="Vault">
+        <AddressChip value={tx.vault_address} />
+      </KeyValueRow>
+      <KeyValueRow label="Status">
+        <StatusChip
+          band={STATUS_BANDS[tx.status]}
+          label={STATUS_LABELS[tx.status]}
+        />
+      </KeyValueRow>
+      <KeyValueRow label="Hash" isLast={tx.status !== "abandoned"}>
+        {tx.hash ? (
+          <>
+            <button
+              type="button"
+              title="Copy hash"
+              className="break-all"
+              onClick={() => copyHash(tx.hash!)}
+            >
+              {tx.hash}
+            </button>
+            {tx.chain_id === ARBITRUM_ONE_CHAIN_ID && (
+              <>
+                {" "}
+                <a
+                  href={`https://arbiscan.io/tx/${tx.hash}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline"
+                >
+                  Arbiscan
+                </a>
+              </>
+            )}
+          </>
+        ) : (
+          "Not reported yet"
+        )}
+      </KeyValueRow>
+      {tx.status === "abandoned" && (
+        <KeyValueRow label="Abandoned" isLast>
+          {tx.abandoned_by ?? "—"} · {formatIsoDateTimeUtc(tx.abandoned_at)}
+        </KeyValueRow>
+      )}
+      {tx.status === "not_on_chain" && (
+        <>
+          <button
+            type="button"
+            disabled={abandon.isPending}
+            className="self-start underline"
+            onClick={() => {
+              if (window.confirm(ABANDON_CONFIRM)) {
+                abandon.mutate(tx.record_id);
+              }
+            }}
+          >
+            Mark as abandoned (rejected or lost in Fordefi)
+          </button>
+          {error && (
+            <p role="alert" className={WARNING_CLASS}>
+              {error.message}
+            </p>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
 function TxModal({
   tx,
   onClose,
 }: {
-  tx: TrusteeTransaction;
+  tx: TrusteeTransactionItem;
   onClose: () => void;
 }) {
   const dialogRef = useLpReviewDialog<HTMLDivElement>(onClose, false);
-  const copyHash = useCopyHash();
+  const evm = isEvmTx(tx);
   return (
     <div
       className="bg-pipeline-ink/40 fixed inset-0 z-50 flex items-center justify-center px-4"
@@ -196,6 +350,7 @@ function TxModal({
             address={tx.contract_address}
             fn={tx.function}
             args={tx.args}
+            evm={evm}
           />
           {tx.target && (
             <>
@@ -204,6 +359,7 @@ function TxModal({
                 address={tx.target.contract_address}
                 fn={tx.target.function}
                 args={tx.target.args}
+                evm={evm}
               />
             </>
           )}
@@ -214,51 +370,7 @@ function TxModal({
           <KeyValueRow label="Created">
             {formatIsoDateTimeUtc(tx.created_at)}
           </KeyValueRow>
-          <KeyValueRow label="Valid until">
-            {formatIsoDateTimeUtc(tx.valid_until)}
-          </KeyValueRow>
-          <KeyValueRow label="Status">
-            <StatusChip
-              band={STATUS_BANDS[tx.status]}
-              label={STATUS_LABELS[tx.status]}
-            />
-          </KeyValueRow>
-          {tx.ledger != null && (
-            <KeyValueRow label="Ledger">
-              {tx.ledger} · {formatIsoDateTimeUtc(tx.closed_at)}
-            </KeyValueRow>
-          )}
-          <KeyValueRow
-            label={tx.landed_hash ? "Signed as" : "Hash"}
-            isLast={!tx.landed_hash}
-          >
-            <button
-              type="button"
-              title="Copy hash"
-              className="break-all"
-              onClick={() => copyHash(tx.hash)}
-            >
-              {tx.hash}
-            </button>
-          </KeyValueRow>
-          {tx.landed_hash && (
-            <KeyValueRow label="Landed as" isLast>
-              <button
-                type="button"
-                title="Copy hash"
-                className="break-all"
-                onClick={() => copyHash(tx.landed_hash!)}
-              >
-                {tx.landed_hash}
-              </button>
-            </KeyValueRow>
-          )}
-          <details>
-            <summary tabIndex={0}>Raw XDR</summary>
-            <pre className="break-all whitespace-pre-wrap">
-              {tx.unsigned_xdr}
-            </pre>
-          </details>
+          {evm ? <EvmRows tx={tx} /> : <StellarRows tx={tx} />}
         </DetailCard>
       </div>
     </div>
@@ -269,10 +381,11 @@ function TxCard({
   tx,
   onOpen,
 }: {
-  tx: TrusteeTransaction;
+  tx: TrusteeTransactionItem;
   onOpen: () => void;
 }) {
   const copyHash = useCopyHash();
+  const hash = tx.hash;
   return (
     <div
       role="button"
@@ -289,18 +402,23 @@ function TxCard({
     >
       <div className="flex flex-wrap items-center gap-[12px]">
         <span>{formatIsoDateTimeUtc(tx.created_at)}</span>
-        <button
-          type="button"
-          title={tx.hash}
-          aria-label="Copy hash"
-          className="font-mono"
-          onClick={(e) => {
-            e.stopPropagation();
-            copyHash(tx.hash);
-          }}
-        >
-          {`${tx.hash.slice(0, 8)}…${tx.hash.slice(-6)}`}
-        </button>
+        <span data-testid="tx-chain">{chainLabel(tx.chain_id)}</span>
+        {hash ? (
+          <button
+            type="button"
+            title={hash}
+            aria-label="Copy hash"
+            className="font-mono"
+            onClick={(e) => {
+              e.stopPropagation();
+              copyHash(hash);
+            }}
+          >
+            {`${hash.slice(0, 8)}…${hash.slice(-6)}`}
+          </button>
+        ) : (
+          <span>No hash yet</span>
+        )}
         <StatusChip
           band={STATUS_BANDS[tx.status]}
           label={STATUS_LABELS[tx.status]}
@@ -318,12 +436,13 @@ function TxCard({
 function Transactions() {
   const [hash, setHash] = useState("");
   const [status, setStatus] = useState("");
+  const [chainId, setChainId] = useState("");
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
-  const query = useTrusteeTransactions(hash, status, page);
+  const query = useTrusteeTransactions(hash, status, page, chainId);
   const fetched = query.data?.items ?? [];
   const items = fetched.slice(0, TX_PAGE_SIZE);
-  const current = items.find((t) => t.hash === selected);
+  const current = items.find((t) => txKey(t) === selected);
   const error = query.error
     ? toUserError(query.error, "Failed to load transactions.")
     : null;
@@ -340,6 +459,22 @@ function Transactions() {
           setPage(0);
         }}
       />
+      <select
+        aria-label="Chain filter"
+        value={chainId}
+        onChange={(e) => {
+          setChainId(e.target.value);
+          setPage(0);
+        }}
+        className="self-start rounded-[4px] border border-solid px-3 py-2"
+      >
+        <option value="">All chains</option>
+        {CHAIN_FILTER.map(([id, label]) => (
+          <option key={id} value={String(id)}>
+            {label}
+          </option>
+        ))}
+      </select>
       <input
         type="search"
         aria-label="Search by hash"
@@ -369,9 +504,9 @@ function Transactions() {
         <div className="flex flex-col gap-[12px]" data-testid="tx-list">
           {items.map((tx) => (
             <TxCard
-              key={`${tx.chain_id}-${tx.hash}`}
+              key={txKey(tx)}
               tx={tx}
-              onOpen={() => setSelected(tx.hash)}
+              onOpen={() => setSelected(txKey(tx))}
             />
           ))}
         </div>
