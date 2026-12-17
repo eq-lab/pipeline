@@ -12,11 +12,18 @@ const CALLER = "GCOUNCIL";
 
 const readCanCall = vi.fn();
 const readCouncilLoanSchedule = vi.fn();
+const readEvmCanCall = vi.fn();
+const readEvmCouncilLoanSchedule = vi.fn();
 let address: string | undefined = CALLER;
 
 vi.mock("@pipeline/wallet-connect", () => ({
   readCanCall: (...a: unknown[]) => readCanCall(...a),
   readCouncilLoanSchedule: (...a: unknown[]) => readCouncilLoanSchedule(...a),
+  readEvmCanCall: (...a: unknown[]) => readEvmCanCall(...a),
+  readEvmCouncilLoanSchedule: (...a: unknown[]) =>
+    readEvmCouncilLoanSchedule(...a),
+  evmCouncilLoanSelector: (fn: string) =>
+    fn === "rollover" ? "0xrollover" : "0xdrawloan",
 }));
 
 vi.mock("@/lib/chainWallet", () => ({
@@ -25,6 +32,8 @@ vi.mock("@/lib/chainWallet", () => ({
 
 vi.mock("@/lib/targetChains", () => ({
   isStellarTarget: (id: number | null | undefined) => id === STELLAR,
+  riskCouncilChainReason: (id: number | null | undefined) =>
+    id === STELLAR || id === EVM ? null : "Stellar only",
 }));
 
 vi.mock("@/lib/env", () => ({
@@ -33,6 +42,8 @@ vi.mock("@/lib/env", () => ({
     STELLAR_LOAN_REGISTRY_ID: "CREG",
     STELLAR_RPC_URL: "http://rpc",
     STELLAR_NETWORK_PASSPHRASE: "pass",
+    EVM_ACCESS_MANAGER_ADDRESS: "0xam",
+    EVM_LOAN_REGISTRY_ADDRESS: "0xreg",
   },
 }));
 
@@ -47,14 +58,14 @@ function wrapper({ children }: { children: React.ReactNode }) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
-  );
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
 beforeEach(() => {
   readCanCall.mockReset();
   readCouncilLoanSchedule.mockReset();
+  readEvmCanCall.mockReset();
+  readEvmCouncilLoanSchedule.mockReset();
   address = CALLER;
 });
 
@@ -102,7 +113,10 @@ describe("useCouncilLoan (#2713)", () => {
 
   it("a delayed member without a pending schedule gets schedule", async () => {
     readCanCall.mockResolvedValue({ immediate: false, delay: 3600 });
-    readCouncilLoanSchedule.mockResolvedValue({ operationId: "ab", readyAt: 0 });
+    readCouncilLoanSchedule.mockResolvedValue({
+      operationId: "ab",
+      readyAt: 0,
+    });
     const { result } = renderHook(
       () => useCouncilLoan(STELLAR, "rollover", CALL),
       { wrapper },
@@ -150,12 +164,64 @@ describe("useCouncilLoan (#2713)", () => {
     expect(result.current.action).toBeNull();
   });
 
-  it("EVM is unchanged: execute now, no Stellar reads", () => {
+  it("an expired schedule offers schedule again, never Execute (#2805)", async () => {
+    const readyAt = Math.floor(Date.now() / 1000) - 604_801;
+    readCanCall.mockResolvedValue({ immediate: false, delay: 3600 });
+    readCouncilLoanSchedule.mockResolvedValue({ operationId: "ab", readyAt });
+    const { result } = renderHook(
+      () => useCouncilLoan(STELLAR, "rollover", CALL),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(result.current.action).toBe("schedule");
+    expect(result.current.readyAt).toBe(0);
+  });
+
+  it("Arbitrum One: canCall and the schedule are read on the EVM AccessManager (#2838)", async () => {
+    const readyAt = Math.floor(Date.now() / 1000) + 120;
+    readEvmCanCall.mockResolvedValue({ immediate: false, delay: 86_400 });
+    readEvmCouncilLoanSchedule.mockResolvedValue({
+      operationId: "ab",
+      readyAt,
+    });
+    const { result } = renderHook(() => useCouncilLoan(EVM, "rollover", CALL), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(result.current.action).toBe("execute-scheduled");
+    expect(result.current.remainingSec).toBeGreaterThan(100);
+    expect(readEvmCanCall).toHaveBeenCalledWith({
+      accessManager: "0xam",
+      caller: CALLER,
+      target: "0xreg",
+      selector: "0xrollover",
+    });
+    expect(readEvmCouncilLoanSchedule).toHaveBeenCalledWith({
+      accessManager: "0xam",
+      registry: "0xreg",
+      caller: CALLER,
+      call: CALL,
+    });
+    expect(readCanCall).not.toHaveBeenCalled();
+  });
+
+  it("Arbitrum One: a vault without the role gets no-role", async () => {
+    readEvmCanCall.mockResolvedValue({ immediate: false, delay: 0 });
     const { result } = renderHook(
       () => useCouncilLoan(EVM, "draw_loan", null),
       { wrapper },
     );
-    expect(result.current.action).toBe("execute-now");
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(result.current.action).toBe("no-role");
+    expect(readEvmCouncilLoanSchedule).not.toHaveBeenCalled();
+  });
+
+  it("another chain reads nothing and offers no action", () => {
+    const { result } = renderHook(() => useCouncilLoan(3, "draw_loan", null), {
+      wrapper,
+    });
+    expect(result.current.action).toBeNull();
+    expect(readEvmCanCall).not.toHaveBeenCalled();
     expect(readCanCall).not.toHaveBeenCalled();
   });
 });

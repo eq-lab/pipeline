@@ -24,9 +24,13 @@ vi.mock("../config", () => ({ initEvmWalletConnect: () => ({ id: "cfg" }) }));
 
 import { keccak256, stringToHex, type Hex } from "viem";
 import { relayEvmRegisterDeal } from "./dealTokenFactory";
+import type { RelayMode } from "../../stellar/contracts/accessManager";
 import {
   closeEvmLoan,
   drawEvmLoan,
+  encodeEvmCouncilLoanCalldata,
+  evmCouncilLoanSelector,
+  readEvmCouncilLoanSchedule,
   rolloverEvmLoan,
   updateEvmMutable,
 } from "./loanRegistry";
@@ -140,6 +144,42 @@ const ROWS: [string, string, string, () => Promise<{ hash: Hex }>][] = [
   ],
 ];
 
+const DRAW_SIG =
+  "drawLoan(string,(bytes32,uint256,uint256,uint256,uint256,uint32,uint64,uint64))";
+const DRAW_ARGS = {
+  metadata_uri: "ipfs://Qm_doc",
+  economics: {
+    borrower_ref: "AE".repeat(32),
+    original_facility_size: "100000000",
+    original_senior_tranche: "80000000",
+    original_equity_tranche: "20000000",
+    original_offtaker_price: "105000000",
+    senior_interest_rate: 120000,
+    origination_date: 1_700_000_000,
+    original_maturity_date: 1_715_000_000,
+  },
+};
+const ROLLOVER = { loanId: 4, newRateBps: 1200, newMaturity: 1_730_000_000 };
+
+const COUNCIL_ROWS: [
+  string,
+  string,
+  (mode: RelayMode) => Promise<{ hash: Hex }>,
+][] = [
+  [
+    "draw",
+    DRAW_SIG,
+    (mode) =>
+      drawEvmLoan({ ...base, registry: REGISTRY, args: DRAW_ARGS, mode }),
+  ],
+  [
+    "rollover",
+    "rollover(uint256,uint32,uint64)",
+    (mode) =>
+      rolloverEvmLoan({ ...base, registry: REGISTRY, ...ROLLOVER, mode }),
+  ],
+];
+
 const REPAY = {
   loanId: 4,
   repayment: {
@@ -234,6 +274,75 @@ describe("trustee EVM actions on Arbitrum One (pipeline-contracts@0bbec7b)", () 
       functionName: "repay",
       chainId: CHAIN,
     });
+  });
+
+  it.each(COUNCIL_ROWS)(
+    "%s (#2838): a delayed Risk Council vault schedules(target, calldata, 0)",
+    async (_name, sig, send) => {
+      wagmi.readContract.mockResolvedValue([false, 86_400]);
+      await expect(send("schedule")).resolves.toMatchObject({ hash: HASH });
+      const write = wagmi.writeContract.mock.calls[0]![1];
+      expect(write).toMatchObject({
+        address: AM,
+        functionName: "schedule",
+        chainId: CHAIN,
+      });
+      expect(write).not.toHaveProperty("value");
+      expect(write.args[0]).toBe(REGISTRY);
+      expect((write.args[1] as string).slice(0, 10)).toBe(selectorOf(sig));
+      expect(write.args[2]).toBe(0);
+    },
+  );
+
+  it.each(COUNCIL_ROWS)(
+    "%s (#2838): schedule is refused without the role and on another chain",
+    async (_name, _sig, send) => {
+      wagmi.readContract.mockResolvedValue([false, 0]);
+      await expect(send("schedule")).rejects.toThrow(/cannot call this action/);
+      wagmi.getConnection.mockReturnValue({ address: CALLER, chainId: 1 });
+      await expect(send("schedule")).rejects.toThrow(/^Wrong network/);
+      expect(wagmi.writeContract).not.toHaveBeenCalled();
+    },
+  );
+
+  it("draw (#2838): a scheduled draw returns no loan id", async () => {
+    wagmi.readContract.mockResolvedValue([false, 86_400]);
+    await expect(COUNCIL_ROWS[0]![2]("schedule")).resolves.toEqual({
+      hash: HASH,
+      loanId: null,
+    });
+  });
+
+  it("council loan schedule read (#2838): hashOperation(caller, registry, calldata), then getSchedule", async () => {
+    const OP = `0x${"cd".repeat(32)}`;
+    wagmi.readContract
+      .mockResolvedValueOnce(OP)
+      .mockResolvedValueOnce(1_800_000_000);
+    const call = { fn: "rollover" as const, ...ROLLOVER };
+    await expect(
+      readEvmCouncilLoanSchedule({
+        accessManager: AM,
+        registry: REGISTRY,
+        caller: CALLER,
+        call,
+      }),
+    ).resolves.toEqual({
+      operationId: "cd".repeat(32),
+      readyAt: 1_800_000_000,
+    });
+    expect(wagmi.readContract.mock.calls[0]![1]).toMatchObject({
+      address: AM,
+      functionName: "hashOperation",
+      args: [CALLER, REGISTRY, encodeEvmCouncilLoanCalldata(call)],
+    });
+    expect(wagmi.readContract.mock.calls[1]![1]).toMatchObject({
+      functionName: "getSchedule",
+      args: [OP],
+    });
+    expect(evmCouncilLoanSelector("rollover")).toBe(
+      selectorOf("rollover(uint256,uint32,uint64)"),
+    );
+    expect(evmCouncilLoanSelector("draw_loan")).toBe(selectorOf(DRAW_SIG));
   });
 
   it("repay: a wallet on another chain is refused before any signature", async () => {
