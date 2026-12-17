@@ -21,13 +21,13 @@ export function activeNetworkChainId(network: ActiveNetwork): number {
   return network === "evm" ? ENV.EVM_CHAIN_ID : ENV.STELLAR_CHAIN_ID;
 }
 
-function subscribe(listener: () => void): () => void {
+export function subscribeActiveNetwork(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
 
 export function useActiveNetwork(): ActiveNetwork {
-  return useSyncExternalStore(subscribe, getActiveNetwork);
+  return useSyncExternalStore(subscribeActiveNetwork, getActiveNetwork);
 }
 
 export function useActiveChainId(): number {
