@@ -9,6 +9,7 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as TransactionsRouteImport } from './routes/transactions'
 import { Route as RiskCouncilRouteImport } from './routes/risk-council'
 import { Route as OriginationRouteImport } from './routes/origination'
 import { Route as LpCounterpartiesRouteImport } from './routes/lp-counterparties'
@@ -33,6 +34,11 @@ import { Route as OriginationIdEditRouteImport } from './routes/origination.$id_
 import { Route as LoansIdRecordRepaymentRouteImport } from './routes/loans.$id_.record-repayment'
 import { Route as LoansIdRecordCouponRouteImport } from './routes/loans.$id_.record-coupon'
 
+const TransactionsRoute = TransactionsRouteImport.update({
+  id: '/transactions',
+  path: '/transactions',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RiskCouncilRoute = RiskCouncilRouteImport.update({
   id: '/risk-council',
   path: '/risk-council',
@@ -157,6 +163,7 @@ export interface FileRoutesByFullPath {
   '/lp-counterparties': typeof LpCounterpartiesRouteWithChildren
   '/origination': typeof OriginationRouteWithChildren
   '/risk-council': typeof RiskCouncilRouteWithChildren
+  '/transactions': typeof TransactionsRoute
   '/loans/$id': typeof LoansIdRoute
   '/lp-counterparties/$id': typeof LpCounterpartiesIdRoute
   '/origination/$id': typeof OriginationIdRoute
@@ -178,6 +185,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/audit-log': typeof AuditLogRoute
   '/cash-management': typeof CashManagementRoute
+  '/transactions': typeof TransactionsRoute
   '/loans/$id': typeof LoansIdRoute
   '/lp-counterparties/$id': typeof LpCounterpartiesIdRoute
   '/origination/$id': typeof OriginationIdRoute
@@ -204,6 +212,7 @@ export interface FileRoutesById {
   '/lp-counterparties': typeof LpCounterpartiesRouteWithChildren
   '/origination': typeof OriginationRouteWithChildren
   '/risk-council': typeof RiskCouncilRouteWithChildren
+  '/transactions': typeof TransactionsRoute
   '/loans/$id': typeof LoansIdRoute
   '/lp-counterparties/$id': typeof LpCounterpartiesIdRoute
   '/origination/$id': typeof OriginationIdRoute
@@ -231,6 +240,7 @@ export interface FileRouteTypes {
     | '/lp-counterparties'
     | '/origination'
     | '/risk-council'
+    | '/transactions'
     | '/loans/$id'
     | '/lp-counterparties/$id'
     | '/origination/$id'
@@ -252,6 +262,7 @@ export interface FileRouteTypes {
     | '/'
     | '/audit-log'
     | '/cash-management'
+    | '/transactions'
     | '/loans/$id'
     | '/lp-counterparties/$id'
     | '/origination/$id'
@@ -277,6 +288,7 @@ export interface FileRouteTypes {
     | '/lp-counterparties'
     | '/origination'
     | '/risk-council'
+    | '/transactions'
     | '/loans/$id'
     | '/lp-counterparties/$id'
     | '/origination/$id'
@@ -303,10 +315,18 @@ export interface RootRouteChildren {
   LpCounterpartiesRoute: typeof LpCounterpartiesRouteWithChildren
   OriginationRoute: typeof OriginationRouteWithChildren
   RiskCouncilRoute: typeof RiskCouncilRouteWithChildren
+  TransactionsRoute: typeof TransactionsRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/transactions': {
+      id: '/transactions'
+      path: '/transactions'
+      fullPath: '/transactions'
+      preLoaderRoute: typeof TransactionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/risk-council': {
       id: '/risk-council'
       path: '/risk-council'
@@ -548,6 +568,7 @@ const rootRouteChildren: RootRouteChildren = {
   LpCounterpartiesRoute: LpCounterpartiesRouteWithChildren,
   OriginationRoute: OriginationRouteWithChildren,
   RiskCouncilRoute: RiskCouncilRouteWithChildren,
+  TransactionsRoute: TransactionsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

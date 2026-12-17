@@ -4,12 +4,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   readPlusdAuthorization,
   readWireInRefHashSeen,
-  useStellarWallet,
   wireInReturnRefHash,
   type MinterWireIn,
   type PlusdAuthorization,
   type RelayStage,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { useSessionState } from "@/auth/sessionStore";
 import { fetchLp } from "@/api/useLp";
 import { useLps, type LpSummary } from "@/api/useLps";

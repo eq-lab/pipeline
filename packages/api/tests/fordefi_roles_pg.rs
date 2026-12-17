@@ -386,6 +386,7 @@ fn state(pool: PgPool, fordefi_roles: Option<FordefiRoles>) -> AppState {
             ttl_minutes: pipeline_api::password_reset::DEFAULT_PASSWORD_RESET_TTL_MINUTES,
         },
         fordefi_roles,
+        stellar_tx: HashMap::new(),
     }
 }
 
@@ -397,6 +398,52 @@ async fn trustee_endpoint(app: &axum::Router, token: &str) -> StatusCode {
         .body(Body::empty())
         .unwrap();
     app.clone().oneshot(req).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn trustee_transactions_refuse_non_staff() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let id = account(
+        &pool,
+        &format!("tx-{}@example.com", Uuid::new_v4().simple()),
+        true,
+    )
+    .await;
+    let app = pipeline_api::routes::trustee_transactions::router()
+        .with_state(Arc::new(state(pool.clone(), None)));
+    let token = keys().issue_email_token(id, vec![]).unwrap();
+    let hash = "a".repeat(64);
+    for (method, uri, body) in [
+        (Method::GET, "/trustee-transactions".to_owned(), ""),
+        (
+            Method::POST,
+            "/trustee-transactions".to_owned(),
+            r#"{"chain_id":1,"xdr":"AAAA"}"#,
+        ),
+        (Method::GET, format!("/trustee-transactions/1/{hash}"), ""),
+        (
+            Method::POST,
+            format!("/trustee-transactions/1/{hash}/signed-hash"),
+            r#"{"signed_hash":"b"}"#,
+        ),
+    ] {
+        let req = Request::builder()
+            .method(method)
+            .uri(&uri)
+            .header("authorization", format!("Bearer {token}"))
+            .header("content-type", "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(req).await.unwrap().status(),
+            StatusCode::FORBIDDEN,
+            "{uri}"
+        );
+    }
 }
 
 #[tokio::test]

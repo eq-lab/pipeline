@@ -205,6 +205,7 @@ async fn main() -> anyhow::Result<()> {
         login_attempt_repo,
         password_reset,
         fordefi_roles: pipeline_api::fordefi_roles::FordefiRoles::from_env(),
+        stellar_tx: chains_config.stellar_tx,
     });
 
     let mut api_docs = pipeline_api::routes::kyc::ApiDoc::openapi();
@@ -235,6 +236,7 @@ async fn main() -> anyhow::Result<()> {
     api_docs.merge(pipeline_api::routes::loan_security::LoanSecurityDoc::openapi());
     api_docs.merge(pipeline_api::routes::chains::ChainsDoc::openapi());
     api_docs.merge(pipeline_api::routes::attention_counts::AttentionCountsDoc::openapi());
+    api_docs.merge(pipeline_api::routes::trustee_transactions::TrusteeTransactionsDoc::openapi());
 
     let app = Router::new()
         .nest("/v1/emails", pipeline_api::routes::emails::router())
@@ -265,6 +267,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/v1", pipeline_api::routes::loan_security::router())
         .nest("/v1", pipeline_api::routes::chains::router())
         .nest("/v1", pipeline_api::routes::attention_counts::router())
+        .nest("/v1", pipeline_api::routes::trustee_transactions::router())
         .merge(SwaggerUi::new("/swagger").url("/api-docs/openapi.json", api_docs))
         .layer(CorsLayer::very_permissive())
         .layer(

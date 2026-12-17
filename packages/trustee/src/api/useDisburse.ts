@@ -22,11 +22,11 @@ import {
   readLoanOwner,
   readRefHashSeen,
   useEvmWallet,
-  useStellarWallet,
   type CanCall,
   type LoanDisbursementState,
   type RelayStage,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
 import { pickChainWallet, useChainWallet } from "@/lib/chainWallet";
 import { evmPreflight } from "@/lib/evmPreflight";

@@ -9,11 +9,8 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Logo, NetworkSwitchDialog } from "@pipeline/ui";
-import {
-  useConnectModal,
-  useEvmWallet,
-  useStellarWallet,
-} from "@pipeline/wallet-connect";
+import { useConnectModal, useEvmWallet } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
 import { ROLE_LABELS, navItemsFor, type TrusteeNavItem } from "@/lib/nav";
 import { truncateAddress } from "@/lib/truncateAddress";
@@ -52,6 +49,7 @@ const NAV_ICONS: Record<string, ComponentType<SVGProps<SVGSVGElement>>> = {
   "/lp-counterparties": LpCounterpartiesIcon,
   "/risk-council": RiskCouncilIcon,
   "/audit-log": AuditLogIcon,
+  "/transactions": AuditLogIcon,
 };
 
 // Divider placement, per the Figma frame: after Overview, and before the

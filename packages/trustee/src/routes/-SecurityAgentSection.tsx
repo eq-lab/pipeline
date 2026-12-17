@@ -8,9 +8,9 @@ import {
   SECURITY_PROTECTIONS,
   SECURITY_UNITS,
   sha256FileHex,
-  useStellarWallet,
   type SecurityAgentFn,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { useSecurityAgent } from "@/api/useSecurityAgent";
 import { useSecurityRegistryAccess } from "@/api/useSecurityMarks";
 import {

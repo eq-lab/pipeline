@@ -10,12 +10,12 @@ import {
   checkCoverage,
   readCanCall,
   relaySecurityRegistry,
-  useStellarWallet,
   type CanCall,
   type RelayStage,
   type SecurityAgentFn,
   type SecurityRegistryCall,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
 import { stellarOnlyActionReason } from "@/lib/targetChains";
 import { SECURITY_NOT_CONFIGURED } from "./useRiskCouncil";

@@ -13,11 +13,11 @@ import {
   readMinterPlusdId,
   readMinterWireIn,
   returnWireIn,
-  useStellarWallet,
   type CanCall,
   type MinterWireIn,
   type RelayStage,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
 
 export type WireEscrowFn = "assign_wire_in" | "return_wire_in";

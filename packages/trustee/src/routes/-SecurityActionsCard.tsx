@@ -1,7 +1,8 @@
 // spec: docs/frontend/trustee-flows.md#security-marks-1859
 import { useState, type ReactNode } from "react";
 import { Button, InlineError } from "@pipeline/ui";
-import { securityReasonHash, useStellarWallet } from "@pipeline/wallet-connect";
+import { securityReasonHash } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import {
   checkCoverageConfigured,
   securityMarksConfigured,

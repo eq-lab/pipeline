@@ -164,6 +164,17 @@ async fn main() -> anyhow::Result<()> {
         Err(e) => tracing::warn!("fordefi role sync disabled: {e:#}"),
     }
 
+    let trustee_chains = pipeline_worker::trustee_tx_status::stellar_chains_from_env();
+    if !trustee_chains.is_empty() {
+        tracing::info!("trustee tx status job started");
+        tokio::spawn(
+            pipeline_worker::trustee_tx_status::run_trustee_tx_status_job(
+                pool.clone(),
+                trustee_chains,
+            ),
+        );
+    }
+
     tokio::signal::ctrl_c().await?;
     Ok(())
 }

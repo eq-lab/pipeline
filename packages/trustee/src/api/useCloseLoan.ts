@@ -5,9 +5,9 @@ import {
   closeEvmLoan,
   closeLoan,
   useEvmWallet,
-  useStellarWallet,
   type CloseLoanStage,
 } from "@pipeline/wallet-connect";
+import { useStellarWallet } from "@/api/stellarWallet";
 import { ENV } from "@/lib/env";
 import { pickChainWallet } from "@/lib/chainWallet";
 import { evmLoanRegistryConfig, evmPreflight } from "@/lib/evmPreflight";

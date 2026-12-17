@@ -9,8 +9,14 @@
  * (D5, consolidation).
  */
 import { describe, it, expect } from "vitest";
+import {
+  SignedHashMismatchError,
+  TxNotRecordedError,
+} from "@pipeline/wallet-connect/record-then-sign";
 import { ApiError, ApiUnauthorizedError } from "@/api/client";
 import {
+  SIGNED_HASH_MISMATCH_MESSAGE,
+  TX_NOT_RECORDED_MESSAGE,
   isChainIdError,
   isWalletNotConnectedError,
   mapResubmitError,
@@ -145,6 +151,25 @@ describe("toUserError — trustee preflight guards", () => {
     );
     expect(result.isSpecific).toBe(true);
     expect(result.details).toBe("Stellar wallet not connected.");
+  });
+});
+
+describe("toUserError — record-then-sign failures (#2845)", () => {
+  it("shows the not-recorded error, not the generic fallback, when the API is down", () => {
+    // The raw API reason could look like a wallet rejection; the wallet never opened.
+    const err = new TxNotRecordedError("request rejected: Failed to fetch");
+    const result = toUserError(err, "Could not record income.");
+    expect(result.message).toBe(TX_NOT_RECORDED_MESSAGE);
+    expect(result.isSpecific).toBe(true);
+    expect(result.details).toBe(err.message);
+  });
+
+  it("shows the signed-hash mismatch error, not the generic fallback", () => {
+    const err = new SignedHashMismatchError("a".repeat(64), "b".repeat(64));
+    const result = toUserError(err);
+    expect(result.message).toBe(SIGNED_HASH_MISMATCH_MESSAGE);
+    expect(result.isSpecific).toBe(true);
+    expect(result.details).toBe(err.message);
   });
 });
 
