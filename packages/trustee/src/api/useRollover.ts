@@ -65,6 +65,7 @@ export function useRollover(): UseRolloverResult {
           loanId,
           newRateBps,
           newMaturity,
+          mode,
           onStageChange: setStage,
         });
       }

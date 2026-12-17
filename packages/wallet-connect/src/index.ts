@@ -483,6 +483,9 @@ export type {
 export {
   drawEvmLoan,
   encodeEvmDrawLoanCalldata,
+  encodeEvmCouncilLoanCalldata,
+  evmCouncilLoanSelector,
+  readEvmCouncilLoanSchedule,
   evmLoanRegistryDrawAbi,
   readEvmDrawnLoanId,
   rolloverEvmLoan,

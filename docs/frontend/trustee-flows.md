@@ -2709,9 +2709,10 @@ On the current Stellar contracts `LoanRegistry.draw_loan` and `rollover` belong 
 (pipeline-stellar-contracts #47, "Credit policy v2"), and the council's members hold the role with
 an execution delay. An immediate `AccessManager.execute` from a trustee key fails with
 `Error(Contract, #1)`, so on Stellar both calls take the Risk Council path: `schedule`, then
-`execute` once the delay has passed, as the [Risk Council actions](#risk-council-actions) do. EVM
-is unchanged (immediate `AccessManager.execute`, [EVM draw](#chain-first-approve-ordering-831),
-[EVM (#1574)](#evm-1574)).
+`execute` once the delay has passed, as the [Risk Council actions](#risk-council-actions) do. On
+Arbitrum One (#2838) both take the same path through the Arbitrum AccessManager: `canCall` on the
+`drawLoan` / `rollover` selector, then `AccessManager.execute`, or `schedule(target, calldata, 0)`
+and `execute` after `readyAt` ([Arbitrum One Risk Council inventory](#arbitrum-one-risk-council-inventory-2838)).
 
 - **Client.** `relayCouncilLoan({ mode, call, accessManagerId, registryId, caller, … })`
   (`wallet-connect/src/stellar/contracts/loanRegistry.ts`) sends the AccessManager's `schedule`
@@ -2725,7 +2726,12 @@ is unchanged (immediate `AccessManager.execute`, [EVM draw](#chain-first-approve
   `execute-now`, `schedule`, `execute-scheduled` or `no-role`, and a one-second clock counts down
   to `readyAt`. While the wallet is missing or the read is pending or failed, Approve stays
   disabled with "Connect your Risk Council wallet.", "Checking this wallet's permissions…" or
-  "Could not verify this wallet's Risk Council role." For an EVM chain the action is `execute-now`.
+  "Could not verify this wallet's Risk Council role." On Arbitrum One the role and the schedule are
+  read from the Arbitrum AccessManager (`readEvmCanCall` with `evmCouncilLoanSelector`,
+  `readEvmCouncilLoanSchedule`). The clock and expiry come from the shared
+  `useScheduledOperation(canCall, schedule)` (`api/useCouncilLoan.ts`), which the per-loan Risk
+  Council pages use too: past `readyAt + 604800` the schedule counts as gone (`readyAt` 0), so the
+  action falls back to `schedule` and Execute is never offered on an expired operation (#2805).
 - **Origination.** A wallet without the role (`no-role`) does not see Approve. A delayed member's
   confirm button reads "Schedule draw"; confirming schedules the draw and closes the dialog without
   recording the review. The page then shows the schedule under the footer
@@ -2847,6 +2853,29 @@ The target is `ENV.EVM_LOAN_REGISTRY_ADDRESS` and the AccessManager `ENV.EVM_ACC
 | 14 | Risk Council delay | separate role with a 24 h execution delay: schedule, wait, Execute | set by the deployment; 0 on Hoodi, so the action runs at once through `AccessManager.execute` and no AccessManager operation is ever scheduled. The hook already takes both paths (execute now, or schedule then Execute when the role has a delay); pending operations show only when the deployment has a delayed role (#1939, #1941). An accepted, documented difference |
 
 Live data: QA runs in #1945 on the stage env. Not in this issue: `default_breach` (TD-189). Rollover, Update lifecycle, Record coupon / repayment, Close loan and Disburse on EVM are [#1574](#evm-1574).
+
+### Arbitrum One Risk Council inventory (#2838)
+
+Every Risk Council action of the Stellar pages on Arbitrum One (`pipeline-contracts@0bbec7b`, signatures checked against the vendored sources by `vendoredAbiGuard.test.ts`). Each goes through the Arbitrum AccessManager (`EVM_ACCESS_MANAGER_ADDRESS`), signed by the connected Risk Council vault through Fordefi (submit-once `sendEvmContractCall`, #2837): `canCall(vault, target, selector)`; `immediate` runs one `execute(target, calldata)`; a delay runs `schedule(target, calldata, 0)`, then `execute` once `readyAt` has passed (Execute disabled before, schedule again after `readyAt + 604800`); `delay` 0 without `immediate` is refused before any signature (`refuseWithoutRole`). A wallet on another chain is refused before any read. A pending schedule blocks a second one: the form's button becomes Execute while `getSchedule` is non-zero, and the AccessManager reverts `AccessManagerAlreadyScheduled` (`schedule:9` copy).
+
+| Page | Action (Stellar fn) | Target (`ENV`) | Function | Selector |
+|---|---|---|---|---|
+| Origination detail | Approve & draw (`draw_loan`) | LoanRegistry (`EVM_LOAN_REGISTRY_ADDRESS`) | `drawLoan(string,(bytes32,uint256,uint256,uint256,uint256,uint32,uint64,uint64))` | `0x675ebc7d` |
+| Loan detail, Matured | Roll over (`rollover`) | LoanRegistry | `rollover(uint256,uint32,uint64)` | `0x0971a074` |
+| Escalate | Declare default (`set_default`) | LoanRegistry | `setDefault(uint256)` | `0xe0da6b66` |
+| Amend economics | Amend (`amend_economics`) | LoanRegistry | `amendEconomics(uint256,uint32,uint64)` | `0x00b14774` |
+| Amend economics | Adjust interest (`adjust_interest`) | LoanRegistry | `adjustInterest(uint256,int256,bytes32)` | `0x6d10dec4` |
+| Default resolution | Write down (`write_down`) | LoanRegistry | `writeDown(uint256,uint256)` | `0x5bd45aa1` |
+| Default resolution | Close defaulted (`close_defaulted`) | LoanRegistry | `closeDefaulted(uint256,uint8)` | `0x7892936e` |
+| Default resolution | Cure (`cure`) | LoanRegistry | `cure(uint256)` | `0xb7e5262a` |
+| Security | Set terms (`set_terms`) | SecurityRegistry (`EVM_SECURITY_REGISTRY_ADDRESS`) | `setTerms(uint256,Terms)` (15 fields) | `0x45f225f5` |
+| Security | Resolve flag (`resolve_flag`) | SecurityRegistry | `resolveFlag(uint256,uint256,uint8,bytes32)` | `0xa74e813c` |
+| Security | Release with consent (`release_with_consent`) | SecurityRegistry | `releaseWithConsent(uint256,bytes32)` | `0x115f901f` |
+| Inspector panel | Set inspectors (`set_inspectors`) | RecordNft (`EVM_SECURITY_RECORD_NFT_ADDRESS`) | `setInspectors(address[])` | `0xa84489a4` |
+| Loan detail, Repayment recovery | Reverse repayment (`reverse_repay`) | Minter (`EVM_MINTER_ADDRESS`) | `reverseRepay(uint256,uint256,bytes32)` | `0x0cff7536` |
+| Origination detail | Register debt token (`register_deal`) | DealTokenFactory | `registerDeal(uint256)` | `0x19da0d36` |
+
+Hooks: draw and rollover `useCouncilLoan` with `useDrawLoan` / `useRollover` (`drawEvmLoan` / `rolloverEvmLoan` take `mode`; a scheduled draw returns no loan id); the per-loan pages `useRiskCouncilAccess` / `useRiskCouncilRelay` and `usePendingOperationExecute`; reversal `useRepaymentRecovery`; debt token `useDealToken`. Tests (mocked EVM provider, no anvil; the Fordefi stand-in run is #2876): `wallet-connect/src/evm/contracts/riskCouncilActions.test.ts` and `trusteeActions.test.ts` pin, per row, the selector of the calldata, `canCall` before any signature, schedule then execute of the same calldata, the no-role refusal and the wrong-chain refusal; `trustee/src/api/-useCouncilLoan.test.tsx` covers the Arbitrum reads and the expiry fallback.
 
 ### Errors, config and roles
 
