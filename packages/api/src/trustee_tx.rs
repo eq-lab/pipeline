@@ -300,7 +300,7 @@ const CATALOG: &[Spec] = {
             AccessManager,
             "schedule",
             "Schedule",
-            &["target", "function", "args", "delay", "caller"],
+            &["target", "function", "args", "when", "caller"],
         ),
         (
             AccessManager,
@@ -362,6 +362,10 @@ pub fn decode(xdr_b64: &str, chain: &StellarTxChain) -> Result<DecodedTx, String
 
     let kind = chain.kind_of(&address);
     let spec = kind.and_then(|k| find_spec(k, &function, args.len()));
+    let when = match spec {
+        Some((ContractKind::AccessManager, "schedule", _, _)) => when_text(&args),
+        _ => None,
+    };
     let mut target = None;
     let (description, known) = match spec {
         Some((ContractKind::AccessManager, _, label, _)) => match relayed(&args) {
@@ -379,8 +383,9 @@ pub fn decode(xdr_b64: &str, chain: &StellarTxChain) -> Result<DecodedTx, String
                     contract_address: t_addr,
                     function: t_fn,
                 });
+                let when = when.as_ref().map_or_else(String::new, |w| format!(" — when {w}"));
                 (
-                    format!("{label} via AccessManager: {inner}"),
+                    format!("{label} via AccessManager: {inner}{when}"),
                     t_spec.is_some(),
                 )
             }
@@ -389,10 +394,14 @@ pub fn decode(xdr_b64: &str, chain: &StellarTxChain) -> Result<DecodedTx, String
         Some(s) => (describe(s, &args), true),
         None => (generic(&address, &function), false),
     };
+    let mut call_args = named_args(spec, &args);
+    if let (Some(w), Some(slot)) = (when, call_args.get_mut("when")) {
+        *slot = Value::String(w);
+    }
     Ok(DecodedTx {
         hash,
         call: Call {
-            args: named_args(spec, &args),
+            args: call_args,
             contract_address: address,
             function,
         },
@@ -431,6 +440,22 @@ fn relayed(args: &[ScVal]) -> Option<(String, String, Vec<ScVal>)> {
         address_str(target),
         function.0.to_utf8_string_lossy(),
         inner.0.to_vec(),
+    ))
+}
+
+fn when_text(args: &[ScVal]) -> Option<String> {
+    let [_, _, _, ScVal::U64(when), _] = args else {
+        return None;
+    };
+    if *when == 0 {
+        return Some("earliest (after the council delay)".to_owned());
+    }
+    let at = i64::try_from(*when)
+        .ok()
+        .and_then(|t| chrono::DateTime::from_timestamp(t, 0));
+    Some(at.map_or_else(
+        || when.to_string(),
+        |t| t.format("%Y-%m-%d %H:%M UTC").to_string(),
     ))
 }
 

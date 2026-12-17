@@ -182,6 +182,32 @@ fn every_function_is_described_direct_and_through_schedule_and_execute() {
 }
 
 #[test]
+fn schedule_names_and_shows_its_when_argument() {
+    let schedule = |when: u64| {
+        let mut op = relay("schedule", 3, "cure", vec![ScVal::U32(1)]);
+        if let stellar_xdr::curr::OperationBody::InvokeHostFunction(h) = &mut op.body {
+            if let stellar_xdr::curr::HostFunction::InvokeContract(c) = &mut h.host_function {
+                let mut a = c.args.to_vec();
+                a[3] = ScVal::U64(when);
+                c.args = a.try_into().unwrap();
+            }
+        }
+        decode(&envelope(vec![op]), &chain()).unwrap()
+    };
+    let earliest = schedule(0);
+    assert_eq!(
+        earliest.call.args["when"],
+        "earliest (after the council delay)"
+    );
+    assert!(earliest
+        .description
+        .ends_with("when earliest (after the council delay)"));
+    let dated = schedule(1_765_843_200);
+    assert_eq!(dated.call.args["when"], "2025-12-16 00:00 UTC");
+    assert!(dated.description.ends_with("when 2025-12-16 00:00 UTC"));
+}
+
+#[test]
 fn unknown_contract_arity_or_target_is_not_described() {
     let one = || vec![ScVal::U32(1)];
     let cases = [
