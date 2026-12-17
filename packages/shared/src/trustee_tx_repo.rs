@@ -28,6 +28,7 @@ pub struct TrusteeTxRow {
     pub signed_hash_mismatch: Option<String>,
     pub rpc_covered_from: Option<DateTime<Utc>>,
     pub rpc_covered_to: Option<DateTime<Utc>>,
+    pub landed_hash: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -140,6 +141,45 @@ pub async fn set_status(
     Ok(done.rows_affected() == 1)
 }
 
+pub async fn set_landed(
+    pool: &PgPool,
+    id: i64,
+    landed_hash: &str,
+    status: &str,
+    ledger: i64,
+    closed_at: DateTime<Utc>,
+) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "UPDATE trustee_transactions SET landed_hash = $2, status = $3, ledger = $4, closed_at = $5 \
+         WHERE id = $1 AND status IN ('not_on_chain', 'unknown') \
+         AND NOT EXISTS (SELECT 1 FROM trustee_transactions o \
+                         WHERE o.chain_id = trustee_transactions.chain_id AND o.hash = $2)",
+    )
+    .bind(id)
+    .bind(landed_hash)
+    .bind(status)
+    .bind(ledger)
+    .bind(closed_at)
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+pub async fn taken_hashes(
+    pool: &PgPool,
+    chain_id: i64,
+    hashes: &[String],
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT hash FROM trustee_transactions WHERE chain_id = $1 AND hash = ANY($2) \
+         UNION SELECT landed_hash FROM trustee_transactions WHERE chain_id = $1 AND landed_hash = ANY($2)",
+    )
+    .bind(chain_id)
+    .bind(hashes)
+    .fetch_all(pool)
+    .await
+}
+
 pub async fn set_rpc_coverage(
     pool: &PgPool,
     id: i64,
@@ -167,7 +207,7 @@ pub async fn list(
 ) -> Result<Vec<TrusteeTxRow>, sqlx::Error> {
     sqlx::query_as(
         "SELECT * FROM trustee_transactions \
-         WHERE ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR hash = $2) \
+         WHERE ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR hash = $2 OR landed_hash = $2) \
          ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4",
     )
     .bind(status)

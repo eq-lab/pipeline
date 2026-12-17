@@ -2,8 +2,13 @@
 use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use shared::trustee_tx_repo::{list_by_status, set_rpc_coverage, set_status};
+use shared::trustee_tx_repo::{
+    list_by_status, set_landed, set_rpc_coverage, set_status, taken_hashes, TrusteeTxRow,
+};
 use sqlx::PgPool;
+use stellar_xdr::curr::{
+    HostFunction, Limits, MuxedAccount, OperationBody, ReadXdr, TransactionEnvelope,
+};
 
 use crate::indexer::config::IndexerSettings;
 use crate::indexer::stellar::rpc::StellarRpc;
@@ -150,6 +155,132 @@ async fn indexed(
     Ok(row.and_then(|(l, t)| Some((l, DateTime::from_timestamp(t, 0)?))))
 }
 
+pub type Call = (MuxedAccount, HostFunction);
+
+pub fn call_of(xdr_b64: &str) -> Option<Call> {
+    let TransactionEnvelope::Tx(env) =
+        TransactionEnvelope::from_xdr_base64(xdr_b64, Limits::none()).ok()?
+    else {
+        return None;
+    };
+    let [op] = env.tx.operations.as_slice() else {
+        return None;
+    };
+    let OperationBody::InvokeHostFunction(invoke) = &op.body else {
+        return None;
+    };
+    Some((env.tx.source_account, invoke.host_function.clone()))
+}
+
+pub struct Landed {
+    pub hash: String,
+    pub call: Call,
+    pub status: &'static str,
+    pub ledger: i64,
+    pub closed_at: DateTime<Utc>,
+}
+
+pub struct Pending {
+    pub id: i64,
+    pub created_at: DateTime<Utc>,
+    pub valid_until: Option<DateTime<Utc>>,
+    pub call: Call,
+}
+
+pub fn link(pending: &[Pending], landed: &[Landed]) -> Vec<(i64, usize)> {
+    let pairs: Vec<(usize, usize)> = (0..pending.len())
+        .flat_map(|p| (0..landed.len()).map(move |l| (p, l)))
+        .filter(|&(p, l)| {
+            let (p, l) = (&pending[p], &landed[l]);
+            p.call == l.call
+                && l.closed_at >= p.created_at
+                && p.valid_until.is_none_or(|v| l.closed_at <= v)
+        })
+        .collect();
+    pairs
+        .iter()
+        .filter(|(p, l)| {
+            pairs.iter().filter(|(p2, _)| p2 == p).count() == 1
+                && pairs.iter().filter(|(_, l2)| l2 == l).count() == 1
+        })
+        .map(|&(p, l)| (pending[p].id, l))
+        .collect()
+}
+
+// shortcut: candidates come from indexed events of the record's contract (a call that emits none is not found); every tick re-fetches unmatched candidates, upgrade with a per-hash cache.
+async fn relink(
+    pool: &PgPool,
+    chain_id: i64,
+    rpc: &StellarRpc,
+    rows: &[TrusteeTxRow],
+) -> anyhow::Result<usize> {
+    let mut pending = Vec::new();
+    let mut hashes: Vec<String> = Vec::new();
+    for row in rows.iter().filter(|r| r.landed_hash.is_none()) {
+        let Some(call) = call_of(&row.unsigned_xdr) else {
+            continue;
+        };
+        let found: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT tx_hash FROM contract_logs WHERE chain_id = $1 AND contract_address = $2 \
+             AND block_timestamp >= $3 AND ($4::bigint IS NULL OR block_timestamp <= $4)",
+        )
+        .bind(chain_id)
+        .bind(&row.contract_address)
+        .bind(row.created_at.timestamp())
+        .bind(row.valid_until.map(|v| v.timestamp()))
+        .fetch_all(pool)
+        .await?;
+        hashes.extend(found);
+        hashes.extend(row.signed_hash_mismatch.clone());
+        pending.push(Pending {
+            id: row.id,
+            created_at: row.created_at,
+            valid_until: row.valid_until,
+            call,
+        });
+    }
+    hashes.sort();
+    hashes.dedup();
+    let taken = taken_hashes(pool, chain_id, &hashes).await?;
+    let mut landed = Vec::new();
+    for hash in hashes.into_iter().filter(|h| !taken.contains(h)) {
+        let r = match rpc.get_transaction(&hash).await {
+            Ok(r) => r,
+            Err(e) => {
+                tracing::warn!(%hash, error = %format!("{e:#}"), "trustee tx relink: RPC failed");
+                continue;
+            }
+        };
+        let status = match r.status.as_str() {
+            "SUCCESS" => "executed",
+            "FAILED" => "failed",
+            _ => continue,
+        };
+        let (Some(call), Some(ledger), Some(closed_at)) = (
+            r.envelope_xdr_base64.as_deref().and_then(call_of),
+            r.ledger.and_then(|l| i64::try_from(l).ok()),
+            r.created_at.and_then(at),
+        ) else {
+            continue;
+        };
+        landed.push(Landed {
+            hash,
+            call,
+            status,
+            ledger,
+            closed_at,
+        });
+    }
+    let mut changed = 0;
+    for (id, l) in link(&pending, &landed) {
+        let l = &landed[l];
+        if set_landed(pool, id, &l.hash, l.status, l.ledger, l.closed_at).await? {
+            changed += 1;
+        }
+    }
+    Ok(changed)
+}
+
 pub async fn poll_chain(
     pool: &PgPool,
     chain_id: i64,
@@ -163,7 +294,8 @@ pub async fn poll_chain(
         &["not_on_chain"]
     };
     let mut changed = 0;
-    for row in list_by_status(pool, chain_id, statuses).await? {
+    let rows = list_by_status(pool, chain_id, statuses).await?;
+    for row in &rows {
         let asked = if row.status == "unknown" {
             None
         } else {
@@ -208,6 +340,7 @@ pub async fn poll_chain(
             changed += 1;
         }
     }
+    changed += relink(pool, chain_id, rpc, &rows).await?;
     Ok(changed)
 }
 
@@ -305,6 +438,96 @@ mod tests {
             TimeDelta::hours(48),
         )
         .map(|o| (o.status, o.ledger))
+    }
+
+    fn xdr(source: u8, function: &str, seq: i64, fee: u32) -> String {
+        use stellar_xdr::curr::{
+            ContractId, Hash, InvokeContractArgs, InvokeHostFunctionOp, Memo, Operation,
+            Preconditions, ScAddress, ScSymbol, SequenceNumber, Transaction, TransactionExt,
+            TransactionV1Envelope, Uint256, VecM, WriteXdr,
+        };
+        let op = Operation {
+            source_account: None,
+            body: OperationBody::InvokeHostFunction(InvokeHostFunctionOp {
+                host_function: HostFunction::InvokeContract(InvokeContractArgs {
+                    contract_address: ScAddress::Contract(ContractId(Hash([1; 32]))),
+                    function_name: ScSymbol(function.try_into().unwrap()),
+                    args: VecM::default(),
+                }),
+                auth: VecM::default(),
+            }),
+        };
+        let tx = Transaction {
+            source_account: MuxedAccount::Ed25519(Uint256([source; 32])),
+            fee,
+            seq_num: SequenceNumber(seq),
+            cond: Preconditions::None,
+            memo: Memo::None,
+            operations: vec![op].try_into().unwrap(),
+            ext: TransactionExt::V0,
+        };
+        TransactionEnvelope::Tx(TransactionV1Envelope {
+            tx,
+            signatures: VecM::default(),
+        })
+        .to_xdr_base64(Limits::none())
+        .unwrap()
+    }
+
+    fn pending(id: i64, xdr: &str) -> Pending {
+        Pending {
+            id,
+            created_at: t(0),
+            valid_until: Some(t(5)),
+            call: call_of(xdr).unwrap(),
+        }
+    }
+
+    fn landed(xdr: &str) -> Landed {
+        Landed {
+            hash: "h".to_owned(),
+            call: call_of(xdr).unwrap(),
+            status: "executed",
+            ledger: 9,
+            closed_at: t(2),
+        }
+    }
+
+    #[test]
+    fn relinks_a_resequenced_or_refeed_transaction_with_the_same_call() {
+        let rec = xdr(1, "draw_loan", 100, 100);
+        assert_eq!(
+            link(
+                &[pending(7, &rec)],
+                &[landed(&xdr(1, "draw_loan", 101, 100))]
+            ),
+            vec![(7, 0)]
+        );
+        assert_eq!(
+            link(
+                &[pending(7, &rec)],
+                &[landed(&xdr(1, "draw_loan", 100, 9999))]
+            ),
+            vec![(7, 0)]
+        );
+    }
+
+    #[test]
+    fn does_not_link_a_different_call_or_source_or_two_candidate_records() {
+        let rec = xdr(1, "draw_loan", 100, 100);
+        let other_fn = landed(&xdr(1, "set_inspectors", 100, 100));
+        let other_src = landed(&xdr(2, "draw_loan", 100, 100));
+        assert!(link(&[pending(7, &rec)], &[other_fn, other_src]).is_empty());
+        let same = landed(&xdr(1, "draw_loan", 101, 100));
+        assert!(link(&[pending(7, &rec), pending(8, &rec)], &[same]).is_empty());
+    }
+
+    #[test]
+    fn does_not_link_outside_the_record_window() {
+        let rec = xdr(1, "draw_loan", 100, 100);
+        let mut late = landed(&rec);
+        late.closed_at = t(6);
+        assert!(link(&[pending(7, &rec)], &[late]).is_empty());
     }
 
     #[test]

@@ -62,6 +62,8 @@ pub struct TrusteeTransaction {
     pub ledger: Option<i64>,
     pub closed_at: Option<String>,
     pub signed_hash_mismatch: Option<String>,
+    /// On-chain hash when the transaction landed re-sequenced under another hash.
+    pub landed_hash: Option<String>,
 }
 
 impl From<TrusteeTxRow> for TrusteeTransaction {
@@ -92,6 +94,7 @@ impl From<TrusteeTxRow> for TrusteeTransaction {
             ledger: r.ledger,
             closed_at: r.closed_at.as_ref().map(iso_utc),
             signed_hash_mismatch: r.signed_hash_mismatch,
+            landed_hash: r.landed_hash,
         }
     }
 }

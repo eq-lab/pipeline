@@ -41,6 +41,7 @@ function tx(over: Partial<TrusteeTransaction>): TrusteeTransaction {
     ledger: null,
     closed_at: null,
     signed_hash_mismatch: null,
+    landed_hash: null,
     ...over,
   };
 }

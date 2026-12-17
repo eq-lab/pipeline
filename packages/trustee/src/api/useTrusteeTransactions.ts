@@ -33,6 +33,7 @@ export interface TrusteeTransaction {
   ledger: number | null;
   closed_at: string | null;
   signed_hash_mismatch: string | null;
+  landed_hash: string | null;
 }
 
 export const TX_PAGE_SIZE = 50;
