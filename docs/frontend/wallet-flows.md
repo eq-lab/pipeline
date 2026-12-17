@@ -442,9 +442,10 @@ isolates everything else (a fresh page load, a wallet that must reconnect on the
      `MobileNavMenu` (`mobile-network-switcher`) — the component itself carries no breakpoint
      classes, each mount owns visibility and spacing.
    - Trustee: no network label in the account chip (#2901); switch rows live in the `⋯`
-     `AccountMenu` popover above "Sign out". The same menu holds the wallet group (**Refresh wallet** / **Disconnect**, or only
-     **Connect wallet** with no wallet) between the switch rows and "Sign out", each group divided;
-     the sidebar wallet entry only opens this menu (#2763), no second popover, no full address.
+     `AccountMenu` popover above "Sign out". The same menu holds "Your roles" and the wallet group
+     (the shortened address — full on hover, click copies — then **Refresh wallet** /
+     **Disconnect**, or only **Connect wallet** with no wallet) between the switch rows and
+     "Sign out", each group divided; the chip itself has no wallet entry (#2901), one popover only.
    - The testnet pill dot is green (LP) / muted (menus); the mainnet dot uses the amber
      `--color-pipeline-warning` token rather than the literal brand navy, since a navy dot would
      be invisible against these apps' navy/dark-ink surfaces.

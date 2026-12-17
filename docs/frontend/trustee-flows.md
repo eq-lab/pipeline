@@ -3545,8 +3545,8 @@ Management, Risk Council, Audit Log. This replaced the #777 scaffold's `TRUSTEE_
 
 Typed wrappers over the email endpoints (#2710): `postEmailLogin(email, password)` →
 `POST /v1/auth/login`, `postVerifyOtp(email, code)` → `POST /v1/auth/verify-otp` (both map
-`{ token, expires_in }` to `{ token, expiresIn }`), and `getAuthRoles()` → `GET /v1/auth/me`'s
-`roles`. Contract source of truth: `packages/api/src/routes/auth/` and
+`{ token, expires_in }` to `{ token, expiresIn }`), and `getAuthMe()` → `GET /v1/auth/me`'s
+`{ roles, roleVaults }` (`role_vaults`, `{}` when absent; #2901). Contract source of truth: `packages/api/src/routes/auth/` and
 `docs/product-specs/api-authorization.md`. The wallet challenge wrappers are gone (#2710).
 
 ## Stellar transaction validity window

@@ -366,7 +366,7 @@ function AccountChip() {
   const refreshWallet = useRefreshWallet();
   const [menuOpen, setMenuOpen] = useState(false);
   const chipRef = useRef<HTMLDivElement>(null);
-  // Escape and an outside click close the one menu (the wallet entry counts as inside).
+  // Escape and an outside click close the one menu.
   useEffect(() => {
     if (!menuOpen) return;
     const onPointerDown = (e: MouseEvent) => {
