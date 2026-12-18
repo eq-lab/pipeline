@@ -21,7 +21,7 @@ export function TrusteeShell() {
   }
 
   return (
-    <div className="flex min-h-screen bg-[var(--color-pipeline-paper)] text-[color:var(--color-pipeline-ink)]">
+    <div className="flex min-h-dvh bg-[var(--color-pipeline-paper)] text-[color:var(--color-pipeline-ink)]">
       <TrusteeSidebar />
       <div className="min-w-0 flex-1">
         <Outlet />

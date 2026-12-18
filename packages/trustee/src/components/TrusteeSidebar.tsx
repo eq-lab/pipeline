@@ -87,7 +87,7 @@ function NavBadge({
 
 // spec: docs/frontend/trustee-flows.md#trustee-sidebar-figma-node-41168855-aside.
 const NAV_ITEM_BASE_CLASSNAME =
-  "flex h-14 w-full shrink-0 items-center gap-[14px] rounded-[4px] px-4";
+  "flex h-12 w-full shrink-0 items-center gap-[14px] rounded-[4px] px-4";
 
 function NavItem({
   item,
@@ -131,7 +131,7 @@ function NavItem({
 
 function Divider() {
   return (
-    <div className="w-full shrink-0 py-3" aria-hidden="true">
+    <div className="w-full shrink-0 py-2" aria-hidden="true">
       <div
         className="border-t border-solid"
         style={{ borderColor: DIVIDER_COLOR }}
@@ -484,10 +484,10 @@ export function TrusteeSidebar() {
   const { roles } = useTrusteeSession();
   return (
     <aside
-      className="sticky top-0 flex h-screen w-[320px] shrink-0 flex-col overflow-y-auto bg-[color:var(--color-pipeline-brand)] px-4 py-6"
+      className="sticky top-0 flex h-dvh w-[320px] shrink-0 flex-col overflow-hidden bg-[color:var(--color-pipeline-brand)] px-4 py-4"
       aria-label="Trustee navigation"
     >
-      <div className="w-full shrink-0 pb-[26px]">
+      <div className="w-full shrink-0 pb-4">
         <Logo
           width={116}
           // `Logo` defaults to an inline `style={{ color: brand }}`, which
@@ -500,7 +500,7 @@ export function TrusteeSidebar() {
 
       <nav
         aria-label="Trustee sections"
-        className="flex w-full flex-1 flex-col items-start overflow-y-auto"
+        className="flex min-h-0 w-full flex-1 flex-col items-start overflow-y-auto"
       >
         {navItemsFor(roles).map((item) => (
           <Fragment key={item.path}>

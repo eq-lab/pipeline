@@ -120,6 +120,13 @@ function renderRoot(router: ReturnType<typeof buildRouter>) {
   );
 }
 
+describe("RootLayout — risk banner", () => {
+  it("mounts the risk banner in the LP app", async () => {
+    renderRoot(buildRouter());
+    expect(await screen.findByTestId("risk-banner")).toBeInTheDocument();
+  });
+});
+
 describe("RootLayout — in-session forced sign-out (#1465)", () => {
   it("clears the session and reverts the header silently, with no modal or alert", async () => {
     saveSession({ token: "jwt", expires_in: 3600 });
