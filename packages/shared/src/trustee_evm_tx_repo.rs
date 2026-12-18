@@ -160,12 +160,13 @@ pub async fn abandon(
     .await
 }
 
-pub async fn list_not_on_chain(
+/// Records the worker still matches on chain: pending ones and `unknown` ones (which may land late).
+pub async fn list_unsettled(
     pool: &PgPool,
     chain_id: i64,
 ) -> Result<Vec<TrusteeEvmTxRow>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT * FROM trustee_evm_transactions WHERE chain_id = $1 AND status = 'not_on_chain' ORDER BY id",
+        "SELECT * FROM trustee_evm_transactions WHERE chain_id = $1 AND status IN ('not_on_chain', 'unknown') ORDER BY id",
     )
     .bind(chain_id)
     .fetch_all(pool)
@@ -188,7 +189,7 @@ pub async fn taken_hashes(
     .await
 }
 
-/// `executed` / `failed` (with the landed hash, block and time) or `unknown` (all `None`); only a pending record moves.
+/// `executed` / `failed` (with the landed hash, block and time) or `unknown` (all `None`); a pending record moves, an `unknown` one only to `executed` / `failed`.
 pub async fn set_chain_status(
     pool: &PgPool,
     id: i64,
@@ -197,7 +198,7 @@ pub async fn set_chain_status(
 ) -> Result<bool, sqlx::Error> {
     let done = sqlx::query(
         "UPDATE trustee_evm_transactions SET status = $2, landed_hash = $3, block_number = $4, block_time = $5 \
-         WHERE id = $1 AND status = 'not_on_chain' \
+         WHERE id = $1 AND (status = 'not_on_chain' OR (status = 'unknown' AND $2 <> 'unknown')) \
          AND ($3::text IS NULL OR NOT EXISTS (SELECT 1 FROM trustee_evm_transactions o \
               WHERE o.chain_id = trustee_evm_transactions.chain_id AND o.landed_hash = $3))",
     )
