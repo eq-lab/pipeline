@@ -277,3 +277,93 @@ async fn poll_chain_links_by_hash_and_by_content_and_marks_unknown_after_the_hor
     .is_err());
     assert_eq!(row(&pool, flaky).await.0, "not_on_chain");
 }
+
+// spec: GitHub issue #2932 (unknown records are rechecked and settle when their transaction lands late)
+#[tokio::test]
+async fn poll_chain_settles_unknown_records_that_land_late_and_leaves_the_rest_unknown() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let chain_id = 8_200_000_000
+        + i64::from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+                % 1_000_000,
+        );
+    let h = |n: u8| format!("{chain_id:060x}{n:04x}");
+    let landed_at = Utc::now().timestamp() - 60;
+
+    // Past the horizon and already `unknown`: the reported hash lands late (a stuck transaction).
+    let late_hash = record(&pool, chain_id, "0x01", "unknown", 24 * 8, Some(&h(1))).await;
+    // Already `unknown` without a hash: a transaction with the same call lands late.
+    let late_content = record(&pool, chain_id, "0xaa", "unknown", 24 * 8, None).await;
+    // Already `unknown` and still not landed: stays `unknown` and is not counted as a change.
+    let still = record(&pool, chain_id, "0xbb", "unknown", 24 * 8, Some(&h(2))).await;
+    indexed(&pool, chain_id, &h(13), 0, landed_at).await;
+
+    let mut server = Server::new_async().await;
+    let receipt_of = "eth_getTransactionReceipt";
+    answer(&mut server, receipt_of, Some(&h(1)), receipt(&h(1), true)).await;
+    answer(&mut server, receipt_of, Some(&h(2)), Value::Null).await;
+    answer(
+        &mut server,
+        "eth_getTransactionByHash",
+        Some(&h(13)),
+        tx(&h(13), "0xaa"),
+    )
+    .await;
+    answer(
+        &mut server,
+        receipt_of,
+        Some(&h(13)),
+        receipt(&h(13), false),
+    )
+    .await;
+    answer(&mut server, "eth_getBlockByNumber", None, block(landed_at)).await;
+    let provider = ProviderBuilder::new().on_client(evm_rpc_client(server.url().parse().unwrap()));
+    let mut rejected = HashSet::new();
+
+    let changed = poll_chain(
+        &pool,
+        chain_id,
+        &provider,
+        TimeDelta::days(7),
+        &mut rejected,
+    )
+    .await
+    .unwrap();
+    assert_eq!(changed, 2);
+
+    let at = DateTime::from_timestamp(landed_at, 0);
+    assert_eq!(
+        row(&pool, late_hash).await,
+        ("executed".into(), Some(h(1)), Some(16), at)
+    );
+    assert_eq!(
+        row(&pool, late_content).await,
+        ("failed".into(), Some(h(13)), Some(16), at)
+    );
+    assert_eq!(
+        row(&pool, still).await,
+        ("unknown".into(), None, None, None)
+    );
+
+    // The next tick changes nothing: settled records are final, `unknown` is not rewritten.
+    let changed = poll_chain(
+        &pool,
+        chain_id,
+        &provider,
+        TimeDelta::days(7),
+        &mut rejected,
+    )
+    .await
+    .unwrap();
+    assert_eq!(changed, 0);
+    assert_eq!(row(&pool, late_hash).await.0, "executed");
+    assert_eq!(row(&pool, late_content).await.0, "failed");
+    assert_eq!(row(&pool, still).await.0, "unknown");
+}
