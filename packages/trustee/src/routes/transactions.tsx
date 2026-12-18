@@ -1,6 +1,6 @@
 // spec: docs/frontend/trustee-flows.md#transactions
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { InlineError, useCopyToClipboard } from "@pipeline/ui";
 import {
   TX_PAGE_SIZE,
@@ -18,7 +18,7 @@ import {
 import { isStellarTarget, targetChainLabel } from "@/lib/targetChains";
 import { AddressChip } from "@/components/detail/AddressChip";
 import { CardTitle, DetailCard } from "@/components/detail/DetailCard";
-import { KeyValueRow } from "@/components/detail/KeyValueRow";
+import { KeyValueRow as BaseRow } from "@/components/detail/KeyValueRow";
 import { StatusChip } from "@/components/detail/StatusChip";
 import { LINE_COLOR, type StatusBand } from "@/components/detail/detailTokens";
 import { useToast } from "@/components/ToastProvider";
@@ -134,6 +134,10 @@ function Warnings({ tx }: { tx: TrusteeTransactionItem }) {
       )}
     </>
   );
+}
+
+function KeyValueRow(props: Omit<ComponentProps<typeof BaseRow>, "layout">) {
+  return <BaseRow {...props} layout="stacked" />;
 }
 
 function useCopyHash() {
