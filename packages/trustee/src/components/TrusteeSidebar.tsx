@@ -395,84 +395,86 @@ function AccountChip() {
   return (
     <div
       ref={chipRef}
-      className="flex w-full shrink-0 items-center gap-3 border-t border-solid px-2 pt-[11px] pb-[10px]"
+      className="flex w-full shrink-0 flex-col gap-2 border-t border-solid px-2 pt-[11px] pb-[10px]"
       style={{ borderColor: DIVIDER_COLOR }}
       data-testid="trustee-account-chip"
     >
-      <div
-        className="flex size-7 shrink-0 items-center justify-center rounded-full border border-solid border-white text-white"
-        aria-hidden="true"
-      >
-        <AvatarIcon width={15} height={15} />
-      </div>
+      {!ENV.EVM_DISABLED && (
+        <span
+          role="radiogroup"
+          aria-label="Network"
+          className="inline-flex w-fit overflow-hidden rounded-full border border-solid border-white/30 font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)]"
+          data-testid="trustee-network-switch"
+        >
+          {(
+            [
+              ["stellar", "Stellar"],
+              ["evm", targetChainLabel(ENV.EVM_CHAIN_ID)],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={network === id}
+              onClick={() => setActiveNetwork(id)}
+              className={[
+                "px-2 py-0.5 whitespace-nowrap",
+                network === id
+                  ? "bg-white text-[color:var(--color-pipeline-brand)]"
+                  : "text-white/85",
+              ].join(" ")}
+              data-testid={`trustee-network-switch-${id}`}
+            >
+              {label}
+            </button>
+          ))}
+        </span>
+      )}
+      <div className="flex items-center gap-3">
+        <div
+          className="flex size-7 shrink-0 items-center justify-center rounded-full border border-solid border-white text-white"
+          aria-hidden="true"
+        >
+          <AvatarIcon width={15} height={15} />
+        </div>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span
-          className="truncate font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-body)] text-[color:var(--color-pipeline-on-dark)]"
-          title={address}
-          data-testid="trustee-account-address"
-        >
-          {address}
-        </span>
-        <span
-          className="truncate font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)]"
-          style={{ color: SUBTITLE_COLOR }}
-          data-testid="trustee-current-role"
-        >
-          {current
-            ? ROLE_LABELS[current]
-            : wallet
-              ? "No role for this wallet"
-              : "Wallet not connected"}
-        </span>
-        {!ENV.EVM_DISABLED && (
+        <div className="flex min-w-0 flex-1 flex-col">
           <span
-            role="radiogroup"
-            aria-label="Network"
-            className="mt-1 inline-flex w-fit overflow-hidden rounded-full border border-solid border-white/30 font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)]"
-            data-testid="trustee-network-switch"
+            className="truncate font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-body)] text-[color:var(--color-pipeline-on-dark)]"
+            title={address}
+            data-testid="trustee-account-address"
           >
-            {(
-              [
-                ["stellar", "Stellar"],
-                ["evm", targetChainLabel(ENV.EVM_CHAIN_ID)],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                role="radio"
-                aria-checked={network === id}
-                onClick={() => setActiveNetwork(id)}
-                className={[
-                  "px-2 py-0.5 whitespace-nowrap",
-                  network === id
-                    ? "bg-white text-[color:var(--color-pipeline-brand)]"
-                    : "text-white/85",
-                ].join(" ")}
-                data-testid={`trustee-network-switch-${id}`}
-              >
-                {label}
-              </button>
-            ))}
+            {address}
           </span>
-        )}
-      </div>
+          <span
+            className="truncate font-[family-name:var(--font-body)] text-[length:var(--text-pipeline-caption)]"
+            style={{ color: SUBTITLE_COLOR }}
+            data-testid="trustee-current-role"
+          >
+            {current
+              ? ROLE_LABELS[current]
+              : wallet
+                ? "No role for this wallet"
+                : "Wallet not connected"}
+          </span>
+        </div>
 
-      <AccountMenu
-        otherNetworks={otherNetworks}
-        wallet={wallet || undefined}
-        roles={roles}
-        current={current}
-        open={menuOpen}
-        setOpen={setMenuOpen}
-        onChangeWallet={refreshWallet}
-        onDisconnect={active.disconnect}
-        onSignOut={() => {
-          void navigate({ to: "/", replace: true });
-          signOut();
-        }}
-      />
+        <AccountMenu
+          otherNetworks={otherNetworks}
+          wallet={wallet || undefined}
+          roles={roles}
+          current={current}
+          open={menuOpen}
+          setOpen={setMenuOpen}
+          onChangeWallet={refreshWallet}
+          onDisconnect={active.disconnect}
+          onSignOut={() => {
+            void navigate({ to: "/", replace: true });
+            signOut();
+          }}
+        />
+      </div>
     </div>
   );
 }
