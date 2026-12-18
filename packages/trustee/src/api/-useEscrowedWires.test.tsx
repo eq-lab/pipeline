@@ -225,7 +225,7 @@ describe("mutations", () => {
         receiver: "GLP",
       }),
     );
-    expect(result.current.stage).toBe("submitting");
+    expect(result.current.stage).toBeNull();
     expect(spy).toHaveBeenCalledWith({ queryKey: ["cash-book"] });
     expect(spy).toHaveBeenCalledWith({
       queryKey: ["minter-wire-in", "CMINTER", 3],

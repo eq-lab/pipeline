@@ -145,6 +145,34 @@ describe("useRevalue", () => {
     });
     await waitFor(() => expect(result.current.error).not.toBeNull());
   });
+
+  it("resets the stage once the relay settles, on success and on error", async () => {
+    const reportStages = (ctx: {
+      onStageChange: (s: string) => void;
+    }): void => {
+      ctx.onStageChange("awaiting-signature");
+      ctx.onStageChange("submitting");
+      ctx.onStageChange("confirming");
+    };
+    relayMock.mockImplementationOnce(async (ctx) => {
+      reportStages(ctx);
+      return { hash: "TX" };
+    });
+    const { result } = renderHook(() => useRevalue(), { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync(input);
+    });
+    expect(result.current.stage).toBeNull();
+
+    relayMock.mockImplementationOnce(async (ctx) => {
+      reportStages(ctx);
+      throw new Error("Error(Contract, #1)");
+    });
+    await act(async () => {
+      await expect(result.current.mutateAsync(input)).rejects.toThrow("#1");
+    });
+    expect(result.current.stage).toBeNull();
+  });
 });
 
 describe("useRecordExtensionConsent", () => {

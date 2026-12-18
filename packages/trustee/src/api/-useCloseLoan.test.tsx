@@ -186,7 +186,7 @@ describe("useCloseLoan (EVM arm)", () => {
     await act(async () => {
       await result.current.mutateAsync(EVM_INPUT);
     });
-    await waitFor(() => expect(result.current.stage).toBe("confirming"));
+    await waitFor(() => expect(result.current.stage).toBeNull());
   });
 
   it("invalidates the loan book and financials, again at 5 s and 15 s", async () => {

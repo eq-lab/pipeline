@@ -88,6 +88,7 @@ export function useCloseLoan(): UseCloseLoanResult {
         onStageChange: setStage,
       });
     },
+    onSettled: () => setStage(null),
     onSuccess: () => {
       const invalidate = () => {
         void queryClient.invalidateQueries({ queryKey: ["loan-book"] });

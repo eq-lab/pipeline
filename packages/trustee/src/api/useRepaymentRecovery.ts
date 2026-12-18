@@ -386,6 +386,7 @@ function useReverseRepayMutation(
       const { hash } = await executeReverseRepay(params);
       return { hash, schedule };
     },
+    onSettled: () => setStage(null),
     onSuccess: ({ hash, schedule }, { chainId }) => {
       if (schedule?.operationId && schedule.readyAt > 0) {
         markOperationExecuted(

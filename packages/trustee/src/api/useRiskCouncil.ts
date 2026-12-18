@@ -587,6 +587,7 @@ export function useRiskCouncilRelay() {
             : riskCouncilArgsXdr(call as RiskCouncilCall),
       };
     },
+    onSettled: () => setStage(null),
     onSuccess: (data, { mode, call, chainId, loanId }) => {
       if (mode === "schedule") {
         recordScheduledOp({
@@ -729,6 +730,7 @@ export function usePendingOperationExecute() {
       });
       return { hash, readyAt: schedule.readyAt };
     },
+    onSettled: () => setStage(null),
     onSuccess: ({ hash, readyAt }, { chainId, operationId }) => {
       markOperationExecuted(chainId, operationId, hash, readyAt);
       invalidatePendingExecute(queryClient);

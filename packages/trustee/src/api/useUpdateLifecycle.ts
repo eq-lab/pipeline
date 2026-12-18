@@ -140,6 +140,7 @@ export function useUpdateLifecycle(): UseUpdateLifecycleResult {
         onStageChange: setStage,
       });
     },
+    onSettled: () => setStage(null),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["loan-book"] });
       void queryClient.invalidateQueries({ queryKey: ["loan-financials"] });

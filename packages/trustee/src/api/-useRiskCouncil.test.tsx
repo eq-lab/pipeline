@@ -632,7 +632,7 @@ describe("useRiskCouncilRelay", () => {
         chainId: STELLAR,
       });
     });
-    expect(result.current.stage).toBe("confirming");
+    expect(result.current.stage).toBeNull();
   });
 });
 

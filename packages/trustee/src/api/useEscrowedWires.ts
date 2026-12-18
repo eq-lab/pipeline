@@ -210,6 +210,7 @@ function useWireEscrowMutation<I extends { id: number }>(
         onStageChange: setStage,
       });
     },
+    onSettled: () => setStage(null),
     onSuccess: (_result, { id }) => {
       void queryClient.invalidateQueries({ queryKey: ["cash-book"] });
       void queryClient.invalidateQueries({

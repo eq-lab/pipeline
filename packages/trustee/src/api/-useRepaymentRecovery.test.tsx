@@ -330,7 +330,7 @@ describe("useReverseRepay mutations", () => {
         chainId: STELLAR,
       });
     });
-    expect(result.current.stage).toBe("confirming");
+    expect(result.current.stage).toBeNull();
   });
 });
 
@@ -701,6 +701,6 @@ describe("useReverseRepay mutations on EVM", () => {
         chainId: EVM,
       });
     });
-    expect(result.current.stage).toBe("awaiting-signature");
+    expect(result.current.stage).toBeNull();
   });
 });

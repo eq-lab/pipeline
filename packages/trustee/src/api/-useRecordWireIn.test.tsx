@@ -222,9 +222,6 @@ describe("useRecordWireIn", () => {
       await result.current.mutateAsync(INPUT);
     });
 
-    expect(result.current.stage).toBe("confirming");
-
-    act(() => result.current.reset());
     expect(result.current.stage).toBeNull();
   });
 });

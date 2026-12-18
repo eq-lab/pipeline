@@ -245,6 +245,7 @@ export function useRegisterDeal() {
         ...rpc(),
       });
     },
+    onSettled: () => setStage(null),
     onSuccess: () => {
       invalidateDealToken(queryClient);
       setTimeout(() => invalidateDealToken(queryClient), 5_000);
