@@ -31,7 +31,8 @@ import {
 } from "@tanstack/react-router";
 import { TrusteeSidebar } from "./TrusteeSidebar";
 import { TRUSTEE_NAV_ITEMS } from "@/lib/nav";
-import { setActiveNetwork } from "@/lib/activeNetwork";
+import { getActiveNetwork, setActiveNetwork } from "@/lib/activeNetwork";
+import { ENV } from "@/lib/env";
 
 const mockSignOut = vi.fn();
 const mockOpenConnectModal = vi.fn();
@@ -99,6 +100,12 @@ const { mockNetworkSwitcherState } = vi.hoisted(() => ({
     otherNetworks: [] as { id: string; label: string; url: string }[],
   },
 }));
+
+// The real ENV is frozen; a mutable copy lets a test turn EVM off (#2935).
+vi.mock("@/lib/env", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/env")>();
+  return { ...original, ENV: { ...original.ENV } };
+});
 
 vi.mock("@/lib/networkSwitcher", async (importOriginal) => {
   const original =
@@ -441,6 +448,29 @@ describe("TrusteeSidebar", () => {
       "aria-checked",
       "true",
     );
+    expect(getActiveNetwork()).toBe("evm");
+  });
+
+  it("with EVM off the chip has no network switch, only the avatar / email / role row (#2935)", async () => {
+    const evmDisabled = ENV.EVM_DISABLED;
+    Object.assign(ENV, { EVM_DISABLED: true });
+    try {
+      renderSidebar();
+      const chip = await screen.findByTestId("trustee-account-chip");
+      expect(
+        screen.queryByTestId("trustee-network-switch"),
+      ).not.toBeInTheDocument();
+      expect(within(chip).queryByRole("radiogroup")).not.toBeInTheDocument();
+      expect(within(chip).getByTestId("trustee-account-address")).toHaveTextContent(
+        "ops@example.com",
+      );
+      expect(within(chip).getByTestId("trustee-current-role")).toBeInTheDocument();
+      expect(
+        within(chip).getByRole("button", { name: "Account menu" }),
+      ).toBeInTheDocument();
+    } finally {
+      Object.assign(ENV, { EVM_DISABLED: evmDisabled });
+    }
   });
 
   it("renders the avatar glyph in white on the dark sidebar (#1102)", async () => {
