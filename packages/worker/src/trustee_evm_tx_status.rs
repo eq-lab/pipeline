@@ -109,7 +109,7 @@ async fn seen(provider: &HttpProvider, hash: B256) -> anyhow::Result<Option<Seen
     }))
 }
 
-// shortcut: candidates are the transactions behind indexed events of the record's contract (a call that emits none is not found), fetched one RPC call each and sequentially for the public RPC limits; rejected hashes are remembered per process, upgrade to a persistent cache.
+// shortcut: candidates are the transactions behind indexed events of the record's contract or its target (a call that emits no indexed event on either is not found), fetched one RPC call each and sequentially for the public RPC limits; rejected hashes are remembered per process, upgrade to a persistent cache.
 async fn relink<S: BuildHasher>(
     pool: &PgPool,
     chain_id: i64,
@@ -122,10 +122,16 @@ async fn relink<S: BuildHasher>(
         hashes.extend(
             sqlx::query_scalar::<_, String>(
                 "SELECT DISTINCT tx_hash FROM contract_logs WHERE chain_id = $1 \
-                 AND lower(contract_address) = $2 AND block_timestamp >= $3",
+                 AND lower(contract_address) = ANY($2) AND block_timestamp >= $3",
             )
             .bind(chain_id)
-            .bind(row.contract_address.to_lowercase())
+            .bind(
+                [Some(&row.contract_address), row.target_address.as_ref()]
+                    .into_iter()
+                    .flatten()
+                    .map(|a| a.to_lowercase())
+                    .collect::<Vec<_>>(),
+            )
             .bind(row.created_at.timestamp())
             .fetch_all(pool)
             .await?,
