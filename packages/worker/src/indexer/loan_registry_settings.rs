@@ -2,7 +2,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use alloy::primitives::Address;
 use anyhow::Result;
 use async_trait::async_trait;
 use sqlx::PgPool;
@@ -42,13 +41,12 @@ impl MaxFeeBpsSink for PgMaxFeeBpsSink {
 
 pub struct EvmMaxFeeBpsSource {
     pub reader: LoanRegistryReader,
-    pub registry: Address,
 }
 
 #[async_trait]
 impl MaxFeeBpsSource for EvmMaxFeeBpsSource {
     async fn max_fee_bps(&self) -> Result<u32> {
-        self.reader.max_fee_bps(&self.registry).await
+        self.reader.max_fee_bps().await
     }
 }
 

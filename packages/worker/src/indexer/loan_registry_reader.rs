@@ -120,26 +120,29 @@ pub fn decode_max_fee_bps(result: &[u8]) -> Result<u32> {
 /// starts calling these methods outside the once-per-event ingest flow.
 pub struct LoanRegistryReader {
     provider: HttpProvider,
+    views: Address,
 }
 
 impl LoanRegistryReader {
-    pub fn new(rpc_url: &str) -> Result<Self> {
+    /// `views` is `PipelineLoanRegistryReader`, which serves `mutableLoanData` and `maxFeeBps`; `immutableLoanData` stays on the registry.
+    pub fn new(rpc_url: &str, views: Address) -> Result<Self> {
         let provider: HttpProvider = ProviderBuilder::new().on_client(evm_rpc_client(
             rpc_url
                 .parse()
                 .with_context(|| format!("LoanRegistryReader: invalid RPC URL {rpc_url}"))?,
         ));
-        Ok(Self { provider })
+        Ok(Self { provider, views })
     }
 
-    pub async fn max_fee_bps(&self, contract: &Address) -> Result<u32> {
+    pub async fn max_fee_bps(&self) -> Result<u32> {
         let call_data = ILoanRegistry::maxFeeBpsCall {}.abi_encode();
+        let contract = self.views;
 
         let result = self
             .provider
             .call(
                 &alloy::rpc::types::TransactionRequest::default()
-                    .to(*contract)
+                    .to(contract)
                     .input(call_data.into()),
             )
             .await
@@ -178,17 +181,18 @@ impl ImmutableDataResolver<Address, U256> for LoanRegistryReader {
 impl MutableDataResolver<Address, U256> for LoanRegistryReader {
     async fn mutable_loan_data(
         &self,
-        contract: &Address,
+        _registry: &Address,
         loan_id: U256,
         block: BlockHint,
     ) -> Result<MutableLoanDataView> {
         let call_data = ILoanRegistry::mutableLoanDataCall { loanId: loan_id }.abi_encode();
+        let contract = self.views;
 
         let result = self
             .provider
             .call(
                 &alloy::rpc::types::TransactionRequest::default()
-                    .to(*contract)
+                    .to(contract)
                     .input(call_data.into()),
             )
             .block(block.to_evm_block_id())

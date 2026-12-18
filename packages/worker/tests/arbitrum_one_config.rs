@@ -19,6 +19,7 @@ const DM: &str = "0x7598E27C3cF989d670134F418EDf950C27244721";
 const WQ: &str = "0x7C05B00Ab08F84c3A4b72502D2132Bb98b20E89e";
 const SPLUSD: &str = "0xAe7a2aABD2F59eA4cc76e8295eBBBA9fF24B208c";
 const LOAN_REGISTRY: &str = "0x6FEAEc68cf6deCBfb55Bea076B37FB46fDd8A8bB";
+const LOAN_REGISTRY_READER: &str = "0xb755a36418f501ab74371EA819D21C4A05e7E8bD";
 const MINTER: &str = "0x29453d621F65C38fB3b6909Db4686B99E1C93DE4";
 const DEAL_TOKEN_FACTORY: &str = "0x8F27570122481D9382bf5448f3B2637B4B4F46B0";
 const PLUSD: &str = "0x3590589264022279c00532C837ce9ACf0c923dd5";
@@ -41,6 +42,10 @@ fn arbitrum_env() -> Vec<(&'static str, &'static str)> {
         (
             "CHAIN_42161_EVM_INDEXER_LOAN_REGISTRY_ADDRESS",
             LOAN_REGISTRY,
+        ),
+        (
+            "CHAIN_42161_EVM_INDEXER_LOAN_REGISTRY_READER_ADDRESS",
+            LOAN_REGISTRY_READER,
         ),
         ("CHAIN_42161_EVM_INDEXER_MINTER_ADDRESS", MINTER),
         (
@@ -140,6 +145,10 @@ fn indexer_starts_with_stellar_and_arbitrum_one() {
         assert_eq!(arb.loan_registry_address, LOAN_REGISTRY);
         assert_eq!(arb.minter_address, MINTER);
         assert_eq!(
+            arb.loan_registry_reader_address.to_checksum(None),
+            LOAN_REGISTRY_READER
+        );
+        assert_eq!(
             arb.deal_token_factory_address.as_deref(),
             Some(DEAL_TOKEN_FACTORY)
         );
@@ -163,6 +172,16 @@ fn indexer_starts_with_stellar_and_arbitrum_one() {
 }
 
 #[test]
+fn missing_loan_registry_reader_key_fails_config_parsing() {
+    with_env(|| {
+        let key = "CHAIN_42161_EVM_INDEXER_LOAN_REGISTRY_READER_ADDRESS";
+        unsafe { std::env::remove_var(key) };
+        let err = IndexerSettings::all_from_env().err().expect("must fail");
+        assert!(format!("{err:#}").contains(key), "{err:#}");
+    });
+}
+
+#[test]
 fn arbitrum_one_role_addresses_are_distinct() {
     // run_indexer_job refuses a duplicated role address at start; the documented set must pass.
     let roles = [
@@ -170,6 +189,7 @@ fn arbitrum_one_role_addresses_are_distinct() {
         WQ,
         SPLUSD,
         LOAN_REGISTRY,
+        LOAN_REGISTRY_READER,
         MINTER,
         DEAL_TOKEN_FACTORY,
         PLUSD,

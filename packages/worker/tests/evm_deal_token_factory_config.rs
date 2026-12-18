@@ -21,6 +21,7 @@ fn set_required() {
             "STAKED_PLUSD_ADDRESS",
             "LOAN_REGISTRY_ADDRESS",
             "MINTER_ADDRESS",
+            "LOAN_REGISTRY_READER_ADDRESS",
         ] {
             std::env::set_var(key(&format!("INDEXER_{role}")), ADDR);
         }

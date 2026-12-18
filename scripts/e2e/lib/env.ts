@@ -1,12 +1,31 @@
 // The generated env of a local stack: every variable api, worker and the apps read; see docs/e2e.md "Local stack".
 
 import { FORDEFI } from "./fordefi";
-import { E2E_DATABASE, EVM_CHAIN_ID, STANDALONE_PASSPHRASE, STELLAR_CHAIN_ID } from "./guard";
+import {
+  E2E_DATABASE,
+  EVM_CHAIN_ID,
+  STANDALONE_PASSPHRASE,
+  STELLAR_CHAIN_ID,
+} from "./guard";
 
-export const PORTS = { postgres: 54329, minio: 59000, stellar: 58000, fakes: 58090, api: 58080, lp: 55173, trustee: 55174, evm: 58545 };
+export const PORTS = {
+  postgres: 54329,
+  minio: 59000,
+  stellar: 58000,
+  fakes: 58090,
+  api: 58080,
+  lp: 55173,
+  trustee: 55174,
+  evm: 58545,
+};
 export type Ports = typeof PORTS;
 
-export const SPACES = { key: "e2eminio", secret: "e2eminiosecret", bucket: "pipeline-e2e", region: "us-east-1" };
+export const SPACES = {
+  key: "e2eminio",
+  secret: "e2eminiosecret",
+  bucket: "pipeline-e2e",
+  region: "us-east-1",
+};
 
 export interface Addresses {
   usdc: string;
@@ -55,12 +74,22 @@ export const EVM_CONTRACTS = [
   "PipelineDepositManager",
   "PipelineWithdrawalQueue",
 ] as const;
-export type EvmAddresses = Record<(typeof EVM_CONTRACTS)[number] | "USDC", string>;
+export type EvmAddresses = Record<
+  (typeof EVM_CONTRACTS)[number] | "USDC",
+  string
+>;
 
 export interface EvmDeployment {
   addresses: EvmAddresses;
   /** Private keys of the relayer (whitelist manager), the verifier and the LP app's e2e test wallet; the capital wallet's and the custodian's (wallet 1) addresses. */
-  accounts: { relayerKey: string; verifierKey: string; capitalWallet: string; custodian: string; browserLpKey: string; riskCouncilKey: string };
+  accounts: {
+    relayerKey: string;
+    verifierKey: string;
+    capitalWallet: string;
+    custodian: string;
+    browserLpKey: string;
+    riskCouncilKey: string;
+  };
   /** The last deploy block: from block 0 the price poller would retry a block without sPLUSD until block 300 exists. */
   pricePollerStartBlock: number;
 }
@@ -73,7 +102,12 @@ export interface StellarNetwork {
   horizon: string;
 }
 
-export const localStellar = (p: Ports): StellarNetwork => ({ id: STELLAR_CHAIN_ID, passphrase: STANDALONE_PASSPHRASE, rpc: `http://localhost:${p.stellar}/rpc`, horizon: `http://localhost:${p.stellar}` });
+export const localStellar = (p: Ports): StellarNetwork => ({
+  id: STELLAR_CHAIN_ID,
+  passphrase: STANDALONE_PASSPHRASE,
+  rpc: `http://localhost:${p.stellar}/rpc`,
+  horizon: `http://localhost:${p.stellar}`,
+});
 
 export interface EnvInput {
   ports: Ports;
@@ -87,7 +121,15 @@ export interface EnvInput {
   fordefi?: Record<string, string>;
 }
 
-export function generateEnv({ ports: p, jwt, stellar, evm, network, intercepta, fordefi: realFordefi }: EnvInput): Record<string, string> {
+export function generateEnv({
+  ports: p,
+  jwt,
+  stellar,
+  evm,
+  network,
+  intercepta,
+  fordefi: realFordefi,
+}: EnvInput): Record<string, string> {
   if (!stellar && !evm) throw new Error("generateEnv needs at least one chain");
   const fakes = `http://localhost:${p.fakes}`;
   const db = `postgres://pipeline:pipeline@localhost:${p.postgres}/${E2E_DATABASE}`;
@@ -97,10 +139,25 @@ export function generateEnv({ ports: p, jwt, stellar, evm, network, intercepta, 
   const roles = Object.fromEntries(
     [FORDEFI.trustee, FORDEFI.riskCouncil].map((t) => [
       t.role,
-      { group: t.group, app_roles: ["staff", t.role], vaults: stellar?.accounts.usdcIssuer ? { [net.id]: { vault_id: t.vaultId, vault_address: t.vault.publicKey() } } : {} },
+      {
+        group: t.group,
+        app_roles: ["staff", t.role],
+        vaults: stellar?.accounts.usdcIssuer
+          ? {
+              [net.id]: {
+                vault_id: t.vaultId,
+                vault_address: t.vault.publicKey(),
+              },
+            }
+          : {},
+      },
     ]),
   );
-  roles.originator = { group: FORDEFI.originator.group, app_roles: ["staff", "originator"], vaults: {} };
+  roles.originator = {
+    group: FORDEFI.originator.group,
+    app_roles: ["staff", "originator"],
+    vaults: {},
+  };
   const fordefi: Record<string, string> =
     realFordefi ??
     (evm || stellar?.accounts.usdcIssuer
@@ -117,7 +174,16 @@ export function generateEnv({ ports: p, jwt, stellar, evm, network, intercepta, 
     DATABASE_URL: db,
     POSTGRES_URL: db,
     RUST_LOG: "info",
-    ...(intercepta ? { INTERCEPTA_API_KEY: intercepta.key, INTERCEPTA_BASE_URL: intercepta.url } : { INTERCEPTA_API_KEY: "e2e-intercepta-key", INTERCEPTA_BASE_URL: `${fakes}/intercepta`, INTERCEPTA_TIMEOUT_SECS: "2" }),
+    ...(intercepta
+      ? {
+          INTERCEPTA_API_KEY: intercepta.key,
+          INTERCEPTA_BASE_URL: intercepta.url,
+        }
+      : {
+          INTERCEPTA_API_KEY: "e2e-intercepta-key",
+          INTERCEPTA_BASE_URL: `${fakes}/intercepta`,
+          INTERCEPTA_TIMEOUT_SECS: "2",
+        }),
     SUMSUB_APP_TOKEN: "e2e-app-token",
     SUMSUB_SECRET_KEY: "e2e-secret-key",
     SUMSUB_BASE_URL: `${fakes}/sumsub`,
@@ -167,8 +233,14 @@ export function generateEnv({ ports: p, jwt, stellar, evm, network, intercepta, 
   };
 }
 
-function stellarEnv({ id: ID, passphrase, rpc }: StellarNetwork, { addresses: a, accounts: k, startLedger }: StellarDeployment): Record<string, string> {
-  if (!Number.isInteger(startLedger) || startLedger < 1) throw new Error(`startLedger must be a positive ledger, got ${startLedger}`);
+function stellarEnv(
+  { id: ID, passphrase, rpc }: StellarNetwork,
+  { addresses: a, accounts: k, startLedger }: StellarDeployment,
+): Record<string, string> {
+  if (!Number.isInteger(startLedger) || startLedger < 1)
+    throw new Error(
+      `startLedger must be a positive ledger, got ${startLedger}`,
+    );
   const S = `CHAIN_${ID}_STELLAR`;
   return {
     JOB_INDEXER_STELLAR_ASSET_ID: a.usdc,
@@ -203,14 +275,18 @@ function stellarEnv({ id: ID, passphrase, rpc }: StellarNetwork, { addresses: a,
     [`CHAIN_${ID}_API_STELLAR_DM_CONTRACT_ID`]: a.deposit_manager,
     [`CHAIN_${ID}_API_STELLAR_WQ_CONTRACT_ID`]: a.withdrawal_queue,
     [`CHAIN_${ID}_API_STELLAR_NETWORK_PASSPHRASE`]: passphrase,
-    [`CHAIN_${ID}_API_STELLAR_WITHDRAWAL_QUEUE_WALLET_ID`]: k.withdrawalCustodian,
+    [`CHAIN_${ID}_API_STELLAR_WITHDRAWAL_QUEUE_WALLET_ID`]:
+      k.withdrawalCustodian,
     [`${S}_API_LOAN_REGISTRY_ADDRESS`]: a.loan_registry,
     [`${S}_API_POCKET_ADDRESS`]: a.pocket,
     [`${S}_API_SECURITY_REGISTRY_ADDRESS`]: a.collateral_registry,
     [`${S}_API_PLUSD_ADDRESS`]: a.plusd,
     [`${S}_API_MINTER_ADDRESS`]: a.minter,
     // The apps' e2e test wallet runs on the standalone network only; on mainnet the browser uses a real wallet.
-    ...(k.browserLpSecret && { E2E_WALLET_SECRET: k.browserLpSecret, VITE_E2E_WALLET: "1" }),
+    ...(k.browserLpSecret && {
+      E2E_WALLET_SECRET: k.browserLpSecret,
+      VITE_E2E_WALLET: "1",
+    }),
     VITE_STELLAR_DEPOSIT_MANAGER_ID: a.deposit_manager,
     VITE_STELLAR_WITHDRAWAL_QUEUE_ID: a.withdrawal_queue,
     VITE_STELLAR_STAKED_PLUSD_ID: a.staked_pl_usd,
@@ -229,14 +305,18 @@ function stellarEnv({ id: ID, passphrase, rpc }: StellarNetwork, { addresses: a,
       [`CHAIN_${ID}_FORDEFI_CHAIN`]: FORDEFI.stellar.chain,
       [`CHAIN_${ID}_DEPOSIT_ROUTING_ASSET`]: `USDC:${k.usdcIssuer}`,
       [`CHAIN_${ID}_DEPOSIT_ROUTING_CLEAN_WALLET`]: k.withdrawalCustodian,
-      [`CHAIN_${ID}_DEPOSIT_ROUTING_FLAGGED_WALLET`]: FORDEFI.stellarFlaggedWallet.publicKey(),
+      [`CHAIN_${ID}_DEPOSIT_ROUTING_FLAGGED_WALLET`]:
+        FORDEFI.stellarFlaggedWallet.publicKey(),
       [`CHAIN_${ID}_API_STELLAR_CUSTODY_ADDRESSES`]: k.withdrawalCustodian,
       VITE_STELLAR_CLEAN_WALLET_ID: k.withdrawalCustodian,
     }),
   };
 }
 
-function evmEnv(p: Ports, { addresses: a, accounts: k, pricePollerStartBlock }: EvmDeployment): Record<string, string> {
+function evmEnv(
+  p: Ports,
+  { addresses: a, accounts: k, pricePollerStartBlock }: EvmDeployment,
+): Record<string, string> {
   const C = `CHAIN_${EVM_CHAIN_ID}`;
   const E = `${C}_EVM`;
   return {
@@ -247,6 +327,7 @@ function evmEnv(p: Ports, { addresses: a, accounts: k, pricePollerStartBlock }: 
     [`${E}_INDEXER_WITHDRAWAL_QUEUE_ADDRESS`]: a.PipelineWithdrawalQueue,
     [`${E}_INDEXER_STAKED_PLUSD_ADDRESS`]: a.StakedPipelineUSD,
     [`${E}_INDEXER_LOAN_REGISTRY_ADDRESS`]: a.PipelineLoanRegistry,
+    [`${E}_INDEXER_LOAN_REGISTRY_READER_ADDRESS`]: a.PipelineLoanRegistry,
     [`${E}_INDEXER_MINTER_ADDRESS`]: a.PipelineMinter,
     [`${E}_INDEXER_COLLATERAL_REGISTRY_ADDRESS`]: a.PipelineCollateralRegistry,
     [`${E}_INDEXER_DEAL_TOKEN_FACTORY_ADDRESS`]: a.PipelineDealTokenFactory,
@@ -274,6 +355,7 @@ function evmEnv(p: Ports, { addresses: a, accounts: k, pricePollerStartBlock }: 
     VITE_WITHDRAWAL_QUEUE_ADDRESS: a.PipelineWithdrawalQueue,
     VITE_STAKED_PLUSD_ADDRESS: a.StakedPipelineUSD,
     VITE_EVM_LOAN_REGISTRY_ADDRESS: a.PipelineLoanRegistry,
+    VITE_EVM_LOAN_REGISTRY_READER_ADDRESS: a.PipelineLoanRegistry,
     VITE_EVM_MINTER_ADDRESS: a.PipelineMinter,
     VITE_EVM_CAPITAL_WALLET_ADDRESS: k.capitalWallet,
     E2E_EVM_WALLET_KEY: k.browserLpKey,

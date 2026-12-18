@@ -35,6 +35,7 @@ import type { RiskCouncilCall } from "../../stellar/contracts/riskCouncil";
 
 const HASH = "ab".repeat(32);
 const REGISTRY = "0x00000000000000000000000000000000000000b1";
+const READER = "0x00000000000000000000000000000000000000b2";
 const AM = "0x00000000000000000000000000000000000000a1";
 const CALLER = "0x00000000000000000000000000000000000000c1";
 const INT256_MAX = 2n ** 255n - 1n;
@@ -320,7 +321,7 @@ describe("readEvmLoanChainState", () => {
   it("maps ordinals to the Stellar enum names and keeps the sign", async () => {
     mockRead.mockResolvedValue(data);
     await expect(
-      readEvmLoanChainState({ registry: REGISTRY, loanId: 7 }),
+      readEvmLoanChainState({ registry: REGISTRY, reader: READER, loanId: 7 }),
     ).resolves.toEqual({
       status: "Default",
       closureReason: "Cancelled",
@@ -333,7 +334,7 @@ describe("readEvmLoanChainState", () => {
     });
     expect(mockRead).toHaveBeenCalledWith({
       abi: evmLoanRegistryRiskCouncilAbi,
-      address: REGISTRY,
+      address: READER,
       functionName: "mutableLoanData",
       args: [7n],
     });
@@ -342,21 +343,21 @@ describe("readEvmLoanChainState", () => {
   it("throws on an out-of-range ordinal", async () => {
     mockRead.mockResolvedValue({ ...data, status: 9 });
     await expect(
-      readEvmLoanChainState({ registry: REGISTRY, loanId: 7 }),
+      readEvmLoanChainState({ registry: REGISTRY, reader: READER, loanId: 7 }),
     ).rejects.toThrow(/unknown status 9/);
     mockRead.mockResolvedValue({ ...data, closureReason: 6 });
     await expect(
-      readEvmLoanChainState({ registry: REGISTRY, loanId: 7 }),
+      readEvmLoanChainState({ registry: REGISTRY, reader: READER, loanId: 7 }),
     ).rejects.toThrow(/unknown closure reason 6/);
   });
 
-  it("rejects an empty or invalid registry", async () => {
+  it("rejects an empty or invalid reader", async () => {
     await expect(
-      readEvmLoanChainState({ registry: "", loanId: 7 }),
-    ).rejects.toThrow("readEvmLoanChainState: registry must not be empty");
+      readEvmLoanChainState({ registry: REGISTRY, reader: "", loanId: 7 }),
+    ).rejects.toThrow("readEvmLoanChainState: reader must not be empty");
     await expect(
-      readEvmLoanChainState({ registry: "nope", loanId: 7 }),
-    ).rejects.toThrow(/invalid registry/);
+      readEvmLoanChainState({ registry: REGISTRY, reader: "nope", loanId: 7 }),
+    ).rejects.toThrow(/invalid reader/);
   });
 });
 
@@ -371,7 +372,7 @@ describe("readEvmLoanMoney", () => {
       carvedOut: false,
     });
     await expect(
-      readEvmLoanMoney({ registry: REGISTRY, loanId: 7 }),
+      readEvmLoanMoney({ registry: REGISTRY, reader: READER, loanId: 7 }),
     ).resolves.toEqual({
       disbursed: "10",
       repaid: "4",
@@ -389,9 +390,9 @@ describe("readEvmLoanMoney", () => {
   });
 
   it("rejects an empty registry", async () => {
-    await expect(readEvmLoanMoney({ registry: "", loanId: 7 })).rejects.toThrow(
-      "readEvmLoanMoney: registry must not be empty",
-    );
+    await expect(
+      readEvmLoanMoney({ registry: "", reader: READER, loanId: 7 }),
+    ).rejects.toThrow("readEvmLoanMoney: registry must not be empty");
   });
 });
 
@@ -403,7 +404,11 @@ describe("readEvmLoanDisbursementState", () => {
         : { originalSeniorTranche: 1_000n },
     );
     await expect(
-      readEvmLoanDisbursementState({ registry: REGISTRY, loanId: 7 }),
+      readEvmLoanDisbursementState({
+        registry: REGISTRY,
+        reader: READER,
+        loanId: 7,
+      }),
     ).resolves.toEqual({
       status: "Performing",
       carvedOut: false,
@@ -423,11 +428,19 @@ describe("readEvmLoanDisbursementState", () => {
         : { originalSeniorTranche: 1n },
     );
     await expect(
-      readEvmLoanDisbursementState({ registry: REGISTRY, loanId: 7 }),
+      readEvmLoanDisbursementState({
+        registry: REGISTRY,
+        reader: READER,
+        loanId: 7,
+      }),
     ).rejects.toThrow(/unknown status 9/);
     mockRead.mockReset();
     await expect(
-      readEvmLoanDisbursementState({ registry: REGISTRY, loanId: -1 }),
+      readEvmLoanDisbursementState({
+        registry: REGISTRY,
+        reader: READER,
+        loanId: -1,
+      }),
     ).rejects.toThrow(/invalid loanId -1/);
     expect(mockRead).not.toHaveBeenCalled();
   });

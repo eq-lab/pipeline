@@ -73,6 +73,10 @@ fn set_evm_required(chain_id: i64) {
         std::env::set_var(format!("{ip}STAKED_PLUSD_ADDRESS"), "0x03");
         std::env::set_var(format!("{ip}LOAN_REGISTRY_ADDRESS"), "0x04");
         std::env::set_var(format!("{ip}MINTER_ADDRESS"), "0x05");
+        std::env::set_var(
+            format!("{ip}LOAN_REGISTRY_READER_ADDRESS"),
+            "0x0000000000000000000000000000000000000006",
+        );
     }
 }
 
@@ -84,6 +88,7 @@ fn clear_evm_required(chain_id: i64) {
         "STAKED_PLUSD_ADDRESS",
         "LOAN_REGISTRY_ADDRESS",
         "MINTER_ADDRESS",
+        "LOAN_REGISTRY_READER_ADDRESS",
     ] {
         unsafe { std::env::remove_var(format!("CHAIN_{chain_id}_EVM_INDEXER_{key}")) };
     }

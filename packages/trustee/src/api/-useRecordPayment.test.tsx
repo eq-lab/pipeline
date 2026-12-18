@@ -42,6 +42,8 @@ const envMock = vi.hoisted(() => ({
   EVM_CHAIN_ID: 560048,
   EVM_MINTER_ADDRESS: "0x00000000000000000000000000000000000000e1",
   EVM_LOAN_REGISTRY_ADDRESS: "0x00000000000000000000000000000000000000b1",
+  EVM_LOAN_REGISTRY_READER_ADDRESS:
+    "0x00000000000000000000000000000000000000a1",
   STELLAR_NETWORK_PASSPHRASE: "Test SDF Network ; September 2015",
   STELLAR_RPC_URL: "https://soroban-testnet.stellar.org",
   STELLAR_LOAN_REGISTRY_ID: "CREGISTRY",
@@ -86,6 +88,8 @@ beforeEach(() => {
   envMock.EVM_MINTER_ADDRESS = "0x00000000000000000000000000000000000000e1";
   envMock.EVM_LOAN_REGISTRY_ADDRESS =
     "0x00000000000000000000000000000000000000b1";
+  envMock.EVM_LOAN_REGISTRY_READER_ADDRESS =
+    "0x00000000000000000000000000000000000000a1";
   evmWallet.state = {
     address: "0x00000000000000000000000000000000000000c1",
     isConnected: true,
@@ -236,7 +240,7 @@ describe("useRecordPayment (EVM arm)", () => {
     });
     expect(outcome).toEqual({ hash: "0xevm", repaymentId: 5 });
     expect(readEvmNextRepaymentIdMock).toHaveBeenCalledWith({
-      registry: envMock.EVM_LOAN_REGISTRY_ADDRESS,
+      reader: envMock.EVM_LOAN_REGISTRY_READER_ADDRESS,
       loanId: 4488,
     });
     expect(evmRepaymentRefHashMock).toHaveBeenCalledWith({
@@ -276,7 +280,11 @@ describe("useRecordPayment (EVM arm)", () => {
     ]);
   });
 
-  it.each(["EVM_MINTER_ADDRESS", "EVM_LOAN_REGISTRY_ADDRESS"] as const)(
+  it.each([
+    "EVM_MINTER_ADDRESS",
+    "EVM_LOAN_REGISTRY_ADDRESS",
+    "EVM_LOAN_REGISTRY_READER_ADDRESS",
+  ] as const)(
     "throws the not-configured error when %s is empty",
     async (key) => {
       envMock[key] = "";

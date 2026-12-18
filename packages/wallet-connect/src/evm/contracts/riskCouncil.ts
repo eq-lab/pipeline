@@ -403,6 +403,7 @@ export function readEvmRiskCouncilSchedule({
 
 export interface ReadEvmLoanParams {
   registry: string;
+  reader: string;
   loanId: number;
   blockNumber?: bigint;
 }
@@ -440,9 +441,9 @@ function readLoanId(who: string, loanId: number): bigint {
 
 export function readEvmMutableLoanData(
   who: string,
-  { registry, loanId, blockNumber }: ReadEvmLoanParams,
+  { reader, loanId, blockNumber }: Omit<ReadEvmLoanParams, "registry">,
 ): Promise<MutableLoanData> {
-  const address = requireAddress(who, "registry", registry);
+  const address = requireAddress(who, "reader", reader);
   return readEvmContract<MutableLoanData>({
     abi: evmLoanRegistryRiskCouncilAbi,
     address,

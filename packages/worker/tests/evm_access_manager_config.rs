@@ -8,12 +8,13 @@ use pipeline_worker::indexer::config::{EvmSecurityRegistry, IndexerJobSettings};
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 const CHAIN_ID: i64 = 99_001_939;
-const REQUIRED: [&str; 5] = [
+const REQUIRED: [&str; 6] = [
     "DEPOSIT_MANAGER_ADDRESS",
     "WITHDRAWAL_QUEUE_ADDRESS",
     "STAKED_PLUSD_ADDRESS",
     "LOAN_REGISTRY_ADDRESS",
     "MINTER_ADDRESS",
+    "LOAN_REGISTRY_READER_ADDRESS",
 ];
 const AM: &str = "0x3dF345BF5fd3ecB1F8E031B450Ceb2BF7B645992";
 const SECURITY_KEYS: [&str; 3] = [

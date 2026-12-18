@@ -81,6 +81,15 @@ export const ENV = Object.freeze({
   EVM_LOAN_REGISTRY_ADDRESS: readString("VITE_EVM_LOAN_REGISTRY_ADDRESS", ""),
 
   /**
+   * EVM `PipelineLoanRegistryReader` address, which serves `mutableLoanData` and the other registry views. Must equal the backend's
+   * `CHAIN_<id>_EVM_INDEXER_LOAN_REGISTRY_READER_ADDRESS`. Empty string means unconfigured.
+   */
+  EVM_LOAN_REGISTRY_READER_ADDRESS: readString(
+    "VITE_EVM_LOAN_REGISTRY_READER_ADDRESS",
+    "",
+  ),
+
+  /**
    * EVM Minter contract address. Must equal the backend's
    * `CHAIN_<id>_EVM_INDEXER_MINTER_ADDRESS`. Empty string means unconfigured —
    * see `EVM_LOAN_REGISTRY_ADDRESS`.
@@ -161,7 +170,10 @@ export const ENV = Object.freeze({
     "",
   ),
 
-  STELLAR_TX_VALIDITY_SECONDS: readString("VITE_STELLAR_TX_VALIDITY_SECONDS", ""),
+  STELLAR_TX_VALIDITY_SECONDS: readString(
+    "VITE_STELLAR_TX_VALIDITY_SECONDS",
+    "",
+  ),
 
   STELLAR_MIN_INCLUSION_FEE: readString("VITE_STELLAR_MIN_INCLUSION_FEE", ""),
   STELLAR_INCLUSION_FEE_MARGIN: readString(

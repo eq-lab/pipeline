@@ -341,7 +341,7 @@ export function readEvmReverseRepaySchedule({
 }
 
 export async function readEvmNextRepaymentId(params: {
-  registry: string;
+  reader: string;
   loanId: number;
   blockNumber?: bigint;
 }): Promise<number> {
@@ -485,6 +485,7 @@ export interface EvmRecoveryRepayment {
 
 export interface ReadEvmRecoveryRepaymentsParams {
   registry: string;
+  reader: string;
   minter: string;
   loanId: number;
   fromBlock: bigint;
@@ -493,6 +494,7 @@ export interface ReadEvmRecoveryRepaymentsParams {
 
 export async function readEvmRecoveryRepayments({
   registry,
+  reader,
   minter,
   loanId,
   fromBlock,
@@ -505,7 +507,7 @@ export async function readEvmRecoveryRepayments({
   }
   const head = await readEvmHeadBlock(chainId);
   const next = await readEvmNextRepaymentId({
-    registry,
+    reader,
     loanId,
     blockNumber: head,
   });

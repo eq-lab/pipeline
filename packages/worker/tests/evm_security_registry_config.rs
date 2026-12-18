@@ -8,12 +8,13 @@ use pipeline_worker::indexer::security_registry_parsers::reject_security_collisi
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 const CHAIN_ID: i64 = 99_001_938;
-const REQUIRED: [&str; 5] = [
+const REQUIRED: [&str; 6] = [
     "DEPOSIT_MANAGER_ADDRESS",
     "WITHDRAWAL_QUEUE_ADDRESS",
     "STAKED_PLUSD_ADDRESS",
     "LOAN_REGISTRY_ADDRESS",
     "MINTER_ADDRESS",
+    "LOAN_REGISTRY_READER_ADDRESS",
 ];
 const KEYS: [&str; 3] = [
     "SECURITY_REGISTRY_ADDRESS",

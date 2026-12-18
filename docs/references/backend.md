@@ -1232,6 +1232,7 @@ is recorded in [the #2835 exec plan](../exec-plans/active/issue-2835-arbitrum-on
 | `WQ_ADDRESS`, `EVM_INDEXER_WITHDRAWAL_QUEUE_ADDRESS` | `0x7C05B00Ab08F84c3A4b72502D2132Bb98b20E89e` |
 | `EVM_INDEXER_STAKED_PLUSD_ADDRESS`, `EVM_PRICE_POLLER_STAKED_PLUSD_ADDRESS` | `0xAe7a2aABD2F59eA4cc76e8295eBBBA9fF24B208c` |
 | `EVM_INDEXER_LOAN_REGISTRY_ADDRESS`, `EVM_API_LOAN_REGISTRY_ADDRESS` | `0x6FEAEc68cf6deCBfb55Bea076B37FB46fDd8A8bB` |
+| `EVM_INDEXER_LOAN_REGISTRY_READER_ADDRESS` | `0xb755a36418f501ab74371EA819D21C4A05e7E8bD` (`PipelineLoanRegistryReader`; required, #2940) |
 | `EVM_INDEXER_MINTER_ADDRESS`, `EVM_API_MINTER_ADDRESS` | `0x29453d621F65C38fB3b6909Db4686B99E1C93DE4` |
 | `EVM_INDEXER_DEAL_TOKEN_FACTORY_ADDRESS` | `0x8F27570122481D9382bf5448f3B2637B4B4F46B0` |
 | `EVM_INDEXER_PLUSD_ADDRESS`, `EVM_API_PLUSD_ADDRESS` | `0x3590589264022279c00532C837ce9ACf0c923dd5` |
@@ -1242,8 +1243,16 @@ is recorded in [the #2835 exec plan](../exec-plans/active/issue-2835-arbitrum-on
 | `RELAYER_REGISTRY_ADDRESS` | `0x082Ca35daABD38C33149F017d54B946beA086817` (WhitelistRegistry) |
 
 Not configured by any key: `PipelinePocket` `0x94879aa6A2AC3125b5D62118c954A306C31c0261`,
-`PipelineLoanRegistryReader` `0xb755a36418f501ab74371EA819D21C4A05e7E8bD`, `PipelineMinterReader`
-`0x139a42Bb2E11b3051E82f68C0a81bD65fCac6D1B` (the trustee reads the Minter reader directly).
+`PipelineMinterReader` `0x139a42Bb2E11b3051E82f68C0a81bD65fCac6D1B` (the trustee reads the Minter reader directly).
+
+**LoanRegistry views live on the Reader (#2940).** On Arbitrum One `mutableLoanData`, `maxFeeBps` and the other
+registry views (`nextLoanId`, `economicsEpoch`, `outstandingTotal`, `unabsorbedTotal`, `capitalWallet`,
+`stakedPlUsd`, `pocket`, `maxResidual`) moved to `PipelineLoanRegistryReader`; on the registry they revert with
+empty data. `CHAIN_<id>_EVM_INDEXER_LOAN_REGISTRY_READER_ADDRESS` is required for every EVM chain: a missing or
+invalid value fails config parsing at boot naming the key. The worker reads `mutableLoanData` (pinned to the event
+block) and `maxFeeBps` from the Reader; `immutableLoanData` and the logs stay on the registry. The Trustee uses the
+matching `VITE_EVM_LOAN_REGISTRY_READER_ADDRESS`. No cursor rewind: once the key is set, a stalled indexer retries
+the failed block against the Reader and moves on.
 
 **Archive RPC required.** The EVM indexer reads `mutableLoanData` at each loan event's block
 (`LoanMapper`, `BlockHint::from_event`) and fails the whole `index_once` cycle when that read fails;
