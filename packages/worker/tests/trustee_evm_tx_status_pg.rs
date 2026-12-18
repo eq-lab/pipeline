@@ -367,3 +367,93 @@ async fn poll_chain_settles_unknown_records_that_land_late_and_leaves_the_rest_u
     assert_eq!(row(&pool, late_content).await.0, "failed");
     assert_eq!(row(&pool, still).await.0, "unknown");
 }
+
+// spec: GitHub issue #2931 (content match also takes candidates from the target contract's events)
+#[tokio::test]
+async fn poll_chain_links_by_content_a_call_whose_events_are_only_on_its_target() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let chain_id = 8_300_000_000
+        + i64::from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+                % 1_000_000,
+        );
+    let h = |n: u8| format!("{chain_id:060x}{n:04x}");
+    let landed_at = Utc::now().timestamp() - 60;
+
+    // AccessManager.execute(target, data) sent to TARGET (the manager) with an inner call to
+    // INNER; the reported hash was replaced and only INNER emitted an indexed event.
+    let inner = "0x00000000000000000000000000000000000000D1";
+    let executed: i64 = sqlx::query_scalar(
+        "INSERT INTO trustee_evm_transactions (chain_id, vault_address, contract_address, calldata, \
+         value, function, args, target_address, description, known, initiator_role, created_at, \
+         status, reported_hash) \
+         VALUES ($1, $2, $3, '0xab', '0', 'execute', '{}', $4, 'd', true, 'trustee', $5, \
+         'not_on_chain', $6) RETURNING id",
+    )
+    .bind(chain_id)
+    .bind("0x00000000000000000000000000000000000000A1")
+    .bind("0x00000000000000000000000000000000000000C1")
+    .bind(inner)
+    .bind(Utc::now() - TimeDelta::hours(1))
+    .bind(h(4))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO contract_logs (chain_id, contract_address, event_name, block_number, tx_hash, \
+         log_index, block_timestamp) VALUES ($1, $2, 'E', 16, $3, 0, $4)",
+    )
+    .bind(chain_id)
+    .bind(inner)
+    .bind(format!("0x{}", h(17)))
+    .bind(landed_at)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let mut server = Server::new_async().await;
+    let receipt_of = "eth_getTransactionReceipt";
+    let mocks = vec![
+        answer(&mut server, receipt_of, Some(&h(4)), Value::Null).await,
+        answer(
+            &mut server,
+            "eth_getTransactionByHash",
+            Some(&h(17)),
+            tx(&h(17), "0xab"),
+        )
+        .await,
+        answer(&mut server, receipt_of, Some(&h(17)), receipt(&h(17), true)).await,
+    ];
+    answer(&mut server, "eth_getBlockByNumber", None, block(landed_at)).await;
+    let provider = ProviderBuilder::new().on_client(evm_rpc_client(server.url().parse().unwrap()));
+
+    let changed = poll_chain(
+        &pool,
+        chain_id,
+        &provider,
+        TimeDelta::days(7),
+        &mut HashSet::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(changed, 1);
+    assert_eq!(
+        row(&pool, executed).await,
+        (
+            "executed".into(),
+            Some(h(17)),
+            Some(16),
+            DateTime::from_timestamp(landed_at, 0)
+        )
+    );
+    for m in mocks {
+        m.assert_async().await;
+    }
+}
