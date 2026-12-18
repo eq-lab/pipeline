@@ -130,6 +130,7 @@ export function useRecordWireIn(): UseRecordWireInResult {
           onStageChange: setStage,
         });
       },
+      onSettled: () => setStage(null),
       onSuccess: (_result, { lpId }) => {
         void queryClient.invalidateQueries({
           queryKey: lpBankDepositsKey(lpId),

@@ -244,7 +244,7 @@ describe("useDrawLoan", () => {
       });
     });
 
-    expect(result.current.stage).toBe("confirming");
+    expect(result.current.stage).toBeNull();
   });
 
   it("propagates a drawLoan rejection as the mutation error", async () => {
@@ -396,7 +396,7 @@ describe("useDrawLoan on the EVM chain", () => {
       });
     });
 
-    expect(result.current.stage).toBe("confirming");
+    expect(result.current.stage).toBeNull();
   });
 
   it("propagates a drawEvmLoan rejection", async () => {

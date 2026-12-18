@@ -286,6 +286,7 @@ export function useDisburse() {
         ...rpc(),
       });
     },
+    onSettled: () => setStage(null),
     onSuccess: () => {
       invalidateDisburse(queryClient);
       for (const delayMs of RECHECK_DELAYS_MS) {

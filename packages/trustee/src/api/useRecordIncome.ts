@@ -74,6 +74,7 @@ export function useRecordIncome(): UseRecordIncomeResult {
           onStageChange: setStage,
         });
       },
+      onSettled: () => setStage(null),
       onSuccess: () => {
         const invalidate = () => {
           void queryClient.invalidateQueries({

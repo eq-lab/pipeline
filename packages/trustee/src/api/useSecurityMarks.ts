@@ -197,6 +197,7 @@ export function useSecurityWrite<
         setTimeout(() => invalidateSecurity(queryClient), delayMs);
       }
     },
+    onSettled: () => setStage(null),
   });
 
   const reset = useCallback(() => {

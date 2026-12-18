@@ -178,7 +178,7 @@ describe("useRollover", () => {
       await result.current.mutateAsync(INPUT);
     });
 
-    await waitFor(() => expect(result.current.stage).toBe("confirming"));
+    await waitFor(() => expect(result.current.stage).toBeNull());
   });
 });
 
@@ -348,8 +348,6 @@ describe("useRollover (EVM arm)", () => {
     await act(async () => {
       await result.current.mutateAsync(EVM_INPUT);
     });
-    await waitFor(() =>
-      expect(result.current.stage).toBe("awaiting-signature"),
-    );
+    await waitFor(() => expect(result.current.stage).toBeNull());
   });
 });

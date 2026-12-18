@@ -259,6 +259,7 @@ function useConversionMutation<I>(
         onStageChange: setStage,
       });
     },
+    onSettled: () => setStage(null),
     onSuccess: (_result, input) => {
       void queryClient.invalidateQueries({ queryKey: ["cash-book"] });
       void queryClient.invalidateQueries({

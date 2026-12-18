@@ -94,6 +94,7 @@ export function useRollover(): UseRolloverResult {
         onStageChange: setStage,
       });
     },
+    onSettled: () => setStage(null),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: [COUNCIL_LOAN_KEY] });
       void queryClient.invalidateQueries({ queryKey: ["loan-book"] });

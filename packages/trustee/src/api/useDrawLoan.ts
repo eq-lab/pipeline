@@ -99,6 +99,7 @@ export function useDrawLoan(): UseDrawLoanResult {
         onStageChange: setStage,
       });
     },
+    onSettled: () => setStage(null),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: [COUNCIL_LOAN_KEY] }),
   });

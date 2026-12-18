@@ -177,7 +177,7 @@ describe("mutations", () => {
         refHash: "ab".repeat(32),
       }),
     );
-    expect(result.current.stage).toBe("submitting");
+    expect(result.current.stage).toBeNull();
     expect(spy).toHaveBeenCalledWith({ queryKey: ["cash-book"] });
     expect(spy).toHaveBeenCalledWith({
       queryKey: ["minter-wire-out", "CMINTER", 3],
