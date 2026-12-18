@@ -67,4 +67,14 @@ describe("apiEvmTxRecorder", () => {
       }),
     );
   });
+
+  // #2934: a wallet rejection releases the lock through the abandon endpoint.
+  it("abandons the record through the abandon endpoint", async () => {
+    apiFetchMock.mockResolvedValue({});
+    await apiEvmTxRecorder.abandon("rec-1");
+    expect(apiFetchMock).toHaveBeenCalledWith(
+      "/v1/trustee-evm-transactions/rec-1/abandon",
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
 });
