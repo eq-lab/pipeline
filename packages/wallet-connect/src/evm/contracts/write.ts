@@ -44,6 +44,24 @@ export interface EvmTxRecorder {
     value: string;
   }): Promise<{ pending: boolean; recordId: string }>;
   reportHash(recordId: string, hash: Hex): Promise<unknown>;
+  abandon(recordId: string): Promise<unknown>;
+}
+
+const NOT_SENT = new Set([
+  "UserRejectedRequestError",
+  "ConnectorNotConnectedError",
+  "ConnectorAccountNotFoundError",
+  "ConnectorChainMismatchError",
+]);
+
+/** The wallet refused the request or the connector never sent it (#2934). */
+function provablyNotSent(err: unknown): boolean {
+  for (let e = err; e instanceof Error; e = e.cause) {
+    if (NOT_SENT.has(e.name) || (e as { code?: unknown }).code === 4001) {
+      return true;
+    }
+  }
+  return false;
 }
 
 let evmTxRecorder: EvmTxRecorder | undefined;
@@ -177,7 +195,17 @@ export async function sendEvmContractCall({
   if (recorded.pending) throw new EvmTxPendingError(recorded.recordId);
 
   onStageChange?.("awaiting-signature");
-  const hash = await writeContract(config, { ...request, gas } as never);
+  let hash: Hex;
+  try {
+    hash = await writeContract(config, { ...request, gas } as never);
+  } catch (e) {
+    // #2934: release the lock only when nothing reached the wallet's queue;
+    // on any other error Fordefi may still send it, so the lock stays.
+    if (provablyNotSent(e)) {
+      await recorder.abandon(recorded.recordId).catch(() => undefined);
+    }
+    throw e;
+  }
   // The wallet already holds the tx; a failed report must not hide its hash.
   await recorder.reportHash(recorded.recordId, hash).catch(() => undefined);
   onStageChange?.("confirming");

@@ -4,4 +4,5 @@ import { setEvmTxRecorder } from "./write";
 setEvmTxRecorder({
   record: async () => ({ pending: false, recordId: "rec-test" }),
   reportHash: async () => ({}),
+  abandon: async () => ({}),
 });

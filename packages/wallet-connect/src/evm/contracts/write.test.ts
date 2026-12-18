@@ -49,7 +49,7 @@ import {
   setEvmTxRecorder,
 } from "./write";
 
-const recorder = { record: vi.fn(), reportHash: vi.fn() };
+const recorder = { record: vi.fn(), reportHash: vi.fn(), abandon: vi.fn() };
 
 const ACCOUNT = "0xAbCdEf0000000000000000000000000000000001";
 const TARGET = "0x00000000000000000000000000000000000000aa";
@@ -109,6 +109,7 @@ describe("sendEvmContractCall", () => {
       return { pending: false, recordId: "rec-1" };
     });
     recorder.reportHash.mockResolvedValue({});
+    recorder.abandon.mockResolvedValue({});
     setEvmTxRecorder(recorder);
   });
 
@@ -197,6 +198,22 @@ describe("sendEvmContractCall", () => {
     expect(err).toBeInstanceOf(EvmTxPendingError);
     expect((err as EvmTxPendingError).recordId).toBe("rec-0");
     expect(wagmi.writeContract).not.toHaveBeenCalled();
+  });
+
+  it("releases the lock when the wallet rejects, and rethrows", async () => {
+    const rejected = new ContractFunctionExecutionError(
+      new UserRejectedRequestError(new Error("denied")),
+      { abi, functionName: "ping" },
+    );
+    wagmi.writeContract.mockRejectedValue(rejected);
+    await expect(sendEvmContractCall(params())).rejects.toBe(rejected);
+    expect(recorder.abandon).toHaveBeenCalledWith("rec-1");
+  });
+
+  it("keeps the lock when the wallet error does not prove nothing was sent", async () => {
+    wagmi.writeContract.mockRejectedValue(new Error("request timed out"));
+    await expect(sendEvmContractCall(params())).rejects.toThrow("timed out");
+    expect(recorder.abandon).not.toHaveBeenCalled();
   });
 
   it("still waits for the receipt when the hash report fails", async () => {
