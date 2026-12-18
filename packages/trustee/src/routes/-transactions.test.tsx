@@ -142,7 +142,13 @@ describe("Transactions page", () => {
       inspectionInterval: "0",
       toleranceBps: "50",
       gradeToleranceBps: "25",
+      marginCallAt: "0",
+      defaultBreachAt: "0",
     };
+    // Same text as trustee_evm_tx.rs `describe` for the 15-field tuple.
+    const evmTuple = Object.entries(evmTerms)
+      .map(([k, v]) => `${k} ${v}`)
+      .join(", ");
     renderPage([
       tx({
         function: "execute",
@@ -154,11 +160,11 @@ describe("Transactions page", () => {
         },
       }),
       evmTx({
-        description:
-          "Set security terms on SecurityRegistry — loanId 0, newTerms (advanceRatioBps 7000, paymentTerm 0)",
+        description: `Execute via AccessManager: Set security terms on SecurityRegistry — loanId 0, newTerms (${evmTuple})`,
         target: {
           contract_address: "0x" + "33".repeat(20),
-          function: "set_terms",
+          // The EVM decoder keeps the ABI function name, not snake_case.
+          function: "setTerms",
           args: { loanId: "0", newTerms: evmTerms },
         },
       }),
@@ -177,6 +183,7 @@ describe("Transactions page", () => {
     ];
     for (const row of screen.getAllByTestId("tx-row")) {
       expect(row.textContent).not.toContain("{");
+      expect(row.textContent).not.toMatch(/advanceRatioBps|advance_ratio_bps/);
       for (const text of expected) expect(row.textContent).toContain(text);
     }
   });

@@ -41,9 +41,13 @@ function termsOf(args: Args): LoanSecurityTerms | null {
   return null;
 }
 
+// Stellar names the call `set_terms`; the EVM decoder keeps the ABI name `setTerms`.
+const isSetTerms = (fn: string | undefined) =>
+  fn === "set_terms" || fn === "setTerms";
+
 export function readableDescription(tx: TrusteeTransactionItem): string {
-  const call = tx.function === "set_terms" ? tx : tx.target;
-  const terms = call?.function === "set_terms" ? termsOf(call.args) : null;
+  const call = isSetTerms(tx.function) ? tx : tx.target;
+  const terms = call && isSetTerms(call.function) ? termsOf(call.args) : null;
   if (!terms) return tx.description;
   const rows = formatTermsRows(terms).map(({ label, value }) =>
     /interval$/.test(label) && value === "0 s"
