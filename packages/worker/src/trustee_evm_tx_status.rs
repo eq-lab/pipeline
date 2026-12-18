@@ -10,7 +10,7 @@ use alloy::providers::{Provider, ProviderBuilder, RootProvider};
 use alloy::transports::http::{Client, Http};
 use chrono::{DateTime, TimeDelta, Utc};
 use shared::trustee_evm_tx_repo::{
-    list_not_on_chain, set_chain_status, taken_hashes, TrusteeEvmTxRow,
+    list_unsettled, set_chain_status, taken_hashes, TrusteeEvmTxRow,
 };
 use sqlx::PgPool;
 
@@ -194,7 +194,7 @@ pub async fn poll_chain<S: BuildHasher>(
 ) -> anyhow::Result<usize> {
     let mut changed = 0;
     let mut by_content = Vec::new();
-    let all = list_not_on_chain(pool, chain_id).await?;
+    let all = list_unsettled(pool, chain_id).await?;
     for row in &all {
         let by_hash = match &row.reported_hash {
             Some(h) => seen(provider, h.parse()?).await?.map(|s| (h, s)),
@@ -214,7 +214,8 @@ pub async fn poll_chain<S: BuildHasher>(
     }
     // Only reached when every RPC call above succeeded, so a flaky RPC never makes a record `unknown`.
     for row in &by_content {
-        if past_horizon(Utc::now(), row.created_at, horizon)
+        if row.status == "not_on_chain"
+            && past_horizon(Utc::now(), row.created_at, horizon)
             && set_chain_status(pool, row.id, "unknown", None).await?
         {
             changed += 1;
