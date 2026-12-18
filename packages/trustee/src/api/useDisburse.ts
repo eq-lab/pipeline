@@ -74,6 +74,7 @@ export function disburseConfigured(
       !!ENV.EVM_MINTER_ADDRESS &&
       !!ENV.EVM_ACCESS_MANAGER_ADDRESS &&
       !!ENV.EVM_LOAN_REGISTRY_ADDRESS &&
+      !!ENV.EVM_LOAN_REGISTRY_READER_ADDRESS &&
       !!ENV.EVM_DEAL_TOKEN_FACTORY_ADDRESS
     );
   }
@@ -117,6 +118,7 @@ export function useLoanDisbursementState(
           })
         : readEvmLoanDisbursementState({
             registry: ENV.EVM_LOAN_REGISTRY_ADDRESS,
+            reader: ENV.EVM_LOAN_REGISTRY_READER_ADDRESS,
             loanId: loanId as number,
           }),
   });

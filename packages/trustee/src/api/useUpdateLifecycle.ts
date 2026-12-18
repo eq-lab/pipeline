@@ -42,13 +42,15 @@ export function useLoanMutableState(
       Number.isInteger(loanId) &&
       !!(isStellarTarget(chainId)
         ? ENV.STELLAR_LOAN_REGISTRY_ID
-        : ENV.EVM_LOAN_REGISTRY_ADDRESS),
+        : ENV.EVM_LOAN_REGISTRY_ADDRESS &&
+          ENV.EVM_LOAN_REGISTRY_READER_ADDRESS),
     staleTime: 0,
     retry: false,
     queryFn: async () => {
       if (!isStellarTarget(chainId)) {
         const state = await readEvmLoanChainState({
           registry: ENV.EVM_LOAN_REGISTRY_ADDRESS,
+          reader: ENV.EVM_LOAN_REGISTRY_READER_ADDRESS,
           loanId: loanId as number,
         });
         return { status: state.status, metadataUri: state.metadataUri };

@@ -254,6 +254,7 @@ it grows as Trustee flow sub-issues of epic #775 land.
 | `VITE_EVM_CHAIN_ID`                    | `560048`                                    | `560048`                                            |
 | `VITE_EVM_RPC_URL`                     | `https://ethereum-hoodi-rpc.publicnode.com` | `https://ethereum-hoodi-rpc.publicnode.com`         |
 | `VITE_EVM_LOAN_REGISTRY_ADDRESS`       | empty (unconfigured)                        | `0xdF08fdf0f47272a8Ced33A5f913f6C9D179B0231`        |
+| `VITE_EVM_LOAN_REGISTRY_READER_ADDRESS` | empty (unconfigured)                       | `PipelineLoanRegistryReader` (Arbitrum One `0xb755a36418f501ab74371EA819D21C4A05e7E8bD`) |
 | `VITE_EVM_MINTER_ADDRESS`              | empty (unconfigured)                        | `0x621BaAb0ced6b11f88019582183b081A118755f4`        |
 | `VITE_EVM_USDC_ADDRESS`                | empty (unconfigured)                        | set per deploy                                      |
 | `VITE_EVM_USDC_CUSTODY_ADDRESS`        | empty (unconfigured)                        | set per deploy                                      |
@@ -270,6 +271,8 @@ The two EVM contract addresses must equal the backend's per-chain values:
 `CHAIN_<id>_EVM_API_LOAN_REGISTRY_ADDRESS` and `CHAIN_<id>_EVM_INDEXER_MINTER_ADDRESS`.
 Empty means unconfigured; EVM flows that need them short-circuit with a "not configured" error.
 The Risk Council security page and inspector panel on EVM (#1942) also need the AccessManager, SecurityRegistry and RecordNft addresses; the registry and RecordNft must equal the backend's `CHAIN_<id>_EVM_INDEXER_SECURITY_REGISTRY_ADDRESS` / `_SECURITY_RECORD_NFT_ADDRESS`.
+`mutableLoanData` and the other LoanRegistry views are served by `PipelineLoanRegistryReader`, not the registry (#2940): `VITE_EVM_LOAN_REGISTRY_READER_ADDRESS` must equal the worker's `CHAIN_<id>_EVM_INDEXER_LOAN_REGISTRY_READER_ADDRESS`, and every Trustee read of them (`readEvmMutableLoanData`, `readEvmNextRepaymentId`) targets it; `immutableLoanData`, `loanMoney` and the writes stay on the registry. Without it the loan-state reads and EVM payment recording report "not configured".
+
 The Risk Council hub, escalate, reterm and writedown pages and the repayment-recovery dialog on EVM (#1943) use the LoanRegistry, Minter and AccessManager addresses. The recovery list scans `eth_getLogs` from `VITE_EVM_START_BLOCK` in 50 000-block calls, so set it to the LoanRegistry deploy block (the worker's `CHAIN_<id>_EVM_START_BLOCK`); the default `0` scans from genesis (TD-190).
 
 `VITE_EVM_USDC_ADDRESS` is the USDC ERC-20 and `VITE_EVM_USDC_CUSTODY_ADDRESS` is the deposit custody account

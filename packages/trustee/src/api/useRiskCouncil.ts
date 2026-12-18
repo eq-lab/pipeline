@@ -420,8 +420,9 @@ export function useRiskCouncilLoanState(
     queryFn: async () => {
       if (!isStellarTarget(chainId)) {
         const registry = ENV.EVM_LOAN_REGISTRY_ADDRESS;
-        if (!registry) throw new Error(NOT_CONFIGURED);
-        const params = { registry, loanId: loanId as number };
+        const reader = ENV.EVM_LOAN_REGISTRY_READER_ADDRESS;
+        if (!registry || !reader) throw new Error(NOT_CONFIGURED);
+        const params = { registry, reader, loanId: loanId as number };
         const [chain, money] = await Promise.all([
           readEvmLoanChainState(params),
           readEvmLoanMoney(params),

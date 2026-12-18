@@ -117,7 +117,7 @@ pub async fn run_indexer_job(settings: IndexerJobSettings, pool: PgPool) -> Resu
             settings.ipfs_gateway_url.clone(),
         )));
     let reader = Arc::new(
-        LoanRegistryReader::new(&settings.eth_rpc_url)
+        LoanRegistryReader::new(&settings.eth_rpc_url, settings.loan_registry_reader_address)
             .expect("LoanRegistryReader: valid eth_rpc_url"),
     );
     let immutable_resolver: Arc<dyn ImmutableDataResolver<Address, U256>> = reader.clone();
@@ -314,6 +314,7 @@ pub async fn run_indexer_job(settings: IndexerJobSettings, pool: PgPool) -> Resu
 
     let _settings_guard = {
         let rpc_url = settings.eth_rpc_url.clone();
+        let reader_address = settings.loan_registry_reader_address;
         let registry = loan_registry_checksum.clone();
         let pool = pool.clone();
         spawn_supervised("loan-registry-settings", chain_id, move || {
@@ -322,8 +323,7 @@ pub async fn run_indexer_job(settings: IndexerJobSettings, pool: PgPool) -> Resu
             let pool = pool.clone();
             async move {
                 let source = EvmMaxFeeBpsSource {
-                    reader: LoanRegistryReader::new(&rpc_url)?,
-                    registry: loan_registry_address,
+                    reader: LoanRegistryReader::new(&rpc_url, reader_address)?,
                 };
                 run_loan_registry_settings_loop(
                     &source,

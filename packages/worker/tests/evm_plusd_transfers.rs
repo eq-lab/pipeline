@@ -42,6 +42,7 @@ fn with_env<F: FnOnce()>(plusd: Option<&str>, f: F) {
             "STAKED_PLUSD_ADDRESS",
             "LOAN_REGISTRY_ADDRESS",
             "MINTER_ADDRESS",
+            "LOAN_REGISTRY_READER_ADDRESS",
         ] {
             std::env::set_var(key(&format!("INDEXER_{role}")), CORE);
         }
@@ -60,6 +61,7 @@ fn with_env<F: FnOnce()>(plusd: Option<&str>, f: F) {
             "STAKED_PLUSD_ADDRESS",
             "LOAN_REGISTRY_ADDRESS",
             "MINTER_ADDRESS",
+            "LOAN_REGISTRY_READER_ADDRESS",
         ] {
             std::env::remove_var(key(&format!("INDEXER_{role}")));
         }

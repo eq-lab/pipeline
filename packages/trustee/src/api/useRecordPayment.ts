@@ -65,17 +65,20 @@ export function useRecordPayment(): UseRecordPaymentResult {
           chainId,
           wallet,
           config:
-            ENV.EVM_MINTER_ADDRESS && ENV.EVM_LOAN_REGISTRY_ADDRESS
+            ENV.EVM_MINTER_ADDRESS &&
+            ENV.EVM_LOAN_REGISTRY_ADDRESS &&
+            ENV.EVM_LOAN_REGISTRY_READER_ADDRESS
               ? {
                   minter: ENV.EVM_MINTER_ADDRESS,
                   registry: ENV.EVM_LOAN_REGISTRY_ADDRESS,
+                  reader: ENV.EVM_LOAN_REGISTRY_READER_ADDRESS,
                 }
               : null,
           notConfigured:
             "On-chain payment recording is not configured for this environment.",
         });
         const nextRepaymentId = await readEvmNextRepaymentId({
-          registry: config.registry,
+          reader: config.reader,
           loanId,
         });
         const refHash = await evmRepaymentRefHash({

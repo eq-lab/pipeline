@@ -86,12 +86,14 @@ function recoveryConfig(chainId: number) {
     const accessManager = ENV.EVM_ACCESS_MANAGER_ADDRESS;
     const minter = ENV.EVM_MINTER_ADDRESS;
     const registry = ENV.EVM_LOAN_REGISTRY_ADDRESS;
-    if (!accessManager || !minter || !registry) return null;
+    const reader = ENV.EVM_LOAN_REGISTRY_READER_ADDRESS;
+    if (!accessManager || !minter || !registry || !reader) return null;
     return {
       kind: "evm" as const,
       accessManager,
       minter,
       registry,
+      reader,
       fromBlock: BigInt(ENV.EVM_START_BLOCK),
       chainId: ENV.EVM_CHAIN_ID,
     };
@@ -134,6 +136,7 @@ export function useRecoveryCandidates(
       if (cfg.kind === "evm") {
         const rows = await readEvmRecoveryRepayments({
           registry: cfg.registry,
+          reader: cfg.reader,
           minter: cfg.minter,
           loanId: id,
           fromBlock: cfg.fromBlock,

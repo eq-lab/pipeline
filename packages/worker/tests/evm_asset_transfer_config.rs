@@ -43,6 +43,7 @@ fn with_tracking_env<F: FnOnce()>(set: &[(&str, &str)], f: F) {
             "STAKED_PLUSD_ADDRESS",
             "LOAN_REGISTRY_ADDRESS",
             "MINTER_ADDRESS",
+            "LOAN_REGISTRY_READER_ADDRESS",
         ] {
             std::env::set_var(key(&format!("INDEXER_{role}")), CORE);
         }

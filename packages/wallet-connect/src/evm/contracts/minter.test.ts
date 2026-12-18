@@ -201,6 +201,7 @@ describe("encodeEvmRepayCalldata", () => {
 
 const MINTER = "0x621baab0ced6b11f88019582183b081a118755f4";
 const REGISTRY = "0xdf08fdf0f47272a8ced33a5f913f6c9d179b0231";
+const READER = "0xb755a36418f501ab74371ea819d21c4a05e7e8bd";
 const AM = "0x00000000000000000000000000000000000000a1";
 const CALLER = "0x00000000000000000000000000000000000000c1";
 
@@ -454,11 +455,11 @@ describe("readEvmNextRepaymentId", () => {
   it("reads nextRepaymentId from mutableLoanData", async () => {
     mockRead.mockResolvedValue({ nextRepaymentId: 3n });
     await expect(
-      readEvmNextRepaymentId({ registry: REGISTRY, loanId: 7 }),
+      readEvmNextRepaymentId({ reader: READER, loanId: 7 }),
     ).resolves.toBe(3);
     expect(mockRead).toHaveBeenCalledWith({
       abi: evmLoanRegistryRiskCouncilAbi,
-      address: REGISTRY,
+      address: READER,
       functionName: "mutableLoanData",
       args: [7n],
     });
@@ -469,7 +470,7 @@ describe("readEvmNextRepaymentId at a pinned block", () => {
   it("forwards the block number to the contract read", async () => {
     mockRead.mockResolvedValue({ nextRepaymentId: 1n });
     await readEvmNextRepaymentId({
-      registry: REGISTRY,
+      reader: READER,
       loanId: 7,
       blockNumber: 123n,
     });
@@ -598,6 +599,7 @@ describe("readEvmRecoveryRepayments", () => {
   const SPLIT = [1500n, 0n, 1155n, 20n, 120n, 150n, 75n];
   const params = {
     registry: REGISTRY,
+    reader: READER,
     minter: MINTER,
     loanId: 7,
     fromBlock: 4_000_000n,

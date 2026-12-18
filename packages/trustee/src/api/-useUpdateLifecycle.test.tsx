@@ -35,6 +35,8 @@ const ENV_CONFIGURED = {
   STELLAR_CHAIN_ID: STELLAR_CHAIN,
   EVM_CHAIN_ID: EVM_CHAIN,
   EVM_LOAN_REGISTRY_ADDRESS: "0x00000000000000000000000000000000000000b1",
+  EVM_LOAN_REGISTRY_READER_ADDRESS:
+    "0x00000000000000000000000000000000000000a1",
   EVM_ACCESS_MANAGER_ADDRESS: "0x00000000000000000000000000000000000000a1",
   STELLAR_NETWORK_PASSPHRASE: "Test SDF Network ; September 2015",
   STELLAR_RPC_URL: "https://soroban-testnet.stellar.org",
@@ -272,6 +274,7 @@ describe("useLoanMutableState (EVM)", () => {
     });
     expect(readEvmLoanChainStateMock.mock.calls[0]?.[0]).toEqual({
       registry: ENV_CONFIGURED.EVM_LOAN_REGISTRY_ADDRESS,
+      reader: ENV_CONFIGURED.EVM_LOAN_REGISTRY_READER_ADDRESS,
       loanId: 4488,
     });
     expect(readLoanChainStateMock).not.toHaveBeenCalled();

@@ -180,3 +180,56 @@ fn max_fee_bps_selector_matches_the_deployed_registry() {
         [0xbf, 0x76, 0x9a, 0x3f]
     );
 }
+
+#[tokio::test]
+async fn mutable_data_is_read_from_the_reader_and_immutable_from_the_registry() {
+    use alloy::primitives::Address;
+    use mockito::{Matcher, Server};
+    use pipeline_worker::indexer::loan_metadata::{
+        BlockHint, ImmutableDataResolver, MutableDataResolver,
+    };
+    use pipeline_worker::indexer::loan_registry_reader::LoanRegistryReader;
+
+    let registry: Address = "0x6FEAEc68cf6deCBfb55Bea076B37FB46fDd8A8bB"
+        .parse()
+        .unwrap();
+    let views: Address = "0xb755a36418f501ab74371EA819D21C4A05e7E8bD"
+        .parse()
+        .unwrap();
+    let rpc_reply = |payload: Vec<u8>| {
+        let hex = alloy::hex::encode(payload);
+        format!("{{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":\"0x{hex}\"}}")
+    };
+    let to = |a: Address| Matcher::Regex(format!("\"to\":\"{a:#x}\""));
+
+    let mut server = Server::new_async().await;
+    let mutable = server
+        .mock("POST", "/")
+        .match_body(to(views))
+        .with_body(rpc_reply(mutable_payload(1, 0, 112_599)))
+        .expect(1)
+        .create_async()
+        .await;
+    let immutable = server
+        .mock("POST", "/")
+        .match_body(to(registry))
+        .with_body(rpc_reply(immutable_payload([7u8; 32], 90_000)))
+        .expect(1)
+        .create_async()
+        .await;
+
+    let reader = LoanRegistryReader::new(&server.url(), views).unwrap();
+    let m = reader
+        .mutable_loan_data(&registry, U256::ZERO, BlockHint(534_446_805))
+        .await
+        .unwrap();
+    let i = reader
+        .immutable_loan_data(&registry, U256::ZERO)
+        .await
+        .unwrap();
+
+    assert_eq!(m.current_rate_ppm, 112_599);
+    assert_eq!(i.senior_interest_rate_ppm, 90_000);
+    mutable.assert_async().await;
+    immutable.assert_async().await;
+}

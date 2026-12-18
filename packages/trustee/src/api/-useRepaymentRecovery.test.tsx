@@ -75,6 +75,8 @@ const envMock = vi.hoisted(() => ({
   EVM_ACCESS_MANAGER_ADDRESS: "0xAM",
   EVM_MINTER_ADDRESS: "0xMINTER",
   EVM_LOAN_REGISTRY_ADDRESS: "0xREGISTRY",
+  EVM_LOAN_REGISTRY_READER_ADDRESS:
+    "0x00000000000000000000000000000000000000a1",
   EVM_START_BLOCK: 4_000_000,
 }));
 vi.mock("@/lib/env", () => ({ ENV: envMock }));
@@ -122,6 +124,8 @@ beforeEach(() => {
   envMock.EVM_ACCESS_MANAGER_ADDRESS = "0xAM";
   envMock.EVM_MINTER_ADDRESS = "0xMINTER";
   envMock.EVM_LOAN_REGISTRY_ADDRESS = "0xREGISTRY";
+  envMock.EVM_LOAN_REGISTRY_READER_ADDRESS =
+    "0x00000000000000000000000000000000000000a1";
   mocks.reverseRepayRefHash.mockResolvedValue(REF);
   mocks.scheduleReverseRepay.mockResolvedValue({ hash: "sched" });
   mocks.executeReverseRepay.mockResolvedValue({ hash: "exec" });
@@ -384,6 +388,7 @@ describe("useRecoveryCandidates", () => {
     expect(result.current.data!.rows).toHaveLength(2);
     expect(mocks.readEvmRecoveryRepayments).toHaveBeenCalledWith({
       registry: "0xREGISTRY",
+      reader: "0x00000000000000000000000000000000000000a1",
       minter: "0xMINTER",
       loanId: 7,
       fromBlock: 4_000_000n,
