@@ -119,7 +119,7 @@ fn catalog() -> Vec<(EvmContractKind, &'static str, String)> {
     rows
 }
 
-const AMOUNTS: [&str; 15] = [
+const AMOUNTS: [&str; 14] = [
     "amount",
     "received",
     "delta",
@@ -134,7 +134,6 @@ const AMOUNTS: [&str; 15] = [
     "mgmtFee",
     "perfFee",
     "oetAlloc",
-    "referenceQuantity",
 ];
 
 #[derive(Debug, Clone, PartialEq)]
