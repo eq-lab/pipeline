@@ -3431,7 +3431,8 @@ test wallet registered the list is kept so the test can pick it.
 ### Network switch (#2837)
 
 With EVM on, the sidebar account chip shows a **Stellar / Arbitrum One** switch
-(`trustee-network-switch`). `lib/activeNetwork.ts` holds the one active network, persisted in
+(`trustee-network-switch`) on its own row at the top of the chip, above the avatar / email / role
+row (#2935); with EVM off the row is not rendered. `lib/activeNetwork.ts` holds the one active network, persisted in
 `localStorage` (`pipeline.trustee.network`, survives a reload; Stellar by default and always
 Stellar with EVM off). `useLoanBook()` without a filter, `useAuditLog`, `useAttentionCounts` and
 `useLoanSubmissions` (client-side by `target_chain_id`) follow it, so lists, badges and the log show
