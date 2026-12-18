@@ -100,6 +100,96 @@ describe("Transactions page", () => {
     });
   });
 
+  it("wraps long text and links a shortened URL", () => {
+    const url = "https://gist.github.com/" + "a".repeat(60) + "/raw";
+    renderPage([
+      tx({
+        description: `${"x".repeat(300)} metadata_uri ${url}, economics {}`,
+      }),
+    ]);
+    const card = screen.getByTestId("tx-row");
+    expect(card.querySelector(".break-words")).not.toBeNull();
+    const link = screen.getByRole("link");
+    expect(link).toHaveAttribute("href", url);
+    expect(link.textContent).toContain("…");
+  });
+
+  it("describes set_terms readably for Stellar and EVM", () => {
+    const stellarTerms = {
+      advance_ratio_bps: 7000,
+      attestation_interval: "0",
+      cure_period: "604800",
+      default_breach_at: "0",
+      default_rate: 20000,
+      default_ratio_bps: 9000,
+      grace_period: "259200",
+      grade_tolerance_bps: 25,
+      inspection_interval: "0",
+      margin_call_at: "0",
+      margin_call_ratio_bps: 8000,
+      originator_fee_rate: 10000,
+      payment_term: ["Lc"],
+      price_stale_after: "0",
+      tolerance_bps: 50,
+    };
+    const evmTerms = {
+      advanceRatioBps: "7000",
+      marginCallRatioBps: "8000",
+      defaultRatioBps: "9000",
+      curePeriod: "604800",
+      priceStaleAfter: "0",
+      paymentTerm: "0",
+      gracePeriod: "259200",
+      defaultRate: "20000",
+      originatorFeeRate: "10000",
+      attestationInterval: "0",
+      inspectionInterval: "0",
+      toleranceBps: "50",
+      gradeToleranceBps: "25",
+      marginCallAt: "0",
+      defaultBreachAt: "0",
+    };
+    const evmTuple = Object.entries(evmTerms)
+      .map(([k, v]) => `${k} ${v}`)
+      .join(", ");
+    renderPage([
+      tx({
+        function: "execute",
+        description: `Set security terms on SecurityRegistry — loan_id 0, terms ${JSON.stringify(stellarTerms)}`,
+        target: {
+          contract_address: "CSEC",
+          function: "set_terms",
+          args: { loan_id: "0", terms: stellarTerms },
+        },
+      }),
+      evmTx({
+        description: `Execute via AccessManager: Set security terms on SecurityRegistry — loanId 0, newTerms (${evmTuple})`,
+        target: {
+          contract_address: "0x" + "33".repeat(20),
+          function: "setTerms",
+          args: { loanId: "0", newTerms: evmTerms },
+        },
+      }),
+    ]);
+    const expected = [
+      "Advance ratio 70%",
+      "Margin call ratio 80%",
+      "Default ratio 90%",
+      "Cure period 7 d",
+      "Grace period 3 d",
+      "Default rate 2%",
+      "Originator fee rate 1%",
+      "Attestation interval off",
+      "Inspection interval off",
+      "Payment term Lc",
+    ];
+    for (const row of screen.getAllByTestId("tx-row")) {
+      expect(row.textContent).not.toContain("{");
+      expect(row.textContent).not.toMatch(/advanceRatioBps|advance_ratio_bps/);
+      for (const text of expected) expect(row.textContent).toContain(text);
+    }
+  });
+
   it("filters by status tab", () => {
     renderPage([tx({})]);
     expect(screen.getAllByRole("tab")).toHaveLength(7);

@@ -25,6 +25,7 @@ import { useToast } from "@/components/ToastProvider";
 import { ENV } from "@/lib/env";
 import { formatIsoDateTimeUtc } from "@/utils/formatDate";
 import { toUserError } from "@/utils/userError";
+import { TxDescription } from "./-tx-description";
 import { useLpReviewDialog } from "./-useLpReviewDialog";
 
 // Names of the Stellar contracts this build is configured with; the API
@@ -349,7 +350,9 @@ function TxModal({
             </button>
           </div>
           <Warnings tx={tx} />
-          <KeyValueRow label="Description">{tx.description}</KeyValueRow>
+          <KeyValueRow label="Description">
+            <TxDescription tx={tx} />
+          </KeyValueRow>
           <CallRows
             address={tx.contract_address}
             fn={tx.function}
@@ -431,7 +434,7 @@ function TxCard({
       <div>
         {tx.initiator_email ?? "—"} ({tx.initiator_role})
       </div>
-      <div>{tx.description}</div>
+      <TxDescription tx={tx} />
       <Warnings tx={tx} />
     </div>
   );
