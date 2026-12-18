@@ -9,16 +9,28 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
+use alloy::primitives::{Address, U256};
+use shared::chains::ChainKind;
+use shared::trustee_evm_tx_repo::{self as evm_repo, NewTrusteeEvmTx, TrusteeEvmTxRow};
 use shared::trustee_tx_repo::{self as repo, NewTrusteeTx, TrusteeTxRow};
+use uuid::Uuid;
 
-use crate::auth::{AuthClaims, SecurityAddon};
+use crate::auth::{AuthClaims, Claims, SecurityAddon};
 use crate::error::ApiError;
 use crate::formatting::iso_utc;
 use crate::policy::{require, Action, SIGNING_ROLES, STAFF_ROLE};
+use crate::trustee_evm_tx::{decode as decode_evm, EvmTxChain};
 use crate::trustee_tx::decode;
 use crate::AppState;
 
-const STATUSES: [&str; 5] = ["not_on_chain", "executed", "failed", "expired", "unknown"];
+const STATUSES: [&str; 6] = [
+    "not_on_chain",
+    "executed",
+    "failed",
+    "expired",
+    "unknown",
+    "abandoned",
+];
 const DEFAULT_LIMIT: i64 = 50;
 const MAX_LIMIT: i64 = 200;
 
@@ -105,16 +117,117 @@ pub struct RecordResponse {
     pub record: TrusteeTransaction,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RecordEvmRequest {
+    pub chain_id: i64,
+    /// The vault the wallet sends from.
+    pub vault_address: String,
+    /// The contract the wallet calls (the AccessManager for `execute` / `schedule`).
+    pub target: String,
+    /// 0x-prefixed calldata.
+    pub calldata: String,
+    /// Native value in wei, decimal; default `0`.
+    pub value: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ReportedHashRequest {
+    pub hash: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TrusteeEvmTransaction {
+    pub record_id: String,
+    pub chain_id: i64,
+    pub vault_address: String,
+    pub contract_address: String,
+    pub calldata: String,
+    pub value: String,
+    pub function: String,
+    #[schema(value_type = Object)]
+    pub args: Value,
+    pub target: Option<TargetCall>,
+    pub description: String,
+    pub known: bool,
+    pub initiator_email: Option<String>,
+    pub initiator_role: String,
+    pub created_at: String,
+    /// `not_on_chain`, `executed`, `failed`, `unknown` or `abandoned`.
+    pub status: String,
+    /// 0x-prefixed hash that landed, else the one the wallet reported.
+    pub hash: Option<String>,
+    pub abandoned_by: Option<String>,
+    pub abandoned_at: Option<String>,
+}
+
+impl From<TrusteeEvmTxRow> for TrusteeEvmTransaction {
+    fn from(r: TrusteeEvmTxRow) -> Self {
+        let target = match (r.target_address, r.target_function, r.target_args) {
+            (Some(contract_address), Some(function), Some(args)) => Some(TargetCall {
+                contract_address,
+                function,
+                args,
+            }),
+            _ => None,
+        };
+        Self {
+            record_id: r.record_id.to_string(),
+            chain_id: r.chain_id,
+            vault_address: r.vault_address,
+            contract_address: r.contract_address,
+            calldata: r.calldata,
+            value: r.value,
+            function: r.function,
+            args: r.args,
+            target,
+            description: r.description,
+            known: r.known,
+            initiator_email: r.initiator_email,
+            initiator_role: r.initiator_role,
+            created_at: iso_utc(&r.created_at),
+            status: r.status,
+            hash: r.landed_hash.or(r.reported_hash).map(|h| format!("0x{h}")),
+            abandoned_by: r.abandoned_by,
+            abandoned_at: r.abandoned_at.as_ref().map(iso_utc),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RecordEvmResponse {
+    /// `true`: an identical call is already pending; this is that record and the caller must not send again.
+    pub pending: bool,
+    pub record: TrusteeEvmTransaction,
+}
+
+/// A Stellar record, or an EVM one (it has `record_id`).
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum TransactionItem {
+    Stellar(TrusteeTransaction),
+    Evm(TrusteeEvmTransaction),
+}
+
+impl TransactionItem {
+    fn created_at(&self) -> &str {
+        match self {
+            Self::Stellar(t) => &t.created_at,
+            Self::Evm(t) => &t.created_at,
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TrusteeTransactionsResponse {
-    pub items: Vec<TrusteeTransaction>,
+    pub items: Vec<TransactionItem>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
 pub struct ListQuery {
-    /// `not_on_chain`, `executed`, `failed`, `expired` or `unknown`.
+    /// `not_on_chain`, `executed`, `failed`, `expired`, `unknown` or `abandoned` (EVM only).
     pub status: Option<String>,
-    /// Transaction hash; surrounding spaces and case are ignored.
+    pub chain_id: Option<i64>,
+    /// Transaction hash, Stellar or EVM (`0x` optional); surrounding spaces and case are ignored.
     pub hash: Option<String>,
     /// Page size, 1..=200 (default 50).
     pub limit: Option<i64>,
@@ -123,17 +236,22 @@ pub struct ListQuery {
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(record, list, detail, signed_hash),
+    paths(record, list, detail, signed_hash, record_evm, detail_evm, reported_hash, abandon),
     components(schemas(
         RecordRequest,
         SignedHashRequest,
         TargetCall,
         TrusteeTransaction,
         RecordResponse,
+        RecordEvmRequest,
+        ReportedHashRequest,
+        TrusteeEvmTransaction,
+        RecordEvmResponse,
+        TransactionItem,
         TrusteeTransactionsResponse
     )),
     modifiers(&SecurityAddon),
-    tags((name = "TrusteeTransactions", description = "Stellar transactions trustee is about to sign, decoded and described"))
+    tags((name = "TrusteeTransactions", description = "Stellar and EVM transactions trustee is about to sign, decoded and described"))
 )]
 pub struct TrusteeTransactionsDoc;
 
@@ -145,10 +263,21 @@ pub fn router() -> Router<Arc<AppState>> {
             "/trustee-transactions/{chain_id}/{hash}/signed-hash",
             post(signed_hash),
         )
+        .route("/trustee-evm-transactions", post(record_evm))
+        .route("/trustee-evm-transactions/{record_id}", get(detail_evm))
+        .route(
+            "/trustee-evm-transactions/{record_id}/hash",
+            post(reported_hash),
+        )
+        .route(
+            "/trustee-evm-transactions/{record_id}/abandon",
+            post(abandon),
+        )
 }
 
 pub fn normalize_hash(raw: &str) -> Result<String, ApiError> {
     let hash = raw.trim().to_ascii_lowercase();
+    let hash = hash.strip_prefix("0x").unwrap_or(&hash).to_owned();
     if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(ApiError::BadRequest(
             "a transaction hash is 64 hex characters".to_owned(),
@@ -187,20 +316,7 @@ async fn record(
     if let Some(existing) = repo::find(&state.pool, req.chain_id, &decoded.hash).await? {
         return Ok((StatusCode::OK, Json(response(existing))));
     }
-    let initiator_email = state
-        .account_repo
-        .find(claims.account_id)
-        .await?
-        .and_then(|a| a.email);
-    let roles: Vec<&str> = SIGNING_ROLES
-        .into_iter()
-        .filter(|r| claims.has_role(r))
-        .collect();
-    let initiator_role = if roles.is_empty() {
-        STAFF_ROLE.to_owned()
-    } else {
-        roles.join(",")
-    };
+    let (initiator_email, initiator_role) = initiator(&state, &claims).await?;
     let target = decoded.target;
     let row = repo::insert_or_get(
         &state.pool,
@@ -225,6 +341,27 @@ async fn record(
     )
     .await?;
     Ok((StatusCode::CREATED, Json(response(row))))
+}
+
+async fn initiator(
+    state: &AppState,
+    claims: &Claims,
+) -> Result<(Option<String>, String), ApiError> {
+    let email = state
+        .account_repo
+        .find(claims.account_id)
+        .await?
+        .and_then(|a| a.email);
+    let roles: Vec<&str> = SIGNING_ROLES
+        .into_iter()
+        .filter(|r| claims.has_role(r))
+        .collect();
+    let role = if roles.is_empty() {
+        STAFF_ROLE.to_owned()
+    } else {
+        roles.join(",")
+    };
+    Ok((email, role))
 }
 
 fn response(row: TrusteeTxRow) -> RecordResponse {
@@ -271,17 +408,36 @@ async fn list(
             "`limit` must be 1..={MAX_LIMIT} and `offset` >= 0"
         )));
     }
-    let rows = repo::list(
+    let window = limit + offset;
+    let stellar = repo::list(
         &state.pool,
+        q.chain_id,
         q.status.as_deref(),
         hash.as_deref(),
-        limit,
-        offset,
+        window,
+        0,
     )
     .await?;
-    Ok(Json(TrusteeTransactionsResponse {
-        items: rows.into_iter().map(Into::into).collect(),
-    }))
+    let evm = evm_repo::list(
+        &state.pool,
+        q.chain_id,
+        q.status.as_deref(),
+        hash.as_deref(),
+        window,
+    )
+    .await?;
+    let mut items: Vec<TransactionItem> = stellar
+        .into_iter()
+        .map(|r| TransactionItem::Stellar(r.into()))
+        .chain(evm.into_iter().map(|r| TransactionItem::Evm(r.into())))
+        .collect();
+    items.sort_by(|a, b| b.created_at().cmp(a.created_at()));
+    let items = items
+        .into_iter()
+        .skip(usize::try_from(offset).unwrap_or(0))
+        .take(usize::try_from(limit).unwrap_or(0))
+        .collect();
+    Ok(Json(TrusteeTransactionsResponse { items }))
 }
 
 #[utoipa::path(
@@ -289,7 +445,7 @@ async fn list(
     path = "/v1/trustee-transactions/{chain_id}/{hash}",
     params(("chain_id" = i64, Path), ("hash" = String, Path)),
     responses(
-        (status = 200, description = "The record", body = TrusteeTransaction),
+        (status = 200, description = "The record; an EVM one is found by its reported hash", body = TransactionItem),
         (status = 400, description = "Malformed hash"),
         (status = 401, description = "Missing, invalid, or expired token"),
         (status = 403, description = "role_required: staff only"),
@@ -302,13 +458,16 @@ async fn detail(
     AuthClaims(claims): AuthClaims,
     State(state): State<Arc<AppState>>,
     Path((chain_id, hash)): Path<(i64, String)>,
-) -> Result<Json<TrusteeTransaction>, ApiError> {
+) -> Result<Json<TransactionItem>, ApiError> {
     require(&claims, Action::StaffRead)?;
     let hash = normalize_hash(&hash)?;
-    let row = repo::find(&state.pool, chain_id, &hash)
+    if let Some(row) = repo::find(&state.pool, chain_id, &hash).await? {
+        return Ok(Json(TransactionItem::Stellar(row.into())));
+    }
+    evm_repo::find_by_hash(&state.pool, chain_id, &hash)
         .await?
-        .ok_or_else(|| ApiError::NotFound(format!("no trustee transaction {hash}")))?;
-    Ok(Json(row.into()))
+        .map(|r| Json(TransactionItem::Evm(r.into())))
+        .ok_or_else(|| ApiError::NotFound(format!("no trustee transaction {hash}")))
 }
 
 #[utoipa::path(
@@ -342,4 +501,198 @@ async fn signed_hash(
         repo::set_signed_hash_mismatch(&state.pool, chain_id, &hash, &signed).await?
     };
     Ok(Json(row.ok_or_else(not_found)?.into()))
+}
+
+fn parse_address(what: &str, raw: &str) -> Result<Address, ApiError> {
+    raw.trim()
+        .parse()
+        .map_err(|_| ApiError::BadRequest(format!("`{what}` is not an EVM address")))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/trustee-evm-transactions",
+    request_body = RecordEvmRequest,
+    responses(
+        (status = 201, description = "Recorded, status `not_on_chain`; there is no hash until the wallet reports one", body = RecordEvmResponse),
+        (status = 200, description = "An identical call is pending: `pending` is true and the caller must not send again", body = RecordEvmResponse),
+        (status = 400, description = "Not an EVM chain, bad address, calldata or value"),
+        (status = 401, description = "Missing, invalid, or expired token"),
+        (status = 403, description = "role_required: staff only"),
+    ),
+    security(("bearer_auth" = [])),
+    tag = "TrusteeTransactions"
+)]
+async fn record_evm(
+    AuthClaims(claims): AuthClaims,
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<RecordEvmRequest>,
+) -> Result<(StatusCode, Json<RecordEvmResponse>), ApiError> {
+    require(&claims, Action::StaffRead)?;
+    if !state
+        .chains
+        .iter()
+        .any(|c| c.chain_id == req.chain_id && c.kind == ChainKind::Evm)
+    {
+        return Err(ApiError::BadRequest(format!(
+            "chain {} is not a configured EVM chain",
+            req.chain_id
+        )));
+    }
+    let vault = parse_address("vault_address", &req.vault_address)?;
+    let to = parse_address("target", &req.target)?;
+    let raw = req.calldata.trim();
+    let data = hex::decode(raw.strip_prefix("0x").unwrap_or(raw))
+        .map_err(|_| ApiError::BadRequest("`calldata` is not 0x-prefixed hex".to_owned()))?;
+    let value = req
+        .value
+        .as_deref()
+        .map_or(Ok(U256::ZERO), |v| v.trim().parse::<U256>())
+        .map_err(|_| ApiError::BadRequest("`value` is not a decimal wei amount".to_owned()))?;
+    let decoded = decode_evm(&EvmTxChain::from_env(req.chain_id), to, &data);
+    let (initiator_email, initiator_role) = initiator(&state, &claims).await?;
+    let target = decoded.target;
+    let (row, pending) = evm_repo::record_or_get_pending(
+        &state.pool,
+        &NewTrusteeEvmTx {
+            chain_id: req.chain_id,
+            vault_address: vault.to_checksum(None),
+            contract_address: to.to_checksum(None),
+            calldata: format!("0x{}", hex::encode(&data)),
+            value: value.to_string(),
+            function: decoded.call.function,
+            args: decoded.call.args,
+            target_address: target.as_ref().map(|t| t.contract_address.clone()),
+            target_function: target.as_ref().map(|t| t.function.clone()),
+            target_args: target.map(|t| t.args),
+            description: decoded.description,
+            known: decoded.known,
+            initiator_email,
+            initiator_role,
+        },
+    )
+    .await?;
+    let code = if pending {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((
+        code,
+        Json(RecordEvmResponse {
+            pending,
+            record: row.into(),
+        }),
+    ))
+}
+
+async fn find_evm(state: &AppState, record_id: Uuid) -> Result<TrusteeEvmTxRow, ApiError> {
+    evm_repo::find(&state.pool, record_id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound(format!("no trustee EVM transaction {record_id}")))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/trustee-evm-transactions/{record_id}",
+    params(("record_id" = String, Path)),
+    responses(
+        (status = 200, description = "The record", body = TrusteeEvmTransaction),
+        (status = 401, description = "Missing, invalid, or expired token"),
+        (status = 403, description = "role_required: staff only"),
+        (status = 404, description = "Not recorded"),
+    ),
+    security(("bearer_auth" = [])),
+    tag = "TrusteeTransactions"
+)]
+async fn detail_evm(
+    AuthClaims(claims): AuthClaims,
+    State(state): State<Arc<AppState>>,
+    Path(record_id): Path<Uuid>,
+) -> Result<Json<TrusteeEvmTransaction>, ApiError> {
+    require(&claims, Action::StaffRead)?;
+    Ok(Json(find_evm(&state, record_id).await?.into()))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/trustee-evm-transactions/{record_id}/hash",
+    params(("record_id" = String, Path)),
+    request_body = ReportedHashRequest,
+    responses(
+        (status = 200, description = "The record with the hash attached", body = TrusteeEvmTransaction),
+        (status = 400, description = "Malformed hash"),
+        (status = 401, description = "Missing, invalid, or expired token"),
+        (status = 403, description = "role_required: staff only"),
+        (status = 404, description = "Not recorded"),
+        (status = 409, description = "The hash belongs to another record, or this record has another hash"),
+    ),
+    security(("bearer_auth" = [])),
+    tag = "TrusteeTransactions"
+)]
+async fn reported_hash(
+    AuthClaims(claims): AuthClaims,
+    State(state): State<Arc<AppState>>,
+    Path(record_id): Path<Uuid>,
+    Json(req): Json<ReportedHashRequest>,
+) -> Result<Json<TrusteeEvmTransaction>, ApiError> {
+    require(&claims, Action::StaffRead)?;
+    let hash = normalize_hash(&req.hash)?;
+    let row = find_evm(&state, record_id).await?;
+    if row.reported_hash.as_deref() == Some(hash.as_str()) {
+        return Ok(Json(row.into()));
+    }
+    let taken = || ApiError::Conflict(format!("hash 0x{hash} is already attached to a record"));
+    if row.reported_hash.is_some() {
+        return Err(ApiError::Conflict(
+            "this record already has another hash".to_owned(),
+        ));
+    }
+    if evm_repo::find_by_hash(&state.pool, row.chain_id, &hash)
+        .await?
+        .is_some()
+    {
+        return Err(taken());
+    }
+    match evm_repo::set_reported_hash(&state.pool, record_id, &hash).await {
+        Ok(Some(row)) => Ok(Json(row.into())),
+        Ok(None) => Err(ApiError::Conflict(
+            "this record already has another hash".to_owned(),
+        )),
+        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => Err(taken()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/trustee-evm-transactions/{record_id}/abandon",
+    params(("record_id" = String, Path)),
+    responses(
+        (status = 200, description = "Abandoned; the pending lock is released", body = TrusteeEvmTransaction),
+        (status = 401, description = "Missing, invalid, or expired token"),
+        (status = 403, description = "role_required: staff only"),
+        (status = 404, description = "Not recorded"),
+        (status = 409, description = "The record is not pending"),
+    ),
+    security(("bearer_auth" = [])),
+    tag = "TrusteeTransactions"
+)]
+async fn abandon(
+    AuthClaims(claims): AuthClaims,
+    State(state): State<Arc<AppState>>,
+    Path(record_id): Path<Uuid>,
+) -> Result<Json<TrusteeEvmTransaction>, ApiError> {
+    require(&claims, Action::StaffRead)?;
+    let (email, _) = initiator(&state, &claims).await?;
+    let by = email.unwrap_or_else(|| claims.account_id.to_string());
+    let Some(row) = evm_repo::abandon(&state.pool, record_id, &by).await? else {
+        let row = find_evm(&state, record_id).await?;
+        return Err(ApiError::Conflict(format!(
+            "the record is {}, not pending",
+            row.status
+        )));
+    };
+    tracing::info!(target: "audit", %record_id, chain_id = row.chain_id, abandoned_by = %by, "trustee EVM transaction abandoned");
+    Ok(Json(row.into()))
 }

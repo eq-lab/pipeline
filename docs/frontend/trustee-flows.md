@@ -110,6 +110,7 @@ Matches the `loans.index.tsx` precedent (raw Figma literals mapped to `--color-p
 
 **Sources:** `packages/trustee/src/routes/transactions.tsx` (page), `packages/trustee/src/api/useTrusteeTransactions.ts` (query). Backed by `GET /v1/trustee-transactions` (#2843); issue #2846.
 
+- EVM (API only so far, #2913): `POST /v1/trustee-evm-transactions` records `chain_id`, `vault_address`, `target`, `calldata`, `value` before the wallet opens (table `trustee_evm_transactions`, status `not_on_chain`, no hash). An identical call still pending (same chain, vault, target, calldata, value; not abandoned; created in the last 24 h) returns `200 {pending: true, record}` and the caller must not send again. `POST …/{record_id}/hash` attaches the wallet's hash (409 when another record has it), `POST …/{record_id}/abandon` releases the lock (audit-logged), `GET …/{record_id}` reads one. `GET /v1/trustee-transactions` lists both kinds (an EVM item has `record_id`), filters by `chain_id`, and finds an EVM record by its reported hash (`0x` optional).
 - Nav entry `/transactions` for every staff member (the originator-only restriction of #2797 still applies).
 - Layout (#2886), top to bottom: status tabs (`role="tablist"`, All plus one per status, styled like the Loans tab bar), the hash search, the transaction cards, Previous / Next.
 - List newest first, paged by 50 (Previous / Next). Each transaction is a card: line 1 created time, short hash and `StatusChip`; line 2 initiator email and role; line 3 description. Clicking the short hash copies the full hash and shows the "Hash copied" toast without opening the modal. A hash search (trimmed, lower-cased before the request) and the status tab go to the API as query parameters. While the typed hash is not yet 64 hex characters no request is sent and the page shows "Enter the full 64-character transaction hash."
@@ -117,7 +118,8 @@ Matches the `loans.index.tsx` precedent (raw Figma literals mapped to `--color-p
 - Warnings (card and modal): `known = false` (unknown contract or undescribed function) and a non-null `signed_hash_mismatch`.
 - Status labels (tabs and chips): `not_on_chain` "Not on chain" (awaiting approvals or cancelled; attention band), `executed` "Executed" (positive), `failed` "Failed" (negative), `expired` "Expired" and `unknown` "Unknown" (neutral).
 - Re-sequencing (#2890): Fordefi sets the sequence number itself, so two pending transactions from one vault can land under other hashes than the recorded ones (the recorded hash is never on chain). The status worker links a still-pending record (`not_on_chain` or `unknown`) to an on-chain transaction with the same source account and the same host function (contract, function, args), ignoring sequence, fee and signatures, closed between the record's `created_at` and `valid_until`; candidates are the transactions that emitted events on the record's contract (plus a reported `signed_hash_mismatch` hash). One record per transaction and one transaction per record, otherwise nothing is linked. A link sets the status from the transaction, stores `landed_hash` (the recorded `hash` stays) and the modal shows "Signed as" / "Landed as"; the hash search also matches `landed_hash`. A mismatch reported at signing time (`recordThenSign`) is stored as `signed_hash_mismatch`; Fordefi usually returns the original hash and re-sequences later, so no mismatch is reported then. Before signing, if another `not_on_chain` record has the same source account, the page asks "Another transaction from this vault is still waiting for approvals. Fordefi may reorder them; this one may land under a different hash." (a browser confirm; cancelling stops the signing).
-- Not done (best effort in the issue): loan / LP names instead of ids, explorer link.
+- EVM records (#2916): cards carry a chain badge (Stellar / Arbitrum One) and a chain filter (select, `chain_id` query parameter) sits under the tabs; an extra "Abandoned" tab (EVM only). A hash search accepts `0x`. An EVM card without a reported hash shows "No hash yet". The modal shows the decoded call (the API formats USDC with 6 decimals) and nested AccessManager call, vault, initiator, status, the reported hash with an Arbiscan link (chain 42161). A `not_on_chain` EVM record offers "Mark as abandoned (rejected or lost in Fordefi)" (`POST …/{record_id}/abandon`) behind a browser confirm that warns about a duplicate if it is still waiting in Fordefi; an abandoned record shows who abandoned it and when. Block, landed hash and valid-until are not in the EVM API yet, so the modal omits them.
+- Not done (best effort in the issue): loan / LP names instead of ids.
 
 ## Cash Management — On/Off-ramp
 
@@ -3459,12 +3461,21 @@ sidebar wallet entry shows the active network's wallet.
   action on 0x…". Roles are the same on both networks (#2836); the dashboard holds no vault address.
 - **Role lines** keep reading `canCall` on the Arbitrum AccessManager (`readEvmCanCall`), with the
   delay from the contract.
-- **Submit once.** After the wallet returns the hash, it is stored under
-  `pipeline.evm.pendingTx.<chainId>` (key: account, target, calldata, value) until the receipt
-  arrives. A retry of the same call (after a lost receipt, a network switch or a reload) waits for
-  the stored hash and never sends a second transaction. A stored hash the RPC no longer knows
-  (`getTransaction` answers not found: the transaction was dropped and never mined) is cleared and
-  the call is sent again (#2878); any other lookup error keeps the entry.
+- **Record, then sign (#2915).** After simulation and gas estimate, and before the wallet opens,
+  `sendEvmContractCall` records the call (`POST /v1/trustee-evm-transactions`: chain, vault = the
+  connected wallet, target, calldata, value) through the recorder set with `setEvmTxRecorder`
+  (trustee: `api/evmTxRecorder.ts`). Fail closed: no recorder or an API error throws
+  `EvmTxNotRecordedError` and the wallet never opens. A `pending: true` answer (the same call is
+  still waiting on any device) throws `EvmTxPendingError` (sent earlier, not on chain yet; abandon
+  it on the Transactions page if nothing waits in Fordefi; with the record id) and nothing is
+  sent. When the wallet rejects (`UserRejectedRequestError` / code 4001 anywhere in the cause
+  chain) or the connector never sent the request (`ConnectorNotConnectedError`,
+  `ConnectorAccountNotFoundError`, `ConnectorChainMismatchError`), the record is abandoned
+  automatically (best effort, #2934) and the original error is rethrown; any other wallet error
+  keeps the lock, since Fordefi may still send it. After the wallet returns the hash it is
+  reported to the record (a failed report does not stop waiting for the receipt). There is no
+  browser-side pending map and no automatic resend; a dropped transaction is released with
+  Abandon on the Transactions page.
 - **Refresh wallet** (`useRefreshWallet`) disconnects and reconnects the active network's wallet.
 
 ### Wallet menu (#2755)

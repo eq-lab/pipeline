@@ -34,6 +34,7 @@ import {
   evmSecurityAgentSelector,
   type EvmSecurityAgentCall,
 } from "./securityAgent";
+import "./testRecorder";
 import type { NewSecurityRecordInput } from "../../stellar/contracts/securityRegistry";
 
 const CHAIN = 42161;

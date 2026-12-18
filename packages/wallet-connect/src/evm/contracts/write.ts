@@ -4,7 +4,6 @@ import {
   getConnection,
   getPublicClient,
   getStorageAt,
-  getTransaction,
   readContract,
   simulateContract,
   waitForTransactionReceipt,
@@ -13,13 +12,16 @@ import {
 import {
   BaseError,
   ContractFunctionRevertedError,
-  TransactionNotFoundError,
   encodeFunctionData,
   type Abi,
   type Address,
   type Hex,
   type TransactionReceipt,
 } from "viem";
+import {
+  EvmTxNotRecordedError,
+  EvmTxPendingError,
+} from "../../stellar/recordThenSign";
 import type { RelayStage } from "../../stellar/contracts/accessManager";
 import { evmChainInfo } from "../chains";
 import { initEvmWalletConnect } from "../config";
@@ -32,6 +34,43 @@ export const EIP1967_IMPLEMENTATION_SLOT =
   "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
 
 const MOCK_ADDRESS_KEY = "pipeline.mock.wallet.address";
+
+export interface EvmTxRecorder {
+  record(call: {
+    chainId: number;
+    vault: string;
+    target: string;
+    calldata: Hex;
+    value: string;
+  }): Promise<{ pending: boolean; recordId: string }>;
+  reportHash(recordId: string, hash: Hex): Promise<unknown>;
+  abandon(recordId: string): Promise<unknown>;
+}
+
+const NOT_SENT = new Set([
+  "UserRejectedRequestError",
+  "ConnectorNotConnectedError",
+  "ConnectorAccountNotFoundError",
+  "ConnectorChainMismatchError",
+]);
+
+/** The wallet refused the request or the connector never sent it (#2934). */
+function provablyNotSent(err: unknown): boolean {
+  for (let e = err; e instanceof Error; e = e.cause) {
+    if (NOT_SENT.has(e.name) || (e as { code?: unknown }).code === 4001) {
+      return true;
+    }
+  }
+  return false;
+}
+
+let evmTxRecorder: EvmTxRecorder | undefined;
+
+export function setEvmTxRecorder(recorder: EvmTxRecorder | undefined): void {
+  evmTxRecorder = recorder;
+}
+
+export { EvmTxNotRecordedError, EvmTxPendingError };
 
 export interface ReadEvmContractParams {
   abi: Abi;
@@ -130,33 +169,47 @@ export async function sendEvmContractCall({
     chainId,
     ...(value === undefined ? {} : { value }),
   };
-  const pendingKey = [
-    connection.address.toLowerCase(),
-    address.toLowerCase(),
-    encodeFunctionData({ abi, functionName, args } as never),
-    String(value ?? 0n),
-  ].join("|");
-  let hash = readPendingEvmTxs(chainId)[pendingKey];
-  if (hash && (await isDroppedTx(config, hash, chainId))) {
-    writePendingEvmTx(chainId, pendingKey, undefined);
-    hash = undefined;
-  }
-  if (!hash) {
-    await refuseWithoutRole(address, functionName, args, connection.address);
-    await simulateContract(config, request as never);
-    const publicClient = getPublicClient(config, { chainId });
-    if (!publicClient) throw new Error("RPC not ready");
-    const estimated = await publicClient.estimateContractGas(request as never);
-    const buffered = (estimated * 12n) / 10n;
-    const gas = buffered > EVM_TX_GAS_CAP ? EVM_TX_GAS_CAP : buffered;
+  await refuseWithoutRole(address, functionName, args, connection.address);
+  await simulateContract(config, request as never);
+  const publicClient = getPublicClient(config, { chainId });
+  if (!publicClient) throw new Error("RPC not ready");
+  const estimated = await publicClient.estimateContractGas(request as never);
+  const buffered = (estimated * 12n) / 10n;
+  const gas = buffered > EVM_TX_GAS_CAP ? EVM_TX_GAS_CAP : buffered;
 
-    onStageChange?.("awaiting-signature");
-    hash = await writeContract(config, { ...request, gas } as never);
-    writePendingEvmTx(chainId, pendingKey, hash);
+  // Fail closed: the API records the call before the wallet opens (#2915).
+  const recorder = evmTxRecorder;
+  let recorded: { pending: boolean; recordId: string };
+  try {
+    if (!recorder) throw new Error("No recorder is configured.");
+    recorded = await recorder.record({
+      chainId,
+      vault: connection.address,
+      target: address,
+      calldata: encodeFunctionData({ abi, functionName, args } as never),
+      value: String(value ?? 0n),
+    });
+  } catch (e) {
+    throw new EvmTxNotRecordedError(e instanceof Error ? e.message : String(e));
   }
+  if (recorded.pending) throw new EvmTxPendingError(recorded.recordId);
+
+  onStageChange?.("awaiting-signature");
+  let hash: Hex;
+  try {
+    hash = await writeContract(config, { ...request, gas } as never);
+  } catch (e) {
+    // #2934: release the lock only when nothing reached the wallet's queue;
+    // on any other error Fordefi may still send it, so the lock stays.
+    if (provablyNotSent(e)) {
+      await recorder.abandon(recorded.recordId).catch(() => undefined);
+    }
+    throw e;
+  }
+  // The wallet already holds the tx; a failed report must not hide its hash.
+  await recorder.reportHash(recorded.recordId, hash).catch(() => undefined);
   onStageChange?.("confirming");
   const receipt = await waitForTransactionReceipt(config, { hash, chainId });
-  writePendingEvmTx(chainId, pendingKey, undefined);
   if (receipt.status !== "success") {
     throw new Error(`transaction reverted: ${hash}`);
   }
@@ -195,44 +248,6 @@ async function refuseWithoutRole(
       `The connected wallet ${caller} cannot call this action on ${target}. Connect the vault that holds its role.`,
     );
   }
-}
-
-function isDroppedTx(
-  config: ReturnType<typeof initEvmWalletConnect>,
-  hash: Hex,
-  chainId: number,
-): Promise<boolean> {
-  return getTransaction(config, { hash, chainId }).then(
-    () => false,
-    (err: unknown) => {
-      if (err instanceof TransactionNotFoundError) return true;
-      throw err;
-    },
-  );
-}
-
-const pendingStorageKey = (chainId: number) =>
-  `pipeline.evm.pendingTx.${chainId}`;
-
-export function readPendingEvmTxs(chainId: number): Record<string, Hex> {
-  try {
-    return JSON.parse(
-      localStorage.getItem(pendingStorageKey(chainId)) ?? "{}",
-    ) as Record<string, Hex>;
-  } catch {
-    return {};
-  }
-}
-
-function writePendingEvmTx(
-  chainId: number,
-  key: string,
-  hash: Hex | undefined,
-): void {
-  const pending = readPendingEvmTxs(chainId);
-  if (hash) pending[key] = hash;
-  else delete pending[key];
-  localStorage.setItem(pendingStorageKey(chainId), JSON.stringify(pending));
 }
 
 export function isContractRevert(err: unknown): boolean {

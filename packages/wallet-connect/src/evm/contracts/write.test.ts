@@ -32,20 +32,24 @@ vi.mock("../config", () => ({ initEvmWalletConnect: () => ({ id: "cfg" }) }));
 import {
   ContractFunctionExecutionError,
   ContractFunctionRevertedError,
-  TransactionNotFoundError,
   UserRejectedRequestError,
   encodeErrorResult,
+  encodeFunctionData,
 } from "viem";
 import {
   EIP1967_IMPLEMENTATION_SLOT,
   EVM_TX_GAS_CAP,
   readEvmContract,
   readEvmContractCode,
-  readPendingEvmTxs,
+  EvmTxNotRecordedError,
+  EvmTxPendingError,
   sendEvmContractCall,
   sendEvmContractCallChecked,
   setEvmAccessManager,
+  setEvmTxRecorder,
 } from "./write";
+
+const recorder = { record: vi.fn(), reportHash: vi.fn(), abandon: vi.fn() };
 
 const ACCOUNT = "0xAbCdEf0000000000000000000000000000000001";
 const TARGET = "0x00000000000000000000000000000000000000aa";
@@ -100,16 +104,28 @@ describe("sendEvmContractCall", () => {
       wagmi.calls.push("receipt");
       return RECEIPT;
     });
-    wagmi.getTransaction.mockResolvedValue({ hash: HASH });
+    recorder.record.mockImplementation(async () => {
+      wagmi.calls.push("record");
+      return { pending: false, recordId: "rec-1" };
+    });
+    recorder.reportHash.mockResolvedValue({});
+    recorder.abandon.mockResolvedValue({});
+    setEvmTxRecorder(recorder);
   });
 
-  it("simulates, estimates, writes and waits for the receipt in order", async () => {
+  it("simulates, estimates, records, writes and waits for the receipt in order", async () => {
     const stages: string[] = [];
     const result = await sendEvmContractCall(
       params({ onStageChange: (s: string) => stages.push(s) }),
     );
     expect(result).toEqual({ hash: HASH, receipt: RECEIPT });
-    expect(wagmi.calls).toEqual(["simulate", "estimate", "write", "receipt"]);
+    expect(wagmi.calls).toEqual([
+      "simulate",
+      "estimate",
+      "record",
+      "write",
+      "receipt",
+    ]);
     expect(stages).toEqual(["awaiting-signature", "confirming"]);
   });
 
@@ -140,38 +156,71 @@ describe("sendEvmContractCall", () => {
     expect(wagmi.calls).toEqual([]);
   });
 
-  it("sends once: a retry after a lost receipt (or a reload) waits for the stored hash", async () => {
-    wagmi.waitForTransactionReceipt.mockRejectedValueOnce(new Error("timeout"));
-    await expect(sendEvmContractCall(params())).rejects.toThrow("timeout");
-    expect(readPendingEvmTxs(560048)).not.toEqual({});
-    expect(readPendingEvmTxs(42161)).toEqual({});
-    wagmi.calls.length = 0;
-    const result = await sendEvmContractCall(params());
-    expect(result.hash).toBe(HASH);
-    expect(wagmi.calls).toEqual(["receipt"]);
-    expect(wagmi.writeContract).toHaveBeenCalledTimes(1);
-    expect(readPendingEvmTxs(560048)).toEqual({});
+  it("records the call before the wallet opens and reports the hash", async () => {
+    await sendEvmContractCall(params({ value: 5n }));
+    expect(wagmi.calls).toEqual([
+      "simulate",
+      "estimate",
+      "record",
+      "write",
+      "receipt",
+    ]);
+    expect(recorder.record).toHaveBeenCalledWith({
+      chainId: 560048,
+      vault: ACCOUNT.toLowerCase(),
+      target: TARGET,
+      calldata: encodeFunctionData({ abi, functionName: "ping" }),
+      value: "5",
+    });
+    expect(recorder.reportHash).toHaveBeenCalledWith("rec-1", HASH);
+    expect(localStorage.length).toBe(0);
   });
 
-  it("drops a stored hash the RPC does not know and sends again", async () => {
-    wagmi.waitForTransactionReceipt.mockRejectedValueOnce(new Error("timeout"));
-    await expect(sendEvmContractCall(params())).rejects.toThrow("timeout");
-    wagmi.getTransaction.mockRejectedValueOnce(
-      new TransactionNotFoundError({ hash: HASH as `0x${string}` }),
+  it("fails closed: no wallet when the API cannot record", async () => {
+    recorder.record.mockRejectedValue(new Error("API down"));
+    await expect(sendEvmContractCall(params())).rejects.toThrow(
+      EvmTxNotRecordedError,
     );
-    wagmi.calls.length = 0;
-    await sendEvmContractCall(params());
-    expect(wagmi.calls).toEqual(["simulate", "estimate", "write", "receipt"]);
-    expect(readPendingEvmTxs(560048)).toEqual({});
+    expect(wagmi.writeContract).not.toHaveBeenCalled();
   });
 
-  it("keeps the stored hash when the lookup fails for another reason", async () => {
-    wagmi.waitForTransactionReceipt.mockRejectedValueOnce(new Error("timeout"));
-    await expect(sendEvmContractCall(params())).rejects.toThrow("timeout");
-    wagmi.getTransaction.mockRejectedValueOnce(new Error("rpc down"));
-    await expect(sendEvmContractCall(params())).rejects.toThrow("rpc down");
-    expect(wagmi.writeContract).toHaveBeenCalledTimes(1);
-    expect(readPendingEvmTxs(560048)).not.toEqual({});
+  it("fails closed: no wallet without a recorder", async () => {
+    setEvmTxRecorder(undefined);
+    await expect(sendEvmContractCall(params())).rejects.toThrow(
+      EvmTxNotRecordedError,
+    );
+    expect(wagmi.writeContract).not.toHaveBeenCalled();
+  });
+
+  it("does not send when the API returns a pending record", async () => {
+    recorder.record.mockResolvedValue({ pending: true, recordId: "rec-0" });
+    const err = await sendEvmContractCall(params()).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(EvmTxPendingError);
+    expect((err as EvmTxPendingError).recordId).toBe("rec-0");
+    expect(wagmi.writeContract).not.toHaveBeenCalled();
+  });
+
+  it("releases the lock when the wallet rejects, and rethrows", async () => {
+    const rejected = new ContractFunctionExecutionError(
+      new UserRejectedRequestError(new Error("denied")),
+      { abi, functionName: "ping" },
+    );
+    wagmi.writeContract.mockRejectedValue(rejected);
+    await expect(sendEvmContractCall(params())).rejects.toBe(rejected);
+    expect(recorder.abandon).toHaveBeenCalledWith("rec-1");
+  });
+
+  it("keeps the lock when the wallet error does not prove nothing was sent", async () => {
+    wagmi.writeContract.mockRejectedValue(new Error("request timed out"));
+    await expect(sendEvmContractCall(params())).rejects.toThrow("timed out");
+    expect(recorder.abandon).not.toHaveBeenCalled();
+  });
+
+  it("still waits for the receipt when the hash report fails", async () => {
+    recorder.reportHash.mockRejectedValue(new Error("API down"));
+    await expect(sendEvmContractCall(params())).resolves.toMatchObject({
+      hash: HASH,
+    });
   });
 
   describe("AccessManager role check", () => {

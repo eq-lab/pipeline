@@ -12,4 +12,5 @@ pub mod kyc;
 pub mod price_poller;
 pub mod relayer;
 pub mod stellar;
+pub mod trustee_evm_tx_status;
 pub mod trustee_tx_status;

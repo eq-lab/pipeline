@@ -1,20 +1,33 @@
 // spec: docs/frontend/trustee-flows.md#transactions
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { TrusteeTransaction } from "@/api/useTrusteeTransactions";
+import type {
+  TrusteeEvmTransaction,
+  TrusteeTransaction,
+  TrusteeTransactionItem,
+} from "@/api/useTrusteeTransactions";
 import { Route } from "./transactions";
 
-const mockItems = vi.fn<() => TrusteeTransaction[]>();
+const mockItems = vi.fn<() => TrusteeTransactionItem[]>();
 const mockHook = vi.fn();
+const mockAbandon = vi.fn();
 const showToast = vi.fn();
 
 vi.mock("@/api/useTrusteeTransactions", () => ({
   TX_PAGE_SIZE: 50,
   isPartialHash: () => false,
+  isEvmTx: (t: object) => "record_id" in t,
+  txKey: (t: { record_id?: string; chain_id: number; hash: string | null }) =>
+    t.record_id ?? `${t.chain_id}-${t.hash}`,
   useTrusteeTransactions: (...args: unknown[]) => {
     mockHook(...args);
     return { data: { items: mockItems() }, isLoading: false, error: null };
   },
+  useAbandonEvmTransaction: () => ({
+    mutate: mockAbandon,
+    isPending: false,
+    error: null,
+  }),
 }));
 vi.mock("@/components/ToastProvider", () => ({
   useToast: () => ({ showToast }),
@@ -46,7 +59,33 @@ function tx(over: Partial<TrusteeTransaction>): TrusteeTransaction {
   };
 }
 
-function renderPage(items: TrusteeTransaction[]) {
+function evmTx(over: Partial<TrusteeEvmTransaction>): TrusteeEvmTransaction {
+  return {
+    record_id: "rec-1",
+    chain_id: 42161,
+    vault_address: "0x" + "11".repeat(20),
+    contract_address: "0x" + "22".repeat(20),
+    function: "execute",
+    args: { amount: "1.500000 USDC" },
+    target: {
+      contract_address: "0x" + "33".repeat(20),
+      function: "repay",
+      args: { amount: "2.000000 USDC" },
+    },
+    description: "Record a loan repayment",
+    known: true,
+    initiator_email: "e@b.c",
+    initiator_role: "trustee",
+    created_at: "2026-12-16T11:00:00Z",
+    status: "not_on_chain",
+    hash: "0x" + "ef".repeat(32),
+    abandoned_by: null,
+    abandoned_at: null,
+    ...over,
+  };
+}
+
+function renderPage(items: TrusteeTransactionItem[]) {
   mockItems.mockReturnValue(items);
   const Page = Route.options.component as React.ComponentType;
   return render(<Page />);
@@ -62,9 +101,66 @@ describe("Transactions page", () => {
 
   it("filters by status tab", () => {
     renderPage([tx({})]);
-    expect(screen.getAllByRole("tab")).toHaveLength(6);
+    expect(screen.getAllByRole("tab")).toHaveLength(7);
     fireEvent.click(screen.getByRole("tab", { name: "Executed" }));
-    expect(mockHook).toHaveBeenLastCalledWith("", "executed", 0);
+    expect(mockHook).toHaveBeenLastCalledWith("", "executed", 0, "");
+  });
+
+  it("filters by chain", () => {
+    renderPage([tx({})]);
+    fireEvent.change(screen.getByLabelText("Chain filter"), {
+      target: { value: "42161" },
+    });
+    expect(mockHook).toHaveBeenLastCalledWith("", "", 0, "42161");
+  });
+
+  it("shows an EVM card with its chain badge", () => {
+    renderPage([evmTx({}), evmTx({ record_id: "rec-2", hash: null })]);
+    const [withHash, noHash] = screen.getAllByTestId("tx-row");
+    expect(withHash).toHaveTextContent("Arbitrum One");
+    expect(withHash).toHaveTextContent("0xefefef…efefef");
+    expect(noHash).toHaveTextContent("No hash yet");
+  });
+
+  it("shows the decoded EVM call, nesting and explorer link in the modal", () => {
+    renderPage([evmTx({})]);
+    fireEvent.click(screen.getByTestId("tx-row"));
+    const card = screen.getByTestId("tx-detail");
+    expect(card).toHaveTextContent("1.500000 USDC");
+    expect(card).toHaveTextContent("Nested call");
+    expect(card).toHaveTextContent("2.000000 USDC");
+    expect(screen.getByRole("link", { name: "Arbiscan" })).toHaveAttribute(
+      "href",
+      `https://arbiscan.io/tx/0x${"ef".repeat(32)}`,
+    );
+  });
+
+  it("abandons a pending EVM record only after the duplicate warning is confirmed", () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    renderPage([evmTx({})]);
+    fireEvent.click(screen.getByTestId("tx-row"));
+    const button = screen.getByRole("button", {
+      name: "Mark as abandoned (rejected or lost in Fordefi)",
+    });
+    fireEvent.click(button);
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("duplicate"));
+    expect(mockAbandon).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    fireEvent.click(button);
+    expect(mockAbandon).toHaveBeenCalledWith("rec-1");
+  });
+
+  it("shows who abandoned a record and offers no second abandon", () => {
+    renderPage([
+      evmTx({
+        status: "abandoned",
+        abandoned_by: "x@y.z",
+        abandoned_at: "2026-12-16T12:00:00Z",
+      }),
+    ]);
+    fireEvent.click(screen.getByTestId("tx-row"));
+    expect(screen.getByTestId("tx-detail")).toHaveTextContent("x@y.z");
+    expect(screen.queryByText(/Mark as abandoned/)).toBeNull();
   });
 
   it("shows the card content", () => {

@@ -36,6 +36,26 @@ export class TxNotRecordedError extends Error {
   }
 }
 
+/** #2915: the EVM twin of `TxNotRecordedError`; the wallet never opened. */
+export class EvmTxNotRecordedError extends Error {
+  constructor(reason: string) {
+    super(
+      `The transaction could not be recorded, so the wallet was not opened. ${reason}`,
+    );
+    this.name = "EvmTxNotRecordedError";
+  }
+}
+
+/** #2915: the same EVM call is still pending (on any device); nothing was sent. */
+export class EvmTxPendingError extends Error {
+  constructor(readonly recordId: string) {
+    super(
+      "The same call was sent to the wallet earlier and has not landed on chain yet. If nothing is waiting in Fordefi, abandon it on the Transactions page",
+    );
+    this.name = "EvmTxPendingError";
+  }
+}
+
 export class SignedHashMismatchError extends Error {
   constructor(recorded: string, signed: string) {
     super(
