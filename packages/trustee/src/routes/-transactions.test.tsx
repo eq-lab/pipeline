@@ -7,6 +7,7 @@ import type {
   TrusteeTransactionItem,
 } from "@/api/useTrusteeTransactions";
 import { Route } from "./transactions";
+import { KeyValueRow } from "@/components/detail/KeyValueRow";
 
 const mockItems = vi.fn<() => TrusteeTransactionItem[]>();
 const mockHook = vi.fn();
@@ -133,6 +134,29 @@ describe("Transactions page", () => {
       "href",
       `https://arbiscan.io/tx/0x${"ef".repeat(32)}`,
     );
+  });
+
+  it("stacks every modal field: label above value", () => {
+    renderPage([evmTx({})]);
+    fireEvent.click(screen.getByTestId("tx-row"));
+    const rows = screen
+      .getByTestId("tx-detail")
+      .querySelectorAll("[data-layout]");
+    expect(rows.length).toBeGreaterThan(5);
+    for (const row of rows) {
+      expect(row).toHaveAttribute("data-layout", "stacked");
+      expect(row).toHaveClass("flex-col");
+      expect(row.children[0]).toHaveTextContent(/\S/);
+      expect(row.children).toHaveLength(2);
+    }
+  });
+
+  it("keeps the default KeyValueRow side by side", () => {
+    const { container } = render(<KeyValueRow label="A">b</KeyValueRow>);
+    const row = container.firstElementChild!;
+    expect(row).toHaveAttribute("data-layout", "inline");
+    expect(row).toHaveClass("justify-between");
+    expect(row).not.toHaveClass("flex-col");
   });
 
   it("abandons a pending EVM record only after the duplicate warning is confirmed", () => {
