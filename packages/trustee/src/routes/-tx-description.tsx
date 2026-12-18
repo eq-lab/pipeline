@@ -6,7 +6,9 @@ import { formatTermsRows } from "./-risk-council-terms";
 
 const EVM_PAYMENT_TERMS = ["Lc", "Dp", "Da", "OpenAccount"];
 const SET_TERMS = /(?:\bnewTerms \([^)]*\)|\bterms \{[^}]*\})/;
-const URL_RE = /(https?:\/\/\S+)/;
+// The API joins args with ", ", so a URL arg is often followed by a comma:
+// the match must not end on punctuation, or the href gets it too.
+const URL_RE = /(https?:\/\/\S*[^\s,.;:!?)\]}'"])/;
 
 type Args = Record<string, unknown>;
 

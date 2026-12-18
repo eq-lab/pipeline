@@ -102,7 +102,11 @@ describe("Transactions page", () => {
 
   it("wraps long text and links a shortened URL", () => {
     const url = "https://gist.github.com/" + "a".repeat(60) + "/raw";
-    renderPage([tx({ description: `${"x".repeat(300)} ${url}` })]);
+    renderPage([
+      tx({
+        description: `${"x".repeat(300)} metadata_uri ${url}, economics {}`,
+      }),
+    ]);
     const card = screen.getByTestId("tx-row");
     expect(card.querySelector(".break-words")).not.toBeNull();
     const link = screen.getByRole("link");
