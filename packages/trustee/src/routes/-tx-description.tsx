@@ -6,8 +6,6 @@ import { formatTermsRows } from "./-risk-council-terms";
 
 const EVM_PAYMENT_TERMS = ["Lc", "Dp", "Da", "OpenAccount"];
 const SET_TERMS = /(?:\bnewTerms \([^)]*\)|\bterms \{[^}]*\})/;
-// The API joins args with ", ", so a URL arg is often followed by a comma:
-// the match must not end on punctuation, or the href gets it too.
 const URL_RE = /(https?:\/\/\S*[^\s,.;:!?)\]}'"])/;
 
 type Args = Record<string, unknown>;
@@ -43,7 +41,6 @@ function termsOf(args: Args): LoanSecurityTerms | null {
   return null;
 }
 
-// Stellar names the call `set_terms`; the EVM decoder keeps the ABI name `setTerms`.
 const isSetTerms = (fn: string | undefined) =>
   fn === "set_terms" || fn === "setTerms";
 

@@ -149,7 +149,6 @@ describe("Transactions page", () => {
       marginCallAt: "0",
       defaultBreachAt: "0",
     };
-    // Same text as trustee_evm_tx.rs `describe` for the 15-field tuple.
     const evmTuple = Object.entries(evmTerms)
       .map(([k, v]) => `${k} ${v}`)
       .join(", ");
@@ -167,7 +166,6 @@ describe("Transactions page", () => {
         description: `Execute via AccessManager: Set security terms on SecurityRegistry — loanId 0, newTerms (${evmTuple})`,
         target: {
           contract_address: "0x" + "33".repeat(20),
-          // The EVM decoder keeps the ABI function name, not snake_case.
           function: "setTerms",
           args: { loanId: "0", newTerms: evmTerms },
         },
