@@ -136,7 +136,6 @@ function Warnings({ tx }: { tx: TrusteeTransactionItem }) {
   );
 }
 
-// Every field of the transaction modal is label-over-value.
 function KeyValueRow(props: Omit<ComponentProps<typeof BaseRow>, "layout">) {
   return <BaseRow {...props} layout="stacked" />;
 }
