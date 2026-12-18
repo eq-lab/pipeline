@@ -6,6 +6,8 @@
  * spec: docs/frontend/error-handling.md
  */
 import {
+  EvmTxNotRecordedError,
+  EvmTxPendingError,
   SignedHashMismatchError,
   TxNotRecordedError,
 } from "@pipeline/wallet-connect/record-then-sign";
@@ -178,7 +180,17 @@ export function toUserError(
 
   // #2845: checked first — the not-recorded reason carries raw API text that
   // must not be read as a wallet rejection; the wallet never opened.
-  if (err instanceof TxNotRecordedError) {
+  if (err instanceof EvmTxPendingError) {
+    return {
+      message: `${err.message}. The same action is already pending; see Transactions (record ${err.recordId}).`,
+      details,
+      isSpecific: true,
+    };
+  }
+  if (
+    err instanceof TxNotRecordedError ||
+    err instanceof EvmTxNotRecordedError
+  ) {
     return { message: TX_NOT_RECORDED_MESSAGE, details, isSpecific: true };
   }
   if (err instanceof SignedHashMismatchError) {

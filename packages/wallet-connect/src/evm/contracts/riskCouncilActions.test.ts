@@ -33,6 +33,7 @@ import { relayEvmReverseRepay } from "./minter";
 import { relayEvmRiskCouncil } from "./riskCouncil";
 import { relayEvmSecurityRegistry } from "./securityRegistry";
 import { setEvmAccessManager } from "./write";
+import "./testRecorder";
 
 const CALLER = "0xabcdef0000000000000000000000000000000001";
 const AM = "0x00000000000000000000000000000000000000bb";
