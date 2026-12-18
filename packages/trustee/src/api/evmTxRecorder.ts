@@ -27,4 +27,8 @@ export const apiEvmTxRecorder: EvmTxRecorder = {
   },
   reportHash: (recordId, hash) =>
     apiFetch(`/v1/trustee-evm-transactions/${recordId}/hash`, post({ hash })),
+  abandon: (recordId) =>
+    apiFetch(`/v1/trustee-evm-transactions/${recordId}/abandon`, {
+      method: "POST",
+    }),
 };

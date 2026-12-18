@@ -3465,8 +3465,13 @@ sidebar wallet entry shows the active network's wallet.
   connected wallet, target, calldata, value) through the recorder set with `setEvmTxRecorder`
   (trustee: `api/evmTxRecorder.ts`). Fail closed: no recorder or an API error throws
   `EvmTxNotRecordedError` and the wallet never opens. A `pending: true` answer (the same call is
-  still waiting on any device) throws `EvmTxPendingError` ("Waiting for approval in Fordefi / on
-  chain", with the record id) and nothing is sent. After the wallet returns the hash it is
+  still waiting on any device) throws `EvmTxPendingError` (sent earlier, not on chain yet; abandon
+  it on the Transactions page if nothing waits in Fordefi; with the record id) and nothing is
+  sent. When the wallet rejects (`UserRejectedRequestError` / code 4001 anywhere in the cause
+  chain) or the connector never sent the request (`ConnectorNotConnectedError`,
+  `ConnectorAccountNotFoundError`, `ConnectorChainMismatchError`), the record is abandoned
+  automatically (best effort, #2934) and the original error is rethrown; any other wallet error
+  keeps the lock, since Fordefi may still send it. After the wallet returns the hash it is
   reported to the record (a failed report does not stop waiting for the receipt). There is no
   browser-side pending map and no automatic resend; a dropped transaction is released with
   Abandon on the Transactions page.
