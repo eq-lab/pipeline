@@ -49,7 +49,9 @@ export class EvmTxNotRecordedError extends Error {
 /** #2915: the same EVM call is still pending (on any device); nothing was sent. */
 export class EvmTxPendingError extends Error {
   constructor(readonly recordId: string) {
-    super("Waiting for approval in Fordefi / on chain");
+    super(
+      "The same call was sent to the wallet earlier and has not landed on chain yet. If nothing is waiting in Fordefi, abandon it on the Transactions page",
+    );
     this.name = "EvmTxPendingError";
   }
 }
