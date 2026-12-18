@@ -3461,12 +3461,16 @@ sidebar wallet entry shows the active network's wallet.
   action on 0x…". Roles are the same on both networks (#2836); the dashboard holds no vault address.
 - **Role lines** keep reading `canCall` on the Arbitrum AccessManager (`readEvmCanCall`), with the
   delay from the contract.
-- **Submit once.** After the wallet returns the hash, it is stored under
-  `pipeline.evm.pendingTx.<chainId>` (key: account, target, calldata, value) until the receipt
-  arrives. A retry of the same call (after a lost receipt, a network switch or a reload) waits for
-  the stored hash and never sends a second transaction. A stored hash the RPC no longer knows
-  (`getTransaction` answers not found: the transaction was dropped and never mined) is cleared and
-  the call is sent again (#2878); any other lookup error keeps the entry.
+- **Record, then sign (#2915).** After simulation and gas estimate, and before the wallet opens,
+  `sendEvmContractCall` records the call (`POST /v1/trustee-evm-transactions`: chain, vault = the
+  connected wallet, target, calldata, value) through the recorder set with `setEvmTxRecorder`
+  (trustee: `api/evmTxRecorder.ts`). Fail closed: no recorder or an API error throws
+  `EvmTxNotRecordedError` and the wallet never opens. A `pending: true` answer (the same call is
+  still waiting on any device) throws `EvmTxPendingError` ("Waiting for approval in Fordefi / on
+  chain", with the record id) and nothing is sent. After the wallet returns the hash it is
+  reported to the record (a failed report does not stop waiting for the receipt). There is no
+  browser-side pending map and no automatic resend; a dropped transaction is released with
+  Abandon on the Transactions page.
 - **Refresh wallet** (`useRefreshWallet`) disconnects and reconnects the active network's wallet.
 
 ### Wallet menu (#2755)
