@@ -65,7 +65,7 @@ export function TxDescription({
   tx: TrusteeTransactionItem;
 }): ReactNode {
   return (
-    <div className="break-words [overflow-wrap:anywhere]">
+    <div className="[overflow-wrap:anywhere] break-words">
       {readableDescription(tx)
         .split(URL_RE)
         .map((part, i) =>
