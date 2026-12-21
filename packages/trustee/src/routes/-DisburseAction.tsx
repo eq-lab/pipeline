@@ -40,7 +40,7 @@ import { useLpReviewDialog } from "./-useLpReviewDialog";
 import { DIALOG_CLASS, HINT_CLASS, INPUT_CLASS } from "./-WireOutsSection";
 
 const BUTTON_CLASS =
-  "inline-flex h-[40px] w-fit items-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex h-[40px] w-full items-center justify-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50";
 const NOTE_CLASS =
   "font-[family-name:var(--font-body)] text-[13px] leading-[18.2px]";
 
