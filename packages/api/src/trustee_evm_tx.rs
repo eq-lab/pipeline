@@ -347,7 +347,10 @@ fn text(p: &Param, v: &DynSolValue) -> String {
             format!("[{}]", join(items.iter().map(|i| text(p, i)).collect()))
         }
         DynSolValue::Uint(_, _) | DynSolValue::Int(_, _) if AMOUNTS.contains(&p.name.as_str()) => {
-            format!("{} USDC", decimal6(to_json(v, p).as_str().unwrap_or_default()))
+            format!(
+                "{} USDC",
+                decimal6(to_json(v, p).as_str().unwrap_or_default())
+            )
         }
         DynSolValue::Uint(_, _) if DECIMALS_6.contains(&p.name.as_str()) => {
             decimal6(to_json(v, p).as_str().unwrap_or_default())
