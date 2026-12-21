@@ -32,7 +32,10 @@ import {
 } from "@/lib/accessManagerAction";
 
 const BUTTON_CLASS =
-  "inline-flex h-[40px] w-full items-center justify-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex h-[40px] items-center justify-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50";
+// The loan page action card stretches its primary button (#2961); the inline
+// variant on the origination page keeps it sized to content.
+const BUTTON_WIDTH = { card: "w-full", inline: "w-fit" } as const;
 const NOTE_CLASS =
   "font-[family-name:var(--font-body)] text-[13px] leading-[18.2px]";
 
@@ -146,7 +149,7 @@ export function RegisterDebtTokenAction({
               .mutateAsync({ mode, loanId, chainId })
               .catch(() => {});
           }}
-          className={BUTTON_CLASS}
+          className={`${BUTTON_CLASS} ${BUTTON_WIDTH[variant]}`}
           style={{ backgroundColor: BRAND }}
         >
           {stageLabel(register.stage, idle)}

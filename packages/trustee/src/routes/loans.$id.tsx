@@ -844,6 +844,7 @@ function MaturedRolloverCard({
             blockedReason !== null
           }
           onExecute={council.execute}
+          fullWidth
         />
       ) : (
         !council.hidden && (
