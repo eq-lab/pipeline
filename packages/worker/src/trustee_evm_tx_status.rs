@@ -1,11 +1,12 @@
 // spec: GitHub issue #2914 (worker keeps the on-chain status of recorded trustee EVM transactions)
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::hash::BuildHasher;
 use std::time::Duration;
 
 use alloy::consensus::Transaction as _;
 use alloy::eips::BlockNumberOrTag;
-use alloy::primitives::B256;
+use alloy::network::TransactionResponse as _;
+use alloy::primitives::{Address, B256, U64};
 use alloy::providers::{Provider, ProviderBuilder, RootProvider};
 use alloy::transports::http::{Client, Http};
 use chrono::{DateTime, TimeDelta, Utc};
@@ -25,6 +26,7 @@ pub const DEFAULT_HORIZON_SECS: u64 = 7 * 24 * 3600;
 /// Latest a transaction may land and still be linked to a record by content (#2946), so a dead
 /// record is never linked to an identical call sent outside the console much later.
 pub const CONTENT_WINDOW_DAYS: i64 = 30;
+const NONCES_PER_TICK: u32 = 4;
 
 /// What a landed transaction must match: lower-cased (from, to, calldata, decimal value).
 pub type Call = (String, String, String, String);
@@ -116,7 +118,94 @@ async fn seen(provider: &HttpProvider, hash: B256) -> anyhow::Result<Option<Seen
     }))
 }
 
-// shortcut: candidates are the transactions behind indexed events of the record's contract or its target (a call that emits no indexed event on either is not found), fetched one RPC call each and sequentially for the public RPC limits; rejected hashes are remembered per process, upgrade to a persistent cache.
+/// Hashes of the vault's transactions mined since `since` whose call is wanted, found by nonce: a call without events (or a reverted one) is a candidate too.
+// shortcut: binary search over historical eth_getTransactionCount (needs an RPC with historical state; on an error the vault is matched through contract_logs only for that tick, so without such an RPC a reverted or event-less replacement still turns `unknown`), at most NONCES_PER_TICK new nonces per vault per tick; checked nonces are remembered per process, upgrade to an indexed source of vault transactions.
+async fn vault_hashes<S: BuildHasher>(
+    provider: &HttpProvider,
+    chain_id: i64,
+    vault: Address,
+    since: DateTime<Utc>,
+    wanted: &HashSet<Call>,
+    rejected: &mut HashSet<String, S>,
+) -> anyhow::Result<Vec<String>> {
+    let count = |b: u64| provider.get_transaction_count(vault).number(b);
+    let mut hi = provider.get_block_number().await?;
+    let mut nonce = count(hi).await?;
+    let (mut searched, mut hashes) = (0, Vec::new());
+    while nonce > 0 && searched < NONCES_PER_TICK {
+        nonce -= 1;
+        // `rejected` is shared by every chain and a vault has the same address on each: key by chain.
+        let key = format!("{chain_id}:{vault:#x}");
+        let (older, other) = (format!("{key}<{nonce}"), format!("{key}/{nonce}"));
+        if rejected.contains(&older) {
+            break;
+        }
+        if rejected.contains(&other) {
+            continue;
+        }
+        searched += 1;
+        let mut lo = 0;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            if count(mid).await? > nonce {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        // Raw JSON: every Arbitrum block starts with an internal transaction (type 0x6a) that
+        // alloy's Ethereum block type cannot parse, so only the vault's own one is parsed typed.
+        let block: Option<RawBlock> = provider
+            .raw_request(
+                "eth_getBlockByNumber".into(),
+                (BlockNumberOrTag::Number(hi), true),
+            )
+            .await?;
+        let block = block.ok_or_else(|| anyhow::anyhow!("block {hi} not found"))?;
+        if i64::try_from(block.timestamp.to::<u64>())? < since.timestamp() {
+            rejected.insert(older);
+            break;
+        }
+        let raw = block
+            .transactions
+            .into_iter()
+            .find(|t| {
+                serde_json::from_value::<RawTx>(t.clone())
+                    .is_ok_and(|r| r.from == vault && r.nonce.to::<u64>() == nonce)
+            })
+            .ok_or_else(|| anyhow::anyhow!("nonce {nonce} of {vault:#x} not in block {hi}"))?;
+        let tx: alloy::rpc::types::Transaction = serde_json::from_value(raw)?;
+        if wanted.contains(&call_of_tx(&tx)) {
+            hashes.push(format!("{:#x}", tx.tx_hash()));
+        } else {
+            rejected.insert(other);
+        }
+    }
+    Ok(hashes)
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct RawBlock {
+    timestamp: U64,
+    transactions: Vec<serde_json::Value>,
+}
+
+#[derive(serde::Deserialize)]
+struct RawTx {
+    from: Address,
+    nonce: U64,
+}
+
+fn call_of_tx(tx: &alloy::rpc::types::Transaction) -> Call {
+    (
+        format!("{:#x}", tx.from),
+        tx.to().map_or_default(|t| format!("{t:#x}")),
+        format!("{:#x}", tx.input()),
+        tx.value().to_string(),
+    )
+}
+
+// shortcut: candidates are the transactions behind indexed events of the record's contract or its target, plus the vault's transactions by nonce for pending (not `unknown`) records, fetched one RPC call each and sequentially for the public RPC limits; rejected hashes are remembered per process, upgrade to a persistent cache.
 async fn relink<S: BuildHasher>(
     pool: &PgPool,
     chain_id: i64,
@@ -145,6 +234,24 @@ async fn relink<S: BuildHasher>(
             .await?,
         );
     }
+    let wanted: HashSet<Call> = rows.iter().map(|r| call_of(r)).collect();
+    let mut since: HashMap<String, DateTime<Utc>> = HashMap::new();
+    for row in rows.iter().filter(|r| r.status == "not_on_chain") {
+        let at = since
+            .entry(row.vault_address.to_lowercase())
+            .or_insert(row.created_at);
+        *at = (*at).min(row.created_at);
+    }
+    for (vault, at) in since {
+        // Public RPCs (arb1.arbitrum.io, publicnode) serve no historical state: a failed search
+        // must not stop the contract_logs match or the horizon, as it did for every tick there.
+        match vault_hashes(provider, chain_id, vault.parse()?, at, &wanted, rejected).await {
+            Ok(found) => hashes.extend(found),
+            Err(e) => {
+                tracing::warn!(chain_id, vault, error = %format!("{e:#}"), "trustee evm vault nonce search failed");
+            }
+        }
+    }
     hashes.sort();
     hashes.dedup();
     let bare: Vec<String> = hashes
@@ -152,7 +259,6 @@ async fn relink<S: BuildHasher>(
         .map(|h| h.trim_start_matches("0x").to_owned())
         .collect();
     let taken = taken_hashes(pool, chain_id, &bare).await?;
-    let wanted: HashSet<Call> = rows.iter().map(|r| call_of(r)).collect();
     let mut landed = Vec::new();
     for (hash, bare) in hashes.iter().zip(bare) {
         if taken.contains(&bare) || rejected.contains(&bare) {
@@ -162,12 +268,7 @@ async fn relink<S: BuildHasher>(
         let Some(tx) = provider.get_transaction_by_hash(id).await? else {
             continue;
         };
-        let call = (
-            format!("{:#x}", tx.from),
-            tx.to().map_or_default(|t| format!("{t:#x}")),
-            format!("{:#x}", tx.input()),
-            tx.value().to_string(),
-        );
+        let call = call_of_tx(&tx);
         if !wanted.contains(&call) {
             rejected.insert(bare);
             continue;
