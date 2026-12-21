@@ -29,6 +29,7 @@ fn loan_registry_functions_resolve_the_first_arg() {
         "adjust_interest",
         "write_down",
         "close_defaulted",
+        "rollover",
     ] {
         assert_eq!(
             loan_ref(LOAN_REGISTRY, f, &args1(12), &ids()),

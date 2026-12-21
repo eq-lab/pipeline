@@ -1,5 +1,5 @@
 // spec: docs/frontend/trustee-flows.md#risk-council-draw-and-rollover-2713
-import { useState, useCallback, useEffect, useReducer } from "react";
+import { useState, useCallback } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   relayCouncilLoan,
@@ -10,9 +10,13 @@ import {
 } from "@pipeline/wallet-connect";
 import { useStellarWallet } from "@/api/stellarWallet";
 import { COUNCIL_LOAN_KEY, useCouncilLoan } from "@/api/useCouncilLoan";
+import { useLoanBook } from "@/api/useLoanBook";
+import type { PendingOperation } from "@/api/pendingOperations";
 import { ENV } from "@/lib/env";
 import { pickChainWallet, useChainWallet } from "@/lib/chainWallet";
 import { evmLoanRegistryConfig, evmPreflight } from "@/lib/evmPreflight";
+import { findLoanEntry } from "@/lib/loanRoute";
+import { sameChainAddress } from "@/lib/targetChains";
 
 export type { RolloverStage };
 
@@ -124,18 +128,24 @@ interface RolloverTerms {
   newMaturity: number;
 }
 
-function readTerms(key: string): RolloverTerms | null {
-  try {
-    const raw = JSON.parse(localStorage.getItem(key) ?? "null") as unknown;
-    const t = raw as Partial<RolloverTerms> | null;
-    return t &&
-      Number.isInteger(t.newRateBps) &&
-      Number.isInteger(t.newMaturity)
-      ? { newRateBps: t.newRateBps!, newMaturity: t.newMaturity! }
-      : null;
-  } catch {
-    return null;
-  }
+export function servedRolloverTerms(
+  ops: ReadonlyArray<PendingOperation> | undefined,
+  chainId: number,
+  caller: string,
+): RolloverTerms | null {
+  const op = ops?.find(
+    (o) =>
+      o.target_kind === "loan_registry" &&
+      o.function === "rollover" &&
+      o.state !== "expired" &&
+      sameChainAddress(chainId, o.caller, caller),
+  );
+  if (!op || !Array.isArray(op.args)) return null;
+  const newRateBps = Number(op.args[1]) / 100;
+  const newMaturity = Number(op.args[2]);
+  return Number.isInteger(newRateBps) && Number.isInteger(newMaturity)
+    ? { newRateBps, newMaturity }
+    : null;
 }
 
 export interface RolloverCouncil {
@@ -147,26 +157,27 @@ export interface RolloverCouncil {
   mutation: UseRolloverResult;
 }
 
-// shortcut: the scheduled rollover's terms are kept in this browser's localStorage (the indexer does not attach
-// rollover operations to a loan), so another browser does not find the schedule; upgrade once the worker indexes rollover per loan.
 export function useRolloverCouncil(
   chainId: number,
   loanId: number,
 ): RolloverCouncil {
   const { address } = useChainWallet(chainId);
-  const key = `pipeline.rollover-schedule:${chainId}:${loanId}:${address ?? ""}`;
-  const [, rerender] = useReducer((n: number) => n + 1, 0);
-  const terms = address ? readTerms(key) : null;
+  const loanBook = useLoanBook(chainId);
+  const [justScheduled, setJustScheduled] = useState<RolloverTerms | null>(
+    null,
+  );
+  const served = address
+    ? servedRolloverTerms(
+        findLoanEntry(loanBook.data?.loans, chainId, String(loanId))
+          ?.pending_operations,
+        chainId,
+        address,
+      )
+    : null;
+  const terms = served ?? justScheduled;
   const call = terms ? { fn: "rollover" as const, loanId, ...terms } : null;
   const council = useCouncilLoan(chainId, "rollover", call);
   const mutation = useRollover();
-  const gone = terms !== null && council.loaded && council.readyAt === 0;
-
-  useEffect(() => {
-    if (!gone) return;
-    localStorage.removeItem(key);
-    rerender();
-  }, [gone, key]);
 
   const run = (t: RolloverTerms, mode: RelayMode) =>
     mutation.mutateAsync({ loanId, chainId, mode, ...t });
@@ -188,18 +199,12 @@ export function useRolloverCouncil(
         throw new Error("Rollover action is not available yet.");
       const mode = council.action === "schedule" ? "schedule" : "execute";
       await run(t, mode);
-      if (mode === "schedule") {
-        localStorage.setItem(key, JSON.stringify(t));
-        rerender();
-      }
+      if (mode === "schedule") setJustScheduled(t);
     },
     execute: () => {
       if (!terms) return;
       void run(terms, "execute")
-        .then(() => {
-          localStorage.removeItem(key);
-          rerender();
-        })
+        .then(() => setJustScheduled(null))
         .catch(() => {});
     },
     mutation,

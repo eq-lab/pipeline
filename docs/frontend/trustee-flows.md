@@ -2784,12 +2784,11 @@ and `execute` after `readyAt` ([Arbitrum One Risk Council inventory](#arbitrum-o
   rate and maturity) and **Execute rollover** (`loan-detail-rollover-execute`), enabled at the ready
   time. The Matured body copy reads "the post-maturity rollover is available to the Risk Council
   (scheduled, then executed after its delay)."
-- **Rollover after a reload (shortcut).** The indexer does not attach `rollover` operations to a
-  loan, so the scheduled terms are kept in this browser's `localStorage`
-  (`pipeline.rollover-schedule:<chain>:<loan>:<wallet>`) and the schedule is re-read from chain
-  with them; the entry is dropped once the chain has no schedule for them. Another browser does
-  not find the schedule (TD-207 in [tech-debt-tracker](../exec-plans/tech-debt-tracker.md)); upgrade
-  once the worker indexes `rollover` per loan.
+- **Rollover after a reload (#2731).** The worker attaches scheduled `rollover` operations to their
+  loan, so the scheduled terms come from the loan's served `pending_operations` (the connected
+  wallet's non-expired `rollover`; args `[loan, rate × 100, maturity]`) and the schedule is re-read
+  from chain with them, in any browser. Until the indexer serves a just-scheduled rollover, the
+  card keeps the submitted terms in memory.
 - **E2E.** The loan journey draws with a delayed council key (schedule, early `execute` refused,
   `execute` after the delay) and checks that the trustee key has no role on `draw_loan` and
   `rollover` ([e2e.md](../e2e.md#stellar-loan-journey), `stellar.loan.draw-schedule`).

@@ -459,13 +459,14 @@ pub struct TargetIds {
     pub security_registry: Option<String>,
 }
 
-const LOAN_REGISTRY_FUNCTIONS: [&str; 6] = [
+const LOAN_REGISTRY_FUNCTIONS: [&str; 7] = [
     "set_default",
     "cure",
     "amend_economics",
     "adjust_interest",
     "write_down",
     "close_defaulted",
+    "rollover",
 ];
 
 fn first_u32(args: &ScVal) -> Option<u32> {

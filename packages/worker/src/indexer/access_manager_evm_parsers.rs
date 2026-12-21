@@ -455,13 +455,14 @@ pub fn args_display_json(values: &[DynSolValue], params: &[Param]) -> Value {
     )
 }
 
-const LOAN_REGISTRY_FUNCTIONS: [&str; 6] = [
+const LOAN_REGISTRY_FUNCTIONS: [&str; 7] = [
     "setDefault",
     "cure",
     "amendEconomics",
     "adjustInterest",
     "writeDown",
     "closeDefaulted",
+    "rollover",
 ];
 
 pub fn loan_ref(

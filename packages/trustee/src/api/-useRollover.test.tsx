@@ -62,6 +62,12 @@ vi.mock("@/api/useCouncilLoan", () => ({
   useCouncilLoan: () => council.view,
 }));
 
+const loanBook = vi.hoisted(() => ({ loans: [] as unknown[] }));
+
+vi.mock("@/api/useLoanBook", () => ({
+  useLoanBook: () => ({ data: { loans: loanBook.loans } }),
+}));
+
 function makeWrapper() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -184,39 +190,46 @@ describe("useRollover", () => {
 
 describe("useRolloverCouncil", () => {
   const TERMS = { newRateBps: 1450, newMaturity: 1_790_000_000 };
-  const KEY = `pipeline.rollover-schedule:${STELLAR_CHAIN}:4488:${stellarWalletState.address}`;
-
-  beforeEach(() => {
-    localStorage.clear();
-    council.view = { ...council.view, action: "schedule", readyAt: 0 };
+  const servedRollover = (patch: Record<string, unknown> = {}) => ({
+    operation_id: "op-1",
+    target_kind: "loan_registry",
+    function: "rollover",
+    caller: stellarWalletState.address,
+    args: [4488, 145_000, "1790000000"],
+    state: "waiting",
+    ...patch,
   });
-
-  it("finds a scheduled rollover again after a reload and executes it", async () => {
-    rolloverMock.mockResolvedValue({ hash: "0xabc" });
-    council.view = { ...council.view, loaded: false };
-    const first = renderHook(() => useRolloverCouncil(STELLAR_CHAIN, 4488), {
-      wrapper: makeWrapper(),
-    });
-    await act(() => first.result.current.submit(TERMS));
-    expect(rolloverMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ mode: "schedule" }),
-    );
-    first.unmount();
-
+  const serve = (ops: unknown[]) => {
+    loanBook.loans = [
+      { chain_id: STELLAR_CHAIN, loan_id: "4488", pending_operations: ops },
+    ];
+  };
+  const scheduledOnChain = () => {
     council.view = {
       ...council.view,
       action: "execute-scheduled",
       readyAt: 2_000_000_000,
-      loaded: true,
     };
-    const second = renderHook(() => useRolloverCouncil(STELLAR_CHAIN, 4488), {
-      wrapper: makeWrapper(),
-    });
-    expect(second.result.current.scheduled).toMatchObject({
+  };
+
+  beforeEach(() => {
+    loanBook.loans = [];
+    council.view = { ...council.view, action: "schedule", readyAt: 0 };
+  });
+
+  it("finds a rollover scheduled in another browser from the served pending operations and executes it", async () => {
+    rolloverMock.mockResolvedValue({ hash: "0xabc" });
+    serve([servedRollover()]);
+    scheduledOnChain();
+    const { result } = renderHook(
+      () => useRolloverCouncil(STELLAR_CHAIN, 4488),
+      { wrapper: makeWrapper() },
+    );
+    expect(result.current.scheduled).toMatchObject({
       ...TERMS,
       readyAt: 2_000_000_000,
     });
-    act(() => second.result.current.execute());
+    act(() => result.current.execute());
     await waitFor(() =>
       expect(rolloverMock).toHaveBeenLastCalledWith(
         expect.objectContaining({
@@ -225,18 +238,34 @@ describe("useRolloverCouncil", () => {
         }),
       ),
     );
-    await waitFor(() => expect(localStorage.getItem(KEY)).toBeNull());
   });
 
-  it("forgets the terms once the chain holds no schedule for them", async () => {
-    localStorage.setItem(KEY, JSON.stringify(TERMS));
-    council.view = { ...council.view, readyAt: 0, loaded: true };
+  it("ignores a served rollover of another caller or past its expiry", () => {
+    serve([
+      servedRollover({ caller: "GOTHER" }),
+      servedRollover({ state: "expired" }),
+    ]);
+    scheduledOnChain();
     const { result } = renderHook(
       () => useRolloverCouncil(STELLAR_CHAIN, 4488),
       { wrapper: makeWrapper() },
     );
-    await waitFor(() => expect(localStorage.getItem(KEY)).toBeNull());
     expect(result.current.scheduled).toBeNull();
+  });
+
+  it("shows the just-scheduled terms before the indexer serves them", async () => {
+    rolloverMock.mockResolvedValue({ hash: "0xabc" });
+    const { result, rerender } = renderHook(
+      () => useRolloverCouncil(STELLAR_CHAIN, 4488),
+      { wrapper: makeWrapper() },
+    );
+    await act(() => result.current.submit(TERMS));
+    expect(rolloverMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ mode: "schedule" }),
+    );
+    scheduledOnChain();
+    rerender();
+    expect(result.current.scheduled).toMatchObject(TERMS);
   });
 
   it("refuses to send new terms while the council action is unresolved or already scheduled", async () => {
