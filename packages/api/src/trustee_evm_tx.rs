@@ -136,6 +136,8 @@ const AMOUNTS: [&str; 14] = [
     "oetAlloc",
 ];
 
+const DECIMALS_6: [&str; 4] = ["referenceQuantity", "referenceGrade", "quantity", "grade"];
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct DecodedEvmTx {
     pub call: Call,
@@ -345,7 +347,10 @@ fn text(p: &Param, v: &DynSolValue) -> String {
             format!("[{}]", join(items.iter().map(|i| text(p, i)).collect()))
         }
         DynSolValue::Uint(_, _) | DynSolValue::Int(_, _) if AMOUNTS.contains(&p.name.as_str()) => {
-            usdc(to_json(v, p).as_str().unwrap_or_default())
+            format!("{} USDC", decimal6(to_json(v, p).as_str().unwrap_or_default()))
+        }
+        DynSolValue::Uint(_, _) if DECIMALS_6.contains(&p.name.as_str()) => {
+            decimal6(to_json(v, p).as_str().unwrap_or_default())
         }
         _ => match to_json(v, p) {
             Value::String(s) => s,
@@ -354,11 +359,11 @@ fn text(p: &Param, v: &DynSolValue) -> String {
     }
 }
 
-fn usdc(raw: &str) -> String {
+fn decimal6(raw: &str) -> String {
     let (sign, digits) = raw.strip_prefix('-').map_or(("", raw), |d| ("-", d));
     let padded = format!("{digits:0>7}");
     let (whole, frac) = padded.split_at(padded.len() - 6);
-    format!("{sign}{whole}.{frac} USDC")
+    format!("{sign}{whole}.{frac}")
 }
 
 fn to_json(v: &DynSolValue, p: &Param) -> Value {
