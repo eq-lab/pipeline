@@ -396,7 +396,6 @@ describe("TrusteeSidebar", () => {
     expect(mockEvmDisconnect).toHaveBeenCalledTimes(1);
     expect(mockOpenConnectModal).not.toHaveBeenCalled();
     mockEvmWallet = { isConnected: false };
-    // a network change re-renders the sidebar's hooks with the new wallet state
     act(() => setActiveNetwork("stellar"));
     act(() => setActiveNetwork("evm"));
     rerender(<RouterProvider router={router} />);

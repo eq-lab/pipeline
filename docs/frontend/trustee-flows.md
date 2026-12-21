@@ -3494,13 +3494,20 @@ sidebar wallet entry shows the active network's wallet.
   browser-side pending map and no automatic resend; a dropped transaction is released with
   Abandon on the Transactions page.
 - **Refresh wallet** (`useRefreshWallet`) disconnects and reconnects the active network's wallet.
+  On EVM (#2997) the wagmi disconnect settles asynchronously and a connect started before it lands
+  is dropped, so the picker (the direct Fordefi EVM connect) opens only once the wallet reads
+  disconnected. The pending reopen is module-scoped, not per instance: the no-role notice's link
+  unmounts as soon as the wallet disconnects, so any mounted instance (the sidebar's account chip
+  stays mounted while signed in) finishes it. Stellar disconnects and reopens at once. With no wallet
+  connected it only opens the picker. A vault switch in the Fordefi extension reaches the shown
+  address, role and access re-reads through wagmi `useAccount` without any button.
 
 ### Wallet menu (#2755)
 
 One person often holds several trustee roles, each on its own Fordefi vault, so the wallet can be
 changed without signing out. The chip has no wallet entry (#2901); the `⋯` `AccountMenu` (one
 popup, #2763) holds the wallet group above **Sign out** with a divider: the short address (full
-address in the hover `title`, click copies it), then **Refresh wallet** (disconnects the Stellar wallet and reopens the picker, which picks up the vault
+address in the hover `title`, click copies it), then **Refresh wallet** (disconnects the active network's wallet and reopens the picker — on EVM once the disconnect has landed, #2997 — which picks up the vault
 now selected in the extension; the session is kept; #2778: the same handler, `useRefreshWallet`, backs
 a **Refresh wallet** button after every no-role notice that names the connected wallet — the shared
 Risk Council notice and the Cash reporter notice — and the access re-reads for the new address) and **Disconnect** (session kept, the entry becomes **Connect wallet**); with no

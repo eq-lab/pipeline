@@ -19,13 +19,11 @@ vi.mock("@pipeline/wallet-connect", () => ({
   }),
 }));
 
-// Stands for the sidebar's account chip: it uses the hook and stays mounted.
 function Chip() {
   useRefreshWallet();
   return null;
 }
 
-// Mirrors the no-role notice: its Refresh wallet link exists only while connected.
 function Page({ connected }: { connected: boolean }) {
   return (
     <>
@@ -49,7 +47,6 @@ describe("useRefreshWallet on EVM (#2997)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Refresh wallet" }));
     expect(mockEvmDisconnect).toHaveBeenCalledTimes(1);
     expect(mockOpen).not.toHaveBeenCalled();
-    // the disconnect lands: the notice (and its link) goes away
     mockEvmConnected = false;
     rerender(<Page connected={false} />);
     expect(screen.queryByRole("button", { name: "Refresh wallet" })).toBeNull();
