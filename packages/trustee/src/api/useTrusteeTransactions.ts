@@ -52,6 +52,10 @@ export interface TrusteeEvmTransaction {
   created_at: string;
   status: TxStatus;
   hash: string | null;
+  /** Only when it differs from the landed `hash`. */
+  reported_hash: string | null;
+  block: number | null;
+  closed_at: string | null;
   abandoned_by: string | null;
   abandoned_at: string | null;
 }
