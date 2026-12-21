@@ -303,7 +303,11 @@ async fn poll_chain_settles_unknown_records_that_land_late_and_leaves_the_rest_u
     let late_content = record(&pool, chain_id, "0xaa", "unknown", 24 * 8, None).await;
     // Already `unknown` and still not landed: stays `unknown` and is not counted as a change.
     let still = record(&pool, chain_id, "0xbb", "unknown", 24 * 8, Some(&h(2))).await;
+    // #2946: an old `unknown` record retried with the same call; the landing goes to the retry.
+    let superseded = record(&pool, chain_id, "0xdd", "unknown", 24 * 8, None).await;
+    let retry = record(&pool, chain_id, "0xdd", "not_on_chain", 1, None).await;
     indexed(&pool, chain_id, &h(13), 0, landed_at).await;
+    indexed(&pool, chain_id, &h(14), 1, landed_at).await;
 
     let mut server = Server::new_async().await;
     let receipt_of = "eth_getTransactionReceipt";
@@ -323,6 +327,14 @@ async fn poll_chain_settles_unknown_records_that_land_late_and_leaves_the_rest_u
         receipt(&h(13), false),
     )
     .await;
+    answer(
+        &mut server,
+        "eth_getTransactionByHash",
+        Some(&h(14)),
+        tx(&h(14), "0xdd"),
+    )
+    .await;
+    answer(&mut server, receipt_of, Some(&h(14)), receipt(&h(14), true)).await;
     answer(&mut server, "eth_getBlockByNumber", None, block(landed_at)).await;
     let provider = ProviderBuilder::new().on_client(evm_rpc_client(server.url().parse().unwrap()));
     let mut rejected = HashSet::new();
@@ -336,7 +348,9 @@ async fn poll_chain_settles_unknown_records_that_land_late_and_leaves_the_rest_u
     )
     .await
     .unwrap();
-    assert_eq!(changed, 2);
+    assert_eq!(changed, 3);
+    assert_eq!(row(&pool, retry).await.1, Some(h(14)));
+    assert_eq!(row(&pool, superseded).await.0, "unknown");
 
     let at = DateTime::from_timestamp(landed_at, 0);
     assert_eq!(

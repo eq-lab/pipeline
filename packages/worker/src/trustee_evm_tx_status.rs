@@ -22,6 +22,9 @@ pub type HttpProvider = RootProvider<Http<Client>>;
 pub const DEFAULT_INTERVAL_SECS: u64 = 30;
 /// No time bounds on EVM: a record that never lands is `unknown` after this (never `expired`).
 pub const DEFAULT_HORIZON_SECS: u64 = 7 * 24 * 3600;
+/// Latest a transaction may land and still be linked to a record by content (#2946), so a dead
+/// record is never linked to an identical call sent outside the console much later.
+pub const CONTENT_WINDOW_DAYS: i64 = 30;
 
 /// What a landed transaction must match: lower-cased (from, to, calldata, decimal value).
 pub type Call = (String, String, String, String);
@@ -49,6 +52,8 @@ pub fn past_horizon(now: DateTime<Utc>, created_at: DateTime<Utc>, horizon: Time
 pub struct Pending {
     pub id: i64,
     pub created_at: DateTime<Utc>,
+    /// End of the content window (exclusive): the next record with the same call, at most `CONTENT_WINDOW_DAYS`.
+    pub until: DateTime<Utc>,
     pub call: Call,
 }
 
@@ -63,7 +68,9 @@ pub fn link(pending: &[Pending], landed: &[Landed]) -> Vec<(i64, usize)> {
     let pairs: Vec<(usize, usize)> = (0..pending.len())
         .flat_map(|p| (0..landed.len()).map(move |l| (p, l)))
         .filter(|&(p, l)| {
-            pending[p].call == landed[l].call && landed[l].seen.time >= pending[p].created_at
+            pending[p].call == landed[l].call
+                && landed[l].seen.time >= pending[p].created_at
+                && landed[l].seen.time < pending[p].until
         })
         .collect();
     pairs
@@ -172,14 +179,30 @@ async fn relink<S: BuildHasher>(
             });
         }
     }
-    let pending: Vec<Pending> = rows
-        .iter()
-        .map(|r| Pending {
+    let mut pending = Vec::new();
+    for r in rows {
+        // A later record with the same call (any status) is the trustee's new attempt: it takes over.
+        let next: Option<DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT min(created_at) FROM trustee_evm_transactions WHERE chain_id = $1 \
+             AND lower(vault_address) = lower($2) AND lower(contract_address) = lower($3) \
+             AND calldata = $4 AND value = $5 AND created_at > $6",
+        )
+        .bind(chain_id)
+        .bind(&r.vault_address)
+        .bind(&r.contract_address)
+        .bind(&r.calldata)
+        .bind(&r.value)
+        .bind(r.created_at)
+        .fetch_one(pool)
+        .await?;
+        let cap = r.created_at + TimeDelta::days(CONTENT_WINDOW_DAYS);
+        pending.push(Pending {
             id: r.id,
             created_at: r.created_at,
+            until: next.map_or(cap, |n| n.min(cap)),
             call: call_of(r),
-        })
-        .collect();
+        });
+    }
     let mut changed = 0;
     for (id, l) in link(&pending, &landed) {
         let l = &landed[l];
@@ -299,6 +322,7 @@ mod tests {
         Pending {
             id,
             created_at: t(0),
+            until: t(24 * 30),
             call: call(data),
         }
     }
@@ -357,6 +381,24 @@ mod tests {
         assert!(link(&[pending(7, "0xaa")], &two_tx).is_empty());
         let two_records = [pending(7, "0xaa"), pending(8, "0xaa")];
         assert!(link(&two_records, &[landed("h1", "0xaa", true)]).is_empty());
+    }
+
+    // spec: GitHub issue #2946 (an old record's content window ends at a later identical record)
+    #[test]
+    fn links_only_transactions_inside_the_window() {
+        let mut old = pending(7, "0xaa");
+        old.until = t(1);
+        let retry = Pending {
+            created_at: t(1),
+            ..pending(8, "0xaa")
+        };
+        assert_eq!(
+            link(&[old, retry], &[landed("h", "0xaa", true)]),
+            vec![(8, 0)]
+        );
+        let mut late = landed("h", "0xaa", true);
+        late.seen.time = t(24 * 30);
+        assert!(link(&[pending(7, "0xaa")], &[late]).is_empty());
     }
 
     #[test]
