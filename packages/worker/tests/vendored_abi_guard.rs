@@ -268,6 +268,9 @@ fn vendored_sources_parse_into_known_0bbec7b_signatures() {
         "amendEconomics(uint256,uint32,uint64)",
         "RecordFlagged(uint256,uint256,uint256)",
         "YieldBooked(uint256,uint256)",
+        "InterestSettled(uint256,uint256,uint256,uint256)",
+        "RecordPaidDown(uint256,uint256,uint256,uint256,bytes32)",
+        "RateLimitApplied(uint256,uint256)",
     ] {
         assert!(
             vendored.contains(sig),

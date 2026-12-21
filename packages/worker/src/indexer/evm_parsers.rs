@@ -14,12 +14,13 @@ use super::{
     loan_metadata::{ImmutableDataResolver, LoanMetadataFetcher, MutableDataResolver},
     mappers::ContractLogMapper,
     parsers::{
-        parse_deposit_requested, parse_disbursed, parse_economics_amended, parse_interest_adjusted,
-        parse_loan_closed, parse_loan_defaulted, parse_loan_drawn, parse_loan_rolled_over,
-        parse_loan_status_updated, parse_loan_written_down, parse_minter_event,
-        parse_payment_recorded, parse_payment_unrecorded, parse_request_claimed,
-        parse_share_transfer, parse_staking_deposit, parse_staking_withdraw, parse_undisbursed,
-        parse_withdrawal_requested,
+        parse_deposit_manager_event, parse_deposit_requested, parse_disbursed,
+        parse_economics_amended, parse_interest_adjusted, parse_interest_settled,
+        parse_loan_closed, parse_loan_defaulted, parse_loan_drawn, parse_loan_registry_setter,
+        parse_loan_rolled_over, parse_loan_status_updated, parse_loan_written_down,
+        parse_minter_event, parse_payment_recorded, parse_payment_unrecorded,
+        parse_request_claimed, parse_share_transfer, parse_staking_deposit, parse_staking_withdraw,
+        parse_undisbursed, parse_withdrawal_requested,
     },
     poller::EvmEventPollerBuilder,
     security_registry_parsers::dispatch_security_registry,
@@ -96,6 +97,7 @@ pub fn register_evm_handlers(
         .add_event_handler(contracts.dm_contracts, move |log| {
             parse_deposit_requested(log)
                 .or_else(|| parse_request_claimed(log))
+                .or_else(|| parse_deposit_manager_event(log))
                 .map(|ev| {
                     Box::new(ContractLogMapper::new(ev, chain_id, dm_repo.clone()))
                         as Box<dyn shared::log_mapper::LogMapper>
@@ -128,6 +130,13 @@ pub fn register_evm_handlers(
                 })
         })
         .add_event_handler(contracts.loan_registry_contracts, move |log| {
+            if let Some(ev) = parse_loan_registry_setter(log) {
+                return Some(Box::new(ContractLogMapper::new(
+                    ev,
+                    chain_id,
+                    loan_event_repo.clone(),
+                )) as Box<dyn shared::log_mapper::LogMapper>);
+            }
             parse_loan_drawn(log)
                 .or_else(|| parse_loan_defaulted(log))
                 .or_else(|| parse_loan_closed(log))
@@ -140,6 +149,7 @@ pub fn register_evm_handlers(
                 .or_else(|| parse_interest_adjusted(log))
                 .or_else(|| parse_loan_rolled_over(log))
                 .or_else(|| parse_economics_amended(log))
+                .or_else(|| parse_interest_settled(log))
                 .map(|ev| -> Box<dyn shared::log_mapper::LogMapper> {
                     Box::new(LoanEventMapper::<Address, U256>::new(
                         LoanEvent {

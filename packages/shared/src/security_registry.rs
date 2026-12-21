@@ -13,7 +13,7 @@ use crate::chains::ChainKind;
 
 pub const SECURITY_PROJECTION_VERSION: i32 = 1;
 
-pub const SECURITY_LOAN_EVENT_NAMES: [&str; 22] = [
+pub const SECURITY_LOAN_EVENT_NAMES: [&str; 23] = [
     "SecurityRecordRegistered",
     "SecurityRecordPerfected",
     "SecurityRecordHandedOver",
@@ -36,13 +36,15 @@ pub const SECURITY_LOAN_EVENT_NAMES: [&str; 22] = [
     "SecurityDefaultBreachPriceStale",
     "SecurityDefaultBreachCleared",
     "SecurityRecordFlagged",
+    "SecurityRecordPaidDown",
 ];
 
-pub const SECURITY_EVM_ONLY_EVENT_NAMES: [&str; 4] = [
+pub const SECURITY_EVM_ONLY_EVENT_NAMES: [&str; 5] = [
     "SecurityDefaultBreach",
     "SecurityDefaultBreachPriceStale",
     "SecurityDefaultBreachCleared",
     "SecurityRecordFlagged",
+    "SecurityRecordPaidDown",
 ];
 
 pub const SECURITY_STELLAR_ONLY_EVENT_NAMES: [&str; 1] = ["SecurityInspectionApproved"];
