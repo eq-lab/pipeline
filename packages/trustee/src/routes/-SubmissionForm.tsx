@@ -51,6 +51,7 @@ function FieldInput({
         </span>
         {field.options ? (
           <Select
+            bare
             data-testid={`submit-loan-field-${field.path}`}
             value={value}
             disabled={disabled}
