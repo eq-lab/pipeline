@@ -478,7 +478,8 @@ export async function callEvmSecurityAgent({
         abi: accessManagerAbi,
         eventName: "OperationScheduled",
         logs: receipt.logs.filter(
-          (l) => l.address.toLowerCase() === addresses.accessManager.toLowerCase(),
+          (l) =>
+            l.address.toLowerCase() === addresses.accessManager.toLowerCase(),
         ),
       });
       if (!scheduled) {
