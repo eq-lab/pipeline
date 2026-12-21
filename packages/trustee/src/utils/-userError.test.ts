@@ -190,6 +190,15 @@ describe("toUserError — simulation-error shape", () => {
   });
 });
 
+describe("toUserError — closeLoan AccessManager #1", () => {
+  it("maps the raw Unauthorized HostError to the Trustee-role copy", () => {
+    const raw = "closeLoan simulation error: HostError: Error(Contract, #1)";
+    expect(toUserError(new Error(raw)).message).toBe(
+      "Closing the loan needs the Trustee role",
+    );
+  });
+});
+
 describe("toUserError — ApiError.status", () => {
   it("401 via ApiUnauthorizedError resolves through instanceof ApiError to the session-expired copy, not the generic", () => {
     const result = toUserError(new ApiUnauthorizedError("nope"));

@@ -116,6 +116,8 @@ function matchPreflightGuard(raw: string): string | null {
 
 const SOROBAN_ERROR_COPY: Record<number, string> = {};
 
+export const CLOSE_LOAN_ROLE_MESSAGE = "Closing the loan needs the Trustee role";
+
 /** spec: docs/frontend/error-handling.md#trustee-mapping-layer */
 function isSimulationErrorShape(raw: string): boolean {
   return /simulation error/i.test(raw);
@@ -211,6 +213,9 @@ export function toUserError(
   }
 
   const contractCode = parseSorobanContractErrorCode(details);
+  if (contractCode === 1 && /closeLoan simulation error/i.test(details)) {
+    return { message: CLOSE_LOAN_ROLE_MESSAGE, details, isSpecific: true };
+  }
   if (contractCode !== null) {
     const copy = SOROBAN_ERROR_COPY[contractCode];
     if (copy !== undefined) {

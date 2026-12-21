@@ -33,6 +33,11 @@ describe("canAct", () => {
     }
   });
 
+  it("lets only the trustee send the final close_loan call", () => {
+    expect(canAct(["staff", "cash_reporter"], "closeLoan")).toBe(false);
+    expect(canAct(["staff", "trustee"], "closeLoan")).toBe(true);
+  });
+
   it("needs a listed signing role: staff alone or no session acts on nothing", () => {
     expect(canAct(["staff"], "repayment")).toBe(false);
     expect(canAct(undefined, "reviewSubmission")).toBe(false);
