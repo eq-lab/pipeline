@@ -44,7 +44,7 @@ import {
 } from "./-securityActions";
 
 const BUTTON_CLASS =
-  "inline-flex h-[40px] w-fit items-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex h-[40px] w-full items-center justify-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50";
 const NOTE_CLASS =
   "font-[family-name:var(--font-body)] text-[13px] leading-[18.2px]";
 const SUBTITLE_CLASS =
@@ -295,6 +295,7 @@ function ConsentForm({
         type="button"
         variant="primary-blue"
         size="m"
+        className="w-full"
         data-testid="extension-consent-submit"
         disabled={
           blocked || formError !== null || consentHash === null || pending

@@ -543,7 +543,7 @@ function CurrentStageCard({
       <button
         type="button"
         data-testid="loan-detail-primary-action"
-        className="inline-flex h-[40px] w-fit items-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white"
+        className="inline-flex h-[40px] w-full items-center justify-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white"
         style={{ backgroundColor: BRAND }}
       >
         {stage.actionLabel}
@@ -655,7 +655,7 @@ function RepaymentRecoveryCard({
         data-testid="loan-detail-open-recovery"
         disabled={blocked}
         onClick={onOpen}
-        className="inline-flex h-[40px] w-fit items-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50"
+        className="inline-flex h-[40px] w-full items-center justify-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50"
         style={{ backgroundColor: BRAND }}
       >
         Open recovery
@@ -690,7 +690,7 @@ function DisbursementActionCard({
         type="button"
         data-testid="loan-detail-complete-disbursement"
         onClick={onRequestComplete}
-        className="inline-flex h-[40px] w-fit items-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white"
+        className="inline-flex h-[40px] w-full items-center justify-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white"
         style={{ backgroundColor: BRAND }}
       >
         Complete off-ramp
@@ -844,6 +844,7 @@ function MaturedRolloverCard({
             blockedReason !== null
           }
           onExecute={council.execute}
+          fullWidth
         />
       ) : (
         !council.hidden && (
@@ -852,7 +853,7 @@ function MaturedRolloverCard({
             data-testid="loan-detail-rollover-action"
             disabled={blockedReason !== null}
             onClick={onRollover}
-            className="inline-flex h-[40px] w-fit items-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-[0.32]"
+            className="inline-flex h-[40px] w-full items-center justify-center rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-[0.32]"
             style={{ backgroundColor: BRAND }}
           >
             {rollover.actionLabel}

@@ -131,6 +131,14 @@ describe("SecurityActionsCard", () => {
     ).toHaveTextContent("TXHASH");
   });
 
+  it("renders the primary buttons full width", () => {
+    renderCard();
+    expect(screen.getByTestId("check-coverage-button")).toHaveClass("w-full");
+    expect(screen.getByTestId("extension-consent-submit")).toHaveClass(
+      "w-full",
+    );
+  });
+
   it("disables check coverage without a wallet", () => {
     mocks.wallet.address = null;
     mocks.wallet.isConnected = false;

@@ -17,6 +17,7 @@ export function CouncilSchedule({
   label,
   disabled,
   onExecute,
+  fullWidth = false,
 }: {
   testId: string;
   readyAt: number;
@@ -25,6 +26,8 @@ export function CouncilSchedule({
   label: string;
   disabled: boolean;
   onExecute: () => void;
+  /** Stretch the execute button to its card (loan page action cards, #2961). */
+  fullWidth?: boolean;
 }) {
   return (
     <div className="flex flex-col items-start gap-[10px]">
@@ -40,7 +43,7 @@ export function CouncilSchedule({
         disabled={disabled}
         onClick={onExecute}
         data-testid={`${testId}-execute`}
-        className="h-[40px] rounded-[4px] bg-[#000080] px-[17px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50"
+        className={`h-[40px] rounded-[4px] bg-[#000080] px-[17px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50${fullWidth ? " w-full" : ""}`}
       >
         {label}
       </button>
