@@ -143,9 +143,10 @@ function JourneyNode({ stage }: { stage: LifecycleStep }) {
   if (stage.state === "done") {
     return (
       <span
-        className="flex size-[28px] items-center justify-center rounded-full border border-solid"
+        className="flex size-[28px] items-center justify-center rounded-full border border-solid bg-white"
         style={{
-          backgroundColor: STEP_DONE_BG,
+          // white base keeps the connector line from showing through the translucent tint
+          backgroundImage: `linear-gradient(${STEP_DONE_BG}, ${STEP_DONE_BG})`,
           borderColor: STEP_DONE_LINE,
           color: POSITIVE_GREEN,
         }}
