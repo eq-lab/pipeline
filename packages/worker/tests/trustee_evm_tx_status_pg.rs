@@ -85,6 +85,31 @@ async fn answer(server: &mut ServerGuard, method: &str, hash: Option<&str>, resu
         .await
 }
 
+/// The vault has sent `sent` transactions: its nonce is 0 before block 0x10 and `sent` from it on.
+async fn vault_nonces(server: &mut ServerGuard, sent: u64) {
+    answer(server, "eth_blockNumber", None, json!("0x20")).await;
+    server
+        .mock("POST", "/")
+        .match_body(Matcher::PartialJson(
+            json!({ "method": "eth_getTransactionCount" }),
+        ))
+        .with_header("content-type", "application/json")
+        .with_body_from_request(move |req| {
+            let body: Value = serde_json::from_slice(req.body().unwrap()).unwrap();
+            let block = body["params"][1].as_str().unwrap().trim_start_matches("0x");
+            let n = if u64::from_str_radix(block, 16).unwrap() >= 0x10 {
+                sent
+            } else {
+                0
+            };
+            json!({ "jsonrpc": "2.0", "id": body["id"], "result": format!("{n:#x}") })
+                .to_string()
+                .into()
+        })
+        .create_async()
+        .await;
+}
+
 fn b32(byte: &str) -> String {
     format!("0x{}", byte.repeat(32))
 }
@@ -214,6 +239,7 @@ async fn poll_chain_links_by_hash_and_by_content_and_marks_unknown_after_the_hor
             .expect(0),
     ];
     answer(&mut server, "eth_getBlockByNumber", None, block(landed_at)).await;
+    vault_nonces(&mut server, 0).await;
     let provider = ProviderBuilder::new().on_client(evm_rpc_client(server.url().parse().unwrap()));
     let mut rejected = HashSet::new();
 
@@ -336,6 +362,8 @@ async fn poll_chain_settles_unknown_records_that_land_late_and_leaves_the_rest_u
     .await;
     answer(&mut server, receipt_of, Some(&h(14)), receipt(&h(14), true)).await;
     answer(&mut server, "eth_getBlockByNumber", None, block(landed_at)).await;
+    // The pending `retry` record makes the tick search the vault's nonces (#2944).
+    vault_nonces(&mut server, 0).await;
     let provider = ProviderBuilder::new().on_client(evm_rpc_client(server.url().parse().unwrap()));
     let mut rejected = HashSet::new();
 
@@ -525,6 +553,7 @@ async fn poll_chain_links_by_content_a_call_whose_events_are_only_on_its_target(
         answer(&mut server, receipt_of, Some(&h(17)), receipt(&h(17), true)).await,
     ];
     answer(&mut server, "eth_getBlockByNumber", None, block(landed_at)).await;
+    vault_nonces(&mut server, 0).await;
     let provider = ProviderBuilder::new().on_client(evm_rpc_client(server.url().parse().unwrap()));
 
     let changed = poll_chain(
@@ -615,6 +644,75 @@ async fn poll_chain_links_a_late_landing_to_the_old_record_when_later_identical_
     );
     assert_eq!(row(&pool, settled).await.1, None);
     assert_eq!(row(&pool, abandoned).await.0, "abandoned");
+    for m in mocks {
+        m.assert_async().await;
+    }
+}
+
+// spec: GitHub issue #2944 (content match finds a replaced-hash transaction that reverted, by the vault's nonce)
+#[tokio::test]
+async fn poll_chain_links_by_nonce_a_replaced_transaction_that_reverted_without_events() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let chain_id = 8_400_000_000
+        + i64::from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+                % 1_000_000,
+        );
+    let h = |n: u8| format!("{chain_id:060x}{n:04x}");
+    let landed_at = Utc::now().timestamp() - 60;
+    let replaced = record(&pool, chain_id, "0xab", "not_on_chain", 1, Some(&h(4))).await;
+
+    let mut server = Server::new_async().await;
+    let receipt_of = "eth_getTransactionReceipt";
+    let mut mined = block(landed_at);
+    mined["transactions"] = json!([tx(&h(18), "0xab")]);
+    let mocks = vec![
+        answer(&mut server, receipt_of, Some(&h(4)), Value::Null).await,
+        answer(
+            &mut server,
+            "eth_getTransactionByHash",
+            Some(&h(18)),
+            tx(&h(18), "0xab"),
+        )
+        .await,
+        answer(
+            &mut server,
+            receipt_of,
+            Some(&h(18)),
+            receipt(&h(18), false),
+        )
+        .await,
+    ];
+    answer(&mut server, "eth_getBlockByNumber", None, mined).await;
+    vault_nonces(&mut server, 1).await;
+    let provider = ProviderBuilder::new().on_client(evm_rpc_client(server.url().parse().unwrap()));
+
+    let changed = poll_chain(
+        &pool,
+        chain_id,
+        &provider,
+        TimeDelta::days(7),
+        &mut HashSet::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(changed, 1);
+    assert_eq!(
+        row(&pool, replaced).await,
+        (
+            "failed".into(),
+            Some(h(18)),
+            Some(16),
+            DateTime::from_timestamp(landed_at, 0)
+        )
+    );
     for m in mocks {
         m.assert_async().await;
     }
