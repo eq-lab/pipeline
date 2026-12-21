@@ -181,6 +181,51 @@ fn block(timestamp: i64) -> Value {
     })
 }
 
+/// Block 0x10 as Arbitrum serves it: its internal transaction (type 0x6a, which alloy's Ethereum
+/// block type cannot parse) first, then `txs`; with hashes only when the request asks for them.
+async fn arbitrum_block(server: &mut ServerGuard, timestamp: i64, txs: &[Value]) {
+    let internal = json!({
+        "type": "0x6a",
+        "chainId": "0xa4b1",
+        "nonce": "0x0",
+        "gas": "0x0",
+        "gasPrice": "0x0",
+        "to": "0x00000000000000000000000000000000000a4b05",
+        "value": "0x0",
+        "input": "0x6bf6a42d",
+        "r": "0x0",
+        "s": "0x0",
+        "v": "0x0",
+        "hash": b32("6a"),
+        "blockHash": b32("11"),
+        "blockNumber": "0x10",
+        "transactionIndex": "0x0",
+        "from": "0x00000000000000000000000000000000000a4b05",
+    });
+    let all: Vec<Value> = std::iter::once(internal)
+        .chain(txs.iter().cloned())
+        .collect();
+    let hashes: Vec<Value> = all.iter().map(|t| t["hash"].clone()).collect();
+    for (full, list) in [(true, all), (false, hashes)] {
+        let mut answer = block(timestamp);
+        answer["transactions"] = Value::Array(list);
+        server
+            .mock("POST", "/")
+            .match_body(Matcher::PartialJson(
+                json!({ "method": "eth_getBlockByNumber", "params": ["0x10", full] }),
+            ))
+            .with_header("content-type", "application/json")
+            .with_body_from_request(move |req| {
+                let body: Value = serde_json::from_slice(req.body().unwrap()).unwrap();
+                json!({ "jsonrpc": "2.0", "id": body["id"], "result": answer.clone() })
+                    .to_string()
+                    .into()
+            })
+            .create_async()
+            .await;
+    }
+}
+
 #[tokio::test]
 async fn poll_chain_links_by_hash_and_by_content_and_marks_unknown_after_the_horizon() {
     let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
@@ -681,9 +726,7 @@ async fn poll_chain_links_by_nonce_a_replaced_transaction_that_reverted_without_
         Value::Null,
     )
     .await;
-    let mut other_mined = block(landed_at);
-    other_mined["transactions"] = json!([tx(&h(19), "0xab")]);
-    answer(&mut other_server, "eth_getBlockByNumber", None, other_mined).await;
+    arbitrum_block(&mut other_server, landed_at, &[tx(&h(19), "0xab")]).await;
     vault_nonces(&mut other_server, 1).await;
     let other_provider =
         ProviderBuilder::new().on_client(evm_rpc_client(other_server.url().parse().unwrap()));
@@ -702,8 +745,6 @@ async fn poll_chain_links_by_nonce_a_replaced_transaction_that_reverted_without_
 
     let mut server = Server::new_async().await;
     let receipt_of = "eth_getTransactionReceipt";
-    let mut mined = block(landed_at);
-    mined["transactions"] = json!([tx(&h(18), "0xab")]);
     let mocks = vec![
         answer(&mut server, receipt_of, Some(&h(4)), Value::Null).await,
         answer(
@@ -721,7 +762,7 @@ async fn poll_chain_links_by_nonce_a_replaced_transaction_that_reverted_without_
         )
         .await,
     ];
-    answer(&mut server, "eth_getBlockByNumber", None, mined).await;
+    arbitrum_block(&mut server, landed_at, &[tx(&h(18), "0xab")]).await;
     vault_nonces(&mut server, 1).await;
     let provider = ProviderBuilder::new().on_client(evm_rpc_client(server.url().parse().unwrap()));
 

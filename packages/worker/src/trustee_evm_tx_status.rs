@@ -6,7 +6,7 @@ use std::time::Duration;
 use alloy::consensus::Transaction as _;
 use alloy::eips::BlockNumberOrTag;
 use alloy::network::TransactionResponse as _;
-use alloy::primitives::{Address, B256};
+use alloy::primitives::{Address, B256, U64};
 use alloy::providers::{Provider, ProviderBuilder, RootProvider};
 use alloy::transports::http::{Client, Http};
 use chrono::{DateTime, TimeDelta, Utc};
@@ -153,26 +153,47 @@ async fn vault_hashes<S: BuildHasher>(
                 lo = mid + 1;
             }
         }
-        let block = provider
-            .get_block_by_number(BlockNumberOrTag::Number(hi), true.into())
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("block {hi} not found"))?;
-        if i64::try_from(block.header.timestamp)? < since.timestamp() {
+        // Raw JSON: every Arbitrum block starts with an internal transaction (type 0x6a) that
+        // alloy's Ethereum block type cannot parse, so only the vault's own one is parsed typed.
+        let block: Option<RawBlock> = provider
+            .raw_request(
+                "eth_getBlockByNumber".into(),
+                (BlockNumberOrTag::Number(hi), true),
+            )
+            .await?;
+        let block = block.ok_or_else(|| anyhow::anyhow!("block {hi} not found"))?;
+        if i64::try_from(block.timestamp.to::<u64>())? < since.timestamp() {
             rejected.insert(older);
             break;
         }
-        let tx = block
+        let raw = block
             .transactions
-            .txns()
-            .find(|t| t.from == vault && t.inner.nonce() == nonce)
+            .into_iter()
+            .find(|t| {
+                serde_json::from_value::<RawTx>(t.clone())
+                    .is_ok_and(|r| r.from == vault && r.nonce.to::<u64>() == nonce)
+            })
             .ok_or_else(|| anyhow::anyhow!("nonce {nonce} of {vault:#x} not in block {hi}"))?;
-        if wanted.contains(&call_of_tx(tx)) {
+        let tx: alloy::rpc::types::Transaction = serde_json::from_value(raw)?;
+        if wanted.contains(&call_of_tx(&tx)) {
             hashes.push(format!("{:#x}", tx.tx_hash()));
         } else {
             rejected.insert(other);
         }
     }
     Ok(hashes)
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct RawBlock {
+    timestamp: U64,
+    transactions: Vec<serde_json::Value>,
+}
+
+#[derive(serde::Deserialize)]
+struct RawTx {
+    from: Address,
+    nonce: U64,
 }
 
 fn call_of_tx(tx: &alloy::rpc::types::Transaction) -> Call {
