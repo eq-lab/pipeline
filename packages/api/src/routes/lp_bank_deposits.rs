@@ -314,7 +314,7 @@ async fn record_bank_deposit(
         (status = 400, description = "Blank reason"),
         (status = 401, description = "Missing, invalid, or expired token"),
         (status = 403, description = "role_required: the caller holds none of the accepted roles"),
-        (status = 404, description = "No LP with this id, or no unminted, unvoided deposit of this LP with this id"),
+        (status = 404, description = "No LP with this id, or no open deposit of this LP with this id: it is minted, already voided, or its own WireIn is on-chain (minted, or in escrow awaiting assignment)"),
     ),
     security(("bearer_auth" = [])),
     tag = "LpBankDeposits"
@@ -339,7 +339,8 @@ async fn void_bank_deposit(
         .await?
         .ok_or_else(|| {
             ApiError::NotFound(format!(
-                "no unminted, unvoided deposit {deposit_id} for LP {id}"
+                "no open deposit {deposit_id} for LP {id}: it is minted, already voided, \
+                 or its wire-in is already on-chain (minted or in escrow)"
             ))
         })?;
     LpLedgerRepo::insert_void_correction(&mut tx, id, &deposit.amount, deposit.id, &claims.sub)

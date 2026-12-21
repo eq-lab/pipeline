@@ -41,3 +41,16 @@ fn voided_deposits_are_not_pending_and_only_open_rows_can_be_voided() {
     assert!(flat(PENDING_BANK_DEPOSITS_ALL_SQL).contains("d.voided_at IS NULL"));
     assert!(flat(VOID_SQL).contains("NOT is_minted AND voided_at IS NULL"));
 }
+
+#[test]
+fn a_deposit_whose_own_wire_in_is_on_chain_cannot_be_voided() {
+    use shared::lp_bank_deposit_repo::VOID_SQL;
+    let sql = flat(VOID_SQL);
+    for needle in [
+        "e.event_name IN ('WireIn', 'WireInReturned')",
+        "e.params @> jsonb_build_object('ref_hash', encode(lp_bank_deposits.ref_hash, 'hex'))",
+        "ORDER BY e.block_timestamp DESC, e.id DESC LIMIT 1 ) IS DISTINCT FROM 'WireIn'",
+    ] {
+        assert!(sql.contains(needle), "missing `{needle}` in: {sql}");
+    }
+}

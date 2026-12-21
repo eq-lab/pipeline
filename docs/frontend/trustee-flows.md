@@ -2063,7 +2063,10 @@ row (unminted, unvoided) whose `ref_hash` reads as seen, outside the post-mint p
 shows the attention chip «Reference already booked on-chain» and a **Void** button instead of
 Mint PLUSD. Void asks for a reason and calls `POST /v1/lps/{id}/bank-deposits/{deposit_id}/void`
 (role: record bank deposit); the row keeps `voided_at`, `voided_by`, `void_reason`, is excluded
-from pending counts, and a `Correction` row reverses it in `lp_ledger`. Income already refuses a
+from pending counts, and a `Correction` row reverses it in `lp_ledger`. The API refuses (404) to
+void a deposit whose own `WireIn` is indexed and not followed by `WireInReturned`: that wire
+minted (the relayer has not flipped `is_minted` yet) or sits in escrow, so the chip alone does
+not prove the deposit can never mint. Income already refuses a
 seen reference before signing; repayments take no bank reference (their `ref_hash` derives from
 the loan and repayment id).
 

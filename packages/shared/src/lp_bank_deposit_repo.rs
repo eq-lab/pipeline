@@ -64,9 +64,20 @@ pub const INSERT_SQL: &str = concat!(
     " FROM d LEFT JOIN lp_requested_bank_details r ON r.id = d.requested_bank_details_id"
 );
 
+/// Voids an open deposit. A deposit whose own `WireIn` is indexed (minted and
+/// awaiting the relayer's `is_minted` flip, or sitting in escrow until
+/// `assign_wire_in`) is not open: its PLUSD exists on-chain, so voiding it would
+/// reverse a ledger credit that did happen. Only a `WireInReturned` after the
+/// last `WireIn` makes it voidable again.
 pub const VOID_SQL: &str = concat!(
     "WITH d AS ( UPDATE lp_bank_deposits SET voided_at = now(), voided_by = $3, void_reason = $4 \
-     WHERE lp_id = $1 AND id = $2 AND NOT is_minted AND voided_at IS NULL RETURNING * ) SELECT ",
+     WHERE lp_id = $1 AND id = $2 AND NOT is_minted AND voided_at IS NULL \
+       AND ( SELECT e.event_name FROM contract_logs e \
+              WHERE e.event_name IN ('WireIn', 'WireInReturned') \
+                AND e.params @> jsonb_build_object('ref_hash', encode(lp_bank_deposits.ref_hash, 'hex')) \
+              ORDER BY e.block_timestamp DESC, e.id DESC LIMIT 1 ) \
+             IS DISTINCT FROM 'WireIn' \
+     RETURNING * ) SELECT ",
     joined_columns!(),
     " FROM d LEFT JOIN lp_requested_bank_details r ON r.id = d.requested_bank_details_id"
 );
