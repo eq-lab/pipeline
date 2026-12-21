@@ -157,7 +157,7 @@ export const STELLAR_CONTRACTS: ContractsSource = {
 export const EVM_CONTRACTS_SOURCE: ContractsSource = {
   name: "pipeline-contracts",
   repo: process.env.E2E_CONTRACTS_REPO || "https://github.com/eq-lab/pipeline-contracts.git",
-  ref: process.env.E2E_CONTRACTS_REF || "3b74e98",
+  ref: process.env.E2E_CONTRACTS_REF || "0bbec7b",
   build: (dir, log) => {
     logged(log, "git", ["-C", dir, "submodule", "update", "--init", "--recursive", "--quiet"]);
     const file = join(dir, CHAIN_VALUES);
@@ -184,8 +184,11 @@ export const EVM_ROLES = {
   LoanRegistryManager: 5,
   MintCaller: 6,
   MinterOps: 7,
-  CollateralTrustee: 8,
-  CollateralValuer: 9,
+  SecurityAgent: 8,
+  SecurityValuer: 9,
+  SecurityRiskCouncil: 0,
+  SecurityInspectionOperator: 2,
+  SecurityTrustee: 0,
 } as const;
 const EVM_ACCOUNTS = 10;
 
