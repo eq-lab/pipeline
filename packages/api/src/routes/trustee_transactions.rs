@@ -156,6 +156,11 @@ pub struct TrusteeEvmTransaction {
     pub status: String,
     /// 0x-prefixed hash that landed, else the one the wallet reported.
     pub hash: Option<String>,
+    /// 0x-prefixed hash the wallet reported, only when it differs from the landed `hash`.
+    pub reported_hash: Option<String>,
+    /// Block the transaction landed in.
+    pub block: Option<i64>,
+    pub closed_at: Option<String>,
     pub abandoned_by: Option<String>,
     pub abandoned_at: Option<String>,
 }
@@ -186,7 +191,14 @@ impl From<TrusteeEvmTxRow> for TrusteeEvmTransaction {
             initiator_role: r.initiator_role,
             created_at: iso_utc(&r.created_at),
             status: r.status,
+            reported_hash: r
+                .reported_hash
+                .as_ref()
+                .filter(|h| r.landed_hash.as_ref().is_some_and(|l| l != *h))
+                .map(|h| format!("0x{h}")),
             hash: r.landed_hash.or(r.reported_hash).map(|h| format!("0x{h}")),
+            block: r.block_number,
+            closed_at: r.block_time.as_ref().map(iso_utc),
             abandoned_by: r.abandoned_by,
             abandoned_at: r.abandoned_at.as_ref().map(iso_utc),
         }

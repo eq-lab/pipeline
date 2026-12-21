@@ -253,7 +253,27 @@ function EvmRows({ tx }: { tx: TrusteeEvmTransaction }) {
           label={STATUS_LABELS[tx.status]}
         />
       </KeyValueRow>
-      <KeyValueRow label="Hash" isLast={tx.status !== "abandoned"}>
+      {tx.block != null && (
+        <KeyValueRow label="Block">
+          {tx.block} · {formatIsoDateTimeUtc(tx.closed_at)}
+        </KeyValueRow>
+      )}
+      {tx.reported_hash && (
+        <KeyValueRow label="Reported as">
+          <button
+            type="button"
+            title="Copy hash"
+            className="break-all"
+            onClick={() => copyHash(tx.reported_hash!)}
+          >
+            {tx.reported_hash}
+          </button>
+        </KeyValueRow>
+      )}
+      <KeyValueRow
+        label={tx.reported_hash ? "Landed as" : "Hash"}
+        isLast={tx.status !== "abandoned"}
+      >
         {tx.hash ? (
           <>
             <button
