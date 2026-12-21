@@ -206,7 +206,7 @@ fn cases() -> Vec<Case> {
             stored: "CashRepaid",
             keys: &[
                 "cash",
-                "fee_shares",
+                "fees",
                 "interest_minted",
                 "loan_id",
                 "ref_hash",
@@ -229,7 +229,7 @@ fn cases() -> Vec<Case> {
                 ]),
             ),
             params: json!({"loan_id": "3", "repayment_id": "5", "sale_id": "0", "cash": "900",
-                "interest_minted": "90", "fee_shares": "9", "value_date": "1790000002",
+                "interest_minted": "90", "fees": "9", "value_date": "1790000002",
                 "ref_hash": REF_HEX}),
         },
         Case {
@@ -424,6 +424,43 @@ fn params_keys_match_the_cross_arm_contract() {
         keys.sort_unstable();
         assert_eq!(keys, c.keys, "{}", c.stored);
     }
+}
+
+/// #2964: the second `cash_repaid` of loan 0 on the stage Minter
+/// (`CB6VRDSF…R7ZYK`, chain 99000002, ledger 66111742), copied field by field from
+/// `stellar events --output raw`. The current contract emits `fees`, not `fee_shares`,
+/// and the indexer used to drop the event.
+#[test]
+fn a_cash_repaid_of_the_current_stage_minter_is_parsed_with_fees() {
+    let ref_hash = "030a53be411b1f5132a31bd30968958e0df4025f57dae60bc5ca20cdce376992";
+    let ref_bytes: Vec<u8> = (0..32)
+        .map(|i| u8::from_str_radix(&ref_hash[i * 2..i * 2 + 2], 16).unwrap())
+        .collect();
+    let ev = raw(
+        "cash_repaid",
+        vec![ScVal::U32(0)],
+        map_val(vec![
+            ("cash", i128_val(10_000_032)),
+            ("fees", i128_val(0)),
+            ("interest_minted", i128_val(32)),
+            ("ref_hash", bytes_val(&ref_bytes)),
+            ("repayment_id", ScVal::U32(1)),
+            ("sale_id", ScVal::U32(0)),
+            ("value_date", ScVal::U64(1_797_811_200)),
+        ]),
+    );
+    let log = parse_cash_repaid(&ev).expect("current-contract cash_repaid must parse");
+    assert_eq!(log.event_name, "CashRepaid");
+    assert_eq!(
+        log.params,
+        json!({"loan_id": "0", "repayment_id": "1", "sale_id": "0", "cash": "10000032",
+            "interest_minted": "32", "fees": "0", "value_date": "1797811200",
+            "ref_hash": ref_hash})
+    );
+    assert_eq!(
+        dispatch(&ev, Some(MINTER), None).as_deref(),
+        Some("CashRepaid")
+    );
 }
 
 // ── Enums ─────────────────────────────────────────────────────────────────────

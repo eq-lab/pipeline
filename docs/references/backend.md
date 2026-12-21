@@ -308,7 +308,7 @@ minter contributes 16 of its 22 events (#1416, #1480, #1790):
 | Minter | `wire_in_assigned` | `WireInAssigned` | An escrowed wire reaching its LP; carries no reference of its own, so it is joined to its `WireIn` by wire id |
 | Minter | `wire_in_returned` | `WireInReturned` | An escrowed wire sent back to the bank; the terminal state TD-116 needs |
 | Minter | `cash_disbursed` / `cash_disbursement_reversed` | `CashDisbursed` / `CashDisbursementReversed` | Bank cash booked out to a loan, and its reversal |
-| Minter | `cash_repaid` / `cash_repayment_reversed` | `CashRepaid` / `CashRepaymentReversed` | A loan repayment (`sale_id = "0"` means not a sale) and its reversal. `fee_shares` is an sPLUSD share count and is never summed; `/financials` `minted_yield` consumes both events (see "Minted yield" below) |
+| Minter | `cash_repaid` / `cash_repayment_reversed` | `CashRepaid` / `CashRepaymentReversed` | A loan repayment (`sale_id = "0"` means not a sale) and its reversal. The current contract emits `fees` (the PLUSD fee amount, staked later by `stake_fee`), stored as `fees` like the EVM 0bbec7b row (#2964); legacy rows carry `fee_shares`, an sPLUSD share count. Neither is summed; `/financials` `minted_yield` consumes both events (see "Minted yield" below) |
 | Minter | `wire_out_requested` / `wire_out_settled` / `wire_out_cancelled` | `WireOutRequested` / `WireOutSettled` / `WireOutCancelled` | The LP wire-out lifecycle |
 | Minter | `ramp_opened` / `ramp_closed` | `RampOpened` / `RampClosed` | USDC/bank ramp lifecycle; `direction` is `UsdcToBank` or `BankToUsdc` |
 | Minter | `cash_recorded` | `CashRecorded` | A cash-ledger entry; topic field `kind` is stored as `reason` (`Disbursed`, `DisbursementReversed`, `Income`, `Expense`, `Correction`), `delta` is signed. A Stellar `Correction` is stored as `CashRecorded` with `reason = "Correction"`, where EVM emits `CashCorrected` |
@@ -369,8 +369,8 @@ by 10, rounding down):
   `PaymentRecorded` row of the same repayment on the configured LoanRegistry (matched on
   `chain_id`, `contract_address`, `tx_hash`, `loan_id`, `repayment_id`; decimal strings on both
   chain arms). USDC and PLUSD share one scale per chain
-  (6 dp EVM, 7 dp Stellar), so the legs sum raw. `CashRepaid.fee_shares` is an sPLUSD share
-  count and is never summed.
+  (6 dp EVM, 7 dp Stellar), so the legs sum raw. `CashRepaid.fees` (and the legacy `fee_shares`, an sPLUSD
+  share count) is never summed.
 
 A repayment with a `CashRepaymentReversed` row (same Minter address, same
 `(loan_id, repayment_id)`) is excluded entirely, interest and fees. A `CashRepaid` row with no

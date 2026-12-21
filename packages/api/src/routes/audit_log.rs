@@ -714,7 +714,7 @@ fn render(
                 &["repayment_id", "sale_id", "value_date", "fee_shares"],
             );
             details["interest_minted"] = json!(interest);
-            // EVM 0bbec7b CashRepaid carries `fees` (USDC) instead of `fee_shares`.
+            // EVM 0bbec7b and current Stellar CashRepaid carry `fees` (an amount) instead of `fee_shares`.
             if let Some(fees) = param_amount(params, "fees", chain_kind) {
                 details["fees"] = json!(fees);
             }

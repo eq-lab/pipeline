@@ -98,8 +98,9 @@ pub fn parse_cash_repaid(raw: &RawEvent) -> Option<StellarLog> {
         "sale_id": u32s(raw, "sale_id")?,
         "cash": amt(raw, "cash")?,
         "interest_minted": amt(raw, "interest_minted")?,
-        // contract event field is `fees`; stored under the name the API reads
-        "fee_shares": amt(raw, "fees")?,
+        // `fees` is the PLUSD fee amount (pending until `stake_fee`), not an sPLUSD
+        // share count; stored as `fees` like the EVM 0bbec7b CashRepaid, which the API reads.
+        "fees": amt(raw, "fees")?,
         "value_date": date(raw)?,
         "ref_hash": ref_hash(raw)?,
     });

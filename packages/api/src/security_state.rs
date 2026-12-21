@@ -234,9 +234,9 @@ pub struct SaleRepaymentDto {
     pub repayment_id: String,
     pub cash: String,
     pub interest_minted: String,
-    /// Stellar Minter `CashRepaid.fee_shares`; absent on EVM (0bbec7b emits `fees` instead).
+    /// Legacy `CashRepaid.fee_shares` (sPLUSD shares, pre-`fees` contracts); absent on rows that carry `fees`.
     pub fee_shares: Option<String>,
-    /// EVM Minter (0bbec7b) `CashRepaid.fees` in USDC; absent on Stellar.
+    /// `CashRepaid.fees`: EVM Minter (0bbec7b) in USDC, Stellar Minter in PLUSD (#2964).
     pub fees: Option<String>,
     pub value_date: String,
     pub ref_hash: Option<String>,
