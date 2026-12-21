@@ -1,7 +1,6 @@
 // spec: docs/frontend/trustee-flows.md#recording-a-payment--minterrepay-1712
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-vi.mock("@/auth/useCanAct", () => ({ useCanAct: () => true }));
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { LoanBookResponse } from "@/api/useLoanBook";
@@ -90,6 +89,12 @@ vi.mock("@/api/useCashReporterAccess", () => ({
     mockRole.lastChain = chainId;
     return { reason: enabled ? mockRole.reason : null };
   },
+}));
+
+const { mockCanClose } = vi.hoisted(() => ({ mockCanClose: { value: true } }));
+vi.mock("@/auth/useCanAct", () => ({
+  useCanAct: (action: string) =>
+    action === "closeLoan" ? mockCanClose.value : true,
 }));
 
 import { useLoanBook } from "@/api/useLoanBook";
@@ -250,6 +255,7 @@ function mockWaterfall(
 }
 
 beforeEach(() => {
+  mockCanClose.value = true;
   mockUseLoanBook.mockReset();
   mockUseLoanFinancials.mockReset();
   mockUseLoanWaterfall.mockReset();
@@ -555,11 +561,17 @@ describe("Record Repayment route — ready state", () => {
     expect(mockCloseLoan.mutateAsync).not.toHaveBeenCalled();
   });
 
-  it("keeps Close-loan enabled when the checklist passes for a wallet without the role", () => {
-    mockRole.reason = "Only the Cash reporter can book repayments.";
+  it("disables Close-loan with the Trustee reason and sends nothing for a cash reporter", () => {
+    mockCanClose.value = false;
     readyWith({ senior: "0", offtaker: "0.000000" });
     renderRoute();
-    expect(screen.getByTestId("record-repayment-close-submit")).toBeEnabled();
+    const close = screen.getByTestId("record-repayment-close-submit");
+    expect(close).toBeDisabled();
+    expect(
+      screen.getByTestId("record-repayment-close-role-hint"),
+    ).toHaveTextContent("Closing the loan needs the Trustee role");
+    fireEvent.click(close);
+    expect(mockCloseLoan.mutateAsync).not.toHaveBeenCalled();
   });
 
   it("keeps submit disabled through the prefill debounce window, then records the prefilled amount (#1622)", async () => {

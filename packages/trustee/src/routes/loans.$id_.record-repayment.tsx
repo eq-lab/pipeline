@@ -4,7 +4,7 @@ import { useRecordRepayment, type WaterfallRow } from "./-record-repayment";
 import { useRecordPayment } from "@/api/useRecordPayment";
 import { useCloseLoan } from "@/api/useCloseLoan";
 import { useCanAct } from "@/auth/useCanAct";
-import { toUserError } from "@/utils/userError";
+import { CLOSE_LOAN_ROLE_MESSAGE, toUserError } from "@/utils/userError";
 import { InlineError } from "@pipeline/ui";
 import { ConnectWalletLinkFor } from "@/components/ConnectWalletLink";
 import { lastLoanBookSearch } from "./-loanBookSearch";
@@ -246,7 +246,7 @@ function RecordRepayment() {
   };
 
   const onCloseLoan = () => {
-    if (view.closureReason == null) return;
+    if (view.closureReason == null || !mayClose) return;
     closeLoan.reset();
     void closeLoan
       .mutateAsync({
@@ -656,12 +656,14 @@ function RecordRepayment() {
                 </label>
               )}
             </div>
-            {mayClose && (
             <button
               type="button"
               data-testid="record-repayment-close-submit"
               disabled={
-                !closeReady || view.closureReason == null || closeLoan.isPending
+                !mayClose ||
+                !closeReady ||
+                view.closureReason == null ||
+                closeLoan.isPending
               }
               onClick={onCloseLoan}
               className="flex h-[48px] w-full items-center justify-center rounded-[4px] border border-solid px-[28px] font-[family-name:var(--font-body)] text-[16px] disabled:cursor-not-allowed disabled:opacity-50"
@@ -675,6 +677,14 @@ function RecordRepayment() {
                 ? closeStageLabel(closeLoan.stage)
                 : "Next step — close loan"}
             </button>
+            {!mayClose && (
+              <span
+                data-testid="record-repayment-close-role-hint"
+                className="font-[family-name:var(--font-body)] text-[13px]"
+                style={{ color: INK_MUTED }}
+              >
+                {CLOSE_LOAN_ROLE_MESSAGE}
+              </span>
             )}
           </div>
         </div>
