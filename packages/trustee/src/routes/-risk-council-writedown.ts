@@ -91,6 +91,7 @@ export interface RiskCouncilWritedownView {
   loan: string;
   chainState: LabelValue[];
   notInDefault: boolean;
+  closed: boolean;
   writeDown: WriteDownView;
   close: CloseView;
   cure: { effects: string; action: ActionView };
@@ -170,6 +171,7 @@ export function useRiskCouncilWritedown(
       "closure",
     ]),
     notInDefault,
+    closed: base.chainStatus === "Closed",
     writeDown: {
       amountInput,
       setAmountInput: setAmountEdit,

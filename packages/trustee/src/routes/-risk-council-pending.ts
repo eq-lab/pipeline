@@ -226,7 +226,7 @@ export interface PendingOpItem {
   rawArgs: unknown;
   source: "indexed" | "session";
   loanId: number | null;
-  executed: { hash: string } | null;
+  executed: { hash: string; at: number } | null;
 }
 
 function isU32(value: unknown): value is number {
@@ -646,6 +646,13 @@ export function decodePendingCall(
   );
 }
 
+export function executedFn(
+  items: ReadonlyArray<PendingOpItem>,
+  fn: string,
+): boolean {
+  return items.some((item) => item.fn === fn && item.executed !== null);
+}
+
 function callLoanId(call: PendingCall | null): number | null {
   return call !== null && "loanId" in call ? call.loanId : null;
 }
@@ -736,7 +743,7 @@ function withExecuted(
   const entry = executed.get(item.operationId);
   return entry != null &&
     (entry.readyAt === null || entry.readyAt === item.readyAt)
-    ? { ...item, executed: { hash: entry.hash } }
+    ? { ...item, executed: { hash: entry.hash, at: entry.executedAt } }
     : item;
 }
 

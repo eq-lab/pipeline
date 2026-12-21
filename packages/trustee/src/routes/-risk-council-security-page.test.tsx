@@ -978,13 +978,15 @@ describe("Security page — scheduled operations", () => {
     const view = renderRoute();
     act(() => markOperationExecuted(STELLAR, ID_READY, "EXECHASH", READY_AT));
     expect(screen.getAllByTestId(`${PENDING}-row`)).toHaveLength(1);
-    expect(screen.getByTestId(`${PENDING}-${ID_READY}-role`)).toHaveTextContent(
-      "Executed",
-    );
+    expect(
+      screen.getByTestId(`${PENDING}-${ID_READY}-result`),
+    ).toHaveTextContent("Executed");
     expect(screen.getByTestId(`${PENDING}-${ID_READY}-hash`)).toHaveTextContent(
       "EXECHASH",
     );
-    expect(screen.getByTestId(`${PENDING}-${ID_READY}-button`)).toBeDisabled();
+    expect(
+      screen.queryByTestId(`${PENDING}-${ID_READY}-button`),
+    ).not.toBeInTheDocument();
     const Page = Route.options.component as React.ComponentType;
     mockSecurity.mockReturnValue(
       securityResult({

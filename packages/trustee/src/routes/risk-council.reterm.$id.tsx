@@ -205,8 +205,12 @@ function RiskCouncilReterm() {
                 view.adjust.action,
               ])}
             />
-            <AmendEconomicsCard form={view.amend} />
-            <AdjustInterestCard form={view.adjust} />
+            {!view.eligibilityNote && (
+              <>
+                <AmendEconomicsCard form={view.amend} />
+                <AdjustInterestCard form={view.adjust} />
+              </>
+            )}
           </div>
         </div>
       </main>

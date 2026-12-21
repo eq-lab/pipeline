@@ -393,10 +393,8 @@ describe("Amend economics — read-only states", () => {
     expect(
       screen.getByTestId("risk-council-reterm-eligibility"),
     ).toHaveTextContent("Not available for a Closed loan.");
-    fillAmend();
-    expect(
-      screen.getByTestId("risk-council-reterm-amend-button"),
-    ).toBeDisabled();
+    expect(screen.queryByTestId("risk-council-reterm-amend")).toBeNull();
+    expect(screen.queryByTestId("risk-council-reterm-adjust")).toBeNull();
   });
 
   it("shows the Stellar-only reason for another chain", () => {

@@ -559,7 +559,12 @@ export function PendingOperationItem({
       {item.source === "session" && (
         <Muted testId={`${prefix}-session`}>{PENDING_SESSION_NOTE}</Muted>
       )}
-      {owned && cardExecutes ? (
+      {item.executed !== null ? (
+        <Muted testId={`${prefix}-result`}>
+          {PENDING_EXECUTED} · {new Date(item.executed.at).toLocaleString()} ·{" "}
+          <span data-testid={`${prefix}-hash`}>{item.executed.hash}</span>
+        </Muted>
+      ) : owned && cardExecutes ? (
         <Muted testId={`${prefix}-card-pointer`}>
           {item.executed !== null ? PENDING_EXECUTED : pendingStateText(item)} ·
           Execute it from the action card on this page.

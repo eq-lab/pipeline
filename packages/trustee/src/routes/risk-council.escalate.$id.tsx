@@ -8,6 +8,7 @@ import {
   type PortfolioImpactView,
   type RiskCouncilEscalateView,
 } from "./-risk-council-escalate";
+import { executedFn } from "./-risk-council-pending";
 import {
   ActionControls,
   BackLink,
@@ -160,11 +161,15 @@ function DeclareDefaultCard({
     <Card testId="risk-council-escalate-declare" title="Declare default">
       <Muted testId="risk-council-escalate-effects">{view.effects}</Muted>
       <EligibilityLine view={view} id={id} chain={chain} />
-      <ActionControls
-        prefix="risk-council-escalate"
-        view={view.action}
-        confirmText={declareConfirmText(id)}
-      />
+      {(view.eligibility.kind === "eligible" ||
+        view.eligibility.kind === "unknown") &&
+        !executedFn(view.pending, "set_default") && (
+          <ActionControls
+            prefix="risk-council-escalate"
+            view={view.action}
+            confirmText={declareConfirmText(id)}
+          />
+        )}
       <ChainStateRows
         rows={view.chainState}
         testId="risk-council-escalate-chain-state"

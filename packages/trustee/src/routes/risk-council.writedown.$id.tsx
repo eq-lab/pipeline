@@ -8,6 +8,7 @@ import {
   type CloseView,
   type WriteDownView,
 } from "./-risk-council-writedown";
+import { executedFn } from "./-risk-council-pending";
 import {
   ActionControls,
   cardExecuteIds,
@@ -164,9 +165,15 @@ function RiskCouncilWritedown() {
                 view.cure.action,
               ])}
             />
-            <WriteDownCard form={view.writeDown} />
-            <CloseCard form={view.close} />
-            <CureCard effects={view.cure.effects} view={view.cure.action} />
+            {!view.closed && !executedFn(view.pending, "write_down") && (
+              <WriteDownCard form={view.writeDown} />
+            )}
+            {!view.closed && !executedFn(view.pending, "close_defaulted") && (
+              <CloseCard form={view.close} />
+            )}
+            {!view.closed && !executedFn(view.pending, "cure") && (
+              <CureCard effects={view.cure.effects} view={view.cure.action} />
+            )}
           </div>
         </div>
       </main>

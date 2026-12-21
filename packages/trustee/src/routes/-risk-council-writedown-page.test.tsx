@@ -1,6 +1,6 @@
 // spec: docs/frontend/trustee-flows.md#risk-council-actions
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, within } from "@testing-library/react";
 import {
   DELAYED,
   EVM,
@@ -28,6 +28,7 @@ import {
 import type { RiskCouncilAccess } from "@/api/useRiskCouncil";
 import {
   _resetRiskCouncilOpsForTests,
+  markOperationExecuted,
   recordScheduledOp,
 } from "@/lib/riskCouncilOps";
 
@@ -586,6 +587,34 @@ describe("Default resolution — scheduled operations", () => {
       within(screen.getByTestId(PENDING)).queryAllByRole("button"),
     ).toHaveLength(0);
     expect(pendingExecute.mutateAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe("Default resolution — completed actions", () => {
+  const WRITE_DOWN = loanRegistryOp("write_down", {
+    args: [4471, "5000000"],
+    args_xdr: "WDXDR",
+  });
+  const row = `risk-council-writedown-pending-${WRITE_DOWN.operation_id}`;
+
+  it("replaces an executed write-down form with a result row and keeps the others", () => {
+    setup({ pending: [WRITE_DOWN] });
+    renderRoute();
+    act(() =>
+      markOperationExecuted(STELLAR, WRITE_DOWN.operation_id, "WDHASH", null),
+    );
+    expect(screen.getByTestId(`${row}-hash`)).toHaveTextContent("WDHASH");
+    expect(screen.queryByTestId(`${row}-button`)).toBeNull();
+    expect(screen.queryByTestId("risk-council-writedown-writedown")).toBeNull();
+    expect(screen.getByTestId("risk-council-writedown-close")).toBeVisible();
+  });
+
+  it("is read-only for a Closed loan", () => {
+    setup({ status: "Closed", outstanding: "0" });
+    renderRoute();
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    expect(screen.queryByTestId("risk-council-writedown-close")).toBeNull();
+    expect(screen.queryByTestId("risk-council-writedown-cure")).toBeNull();
   });
 });
 

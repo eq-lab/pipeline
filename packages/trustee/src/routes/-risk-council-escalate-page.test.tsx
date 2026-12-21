@@ -400,7 +400,7 @@ describe("Escalate to Default — role-driven action", () => {
 });
 
 describe("Escalate to Default — eligibility", () => {
-  it("links a Default loan to the resolution page and disables the button", () => {
+  it("links a Default loan to the resolution page and hides the button", () => {
     setup({ access: IMMEDIATE, status: "Default" });
     renderRoute();
     const line = screen.getByTestId("risk-council-escalate-eligibility");
@@ -409,7 +409,7 @@ describe("Escalate to Default — eligibility", () => {
       "href",
       `/risk-council/writedown/4471?chain=${STELLAR}`,
     );
-    expect(screen.getByTestId("risk-council-escalate-button")).toBeDisabled();
+    expect(screen.queryByTestId("risk-council-escalate-button")).toBeNull();
   });
 
   it("says a Closed loan is not available", () => {
@@ -418,7 +418,7 @@ describe("Escalate to Default — eligibility", () => {
     expect(
       screen.getByTestId("risk-council-escalate-eligibility"),
     ).toHaveTextContent("Not available for a Closed loan.");
-    expect(screen.getByTestId("risk-council-escalate-button")).toBeDisabled();
+    expect(screen.queryByTestId("risk-council-escalate-button")).toBeNull();
   });
 });
 
