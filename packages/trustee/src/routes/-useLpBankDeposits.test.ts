@@ -161,8 +161,11 @@ describe("mapDepositToRow booked on-chain", () => {
     expect(mapDepositToRow(DEPOSIT, false, true).bookedOnChain).toBe(true);
     expect(mapDepositToRow(DEPOSIT).bookedOnChain).toBe(false);
     expect(
-      mapDepositToRow({ ...DEPOSIT, voided_at: "2026-12-21T10:00:00Z" }, false, true)
-        .bookedOnChain,
+      mapDepositToRow(
+        { ...DEPOSIT, voided_at: "2026-12-21T10:00:00Z" },
+        false,
+        true,
+      ).bookedOnChain,
     ).toBe(false);
     expect(
       mapDepositToRow({ ...DEPOSIT, is_minted: true }, false, true)

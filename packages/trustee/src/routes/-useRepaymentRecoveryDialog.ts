@@ -142,7 +142,10 @@ export function useRepaymentRecoveryDialog(
   const access = accessQuery.data;
   const found = access?.schedule ?? undefined;
   const readyAt = found?.readyAt ?? 0;
-  const now = useNowSec(readyAt, readyAt > 0 ? readyAt + EXPIRATION_SECONDS : 0);
+  const now = useNowSec(
+    readyAt,
+    readyAt > 0 ? readyAt + EXPIRATION_SECONDS : 0,
+  );
   const expired = readyAt > 0 && now >= readyAt + EXPIRATION_SECONDS;
   const action = reverseAction(
     access?.canReverse,

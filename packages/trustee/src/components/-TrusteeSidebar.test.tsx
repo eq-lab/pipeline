@@ -478,10 +478,12 @@ describe("TrusteeSidebar", () => {
         screen.queryByTestId("trustee-network-switch"),
       ).not.toBeInTheDocument();
       expect(within(chip).queryByRole("radiogroup")).not.toBeInTheDocument();
-      expect(within(chip).getByTestId("trustee-account-address")).toHaveTextContent(
-        "ops@example.com",
-      );
-      expect(within(chip).getByTestId("trustee-current-role")).toBeInTheDocument();
+      expect(
+        within(chip).getByTestId("trustee-account-address"),
+      ).toHaveTextContent("ops@example.com");
+      expect(
+        within(chip).getByTestId("trustee-current-role"),
+      ).toBeInTheDocument();
       expect(
         within(chip).getByRole("button", { name: "Account menu" }),
       ).toBeInTheDocument();

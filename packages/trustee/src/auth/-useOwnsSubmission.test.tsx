@@ -17,7 +17,9 @@ vi.mock("@/api/client", () => ({ apiFetch: mockFetch }));
 import { useOwnsSubmission } from "./useOwnsSubmission";
 
 function run(id: number) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );

@@ -116,7 +116,8 @@ function matchPreflightGuard(raw: string): string | null {
 
 const SOROBAN_ERROR_COPY: Record<number, string> = {};
 
-export const CLOSE_LOAN_ROLE_MESSAGE = "Closing the loan needs the Trustee role";
+export const CLOSE_LOAN_ROLE_MESSAGE =
+  "Closing the loan needs the Trustee role";
 
 /** spec: docs/frontend/error-handling.md#trustee-mapping-layer */
 function isSimulationErrorShape(raw: string): boolean {

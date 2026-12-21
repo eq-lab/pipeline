@@ -587,16 +587,18 @@ function OriginationDetail() {
               : review.errorDetails
           }
         />
-        {mayReview && detail.statusKind === "in-review" && review.drawSchedule && (
-          <CouncilSchedule
-            testId="origination-detail-draw"
-            readyAt={review.drawSchedule.readyAt}
-            remainingSec={review.drawSchedule.remainingSec}
-            label={review.mintingLabel ?? "Execute draw"}
-            disabled={review.executeDisabled}
-            onExecute={review.executeDraw}
-          />
-        )}
+        {mayReview &&
+          detail.statusKind === "in-review" &&
+          review.drawSchedule && (
+            <CouncilSchedule
+              testId="origination-detail-draw"
+              readyAt={review.drawSchedule.readyAt}
+              remainingSec={review.drawSchedule.remainingSec}
+              label={review.mintingLabel ?? "Execute draw"}
+              disabled={review.executeDisabled}
+              onExecute={review.executeDraw}
+            />
+          )}
       </div>
 
       <ApproveMintDialog

@@ -4,23 +4,25 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ApiError } from "@/api/client";
 import type { SubmissionView } from "@/api/useLoanSubmissions";
 
-const { mockNavigate, mockResubmit, mockLocation, mockSession } = vi.hoisted(() => ({
-  mockNavigate: vi.fn(),
-  mockSession: {
-    roles: ["staff", "originator"] as string[] | undefined,
-    rolesUnavailable: false,
-  },
-  mockResubmit: {
-    mutateAsync: vi.fn<(input: unknown) => Promise<{ id: number }>>(() =>
-      Promise.resolve({ id: 7 }),
-    ),
-    reset: vi.fn(),
-    isPending: false,
-    isSuccess: false,
-    error: null as Error | null,
-  },
-  mockLocation: { state: {} as { submission?: unknown } },
-}));
+const { mockNavigate, mockResubmit, mockLocation, mockSession } = vi.hoisted(
+  () => ({
+    mockNavigate: vi.fn(),
+    mockSession: {
+      roles: ["staff", "originator"] as string[] | undefined,
+      rolesUnavailable: false,
+    },
+    mockResubmit: {
+      mutateAsync: vi.fn<(input: unknown) => Promise<{ id: number }>>(() =>
+        Promise.resolve({ id: 7 }),
+      ),
+      reset: vi.fn(),
+      isPending: false,
+      isSuccess: false,
+      error: null as Error | null,
+    },
+    mockLocation: { state: {} as { submission?: unknown } },
+  }),
+);
 
 vi.mock("@tanstack/react-router", async () => {
   const actual = await vi.importActual<typeof import("@tanstack/react-router")>(
@@ -30,7 +32,9 @@ vi.mock("@tanstack/react-router", async () => {
     ...actual,
     useNavigate: () => mockNavigate,
     useLocation: () => mockLocation,
-    Navigate: ({ to }: { to: string }) => <div data-testid="redirect" data-to={to} />,
+    Navigate: ({ to }: { to: string }) => (
+      <div data-testid="redirect" data-to={to} />
+    ),
     Link: ({
       children,
       to,

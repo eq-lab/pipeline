@@ -4,7 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ENV } from "@/lib/env";
 
 vi.mock("@/lib/env", () => ({
-  ENV: { EVM_DISABLED: false, EVM_CHAIN_ID: 42161, STELLAR_CHAIN_ID: 99_000_001 },
+  ENV: {
+    EVM_DISABLED: false,
+    EVM_CHAIN_ID: 42161,
+    STELLAR_CHAIN_ID: 99_000_001,
+  },
 }));
 import {
   getActiveNetwork,

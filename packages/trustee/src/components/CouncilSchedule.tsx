@@ -43,7 +43,7 @@ export function CouncilSchedule({
         disabled={disabled}
         onClick={onExecute}
         data-testid={`${testId}-execute`}
-        className={`h-[40px] rounded-[4px] bg-[#000080] px-[17px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50${fullWidth ? " w-full" : ""}`}
+        className={`h-[40px] rounded-[4px] bg-[#000080] px-[17px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50 ${fullWidth ? "w-full" : ""}`}
       >
         {label}
       </button>

@@ -27,7 +27,9 @@ vi.mock("@tanstack/react-router", async () => {
   return {
     ...actual,
     useNavigate: () => mockNavigate,
-    Navigate: ({ to }: { to: string }) => <div data-testid="redirect" data-to={to} />,
+    Navigate: ({ to }: { to: string }) => (
+      <div data-testid="redirect" data-to={to} />
+    ),
     Link: ({
       children,
       to,

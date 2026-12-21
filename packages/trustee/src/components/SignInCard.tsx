@@ -117,7 +117,9 @@ export function SignInCard() {
   return (
     <SessionCard
       testId="sign-in-card"
-      title={setup ? "First sign-in / set password" : "Sign in to access Pipeline"}
+      title={
+        setup ? "First sign-in / set password" : "Sign in to access Pipeline"
+      }
       body={
         step === "setup-email"
           ? "Enter your work email. If it has Pipeline access, we email you a code."
