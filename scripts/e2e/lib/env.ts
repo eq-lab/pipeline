@@ -74,6 +74,7 @@ export const EVM_CONTRACTS = [
   "PipelineSecurityRegistryReader",
   "PipelineDealTokenFactory",
   "PipelineMinter",
+  "PipelineMinterReader",
   "PipelineDepositManager",
   "PipelineWithdrawalQueue",
 ] as const;
@@ -367,6 +368,7 @@ function evmEnv(
     VITE_EVM_CAPITAL_WALLET_ADDRESS: k.capitalWallet,
     E2E_EVM_WALLET_KEY: k.browserLpKey,
     E2E_EVM_RISK_COUNCIL_KEY: k.riskCouncilKey,
+    E2E_EVM_MINTER_READER_ADDRESS: a.PipelineMinterReader,
     VITE_E2E_WALLET: "1",
   };
 }

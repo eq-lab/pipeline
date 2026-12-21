@@ -58,8 +58,8 @@ export const abi = parseAbi([
   "function mutableLoanData(uint256 loanId) view returns (MutableLoanData)",
   "function loanMoney(uint256 loanId) view returns (LoanMoney)",
   "function outstandingTotal() view returns (uint256)",
-  "function registerDeal(uint256 loanId) returns ((address debt, address cargo))",
-  "function deal(uint256 loanId) view returns ((address debt, address cargo))",
+  "function registerDeal(uint256 loanId) returns ((address debt))",
+  "function deal(uint256 loanId) view returns ((address debt))",
   "function recordWireIn(address receiver, uint256 amount, uint64 valueDate, bytes32 refHash) returns (uint256)",
   "function disburse(uint256 loanId, uint256 amount, uint64 valueDate, bytes32 refHash) returns (uint256)",
   "function bankCash() view returns (uint256)",
@@ -88,7 +88,10 @@ const C = `CHAIN_${EVM_CHAIN_ID}_EVM`;
 export const trusteeTokenOf = () => trusteeToken;
 export const ids = () => ({
   registry: env[`${C}_INDEXER_LOAN_REGISTRY_ADDRESS`] as Address,
+  // 0bbec7b: nextLoanId, mutableLoanData and outstandingTotal live on PipelineLoanRegistryReader, bankCash on PipelineMinterReader.
+  reader: env[`${C}_INDEXER_LOAN_REGISTRY_READER_ADDRESS`] as Address,
   minter: env[`${C}_INDEXER_MINTER_ADDRESS`] as Address,
+  minterReader: env.E2E_EVM_MINTER_READER_ADDRESS as Address,
   security: env[`${C}_INDEXER_SECURITY_REGISTRY_ADDRESS`] as Address,
   securityReader: env[`${C}_INDEXER_SECURITY_REGISTRY_READER_ADDRESS`] as Address,
   factory: env[`${C}_INDEXER_DEAL_TOKEN_FACTORY_ADDRESS`] as Address,
@@ -118,10 +121,10 @@ async function loanBook(): Promise<{ summary: Entry; entry?: Entry }> {
 
 /** Σ facility (senior + equity) of the registry's active loans: the API's secured loans outstanding. */
 async function activeFacility(): Promise<bigint> {
-  const { registry } = ids();
+  const { registry, reader } = ids();
   let sum = 0n;
-  for (let id = 0n; id < (await chain<bigint>(registry, "nextLoanId")); id++)
-    if ((await chain<Entry>(registry, "mutableLoanData", [id])).status <= 2) sum += (await chain<Entry>(registry, "immutableLoanData", [id])).originalFacilitySize;
+  for (let id = 0n; id < (await chain<bigint>(reader, "nextLoanId")); id++)
+    if ((await chain<Entry>(reader, "mutableLoanData", [id])).status <= 2) sum += (await chain<Entry>(registry, "immutableLoanData", [id])).originalFacilitySize;
   return sum;
 }
 
@@ -220,7 +223,7 @@ const journey: Journey = {
           originationDate: BigInt(e.origination_date),
           originalMaturityDate: BigInt(e.original_maturity_date),
         };
-        const { registry } = ids();
+        const { registry, reader } = ids();
         loanId = await send<bigint>(role("LoanRegistryManager"), registry, abi, "drawLoan", [sub.metadataUri, economics]);
         const immutable = await chain<Entry>(registry, "immutableLoanData", [loanId]);
         const linked = await until("the API to link the submission to the drawn loan", async () => {
@@ -229,7 +232,7 @@ const journey: Journey = {
         });
         recorded["evm.loan.draw"] = str({
           loanId,
-          status: STATUS[(await chain<Entry>(registry, "mutableLoanData", [loanId])).status],
+          status: STATUS[(await chain<Entry>(reader, "mutableLoanData", [loanId])).status],
           immutable: { senior: immutable.originalSeniorTranche, equity: immutable.originalEquityTranche, offtakerPrice: immutable.originalOfftakerPrice, rate: immutable.seniorInterestRate },
           submitted: { senior: economics.originalSeniorTranche, equity: economics.originalEquityTranche, offtakerPrice: economics.originalOfftakerPrice, rate: economics.seniorInterestRate },
           linkedLoanId: linked.loan_id,
@@ -241,27 +244,27 @@ const journey: Journey = {
       run: async ({ recorded }) => {
         const { factory } = ids();
         await send(role("LoanRegistryManager"), factory, abi, "registerDeal", [loanId]);
-        recorded["evm.loan.deal"] = await chain<{ debt: Address; cargo: Address }>(factory, "deal", [loanId]);
+        recorded["evm.loan.deal"] = await chain<{ debt: Address }>(factory, "deal", [loanId]);
       },
     },
     {
       name: "wire in and disburse",
       run: async ({ recorded }) => {
-        const { minter, registry, capital } = ids();
+        const { minter, minterReader, reader, capital } = ids();
         const amount = units(SENIOR, 6);
-        const bankBefore = await chain<bigint>(minter, "bankCash");
+        const bankBefore = await chain<bigint>(minterReader, "bankCash");
         // The Cash reporter (MintCaller) books the borrower's facility cash into the minter's escrow; minter ops wire it out.
         await send(role("MintCaller"), minter, abi, "recordWireIn", [minter, amount, now(), ref()]);
-        const bankAfterWire = await chain<bigint>(minter, "bankCash");
+        const bankAfterWire = await chain<bigint>(minterReader, "bankCash");
         await send(role("MinterOps"), minter, abi, "disburse", [loanId, amount, now(), ref()]);
         ok(await http("POST", `/v1/loan-book/${loanId}/disbursement/complete?${EVM_CHAIN}`, { token: trusteeToken }), "disbursement complete");
-        const mutable = await chain<Entry>(registry, "mutableLoanData", [loanId]);
+        const mutable = await chain<Entry>(reader, "mutableLoanData", [loanId]);
         const debt = (recorded["evm.loan.deal"] as { debt: Address }).debt;
         recorded["evm.loan.disburse"] = str({
           amount,
           wiredIn: bankAfterWire - bankBefore,
           bankAfterWire,
-          bankAfter: await chain<bigint>(minter, "bankCash"),
+          bankAfter: await chain<bigint>(minterReader, "bankCash"),
           disbursed: mutable.disbursed,
           status: STATUS[mutable.status],
           debtBalance: await read<bigint>(debt, "balanceOf", [capital], views),
@@ -330,7 +333,7 @@ const journey: Journey = {
     {
       name: "loan book while active",
       run: async ({ recorded }) => {
-        const { registry } = ids();
+        const { registry, reader } = ids();
         const { entry, summary } = await until("the loan book to price the loan", async () => {
           const lb = await loanBook();
           return lb.entry?.collateral && lb.entry.status === "Performing" ? lb : undefined;
@@ -350,9 +353,9 @@ const journey: Journey = {
             facility: immutable.originalFacilitySize,
             senior: immutable.originalSeniorTranche,
             outstanding: s.outstanding,
-            outstandingTotal: await chain<bigint>(registry, "outstandingTotal"),
+            outstandingTotal: await chain<bigint>(reader, "outstandingTotal"),
             activeFacility: await activeFacility(),
-            rate: (await chain<Entry>(registry, "mutableLoanData", [loanId])).currentRate,
+            rate: (await chain<Entry>(reader, "mutableLoanData", [loanId])).currentRate,
             value: s.value,
             marginCalls: s.marginCalls,
           },
@@ -392,9 +395,9 @@ const journey: Journey = {
     {
       name: "close",
       run: async ({ recorded }) => {
-        const { registry } = ids();
+        const { registry, reader } = ids();
         await send(role("LoanRegistryManager"), registry, abi, "closeLoan", [loanId, CLOSURE.indexOf("EarlyRepayment")]);
-        const mutable = await chain<Entry>(registry, "mutableLoanData", [loanId]);
+        const mutable = await chain<Entry>(reader, "mutableLoanData", [loanId]);
         recorded["evm.loan.close"] = { status: STATUS[mutable.status], reason: CLOSURE[mutable.closureReason] };
       },
     },
@@ -405,14 +408,14 @@ const journey: Journey = {
           const lb = await loanBook();
           return lb.entry?.onchain_status === "Closed" ? lb : undefined;
         });
-        const { registry } = ids();
+        const { registry, reader } = ids();
         // 0bbec7b repay mints no interest (yield is booked by Minter.mintYield → YieldBooked), so the journey no longer checks cumulative yield here.
         const offtakerReceived = (await events(registry, "PaymentRecorded", { loanId })).reduce((s, e) => s + (e.repayment.offtakerReceived as bigint), 0n);
         recorded["evm.loanBook.closed"] = str({
           entry: pick(entry!, ["status", "onchain_status", "repaid_to_date", "senior_outstanding"]),
           deployedSenior: summary.deployed_senior,
           financialPosition: ok(await http("GET", `/v1/financial-position?${EVM_CHAIN}`), "financial position").assets.deployed.secured_loans_outstanding,
-          chain: { offtakerReceived, outstandingTotal: await chain<bigint>(registry, "outstandingTotal"), activeFacility: await activeFacility() },
+          chain: { offtakerReceived, outstandingTotal: await chain<bigint>(reader, "outstandingTotal"), activeFacility: await activeFacility() },
         });
       },
     },

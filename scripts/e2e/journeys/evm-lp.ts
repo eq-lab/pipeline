@@ -186,7 +186,7 @@ const journey: Journey = {
           },
           financialPosition: {
             api: fp.assets.deployed.secured_loans_outstanding,
-            chain: (await read<bigint>(w.registry, "outstandingTotal")).toString(),
+            chain: (await read<bigint>(w.registryReader, "outstandingTotal")).toString(),
           },
         };
       },
