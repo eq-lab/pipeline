@@ -1,5 +1,7 @@
 // spec: docs/frontend/trustee-flows.md#repayment-recovery-1711
 import { describe, it, expect, vi, beforeEach } from "vitest";
+
+vi.mock("@/auth/useCanAct", () => ({ useCanAct: () => true }));
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { RepaymentRecoveryDialog } from "./-RepaymentRecoveryDialog";
 import {

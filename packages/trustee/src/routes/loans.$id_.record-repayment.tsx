@@ -3,6 +3,7 @@ import { parseLoanRouteSearch } from "@/lib/loanRoute";
 import { useRecordRepayment, type WaterfallRow } from "./-record-repayment";
 import { useRecordPayment } from "@/api/useRecordPayment";
 import { useCloseLoan } from "@/api/useCloseLoan";
+import { useCanAct } from "@/auth/useCanAct";
 import { toUserError } from "@/utils/userError";
 import { InlineError } from "@pipeline/ui";
 import { ConnectWalletLinkFor } from "@/components/ConnectWalletLink";
@@ -209,6 +210,8 @@ function RecordRepayment() {
   const navigate = useNavigate();
   const record = useRecordPayment();
   const closeLoan = useCloseLoan();
+  const mayRepay = useCanAct("repayment");
+  const mayClose = useCanAct("closeLoan");
   // Not threaded through `-record-repayment.ts` — `record`/`closeLoan` are
   // page-level mutations, not part of the presenter's read view-model (spec:
   // docs/frontend/error-handling.md).
@@ -586,7 +589,7 @@ function RecordRepayment() {
                 {view.onChainBlockedReason}
               </p>
             )}
-            {!showFullyPaid && (
+            {!showFullyPaid && mayRepay && (
               <button
                 type="button"
                 data-testid="record-repayment-submit"
@@ -653,6 +656,7 @@ function RecordRepayment() {
                 </label>
               )}
             </div>
+            {mayClose && (
             <button
               type="button"
               data-testid="record-repayment-close-submit"
@@ -671,6 +675,7 @@ function RecordRepayment() {
                 ? closeStageLabel(closeLoan.stage)
                 : "Next step — close loan"}
             </button>
+            )}
           </div>
         </div>
       </div>

@@ -3,10 +3,34 @@ import { describe, expect, it } from "vitest";
 import { canAct } from "./actionRoles";
 
 describe("canAct", () => {
-  it("shows Close loan to the role that signs the principal repay and to the one that closes", () => {
-    expect(canAct(["staff", "cash_reporter"], "closeLoan")).toBe(true);
-    expect(canAct(["staff", "trustee"], "closeLoan")).toBe(true);
-    expect(canAct(["staff", "risk_council"], "closeLoan")).toBe(false);
+  it.each([
+    ["submitLoan", "originator"],
+    ["repayment", "cash_reporter"],
+    ["closeLoan", "trustee"],
+    ["recoveryReverse", "risk_council"],
+    ["recoveryRepay", "cash_reporter"],
+    ["recordConsent", "trustee"],
+    ["securityAgent", "security_agent"],
+    ["enterInspection", "inspection_operator"],
+    ["escalate", "risk_council"],
+    ["terms", "risk_council"],
+    ["mintPlusd", "cash_reporter"],
+    ["registerDebtToken", "trustee"],
+    ["updateLifecycle", "trustee"],
+    ["reviewSubmission", "risk_council"],
+  ] as const)("%s is for %s only", (action, role) => {
+    const others = [
+      "originator",
+      "cash_reporter",
+      "trustee",
+      "risk_council",
+      "security_agent",
+      "inspection_operator",
+    ].filter((r) => r !== role);
+    expect(canAct(["staff", role], action)).toBe(true);
+    for (const other of others) {
+      expect(canAct(["staff", other], action)).toBe(false);
+    }
   });
 
   it("needs a listed signing role: staff alone or no session acts on nothing", () => {

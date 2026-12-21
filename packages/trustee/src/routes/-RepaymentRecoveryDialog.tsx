@@ -1,6 +1,7 @@
 // spec: docs/frontend/trustee-flows.md#repayment-recovery-1711
 import { useCallback, useEffect, useState } from "react";
 import { InlineError } from "@pipeline/ui";
+import { useCanAct } from "@/auth/useCanAct";
 import { scheduleText } from "@/components/CouncilSchedule";
 import { KeyValueRow } from "@/components/detail/KeyValueRow";
 import { BRAND, INK_MUTED, LINE_COLOR } from "@/components/detail/detailTokens";
@@ -40,6 +41,8 @@ export function RepaymentRecoveryDialog({
   onClose: () => void;
 }) {
   const view = useRepaymentRecoveryDialog(chainId, loanId, onchainStatus, open);
+  const mayReverse = useCanAct("recoveryReverse");
+  const mayRepay = useCanAct("recoveryRepay");
   const [busyRows, setBusyRows] = useState<ReadonlySet<string>>(new Set());
   const rowBusy = busyRows.size > 0;
   const busy = view.reversePending || view.step2.pending || rowBusy;
@@ -220,7 +223,7 @@ export function RepaymentRecoveryDialog({
               />
             </div>
           )}
-          {!reversed && (
+          {!reversed && mayReverse && (
             <button
               type="button"
               data-testid="repayment-recovery-reverse"
@@ -298,6 +301,7 @@ export function RepaymentRecoveryDialog({
               the loan from Record Repayment once its checklist is green.
             </p>
           ) : (
+            mayRepay && (
             <button
               type="button"
               data-testid="repayment-recovery-record"
@@ -310,6 +314,7 @@ export function RepaymentRecoveryDialog({
                 ? stageLabel(view.step2.stage, "Recording…")
                 : "Record corrected repayment"}
             </button>
+            )
           )}
         </section>
 

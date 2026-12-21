@@ -52,8 +52,11 @@ vi.mock("./-origination-detail", async () => {
 });
 
 const mockUseOriginationReview = vi.fn<() => UseOriginationReviewResult>();
+const mockRoles = vi.hoisted(() => ({
+  value: ["staff", "risk_council", "trustee"],
+}));
 vi.mock("@/auth/TrusteeSessionProvider", () => ({
-  useTrusteeSession: () => ({ roles: ["staff", "risk_council"] }),
+  useTrusteeSession: () => ({ roles: mockRoles.value }),
 }));
 const mockOwns = vi.hoisted(() => ({ value: true }));
 vi.mock("@/auth/useOwnsSubmission", () => ({
@@ -466,6 +469,16 @@ describe("Origination details route", () => {
       const stub = screen.getByTestId("register-debt-token-stub");
       expect(stub).toHaveAttribute("data-loan", "4488");
       expect(stub).toHaveAttribute("data-variant", "inline");
+    });
+
+    it("Approved: hides Register debt token from a session without the trustee role", () => {
+      mockRoles.value = ["staff", "risk_council"];
+      mockReview({ mintedLoanId: 4488 });
+      renderRoute();
+      expect(
+        screen.queryByTestId("register-debt-token-stub"),
+      ).not.toBeInTheDocument();
+      mockRoles.value = ["staff", "risk_council", "trustee"];
     });
 
     it("Rejected: renders the red 'Rejected · <date> — <reason>' banner; NO action buttons", () => {
