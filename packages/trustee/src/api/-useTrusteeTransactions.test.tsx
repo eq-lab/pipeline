@@ -74,8 +74,8 @@ describe("useTrusteeTransactions", () => {
 describe("useAbandonEvmTransaction", () => {
   it("posts the abandon for the record and refetches the list", async () => {
     fetchMock.mockReset();
-    fetchMock.mockImplementation(async () =>
-      new Response(JSON.stringify({ items: [] }), { status: 200 }),
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify({ items: [] }), { status: 200 }),
     );
     const client = new QueryClient();
     const wrapper = ({ children }: { children: React.ReactNode }) => (

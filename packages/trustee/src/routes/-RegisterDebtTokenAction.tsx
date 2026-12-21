@@ -65,7 +65,10 @@ export function RegisterDebtTokenAction({
   const register = useRegisterDeal();
   const found = access.data?.schedule ?? undefined;
   const readyAt = found?.readyAt ?? 0;
-  const now = useNowSec(readyAt, readyAt > 0 ? readyAt + EXPIRATION_SECONDS : 0);
+  const now = useNowSec(
+    readyAt,
+    readyAt > 0 ? readyAt + EXPIRATION_SECONDS : 0,
+  );
   const expired = readyAt > 0 && now >= readyAt + EXPIRATION_SECONDS;
   const remainingSec = Math.max(0, Math.ceil(readyAt - now));
 

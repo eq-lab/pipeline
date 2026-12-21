@@ -836,9 +836,7 @@ function MaturedRolloverCard({
           readyAt={scheduled.readyAt}
           remainingSec={scheduled.remainingSec}
           detail={`Rollover to ${formatBpsRate(scheduled.newRateBps)}, maturity ${formatMaturityDate(scheduled.newMaturity)}`}
-          label={
-            council.mutation.isPending ? "Executing…" : "Execute rollover"
-          }
+          label={council.mutation.isPending ? "Executing…" : "Execute rollover"}
           disabled={
             scheduled.remainingSec > 0 ||
             council.mutation.isPending ||
@@ -864,8 +862,10 @@ function MaturedRolloverCard({
       {scheduled && council.mutation.error && (
         <InlineError
           message={
-            toUserError(council.mutation.error, "Failed to roll over this loan.")
-              .message
+            toUserError(
+              council.mutation.error,
+              "Failed to roll over this loan.",
+            ).message
           }
           details={council.mutation.error.message}
           className="block text-[13px]"
@@ -948,9 +948,9 @@ function RolloverDialog({
         <p className="font-[family-name:var(--font-body)] text-[14px] leading-[19.6px] text-[rgba(56,55,53,0.6)]">
           LoanRegistry.rollover · Risk Council
           {scheduleMode ? " · scheduled, then executed after the delay" : ""} ·
-          appends an epoch from the prior
-          maturity, sets currentMaturityDate, returns status to Active. Raises
-          the mint ceiling only — mints nothing.
+          appends an epoch from the prior maturity, sets currentMaturityDate,
+          returns status to Active. Raises the mint ceiling only — mints
+          nothing.
         </p>
 
         <div

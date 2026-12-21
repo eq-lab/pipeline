@@ -68,6 +68,7 @@ jobs:
           node-version: '20'
       - run: yarn install --frozen-lockfile
       - run: cd packages/trustee && npx tsc --noEmit
+      - run: yarn workspace @pipeline/trustee lint
 
   lint-wallet-connect:
     name: TypeScript typecheck (wallet-connect)

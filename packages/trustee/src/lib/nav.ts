@@ -36,7 +36,9 @@ export function currentRole(
 export function isOriginatorOnly(roles: readonly string[] | undefined) {
   return (
     !!roles?.includes("originator") &&
-    !Object.keys(ROLE_LABELS).some((r) => r !== "originator" && roles.includes(r))
+    !Object.keys(ROLE_LABELS).some(
+      (r) => r !== "originator" && roles.includes(r),
+    )
   );
 }
 

@@ -86,7 +86,9 @@ export function securityAgentConfigured(
   chainId: number | null | undefined,
 ): boolean {
   if (isStellarTarget(chainId)) return checkCoverageConfigured();
-  return loanActionChainReason(chainId) === null && evmSecurityAgentConfigured();
+  return (
+    loanActionChainReason(chainId) === null && evmSecurityAgentConfigured()
+  );
 }
 
 export interface EvmWriteContext {

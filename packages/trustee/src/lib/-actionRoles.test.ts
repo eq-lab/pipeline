@@ -41,7 +41,9 @@ describe("canAct", () => {
   it("needs a listed signing role: staff alone or no session acts on nothing", () => {
     expect(canAct(["staff"], "repayment")).toBe(false);
     expect(canAct(undefined, "reviewSubmission")).toBe(false);
-    expect(canAct(["staff", "inspection_operator"], "reviewSubmission")).toBe(false);
+    expect(canAct(["staff", "inspection_operator"], "reviewSubmission")).toBe(
+      false,
+    );
     expect(canAct(["staff", "risk_council"], "reviewSubmission")).toBe(true);
   });
 

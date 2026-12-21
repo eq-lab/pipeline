@@ -87,7 +87,7 @@ const { mockCouncil } = vi.hoisted(() => ({
     hidden: false,
     scheduleMode: false,
     scheduled: null as null | Record<string, number>,
-    submit: vi.fn((_terms: unknown) => Promise.resolve()),
+    submit: vi.fn<(terms: unknown) => Promise<void>>(() => Promise.resolve()),
     execute: vi.fn(),
     args: [] as unknown[],
   },
@@ -371,7 +371,7 @@ beforeEach(() => {
   mockRollover.error = null;
   mockCouncil.hidden = false;
   mockCouncil.scheduled = null;
-  mockCouncil.submit = vi.fn((_terms: unknown) => Promise.resolve());
+  mockCouncil.submit = vi.fn(() => Promise.resolve());
   mockCouncil.execute = vi.fn();
   mockUpdateLifecycle.mutateAsync = vi.fn(() =>
     Promise.resolve({ hash: "0xhash" }),

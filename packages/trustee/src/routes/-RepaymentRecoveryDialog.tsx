@@ -302,18 +302,18 @@ export function RepaymentRecoveryDialog({
             </p>
           ) : (
             mayRepay && (
-            <button
-              type="button"
-              data-testid="repayment-recovery-record"
-              disabled={!view.step2.enabled || view.step2.pending}
-              onClick={view.step2.record}
-              className="h-[40px] w-fit rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50"
-              style={{ backgroundColor: BRAND }}
-            >
-              {view.step2.pending
-                ? stageLabel(view.step2.stage, "Recording…")
-                : "Record corrected repayment"}
-            </button>
+              <button
+                type="button"
+                data-testid="repayment-recovery-record"
+                disabled={!view.step2.enabled || view.step2.pending}
+                onClick={view.step2.record}
+                className="h-[40px] w-fit rounded-[4px] px-[16px] font-[family-name:var(--font-body)] text-[16px] text-white disabled:cursor-not-allowed disabled:opacity-50"
+                style={{ backgroundColor: BRAND }}
+              >
+                {view.step2.pending
+                  ? stageLabel(view.step2.stage, "Recording…")
+                  : "Record corrected repayment"}
+              </button>
             )
           )}
         </section>

@@ -62,7 +62,9 @@ describe("ApproveMintDialog", () => {
       screen.getByRole("heading", { name: "Approve & draw loan" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Transaction preview — sent from your Risk Council key."),
+      screen.getByText(
+        "Transaction preview — sent from your Risk Council key.",
+      ),
     ).toBeInTheDocument();
     const preview = screen.getByTestId("approve-mint-preview");
     expect(preview).toHaveTextContent("LoanRegistry.draw_loan");

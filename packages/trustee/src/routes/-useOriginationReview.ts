@@ -187,7 +187,8 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
     !!submission &&
     submission.status === "InReview" &&
     submission.loan_id != null;
-  const drawn = drawLoanMutation.isSuccess && drawLoanMutation.mode === "execute";
+  const drawn =
+    drawLoanMutation.isSuccess && drawLoanMutation.mode === "execute";
   const reviewOnly = drawn || alreadyDrawn;
   const drawArgs =
     submission?.status === "InReview" && !reviewOnly
@@ -238,11 +239,7 @@ export function useOriginationReview(id: string): UseOriginationReviewResult {
     );
   }
 
-  function draw(
-    args: DrawLoanArgs,
-    mode: RelayMode,
-    onDone: () => void,
-  ): void {
+  function draw(args: DrawLoanArgs, mode: RelayMode, onDone: () => void): void {
     drawLoanMutation
       .mutateAsync({ args, chainId: submission?.target_chain_id, mode })
       .then(onDone)
