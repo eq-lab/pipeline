@@ -669,6 +669,37 @@ async fn poll_chain_links_by_nonce_a_replaced_transaction_that_reverted_without_
     let landed_at = Utc::now().timestamp() - 60;
     let replaced = record(&pool, chain_id, "0xab", "not_on_chain", 1, Some(&h(4))).await;
 
+    // The same vault on another chain: its nonce 0 is a different call, rejected there. The
+    // worker shares one `rejected` set across chains, so that must not hide nonce 0 here.
+    let other_chain = chain_id + 1_000_000;
+    let other = record(&pool, other_chain, "0xcd", "not_on_chain", 1, Some(&h(5))).await;
+    let mut other_server = Server::new_async().await;
+    answer(
+        &mut other_server,
+        "eth_getTransactionReceipt",
+        Some(&h(5)),
+        Value::Null,
+    )
+    .await;
+    let mut other_mined = block(landed_at);
+    other_mined["transactions"] = json!([tx(&h(19), "0xab")]);
+    answer(&mut other_server, "eth_getBlockByNumber", None, other_mined).await;
+    vault_nonces(&mut other_server, 1).await;
+    let other_provider =
+        ProviderBuilder::new().on_client(evm_rpc_client(other_server.url().parse().unwrap()));
+    let mut rejected = HashSet::new();
+    let changed = poll_chain(
+        &pool,
+        other_chain,
+        &other_provider,
+        TimeDelta::days(7),
+        &mut rejected,
+    )
+    .await
+    .unwrap();
+    assert_eq!(changed, 0);
+    assert_eq!(row(&pool, other).await.0, "not_on_chain");
+
     let mut server = Server::new_async().await;
     let receipt_of = "eth_getTransactionReceipt";
     let mut mined = block(landed_at);
@@ -699,7 +730,7 @@ async fn poll_chain_links_by_nonce_a_replaced_transaction_that_reverted_without_
         chain_id,
         &provider,
         TimeDelta::days(7),
-        &mut HashSet::new(),
+        &mut rejected,
     )
     .await
     .unwrap();

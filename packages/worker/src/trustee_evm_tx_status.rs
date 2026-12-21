@@ -122,6 +122,7 @@ async fn seen(provider: &HttpProvider, hash: B256) -> anyhow::Result<Option<Seen
 // shortcut: binary search over historical eth_getTransactionCount (needs an archive RPC; an error stops the tick, so nothing turns `unknown`), at most NONCES_PER_TICK new nonces per vault per tick; checked nonces are remembered per process, upgrade to an indexed source of vault transactions.
 async fn vault_hashes<S: BuildHasher>(
     provider: &HttpProvider,
+    chain_id: i64,
     vault: Address,
     since: DateTime<Utc>,
     wanted: &HashSet<Call>,
@@ -133,7 +134,9 @@ async fn vault_hashes<S: BuildHasher>(
     let (mut searched, mut hashes) = (0, Vec::new());
     while nonce > 0 && searched < NONCES_PER_TICK {
         nonce -= 1;
-        let (older, other) = (format!("{vault:#x}<{nonce}"), format!("{vault:#x}/{nonce}"));
+        // `rejected` is shared by every chain and a vault has the same address on each: key by chain.
+        let key = format!("{chain_id}:{vault:#x}");
+        let (older, other) = (format!("{key}<{nonce}"), format!("{key}/{nonce}"));
         if rejected.contains(&older) {
             break;
         }
@@ -219,7 +222,8 @@ async fn relink<S: BuildHasher>(
         *at = (*at).min(row.created_at);
     }
     for (vault, at) in since {
-        hashes.extend(vault_hashes(provider, vault.parse()?, at, &wanted, rejected).await?);
+        hashes
+            .extend(vault_hashes(provider, chain_id, vault.parse()?, at, &wanted, rejected).await?);
     }
     hashes.sort();
     hashes.dedup();
