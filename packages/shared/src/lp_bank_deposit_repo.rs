@@ -24,10 +24,12 @@ pub struct LpBankDepositRow {
     pub matched_chain_id: Option<i64>,
     pub matched_receiver_address: Option<String>,
     pub matched_issued_at: Option<DateTime<Utc>>,
+    pub voided_at: Option<DateTime<Utc>>,
+    pub void_reason: Option<String>,
 }
 
 pub const COUNT_PENDING_BANK_DEPOSITS_SQL: &str = "SELECT COUNT(*) FROM lp_bank_deposits d \
-     WHERE NOT d.is_minted \
+     WHERE NOT d.is_minted AND d.voided_at IS NULL \
        AND NOT EXISTS ( \
            SELECT 1 FROM contract_logs w \
            WHERE w.event_name = 'WireIn' \
@@ -38,6 +40,7 @@ macro_rules! joined_columns {
     () => {
         "d.id, d.lp_id, d.amount, d.payment_reference, d.ref_hash, d.occurred_at, \
          d.is_minted, d.recorded_by, d.created_at, d.requested_bank_details_id, \
+         d.voided_at, d.void_reason, \
          r.payment_details AS matched_payment_details, r.chain_id AS matched_chain_id, \
          r.receiver_address AS matched_receiver_address, r.created_at AS matched_issued_at"
     };
@@ -61,9 +64,16 @@ pub const INSERT_SQL: &str = concat!(
     " FROM d LEFT JOIN lp_requested_bank_details r ON r.id = d.requested_bank_details_id"
 );
 
+pub const VOID_SQL: &str = concat!(
+    "WITH d AS ( UPDATE lp_bank_deposits SET voided_at = now(), voided_by = $3, void_reason = $4 \
+     WHERE lp_id = $1 AND id = $2 AND NOT is_minted AND voided_at IS NULL RETURNING * ) SELECT ",
+    joined_columns!(),
+    " FROM d LEFT JOIN lp_requested_bank_details r ON r.id = d.requested_bank_details_id"
+);
+
 macro_rules! pending_bank_deposits_filter {
     () => {
-        "NOT d.is_minted \
+        "NOT d.is_minted AND d.voided_at IS NULL \
          AND NOT EXISTS ( \
              SELECT 1 FROM contract_logs w \
               WHERE w.event_name = 'WireIn' \
@@ -123,6 +133,22 @@ impl LpBankDepositRepo {
             .bind(recorded_by)
             .bind(requested_bank_details_id)
             .fetch_one(&mut *conn)
+            .await
+    }
+
+    pub async fn void(
+        conn: &mut PgConnection,
+        lp_id: i64,
+        deposit_id: i64,
+        voided_by: &str,
+        reason: &str,
+    ) -> Result<Option<LpBankDepositRow>, sqlx::Error> {
+        sqlx::query_as::<_, LpBankDepositRow>(VOID_SQL)
+            .bind(lp_id)
+            .bind(deposit_id)
+            .bind(voided_by)
+            .bind(reason)
+            .fetch_optional(&mut *conn)
             .await
     }
 

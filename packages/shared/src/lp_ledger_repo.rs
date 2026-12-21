@@ -81,6 +81,26 @@ impl LpLedgerRepo {
         .await
     }
 
+    pub async fn insert_void_correction(
+        conn: &mut PgConnection,
+        lp_id: i64,
+        amount: &BigDecimal,
+        source_ref: i64,
+        recorded_by: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO lp_ledger (lp_id, delta, reason, source, source_ref, dealing_date, recorded_by) \
+             VALUES ($1, -$2, 'Correction', 'Wire', $3, now(), $4)",
+        )
+        .bind(lp_id)
+        .bind(amount)
+        .bind(source_ref)
+        .bind(recorded_by)
+        .execute(&mut *conn)
+        .await?;
+        Ok(())
+    }
+
     /// Committed/repaid/balance summaries. `lp_id = Some(_)` restricts to one
     /// LP (at most one row back, none if it has no ledger activity); `None`
     /// returns every LP with at least one ledger row.

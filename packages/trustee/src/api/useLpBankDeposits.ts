@@ -25,6 +25,8 @@ export interface LpBankDeposit {
   recorded_by: string;
   created_at: string;
   matched_reference: MatchedReference | null;
+  voided_at: string | null;
+  void_reason: string | null;
 }
 
 export interface LpBankDepositsResponse {
@@ -69,6 +71,26 @@ export function useRecordBankDeposit() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
+      }),
+    onSettled: (_, __, input) =>
+      client.invalidateQueries({ queryKey: lpBankDepositsKey(input.lpId) }),
+  });
+}
+
+export interface VoidBankDepositInput {
+  lpId: number;
+  depositId: number;
+  reason: string;
+}
+
+export function useVoidBankDeposit() {
+  const client = useQueryClient();
+  return useMutation<LpBankDeposit, Error, VoidBankDepositInput>({
+    mutationFn: ({ lpId, depositId, reason }) =>
+      lpFetch<LpBankDeposit>(`/v1/lps/${lpId}/bank-deposits/${depositId}/void`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason }),
       }),
     onSettled: (_, __, input) =>
       client.invalidateQueries({ queryKey: lpBankDepositsKey(input.lpId) }),

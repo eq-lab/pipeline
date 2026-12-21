@@ -15,6 +15,12 @@ vi.mock("@/auth/useCanAct", () => ({ useCanAct: () => true }));
 vi.mock("@/api/useLpBankDeposits", () => ({
   useLpBankDeposits: vi.fn(),
   useRecordBankDeposit: vi.fn(),
+  useVoidBankDeposit: () => ({
+    mutateAsync: vi.fn(),
+    reset: vi.fn(),
+    isPending: false,
+    error: null,
+  }),
   LP_BANK_DEPOSITS_REFETCH_MS: 30_000,
 }));
 vi.mock("@tanstack/react-router", () => ({
@@ -42,11 +48,17 @@ vi.mock("@pipeline/wallet-connect", () => ({
   useEvmWallet: walletFn,
   useConnectModal: () => ({ open: vi.fn() }),
   readPlusdAuthorization: vi.fn(),
+  bankReferenceRefHash: async () => "ab".repeat(32),
+  readRefHashSeen: async () => false,
+  readEvmRefHashSeen: async () => false,
 }));
 vi.mock("@/api/useEscrowedWires", () => ({
   ensureMinterPlusdId: vi.fn(),
 }));
-vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
+vi.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => ({}),
+  useQueries: () => [],
+}));
 const roleMock = vi.hoisted(() => ({
   reason: null as string | null,
   calls: [] as { fn: string; enabled: boolean }[],
@@ -138,6 +150,8 @@ const DEPOSIT: LpBankDeposit = {
   recorded_by: "GTRUSTEE",
   created_at: "2026-10-05T16:00:00Z",
   matched_reference: null,
+  voided_at: null,
+  void_reason: null,
 };
 
 const MATCHED: LpBankDeposit["matched_reference"] = {

@@ -2053,6 +2053,20 @@ at the card width and keep those proportions as the card grows:
 
 `min-w-[820px]` holds those shares legible before `overflow-x-auto` takes over.
 
+**Reference already booked on-chain (#2814).** The minter keeps one `ref_hash` set for every
+booking kind, so a deposit whose reference was used by an income or wire-in booking can never
+mint. The dashboard (not the API: it already holds the chain wallet reads and the per-chain
+minter config) reads `Minter.ref_hash_seen` before saving: seen → refused with «This bank
+reference is already booked on-chain (wire-in or income). Use the bank's unique reference for
+this wire.» and nothing is saved; an RPC failure saves the deposit and shows a warning. An open
+row (unminted, unvoided) whose `ref_hash` reads as seen, outside the post-mint pending window,
+shows the attention chip «Reference already booked on-chain» and a **Void** button instead of
+Mint PLUSD. Void asks for a reason and calls `POST /v1/lps/{id}/bank-deposits/{deposit_id}/void`
+(role: record bank deposit); the row keeps `voided_at`, `voided_by`, `void_reason`, is excluded
+from pending counts, and a `Correction` row reverses it in `lp_ledger`. Income already refuses a
+seen reference before signing; repayments take no bank reference (their `ref_hash` derives from
+the loan and repayment id).
+
 **Amount is exact (#1626).** `formatUsdDecimal` renders the served 2-dp dollar string as
 `$1,234,567.89`, never compact (`$1.23M`), because the trustee reconciles this figure against the
 wire before minting. This reverses the #1453 "Amount uses the Loans-table formatter" note. The

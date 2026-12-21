@@ -33,3 +33,11 @@ fn the_ref_hash_match_uses_the_gin_containment_operator_without_decoding() {
     assert!(!sql.contains("decode("));
     assert!(!sql.contains("->>"));
 }
+
+#[test]
+fn voided_deposits_are_not_pending_and_only_open_rows_can_be_voided() {
+    use shared::lp_bank_deposit_repo::{PENDING_BANK_DEPOSITS_ALL_SQL, VOID_SQL};
+    assert!(flat(COUNT_PENDING_BANK_DEPOSITS_SQL).contains("d.voided_at IS NULL"));
+    assert!(flat(PENDING_BANK_DEPOSITS_ALL_SQL).contains("d.voided_at IS NULL"));
+    assert!(flat(VOID_SQL).contains("NOT is_minted AND voided_at IS NULL"));
+}

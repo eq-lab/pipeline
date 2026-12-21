@@ -81,6 +81,16 @@ export function LpBankDepositsSection({
         )}
       </div>
       <MintScopeLine section={section} />
+      {section.seenWarning && (
+        <p
+          role="status"
+          data-testid="lp-deposit-seen-warning"
+          className={HINT_CLASS}
+          style={{ color: INK_MUTED }}
+        >
+          {section.seenWarning}
+        </p>
+      )}
       {section.state === "loading" && (
         <p role="status" className={BODY_CLASS} style={{ color: INK_MUTED }}>
           Loading bank deposits…
@@ -173,6 +183,7 @@ export function LpBankDepositsSection({
       {section.confirm && (
         <MintConfirmDialog section={section} legalName={legalName} />
       )}
+      {section.voidTarget && <VoidDepositDialog section={section} />}
     </DetailCard>
   );
 }
@@ -234,6 +245,7 @@ function MintScopeLine({ section }: { section: Section }) {
 
 function PlusdCell({ row, section }: { row: DepositRow; section: Section }) {
   const mayMint = useCanAct("mintPlusd");
+  const mayVoid = useCanAct("recordBankDeposit");
   if (row.isMinted) {
     return (
       <StatusChip band="positive" label="Minted" testId="lp-deposit-minted" />
@@ -241,6 +253,40 @@ function PlusdCell({ row, section }: { row: DepositRow; section: Section }) {
   }
 
   const inFlight = section.mintingDepositId === row.id;
+
+  if (row.isVoided) {
+    return (
+      <div className="flex flex-col items-start gap-[4px]">
+        <StatusChip band="neutral" label="Voided" testId="lp-deposit-voided" />
+        <span className={HINT_CLASS} style={{ color: INK_MUTED }}>
+          {row.voidReason}
+        </span>
+      </div>
+    );
+  }
+
+  if (row.bookedOnChain && !row.isPending && !inFlight) {
+    return (
+      <div className="flex flex-col items-start gap-[4px]">
+        <StatusChip
+          band="attention"
+          label="Reference already booked on-chain"
+          testId="lp-deposit-booked"
+        />
+        {mayVoid && (
+          <Button
+            variant="secondary"
+            size="compact"
+            className={`${MINT_BUTTON_CLASS} ${DETAIL_SECONDARY_BUTTON_CLASS}`}
+            style={detailSecondaryButtonStyle()}
+            onClick={() => section.openVoid(row)}
+          >
+            Void
+          </Button>
+        )}
+      </div>
+    );
+  }
 
   if (row.isPending && !inFlight) {
     return (
@@ -402,6 +448,15 @@ function RecordBankDepositDialog({
             {section.validationError}
           </p>
         )}
+        {section.bookedError && (
+          <p
+            role="alert"
+            data-testid="lp-deposit-booked-error"
+            className="text-pipeline-negative-strong text-sm"
+          >
+            {section.bookedError}
+          </p>
+        )}
         {section.mutationError && (
           <InlineError
             message={section.mutationError.message}
@@ -441,6 +496,89 @@ function RecordBankDepositDialog({
             disabled={section.busy}
           >
             {section.busy ? "Recording…" : "Record deposit"}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function VoidDepositDialog({ section }: { section: Section }) {
+  const dialogRef = useLpReviewDialog<HTMLFormElement>(
+    section.closeVoid,
+    section.voidBusy,
+  );
+  const target = section.voidTarget!;
+  return (
+    <div
+      className="bg-pipeline-ink/40 fixed inset-0 z-50 flex items-center justify-center px-4"
+      onClick={section.closeVoid}
+    >
+      <form
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="lp-void-title"
+        tabIndex={-1}
+        noValidate
+        data-testid="lp-void-dialog"
+        className="rounded-pipeline-card-sm bg-pipeline-surface flex max-h-[90vh] w-full max-w-[560px] flex-col gap-4 overflow-y-auto p-7 shadow-xl outline-none"
+        onClick={(event) => event.stopPropagation()}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void section.confirmVoid();
+        }}
+      >
+        <h2
+          id="lp-void-title"
+          className="font-display text-[26px] leading-[36px]"
+        >
+          Void deposit
+        </h2>
+        <p className="text-pipeline-ink-muted text-sm">
+          {target.amount} · {target.reference}. A voided deposit stops counting
+          as pending and cannot be minted. The reason is recorded with your
+          name.
+        </p>
+        <label
+          className="flex flex-col gap-2 text-sm"
+          htmlFor="lp-void-reason"
+        >
+          Reason
+          <textarea
+            id="lp-void-reason"
+            value={section.voidReason}
+            onChange={(event) => section.setVoidReason(event.target.value)}
+            disabled={section.voidBusy}
+            rows={3}
+            className={DETAIL_INPUT_CLASS}
+          />
+        </label>
+        {section.voidError && (
+          <InlineError
+            message={section.voidError.message}
+            details={section.voidError.details}
+          />
+        )}
+        <div className="flex flex-wrap justify-end gap-3">
+          <Button
+            type="button"
+            variant="secondary"
+            size="m"
+            className={DETAIL_SECONDARY_BUTTON_CLASS}
+            style={detailSecondaryButtonStyle()}
+            disabled={section.voidBusy}
+            onClick={section.closeVoid}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="primary-blue"
+            size="m"
+            disabled={section.voidBusy || !section.voidReason.trim()}
+          >
+            {section.voidBusy ? "Voiding…" : "Void deposit"}
           </Button>
         </div>
       </form>
