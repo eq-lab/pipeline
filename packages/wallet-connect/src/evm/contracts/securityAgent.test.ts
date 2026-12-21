@@ -34,6 +34,7 @@ import {
   evmSecurityAgentSelector,
   type EvmSecurityAgentCall,
 } from "./securityAgent";
+import { accessManagerAbi } from "./accessManager";
 import "./testRecorder";
 import type { NewSecurityRecordInput } from "../../stellar/contracts/securityRegistry";
 
@@ -210,7 +211,7 @@ describe("Security agent and inspection on Arbitrum One", () => {
 
   describe("a role with an execution delay", () => {
     const [call] = INVENTORY[3]!;
-    const OP = `0x${"0f".repeat(32)}`;
+    const OP = `0x${"0f".repeat(32)}` as const;
     function delayed(...readyAts: number[]) {
       wagmi.readContract.mockImplementation(
         async (_cfg: unknown, { functionName }: { functionName: string }) => {
@@ -222,7 +223,29 @@ describe("Security agent and inspection on Arbitrum One", () => {
     }
 
     it("schedules the call on the AccessManager when nothing is scheduled", async () => {
-      delayed(0, 1_900_000_000);
+      delayed(0);
+      wagmi.waitForTransactionReceipt.mockResolvedValue({
+        status: "success",
+        logs: [
+          {
+            address: AM,
+            topics: encodeEventTopics({
+              abi: accessManagerAbi,
+              eventName: "OperationScheduled",
+              args: { operationId: OP, nonce: 1 },
+            }),
+            data: encodeAbiParameters(
+              [
+                { type: "uint48" },
+                { type: "address" },
+                { type: "address" },
+                { type: "bytes" },
+              ],
+              [1_900_000_000, VAULT, REGISTRY, "0x12345678"],
+            ),
+          },
+        ],
+      });
       await expect(send(call)).resolves.toEqual({
         hash: TX,
         id: null,
@@ -242,6 +265,35 @@ describe("Security agent and inspection on Arbitrum One", () => {
         functionName: "schedule",
         args: [REGISTRY, encodeEvmSecurityAgentCalldata(call), 0],
       });
+    });
+
+    it("throws instead of returning readyAt 0 when the receipt has no OperationScheduled from the AccessManager", async () => {
+      delayed(0);
+      wagmi.waitForTransactionReceipt.mockResolvedValue({
+        status: "success",
+        logs: [
+          {
+            address: REGISTRY,
+            topics: encodeEventTopics({
+              abi: accessManagerAbi,
+              eventName: "OperationScheduled",
+              args: { operationId: OP, nonce: 1 },
+            }),
+            data: encodeAbiParameters(
+              [
+                { type: "uint48" },
+                { type: "address" },
+                { type: "address" },
+                { type: "bytes" },
+              ],
+              [1_900_000_000, VAULT, REGISTRY, "0x12345678"],
+            ),
+          },
+        ],
+      });
+      await expect(send(call)).rejects.toThrow(
+        /did not emit OperationScheduled/,
+      );
     });
 
     it("refuses before readyAt without a signature", async () => {

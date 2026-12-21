@@ -7,7 +7,11 @@ import type {
   RelayResult,
   RelayStage,
 } from "../../stellar/contracts/accessManager";
-import { readEvmContract, sendEvmContractCall } from "./write";
+import {
+  readEvmContract,
+  sendEvmContractCall,
+  type SendEvmContractCallResult,
+} from "./write";
 
 export const accessManagerAbi = [
   {
@@ -65,6 +69,18 @@ export const accessManagerAbi = [
       { name: "nonce", type: "uint32" },
     ],
     stateMutability: "nonpayable",
+  },
+  {
+    type: "event",
+    name: "OperationScheduled",
+    inputs: [
+      { name: "operationId", type: "bytes32", indexed: true },
+      { name: "nonce", type: "uint32", indexed: true },
+      { name: "schedule", type: "uint48", indexed: false },
+      { name: "caller", type: "address", indexed: false },
+      { name: "target", type: "address", indexed: false },
+      { name: "data", type: "bytes", indexed: false },
+    ],
   },
   {
     type: "error",
@@ -233,7 +249,7 @@ export function relayEvm({
   chainId,
   errorAbi = [],
   onStageChange,
-}: RelayEvmParams): Promise<RelayResult> {
+}: RelayEvmParams): Promise<SendEvmContractCallResult> {
   requireAddresses("relayEvm", { accessManager, caller, target });
   const calldata = requireCalldata("relayEvm", data);
   return sendEvmContractCall({
