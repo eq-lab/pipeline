@@ -75,6 +75,8 @@ export interface EvmWorld {
   wq: Address;
   vault: Address;
   registry: Address;
+  /** PipelineLoanRegistryReader: on 0bbec7b `outstandingTotal` is read there, not on the registry. */
+  registryReader: Address;
   whitelist: Address;
   usdc: Address;
   plusd: Address;
@@ -101,6 +103,7 @@ async function setupEvmWorld(tag: string, recorded: Recorded): Promise<EvmWorld>
     wq: env[`${C}_WQ_ADDRESS`] as Address,
     vault: env.VITE_STAKED_PLUSD_ADDRESS as Address,
     registry: env[`${C}_EVM_API_LOAN_REGISTRY_ADDRESS`] as Address,
+    registryReader: env[`${C}_EVM_INDEXER_LOAN_REGISTRY_READER_ADDRESS`] as Address,
     whitelist: env[`${C}_RELAYER_REGISTRY_ADDRESS`] as Address,
     usdc,
     plusd: await read<Address>(dm, "plUsd"),

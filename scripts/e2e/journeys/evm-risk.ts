@@ -120,22 +120,22 @@ const journey: Journey = {
     {
       name: "default refused",
       run: async ({ recorded }) => {
-        const { registry } = ids();
+        const { registry, reader } = ids();
         const attempts = [];
         // The registry manager held the risk actions before the stack moved them to the council; the originator holds nothing.
         for (const [who, key] of [["loan registry manager", role("LoanRegistryManager")], ["originator", privateKeyToAccount(generatePrivateKey())]] as const)
           attempts.push({ who, error: await rejection(() => send(key, registry, riskAbi, "setDefault", [loanId]), revertName) });
-        recorded["evm.risk.defaultRefused"] = { attempts, statusAfter: STATUS[(await chain<Entry>(registry, "mutableLoanData", [loanId])).status] };
+        recorded["evm.risk.defaultRefused"] = { attempts, statusAfter: STATUS[(await chain<Entry>(reader, "mutableLoanData", [loanId])).status] };
       },
     },
     {
       name: "default",
       run: async ({ recorded }) => {
-        const { registry } = ids();
+        const { registry, reader } = ids();
         const before = await api.defaulted();
         await send(council, registry, riskAbi, "setDefault", [loanId]);
         const money = await chain<Entry>(registry, "loanMoney", [loanId]);
-        const status = STATUS[(await chain<Entry>(registry, "mutableLoanData", [loanId])).status];
+        const status = STATUS[(await chain<Entry>(reader, "mutableLoanData", [loanId])).status];
         const entry = await until("the API to show the loan defaulted", async () => {
           const e = await api.entry();
           return e?.onchain_status === "Default" && (await api.defaulted()) === before + 1 ? e : undefined;
@@ -153,11 +153,11 @@ const journey: Journey = {
     {
       name: "write down and close",
       run: async ({ recorded }) => {
-        const { registry } = ids();
+        const { registry, reader } = ids();
         const outstanding = (await chain<Entry>(registry, "loanMoney", [loanId])).outstanding as bigint;
         await send(council, registry, riskAbi, "writeDown", [loanId, outstanding]);
         await send(council, registry, riskAbi, "closeDefaulted", [loanId, CLOSURE.indexOf("Default")]);
-        const m = await chain<Entry>(registry, "mutableLoanData", [loanId]);
+        const m = await chain<Entry>(reader, "mutableLoanData", [loanId]);
         const defaulted = await until("the API to show the loan closed", async () => ((await api.entry())?.onchain_status === "Closed" ? api.defaulted() : undefined));
         const detail = await api.financials();
         recorded["evm.risk.close"] = {

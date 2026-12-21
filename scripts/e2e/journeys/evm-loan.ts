@@ -21,12 +21,19 @@ const RATE_BPS = 1200;
 const PRICE = "2500"; // the fakes' static MetalpriceAPI XAU rate
 const MARK_DOWN = units("900", 6);
 const QUANTITY = units("1", 6);
-/** The collateral registry's coverage floor for an 85 % margin-call LTV: ceil(10000 / 0.85) bps. */
-const FLOOR_BPS = 11_765;
+/** Security terms (LTV, bps): marked at PRICE the loan sits at ~40 % LTV, marked down to MARK_DOWN at ~111 %, between the margin-call and default ratios. */
+const ADVANCE_BPS = 7_000;
+const MARGIN_CALL_BPS = 8_500;
+const DEFAULT_BPS = 12_000;
+const CURE_PERIOD = 7n * 86_400n;
 const GATEWAY = `http://localhost:${PORTS.fakes}/ipfs`;
 export const STATUS = ["Approved", "Performing", "WatchList", "Default", "Closed"];
 export const CLOSURE = ["None", "ScheduledMaturity", "EarlyRepayment", "Cancelled", "Default", "OtherWriteDown"];
-const CMA = 3;
+// ISecurityRegistry / ISecurityRecordNft enums (0bbec7b)
+const COLLATERAL_MANAGEMENT = 2;
+const UNIT_MT = 1;
+const REGISTRATION = 1;
+const COLLATERAL_MANAGER = 1;
 const WAREHOUSE_RECEIPT = 1;
 
 export const abi = parseAbi([
@@ -34,14 +41,16 @@ export const abi = parseAbi([
   "struct MutableLoanData { uint256 nextEconomicsEpochsId; uint256 nextRepaymentId; uint8 status; uint64 currentMaturityTimestamp; uint32 currentRate; uint8 closureReason; bool carvedOut; uint256 disbursed; uint256 repaid; uint256 writtenDown; int256 interestAdjustment; string metadataURI; }",
   "struct LoanMoney { uint256 disbursed; uint256 repaid; uint256 writtenDown; uint256 outstanding; uint256 accruedInterest; bool carvedOut; }",
   "struct RepaymentData { uint256 offtakerReceived; uint256 seniorPrincipalRepaid; uint256 seniorInterest; uint256 equityDistributed; uint256 mgmtFee; uint256 perfFee; uint256 oetAlloc; }",
-  "struct CargoDetails { string commodity; uint8 valuationMode; }",
-  "struct ReceivableDetails { bytes32 obligorRef; uint64 dueDate; uint8 form; }",
-  "struct Location { uint8 locationType; string identifier; string trackingUrl; }",
   "struct Control { uint8 kind; string ref; }",
   "struct Doc { uint8 kind; bytes32 hash; }",
   "struct Mark { uint256 valuePerUnit; uint64 at; bytes32 benchmark; bytes32 reportHash; }",
-  "struct PledgeLot { uint8 kind; uint8 unit; uint32 haircutBps; bool hasLocation; uint256 quantity; CargoDetails cargo; ReceivableDetails receivable; Location location; }",
-  "struct Lot { uint8 kind; uint8 unit; uint8 stage; uint32 haircutBps; bool hasLocation; bool hasMark; uint256 quantity; CargoDetails cargo; ReceivableDetails receivable; Location location; Control control; Mark mark; Doc[] docs; }",
+  "struct RecordDetails { uint8 perfection; string commodity; string region; bytes32 siteHash; bytes32 releaseCondition; Control control; Doc[] docs; }",
+  "struct NewRecord { uint8 protection; uint8 unit; uint256 referenceQuantity; uint256 referenceGrade; RecordDetails details; }",
+  "struct Terms { uint32 advanceRatioBps; uint32 marginCallRatioBps; uint32 defaultRatioBps; uint64 curePeriod; uint64 priceStaleAfter; uint8 paymentTerm; uint64 gracePeriod; uint32 defaultRate; uint32 originatorFeeRate; uint64 attestationInterval; uint64 inspectionInterval; uint32 toleranceBps; uint32 gradeToleranceBps; uint64 marginCallAt; uint64 defaultBreachAt; }",
+  "struct Record { uint256 recordId; uint256 loanId; uint256 lotId; uint8 protection; uint8 unit; uint8 status; bool hasMark; uint64 perfectedAt; uint64 attestedAt; address attestedBy; uint256 flaggedBy; uint256 referenceQuantity; uint256 referenceGrade; bytes32 commodityHash; Mark mark; }",
+  "struct RecordView { Record record; RecordDetails details; }",
+  "struct CountedRecord { uint256 recordId; uint256 countedQuantity; uint256 valuePerUnit; uint64 markAt; bool stale; bool flagged; }",
+  "struct CoverageDetail { uint256 value; uint256 staleValue; uint256 flaggedValue; uint256 debt; uint32 coverageBps; uint32 ltvBps; uint64 marginCallAt; uint256 cureBy; uint64 defaultBreachAt; bool priceStale; CountedRecord[] records; }",
   "function drawLoan(string metadataURI, ImmutableLoanData economics) returns (uint256)",
   "function closeLoan(uint256 loanId, uint8 reason)",
   "function nextLoanId() view returns (uint256)",
@@ -49,23 +58,22 @@ export const abi = parseAbi([
   "function mutableLoanData(uint256 loanId) view returns (MutableLoanData)",
   "function loanMoney(uint256 loanId) view returns (LoanMoney)",
   "function outstandingTotal() view returns (uint256)",
-  "function registerDeal(uint256 loanId) returns ((address debt, address cargo))",
-  "function deal(uint256 loanId) view returns ((address debt, address cargo))",
+  "function registerDeal(uint256 loanId) returns ((address debt))",
+  "function deal(uint256 loanId) view returns ((address debt))",
   "function recordWireIn(address receiver, uint256 amount, uint64 valueDate, bytes32 refHash) returns (uint256)",
   "function disburse(uint256 loanId, uint256 amount, uint64 valueDate, bytes32 refHash) returns (uint256)",
   "function bankCash() view returns (uint256)",
   "function totalAssets() view returns (uint256)",
-  "function pledge(uint256 loanId, PledgeLot pledgeLot) returns (uint256)",
-  "function setControl(uint256 loanId, uint256 lotId, Control control)",
-  "function addDoc(uint256 loanId, uint256 lotId, uint8 kind, bytes32 hash)",
-  "function setFloor(uint256 loanId, uint32 bps)",
-  "function revalue(uint256 loanId, uint256 lotId, uint256 valuePerUnit, bytes32 benchmark, bytes32 reportHash)",
-  "function lot(uint256 loanId, uint256 lotId) view returns (Lot)",
-  "function collateralValue(uint256 loanId) view returns (uint256)",
-  "function coverage(uint256 loanId) view returns (uint32)",
-  "function floorBps(uint256 loanId) view returns (uint32)",
-  "event MarginCall(uint256 indexed loanId, uint32 coverageBps, uint32 floorBps)",
-  "event CashRepaid(uint256 indexed loanId, uint256 repaymentId, uint256 saleId, uint256 cash, uint256 interestMinted, uint256 feeShares, uint64 valueDate, bytes32 refHash)",
+  // PipelineSecurityRegistry (0bbec7b)
+  "function setTerms(uint256 loanId, Terms newTerms)",
+  "function register(uint256 loanId, uint256 lotId, NewRecord newRecord) returns (uint256)",
+  "function perfect(uint256 recordId, bytes32 evidenceHash)",
+  "function revalue(uint256 recordId, uint256 valuePerUnit, bytes32 benchmark, bytes32 reportHash)",
+  "event MarginCall(uint256 indexed loanId, uint32 ltvBps, uint32 marginCallRatioBps, uint256 cureBy)",
+  // PipelineSecurityRegistryReader (0bbec7b)
+  "function record(uint256 recordId) view returns (RecordView)",
+  "function coverageDetail(uint256 loanId) view returns (CoverageDetail)",
+  "event CashRepaid(uint256 indexed loanId, uint256 repaymentId, uint256 saleId, uint256 cash, uint256 fees, uint64 valueDate, bytes32 refHash)",
   "event PaymentRecorded(uint256 indexed loanId, uint256 indexed repaymentId, RepaymentData repayment, uint256 outstanding)",
 ]);
 
@@ -80,8 +88,12 @@ const C = `CHAIN_${EVM_CHAIN_ID}_EVM`;
 export const trusteeTokenOf = () => trusteeToken;
 export const ids = () => ({
   registry: env[`${C}_INDEXER_LOAN_REGISTRY_ADDRESS`] as Address,
+  // 0bbec7b: nextLoanId, mutableLoanData and outstandingTotal live on PipelineLoanRegistryReader, bankCash on PipelineMinterReader.
+  reader: env[`${C}_INDEXER_LOAN_REGISTRY_READER_ADDRESS`] as Address,
   minter: env[`${C}_INDEXER_MINTER_ADDRESS`] as Address,
-  collateral: env[`${C}_INDEXER_COLLATERAL_REGISTRY_ADDRESS`] as Address,
+  minterReader: env.E2E_EVM_MINTER_READER_ADDRESS as Address,
+  security: env[`${C}_INDEXER_SECURITY_REGISTRY_ADDRESS`] as Address,
+  securityReader: env[`${C}_INDEXER_SECURITY_REGISTRY_READER_ADDRESS`] as Address,
   factory: env[`${C}_INDEXER_DEAL_TOKEN_FACTORY_ADDRESS`] as Address,
   vault: env[`${C}_INDEXER_STAKED_PLUSD_ADDRESS`] as Address,
   capital: env.VITE_EVM_CAPITAL_WALLET_ADDRESS as Address,
@@ -109,23 +121,28 @@ async function loanBook(): Promise<{ summary: Entry; entry?: Entry }> {
 
 /** Σ facility (senior + equity) of the registry's active loans: the API's secured loans outstanding. */
 async function activeFacility(): Promise<bigint> {
-  const { registry } = ids();
+  const { registry, reader } = ids();
   let sum = 0n;
-  for (let id = 0n; id < (await chain<bigint>(registry, "nextLoanId")); id++)
-    if ((await chain<Entry>(registry, "mutableLoanData", [id])).status <= 2) sum += (await chain<Entry>(registry, "immutableLoanData", [id])).originalFacilitySize;
+  for (let id = 0n; id < (await chain<bigint>(reader, "nextLoanId")); id++)
+    if ((await chain<Entry>(reader, "mutableLoanData", [id])).status <= 2) sum += (await chain<Entry>(registry, "immutableLoanData", [id])).originalFacilitySize;
   return sum;
 }
 
 async function security() {
-  const { registry, collateral } = ids();
-  const [value, coverage, floor, money, marginCalls] = await Promise.all([
-    chain<bigint>(collateral, "collateralValue", [loanId]),
-    chain<number>(collateral, "coverage", [loanId]),
-    chain<number>(collateral, "floorBps", [loanId]),
+  const { registry, security, securityReader } = ids();
+  const [detail, money, marginCalls] = await Promise.all([
+    chain<Entry>(securityReader, "coverageDetail", [loanId]),
     chain<Entry>(registry, "loanMoney", [loanId]),
-    events(collateral, "MarginCall", { loanId }),
+    events(security, "MarginCall", { loanId }),
   ]);
-  return { value, coverage, floor, outstanding: money.outstanding, accrued: money.accruedInterest, marginCalls: marginCalls.map((e) => ({ coverage: e.coverageBps, floor: e.floorBps })) };
+  return {
+    value: detail.value,
+    ltv: detail.ltvBps,
+    marginCallAt: detail.marginCallAt,
+    outstanding: money.outstanding,
+    accrued: money.accruedInterest,
+    marginCalls: marginCalls.map((e) => ({ ltv: e.ltvBps, ratio: e.marginCallRatioBps, cureBy: e.cureBy })),
+  };
 }
 
 const journey: Journey = {
@@ -206,7 +223,7 @@ const journey: Journey = {
           originationDate: BigInt(e.origination_date),
           originalMaturityDate: BigInt(e.original_maturity_date),
         };
-        const { registry } = ids();
+        const { registry, reader } = ids();
         loanId = await send<bigint>(role("LoanRegistryManager"), registry, abi, "drawLoan", [sub.metadataUri, economics]);
         const immutable = await chain<Entry>(registry, "immutableLoanData", [loanId]);
         const linked = await until("the API to link the submission to the drawn loan", async () => {
@@ -215,7 +232,7 @@ const journey: Journey = {
         });
         recorded["evm.loan.draw"] = str({
           loanId,
-          status: STATUS[(await chain<Entry>(registry, "mutableLoanData", [loanId])).status],
+          status: STATUS[(await chain<Entry>(reader, "mutableLoanData", [loanId])).status],
           immutable: { senior: immutable.originalSeniorTranche, equity: immutable.originalEquityTranche, offtakerPrice: immutable.originalOfftakerPrice, rate: immutable.seniorInterestRate },
           submitted: { senior: economics.originalSeniorTranche, equity: economics.originalEquityTranche, offtakerPrice: economics.originalOfftakerPrice, rate: economics.seniorInterestRate },
           linkedLoanId: linked.loan_id,
@@ -227,27 +244,27 @@ const journey: Journey = {
       run: async ({ recorded }) => {
         const { factory } = ids();
         await send(role("LoanRegistryManager"), factory, abi, "registerDeal", [loanId]);
-        recorded["evm.loan.deal"] = await chain<{ debt: Address; cargo: Address }>(factory, "deal", [loanId]);
+        recorded["evm.loan.deal"] = await chain<{ debt: Address }>(factory, "deal", [loanId]);
       },
     },
     {
       name: "wire in and disburse",
       run: async ({ recorded }) => {
-        const { minter, registry, capital } = ids();
+        const { minter, minterReader, reader, capital } = ids();
         const amount = units(SENIOR, 6);
-        const bankBefore = await chain<bigint>(minter, "bankCash");
+        const bankBefore = await chain<bigint>(minterReader, "bankCash");
         // The Cash reporter (MintCaller) books the borrower's facility cash into the minter's escrow; minter ops wire it out.
         await send(role("MintCaller"), minter, abi, "recordWireIn", [minter, amount, now(), ref()]);
-        const bankAfterWire = await chain<bigint>(minter, "bankCash");
+        const bankAfterWire = await chain<bigint>(minterReader, "bankCash");
         await send(role("MinterOps"), minter, abi, "disburse", [loanId, amount, now(), ref()]);
         ok(await http("POST", `/v1/loan-book/${loanId}/disbursement/complete?${EVM_CHAIN}`, { token: trusteeToken }), "disbursement complete");
-        const mutable = await chain<Entry>(registry, "mutableLoanData", [loanId]);
+        const mutable = await chain<Entry>(reader, "mutableLoanData", [loanId]);
         const debt = (recorded["evm.loan.deal"] as { debt: Address }).debt;
         recorded["evm.loan.disburse"] = str({
           amount,
           wiredIn: bankAfterWire - bankBefore,
           bankAfterWire,
-          bankAfter: await chain<bigint>(minter, "bankCash"),
+          bankAfter: await chain<bigint>(minterReader, "bankCash"),
           disbursed: mutable.disbursed,
           status: STATUS[mutable.status],
           debtBalance: await read<bigint>(debt, "balanceOf", [capital], views),
@@ -257,33 +274,57 @@ const journey: Journey = {
     {
       name: "collateral and margin call",
       run: async ({ recorded }) => {
-        const { collateral } = ids();
-        const trustee = role("CollateralTrustee");
+        const { security, securityReader } = ids();
+        const agent = role("SecurityAgent");
         const receipt = (need(recorded, "evm.loan.submission").documents as Entry[]).find((d) => d.name === "Warehouse Receipt")!;
-        const lot = {
-          kind: 0,
-          unit: 1,
-          haircutBps: 0,
-          hasLocation: false,
-          quantity: QUANTITY,
-          cargo: { commodity: "Gold", valuationMode: 0 },
-          receivable: { obligorRef: `0x${"0".repeat(64)}`, dueDate: 0n, form: 0 },
-          location: { locationType: 0, identifier: "", trackingUrl: "" },
+        const zero: Hex = `0x${"0".repeat(64)}`;
+        const terms = {
+          advanceRatioBps: ADVANCE_BPS,
+          marginCallRatioBps: MARGIN_CALL_BPS,
+          defaultRatioBps: DEFAULT_BPS,
+          curePeriod: CURE_PERIOD,
+          priceStaleAfter: 0n,
+          paymentTerm: 0,
+          gracePeriod: 0n,
+          defaultRate: 0,
+          originatorFeeRate: 0,
+          attestationInterval: 0n,
+          inspectionInterval: 0n,
+          toleranceBps: 0,
+          gradeToleranceBps: 0,
+          marginCallAt: 0n,
+          defaultBreachAt: 0n,
         };
-        const lotId = await send<bigint>(trustee, collateral, abi, "pledge", [loanId, lot]);
-        await send(trustee, collateral, abi, "setControl", [loanId, lotId, { kind: CMA, ref: "E2E CM" }]);
-        await send(trustee, collateral, abi, "addDoc", [loanId, lotId, WAREHOUSE_RECEIPT, `0x${receipt.sha256}`]);
-        const revalue = (perUnit: bigint) => send(role("CollateralValuer"), collateral, abi, "revalue", [loanId, lotId, perUnit, stringToHex("XAU", { size: 32 }), `0x${sha256(`mark ${perUnit}`)}`]);
+        // The loan is disbursed and holds no counted record yet, so setTerms opens a margin call that the first mark cures.
+        await send(role("SecurityRiskCouncil"), security, abi, "setTerms", [loanId, terms]);
+        const newRecord = {
+          protection: COLLATERAL_MANAGEMENT,
+          unit: UNIT_MT,
+          referenceQuantity: QUANTITY,
+          referenceGrade: 0n,
+          details: {
+            perfection: REGISTRATION,
+            commodity: "Gold",
+            region: "",
+            siteHash: zero,
+            releaseCondition: zero,
+            control: { kind: COLLATERAL_MANAGER, ref: "E2E CM" },
+            docs: [{ kind: WAREHOUSE_RECEIPT, hash: `0x${receipt.sha256}` as Hex }],
+          },
+        };
+        const recordId = await send<bigint>(agent, security, abi, "register", [loanId, 0n, newRecord]);
+        await send(agent, security, abi, "perfect", [recordId, `0x${sha256(`perfection ${recordId}`)}`]);
+        const revalue = (perUnit: bigint) => send(role("SecurityValuer"), security, abi, "revalue", [recordId, perUnit, stringToHex("XAU", { size: 32 }), `0x${sha256(`mark ${perUnit}`)}`]);
         await revalue(units(PRICE, 6));
-        await send(trustee, collateral, abi, "setFloor", [loanId, FLOOR_BPS]);
         const marked = await security();
         await revalue(MARK_DOWN);
         const called = await security();
-        const onChain = await chain<Entry>(collateral, "lot", [loanId, lotId]);
+        const onChain = await chain<Entry>(securityReader, "record", [recordId]);
         recorded["evm.loan.collateral"] = str({
-          lotId,
-          control: onChain.control.kind,
-          docs: (onChain.docs as Entry[]).map((d) => d.hash.slice(2)),
+          recordId,
+          status: onChain.record.status,
+          control: onChain.details.control.kind,
+          docs: (onChain.details.docs as Entry[]).map((d) => d.hash.slice(2)),
           marked,
           called,
         });
@@ -292,14 +333,15 @@ const journey: Journey = {
     {
       name: "loan book while active",
       run: async ({ recorded }) => {
-        const { registry } = ids();
+        const { registry, reader } = ids();
         const { entry, summary } = await until("the loan book to price the loan", async () => {
           const lb = await loanBook();
           return lb.entry?.collateral && lb.entry.status === "Performing" ? lb : undefined;
         }, 180_000);
-        const auditLog = async () => (ok(await http("GET", `/v1/audit-log?${EVM_CHAIN}`), "audit log").items as Entry[]).find((i) => i.event_name === "MarginCall" && i.scope?.loan_id === String(loanId));
-        const marginCall = await until("the audit log to show the margin call", auditLog, 60_000).catch(() => null);
         const s = await security();
+        const last = s.marginCalls.at(-1);
+        const auditLog = async () => (ok(await http("GET", `/v1/audit-log?${EVM_CHAIN}`), "audit log").items as Entry[]).find((i) => i.event_name === "SecurityMarginCall" && i.scope?.loan_id === String(loanId) && String(i.details?.cure_by) === String(last?.cureBy));
+        const marginCall = last ? await until("the audit log to show the margin call", auditLog, 60_000).catch(() => null) : null;
         const immutable = await chain<Entry>(registry, "immutableLoanData", [loanId]);
         recorded["evm.loanBook.active"] = str({
           entry: pick(entry!, ["principal", "senior_outstanding", "original_senior_tranche", "rate", "spot_price", "collateral", "ltv", "status", "onchain_status", "documents", "ltv_bps", "margin_call_open"]),
@@ -311,9 +353,9 @@ const journey: Journey = {
             facility: immutable.originalFacilitySize,
             senior: immutable.originalSeniorTranche,
             outstanding: s.outstanding,
-            outstandingTotal: await chain<bigint>(registry, "outstandingTotal"),
+            outstandingTotal: await chain<bigint>(reader, "outstandingTotal"),
             activeFacility: await activeFacility(),
-            rate: (await chain<Entry>(registry, "mutableLoanData", [loanId])).currentRate,
+            rate: (await chain<Entry>(reader, "mutableLoanData", [loanId])).currentRate,
             value: s.value,
             marginCalls: s.marginCalls,
           },
@@ -323,9 +365,8 @@ const journey: Journey = {
     {
       name: "repay",
       run: async ({ recorded }) => {
-        const { minter, registry, vault, capital } = ids();
+        const { minter, registry, capital } = ids();
         const before = await chain<Entry>(registry, "loanMoney", [loanId]);
-        const vaultBefore = await chain<bigint>(vault, "totalAssets");
         const interest = before.accruedInterest as bigint;
         const principal = before.outstanding as bigint;
         const repayment = {
@@ -344,8 +385,8 @@ const journey: Journey = {
         recorded["evm.loan.repay"] = str({
           repaymentId,
           repayment,
-          interestMinted: booked?.interestMinted ?? null,
-          vaultDelta: (await chain<bigint>(vault, "totalAssets")) - vaultBefore,
+          cash: booked?.cash ?? null,
+          fees: booked?.fees ?? null,
           outstandingAfter: (await chain<Entry>(registry, "loanMoney", [loanId])).outstanding,
           debtBalance: await read<bigint>(debt, "balanceOf", [capital], views),
         });
@@ -354,9 +395,9 @@ const journey: Journey = {
     {
       name: "close",
       run: async ({ recorded }) => {
-        const { registry } = ids();
+        const { registry, reader } = ids();
         await send(role("LoanRegistryManager"), registry, abi, "closeLoan", [loanId, CLOSURE.indexOf("EarlyRepayment")]);
-        const mutable = await chain<Entry>(registry, "mutableLoanData", [loanId]);
+        const mutable = await chain<Entry>(reader, "mutableLoanData", [loanId]);
         recorded["evm.loan.close"] = { status: STATUS[mutable.status], reason: CLOSURE[mutable.closureReason] };
       },
     },
@@ -367,21 +408,14 @@ const journey: Journey = {
           const lb = await loanBook();
           return lb.entry?.onchain_status === "Closed" ? lb : undefined;
         });
-        const { registry, minter } = ids();
-        // shortcut: Σ CashRepaid.interestMinted ignores reversals and carve-outs, which no e2e journey makes; net them when one does.
-        const minted = (await events(minter, "CashRepaid")).reduce((s, e) => s + (e.interestMinted as bigint), 0n);
-        const summaryNow = async () => ok(await http("GET", `/v1/dashboard/summary?${EVM_CHAIN}`), "dashboard summary").cumulative_yield_total;
-        const yieldTotal = await until("the API to index the repayment", async () => {
-          const y = await summaryNow();
-          return units(String(y), 6) === minted ? y : undefined;
-        }, 60_000).catch(summaryNow);
+        const { registry, reader } = ids();
+        // 0bbec7b repay mints no interest (yield is booked by Minter.mintYield → YieldBooked), so the journey no longer checks cumulative yield here.
         const offtakerReceived = (await events(registry, "PaymentRecorded", { loanId })).reduce((s, e) => s + (e.repayment.offtakerReceived as bigint), 0n);
         recorded["evm.loanBook.closed"] = str({
           entry: pick(entry!, ["status", "onchain_status", "repaid_to_date", "senior_outstanding"]),
           deployedSenior: summary.deployed_senior,
           financialPosition: ok(await http("GET", `/v1/financial-position?${EVM_CHAIN}`), "financial position").assets.deployed.secured_loans_outstanding,
-          yieldTotal,
-          chain: { offtakerReceived, outstandingTotal: await chain<bigint>(registry, "outstandingTotal"), activeFacility: await activeFacility(), interestMinted: minted },
+          chain: { offtakerReceived, outstandingTotal: await chain<bigint>(reader, "outstandingTotal"), activeFacility: await activeFacility() },
         });
       },
     },
@@ -414,21 +448,22 @@ journey.checks = [
     const cash = d.wiredIn === d.amount && BigInt(d.bankAfterWire) - BigInt(d.bankAfter) === BigInt(d.amount);
     return verdict(/^0x[0-9a-fA-F]{40}$/.test(deal.debt) && cash && d.disbursed === d.amount && d.status === "Performing" && d.debtBalance === d.amount, `deal ${JSON.stringify(deal)}; ${JSON.stringify(d)}`);
   }),
-  check("evm.loan.collateral", "A controlled cargo lot with the warehouse receipt's hash, marked at the static price, values the collateral on the collateral registry above the floor", (r) => {
+  check("evm.loan.collateral", "A perfected collateral-management record with the warehouse receipt's hash, marked at the static price, values the collateral on the security registry under the margin-call LTV and cures the open margin call", (r) => {
     const c = need(r, "evm.loan.collateral");
     const receipt = (need(r, "evm.loan.submission").documents as Entry[]).find((d) => d.name === "Warehouse Receipt")?.sha256;
     const m = c.marked;
-    return verdict(c.control === CMA && c.docs.includes(receipt) && m.value === units(PRICE, 6).toString() && m.coverage >= FLOOR_BPS && m.marginCalls.length === 0, JSON.stringify(c));
+    return verdict(c.status === 1 && c.control === COLLATERAL_MANAGER && c.docs.includes(receipt) && m.value === units(PRICE, 6).toString() && m.ltv <= ADVANCE_BPS && m.marginCallAt === "0", JSON.stringify(c));
   }),
-  check("evm.loan.margin-call", "Marking the collateral down below the coverage floor emits MarginCall on the collateral registry", (r) => {
-    const c = need(r, "evm.loan.collateral").called;
+  check("evm.loan.margin-call", "Marking the collateral down above the margin-call LTV emits MarginCall on the security registry", (r) => {
+    const { marked, called: c } = need(r, "evm.loan.collateral");
     const ev = c.marginCalls.at(-1);
-    return verdict(c.coverage < FLOOR_BPS && ev?.floor === FLOOR_BPS && ev.coverage < FLOOR_BPS, JSON.stringify(c));
+    const fresh = c.marginCalls.length === marked.marginCalls.length + 1;
+    return verdict(c.ltv > MARGIN_CALL_BPS && c.ltv <= DEFAULT_BPS && c.marginCallAt !== "0" && fresh && ev?.ratio === MARGIN_CALL_BPS && ev.ltv === c.ltv, JSON.stringify(c));
   }),
-  check("evm.loan.repay", "repay through the minter books principal and accrued interest, clears the outstanding and the DEBT token, and mints the interest to sPLUSD", (r) => {
+  check("evm.loan.repay", "repay through the minter books the principal as cash with no fees and clears the outstanding and the DEBT token", (r) => {
     const p = need(r, "evm.loan.repay");
-    const interest = p.repayment.seniorInterest;
-    return verdict(BigInt(interest) > 0n && p.interestMinted === interest && p.vaultDelta === interest && p.outstandingAfter === "0" && p.debtBalance === "0", JSON.stringify(p));
+    const principal = p.repayment.seniorPrincipalRepaid;
+    return verdict(BigInt(principal) > 0n && p.cash === principal && p.fees === "0" && p.outstandingAfter === "0" && p.debtBalance === "0", JSON.stringify(p));
   }),
   check("evm.loan.close", "closeLoan with EarlyRepayment closes the repaid loan", (r) => {
     const c = need(r, "evm.loan.close");
@@ -454,10 +489,10 @@ journey.checks = [
     const ltv = Number(entry.ltv);
     return { ok: ltv >= 0 && ltv <= 2 && entry.ltv === expected, details: `LTV ${entry.ltv} (${(ltv * 100).toFixed(2)}%): principal ${entry.principal} / collateral ${entry.collateral} = ${expected}` };
   }),
-  check("evm.loan-book.margin-call", "/v1/audit-log shows the collateral registry's MarginCall for the 31337 loan with its coverage and floor", (r) => {
+  check("evm.loan-book.margin-call", "/v1/audit-log shows the security registry's latest MarginCall for the 31337 loan with its cure-by", (r) => {
     const { auditMarginCall: a, chain: c } = need(r, "evm.loanBook.active");
     const ev = c.marginCalls.at(-1);
-    const match = a !== null && ev && String(a.details?.coverage_bps) === String(ev.coverage) && String(a.details?.floor_bps) === String(ev.floor);
+    const match = a !== null && ev && String(a.details?.cure_by) === String(ev.cureBy);
     return verdict(Boolean(match), `API ${JSON.stringify(a)} vs chain ${JSON.stringify(ev ?? null)}`);
   }),
   check("evm.loan-book.summary", "While the 31337 loan is active: weighted rate, deployed senior, /v1/dashboard/summary and /v1/financial-position match the registry", (r) => {
@@ -470,10 +505,6 @@ journey.checks = [
     const c = need(r, "evm.loanBook.closed");
     const money = [same("repaid_to_date", c.entry.repaid_to_date, c.chain.offtakerReceived), same("deployed_senior", c.deployedSenior, c.chain.outstandingTotal), same("secured_loans_outstanding", c.financialPosition, c.chain.activeFacility)];
     return verdict(c.entry.status === "Closed" && money.every((x) => x.ok), JSON.stringify(c));
-  }),
-  check("evm.loan-book.yield", "/v1/dashboard/summary cumulative yield for 31337 equals the interest the minter minted to sPLUSD", (r) => {
-    const c = need(r, "evm.loanBook.closed");
-    return same("cumulative_yield_total", c.yieldTotal, c.chain.interestMinted);
   }),
 ];
 
