@@ -10,7 +10,7 @@ import {
 } from "./-risk-council-writedown";
 import {
   ActionControls,
-  cardExecuteFns,
+  cardExecuteIds,
   BackLink,
   Card,
   ChainStateRows,
@@ -158,11 +158,11 @@ function RiskCouncilWritedown() {
               executeGate={null}
               executeGateFor={view.pendingGateFor}
               expectedTarget={view.expectedTarget}
-              cardFns={cardExecuteFns({
-                write_down: view.writeDown.action,
-                close_defaulted: view.close.action,
-                cure: view.cure.action,
-              })}
+              cardOperationIds={cardExecuteIds([
+                view.writeDown.action,
+                view.close.action,
+                view.cure.action,
+              ])}
             />
             <WriteDownCard form={view.writeDown} />
             <CloseCard form={view.close} />

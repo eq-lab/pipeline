@@ -9,7 +9,7 @@ import {
 } from "./-risk-council-reterm";
 import {
   ActionControls,
-  cardExecuteFns,
+  cardExecuteIds,
   BackLink,
   Card,
   Chip,
@@ -200,10 +200,10 @@ function RiskCouncilReterm() {
               owner="reterm"
               executeGate={view.pendingGate}
               expectedTarget={view.expectedTarget}
-              cardFns={cardExecuteFns({
-                amend_economics: view.amend.action,
-                adjust_interest: view.adjust.action,
-              })}
+              cardOperationIds={cardExecuteIds([
+                view.amend.action,
+                view.adjust.action,
+              ])}
             />
             <AmendEconomicsCard form={view.amend} />
             <AdjustInterestCard form={view.adjust} />

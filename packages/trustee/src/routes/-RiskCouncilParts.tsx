@@ -494,11 +494,15 @@ function PendingOwnerLinkControls({
   );
 }
 
-export function cardExecuteFns(
-  cards: Record<string, { action: string | null }>,
+// Operation ids the page's action cards currently execute. A card executes
+// only the operation whose calldata matches its form, so rows are matched by
+// operation id, not by function: another scheduled call of the same function
+// keeps its own Execute (#3013).
+export function cardExecuteIds(
+  cards: ReadonlyArray<{ scheduledOperationId?: string | null }>,
 ): string[] {
-  return Object.keys(cards).filter(
-    (fn) => cards[fn]!.action === "execute-scheduled",
+  return cards.flatMap((card) =>
+    card.scheduledOperationId ? [card.scheduledOperationId.toLowerCase()] : [],
   );
 }
 
@@ -591,7 +595,7 @@ export function PendingOperationsList({
   executeGateFor,
   expectedTarget,
   confirmTextFor,
-  cardFns,
+  cardOperationIds,
   locked,
   onBusyChange,
 }: {
@@ -603,7 +607,7 @@ export function PendingOperationsList({
   executeGateFor?: (item: PendingOpItem) => string | null;
   expectedTarget: string;
   confirmTextFor?: (item: PendingOpItem) => string | undefined;
-  cardFns?: ReadonlyArray<string>;
+  cardOperationIds?: ReadonlyArray<string>;
   locked?: boolean;
   onBusyChange?: (key: string, busy: boolean) => void;
 }) {
@@ -623,7 +627,9 @@ export function PendingOperationsList({
           executeGate={executeGateFor ? executeGateFor(item) : executeGate}
           expectedTarget={expectedTarget}
           confirmText={confirmTextFor?.(item)}
-          cardExecutes={cardFns?.includes(item.fn)}
+          cardExecutes={cardOperationIds?.includes(
+            item.operationId.toLowerCase(),
+          )}
           locked={locked}
           onBusyChange={onBusyChange}
         />
@@ -644,7 +650,7 @@ export function PendingOperationsCard({
   executeGateFor?: (item: PendingOpItem) => string | null;
   expectedTarget: string;
   confirmTextFor?: (item: PendingOpItem) => string | undefined;
-  cardFns?: ReadonlyArray<string>;
+  cardOperationIds?: ReadonlyArray<string>;
 }) {
   return (
     <Card testId={testId} title={PENDING_CARD_TITLE}>

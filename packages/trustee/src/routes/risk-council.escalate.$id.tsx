@@ -12,7 +12,7 @@ import {
   ActionControls,
   BackLink,
   Card,
-  cardExecuteFns,
+  cardExecuteIds,
   ChainStateRows,
   Chip,
   INK,
@@ -217,7 +217,7 @@ function RiskCouncilEscalate() {
               owner="escalate"
               executeGate={view.pendingGate}
               expectedTarget={view.expectedTarget}
-              cardFns={cardExecuteFns({ set_default: view.action })}
+              cardOperationIds={cardExecuteIds([view.action])}
               confirmTextFor={(item) =>
                 item.fn === "set_default" ? declareConfirmText(id) : undefined
               }

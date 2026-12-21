@@ -519,12 +519,29 @@ describe("Escalate to Default — scheduled operations", () => {
     expect(screen.getAllByTestId(`${PENDING}-row`)).toHaveLength(5);
   });
 
+  const CARD_SCHEDULED = {
+    ...SCHEDULED,
+    schedule: { operationId: SET_DEFAULT.operation_id, readyAt: READY_AT },
+  };
+
   it("leaves one Execute control when the action card executes the scheduled default", () => {
-    setup({ access: SCHEDULED, pending: [SET_DEFAULT] });
+    setup({ access: CARD_SCHEDULED, pending: [SET_DEFAULT] });
     renderRoute();
     expect(screen.queryByTestId(`${id(SET_DEFAULT)}-button`)).toBeNull();
     expect(screen.getByTestId(`${id(SET_DEFAULT)}-card-pointer`)).toBeVisible();
     expect(screen.getByTestId("risk-council-escalate-button")).toBeEnabled();
+  });
+
+  it("keeps Execute on a same-function row the action card does not execute", () => {
+    const OTHER = loanRegistryOp("set_default", {
+      operation_id: "5e".repeat(32),
+      args: [4471],
+    });
+    setup({ access: CARD_SCHEDULED, pending: [SET_DEFAULT, OTHER] });
+    renderRoute();
+    expect(screen.queryByTestId(`${id(SET_DEFAULT)}-button`)).toBeNull();
+    expect(screen.getByTestId(`${id(OTHER)}-button`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`${id(OTHER)}-card-pointer`)).toBeNull();
   });
 
   it("gives Execute to set_default and links every other row to its owner page", () => {
