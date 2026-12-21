@@ -15,6 +15,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
+  act,
   render,
   screen,
   fireEvent,
@@ -383,6 +384,23 @@ describe("TrusteeSidebar", () => {
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
     expect(mockOpenConnectModal).toHaveBeenCalledTimes(1);
     expect(mockSignOut).not.toHaveBeenCalled();
+  });
+
+  it("on Arbitrum One, Refresh wallet reopens the picker only after the disconnect landed (#2997)", async () => {
+    mockEvmWallet = { isConnected: true, address: "0xAbCd" };
+    setActiveNetwork("evm");
+    const router = buildRouter("/");
+    const { rerender } = render(<RouterProvider router={router} />);
+    await openMenu();
+    fireEvent.click(screen.getByTestId("trustee-wallet-change"));
+    expect(mockEvmDisconnect).toHaveBeenCalledTimes(1);
+    expect(mockOpenConnectModal).not.toHaveBeenCalled();
+    mockEvmWallet = { isConnected: false };
+    // a network change re-renders the sidebar's hooks with the new wallet state
+    act(() => setActiveNetwork("stellar"));
+    act(() => setActiveNetwork("evm"));
+    rerender(<RouterProvider router={router} />);
+    await waitFor(() => expect(mockOpenConnectModal).toHaveBeenCalledTimes(1));
   });
 
   it("without a wallet the menu offers Connect wallet and Sign out only (#2763)", async () => {
