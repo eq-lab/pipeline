@@ -223,7 +223,7 @@ fn cases() -> Vec<Case> {
                     ("sale_id", ScVal::U32(0)),
                     ("cash", i128_val(900)),
                     ("interest_minted", i128_val(90)),
-                    ("fee_shares", i128_val(9)),
+                    ("fees", i128_val(9)),
                     ("value_date", ScVal::U64(1_790_000_002)),
                     ("ref_hash", rh()),
                 ]),
