@@ -494,6 +494,14 @@ function PendingOwnerLinkControls({
   );
 }
 
+export function cardExecuteFns(
+  cards: Record<string, { action: string | null }>,
+): string[] {
+  return Object.keys(cards).filter(
+    (fn) => cards[fn]!.action === "execute-scheduled",
+  );
+}
+
 export function PendingOperationItem({
   prefix,
   rowTestId,
@@ -503,6 +511,7 @@ export function PendingOperationItem({
   executeGate,
   expectedTarget,
   confirmText,
+  cardExecutes,
   locked,
   onBusyChange,
 }: {
@@ -514,6 +523,7 @@ export function PendingOperationItem({
   executeGate: string | null;
   expectedTarget: string;
   confirmText?: string;
+  cardExecutes?: boolean;
   locked?: boolean;
   onBusyChange?: (key: string, busy: boolean) => void;
 }) {
@@ -545,7 +555,12 @@ export function PendingOperationItem({
       {item.source === "session" && (
         <Muted testId={`${prefix}-session`}>{PENDING_SESSION_NOTE}</Muted>
       )}
-      {owned ? (
+      {owned && cardExecutes ? (
+        <Muted testId={`${prefix}-card-pointer`}>
+          {item.executed !== null ? PENDING_EXECUTED : pendingStateText(item)} ·
+          Execute it from the action card on this page.
+        </Muted>
+      ) : owned ? (
         <PendingExecuteControls
           prefix={prefix}
           chainId={chainId}
@@ -576,6 +591,7 @@ export function PendingOperationsList({
   executeGateFor,
   expectedTarget,
   confirmTextFor,
+  cardFns,
   locked,
   onBusyChange,
 }: {
@@ -587,6 +603,7 @@ export function PendingOperationsList({
   executeGateFor?: (item: PendingOpItem) => string | null;
   expectedTarget: string;
   confirmTextFor?: (item: PendingOpItem) => string | undefined;
+  cardFns?: ReadonlyArray<string>;
   locked?: boolean;
   onBusyChange?: (key: string, busy: boolean) => void;
 }) {
@@ -606,6 +623,7 @@ export function PendingOperationsList({
           executeGate={executeGateFor ? executeGateFor(item) : executeGate}
           expectedTarget={expectedTarget}
           confirmText={confirmTextFor?.(item)}
+          cardExecutes={cardFns?.includes(item.fn)}
           locked={locked}
           onBusyChange={onBusyChange}
         />
@@ -626,6 +644,7 @@ export function PendingOperationsCard({
   executeGateFor?: (item: PendingOpItem) => string | null;
   expectedTarget: string;
   confirmTextFor?: (item: PendingOpItem) => string | undefined;
+  cardFns?: ReadonlyArray<string>;
 }) {
   return (
     <Card testId={testId} title={PENDING_CARD_TITLE}>

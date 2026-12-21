@@ -28,6 +28,7 @@ import {
 } from "./-risk-council-security";
 import {
   ActionControls,
+  cardExecuteFns,
   BackLink,
   Card,
   Chip,
@@ -408,6 +409,7 @@ function RiskCouncilSecurity() {
                 executeGate={view.executeGate}
                 expectedTarget={view.expectedTarget}
                 confirmTextFor={pendingConfirmText}
+                cardFns={cardExecuteFns({ set_terms: view.setTerms.action })}
               />
               <SetTermsCard form={view.setTerms} />
               <FlaggedCard view={view} />

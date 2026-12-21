@@ -519,6 +519,14 @@ describe("Escalate to Default — scheduled operations", () => {
     expect(screen.getAllByTestId(`${PENDING}-row`)).toHaveLength(5);
   });
 
+  it("leaves one Execute control when the action card executes the scheduled default", () => {
+    setup({ access: SCHEDULED, pending: [SET_DEFAULT] });
+    renderRoute();
+    expect(screen.queryByTestId(`${id(SET_DEFAULT)}-button`)).toBeNull();
+    expect(screen.getByTestId(`${id(SET_DEFAULT)}-card-pointer`)).toBeVisible();
+    expect(screen.getByTestId("risk-council-escalate-button")).toBeEnabled();
+  });
+
   it("gives Execute to set_default and links every other row to its owner page", () => {
     setup({ pending: [SET_DEFAULT, AMEND, WRITE_DOWN, SET_TERMS, REVERSE] });
     renderRoute();
