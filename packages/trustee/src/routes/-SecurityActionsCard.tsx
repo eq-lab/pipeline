@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Button, InlineError } from "@pipeline/ui";
 import { securityReasonHash } from "@pipeline/wallet-connect";
 import { useStellarWallet } from "@/api/stellarWallet";
+import { useCanAct } from "@/auth/useCanAct";
 import {
   checkCoverageConfigured,
   securityAgentConfigured,
@@ -318,9 +319,11 @@ export function SecurityActionsCard({
   loanId: number | null;
 }) {
   const stellar = stellarOnlyActionReason(chainId) === null;
+  const mayAgent = useCanAct("securityAgent");
+  const mayConsent = useCanAct("recordConsent");
   if (view.state === "hidden" || loanId === null) return null;
   if (!stellar) {
-    if (!securityAgentConfigured(chainId)) return null;
+    if (!securityAgentConfigured(chainId) || !mayAgent) return null;
     return (
       <div
         className={`${CARD_CLASS} gap-[16px] p-[26px]`}
@@ -334,7 +337,9 @@ export function SecurityActionsCard({
   }
   const coverage = checkCoverageConfigured();
   const marks = securityMarksConfigured();
-  if (!coverage && !marks) return null;
+  const showCoverage = coverage && mayAgent;
+  const showConsent = marks && mayConsent;
+  if (!showCoverage && !showConsent) return null;
   return (
     <div
       className={`${CARD_CLASS} gap-[16px] p-[26px]`}
@@ -352,15 +357,17 @@ export function SecurityActionsCard({
           {note}
         </p>
       ))}
-      {coverage && <CheckCoverage chainId={chainId} loanId={loanId} />}
+      {showCoverage && <CheckCoverage chainId={chainId} loanId={loanId} />}
       <span className={SUBTITLE_CLASS} style={{ color: INK_MUTED }}>
         Extension consents
       </span>
       <ConsentList rows={view.consents} />
-      {marks && (
+      {showConsent && (
         <ConsentForm chainId={chainId} loanId={loanId} available={marks} />
       )}
-      {coverage && <SecurityAgentSection chainId={chainId} loanId={loanId} />}
+      {showCoverage && (
+        <SecurityAgentSection chainId={chainId} loanId={loanId} />
+      )}
     </div>
   );
 }

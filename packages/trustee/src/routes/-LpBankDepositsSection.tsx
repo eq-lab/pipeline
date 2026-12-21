@@ -233,6 +233,7 @@ function MintScopeLine({ section }: { section: Section }) {
 }
 
 function PlusdCell({ row, section }: { row: DepositRow; section: Section }) {
+  const mayMint = useCanAct("mintPlusd");
   if (row.isMinted) {
     return (
       <StatusChip band="positive" label="Minted" testId="lp-deposit-minted" />
@@ -255,6 +256,8 @@ function PlusdCell({ row, section }: { row: DepositRow; section: Section }) {
       </div>
     );
   }
+
+  if (!mayMint && !inFlight) return null;
 
   const reason = inFlight ? null : section.mintDisabledReason(row);
   const hintId = `lp-deposit-mint-hint-${row.id}`;

@@ -1,5 +1,7 @@
 // spec: docs/frontend/trustee-flows.md#security-marks-1859
 import { describe, it, expect, beforeEach, vi } from "vitest";
+
+vi.mock("@/auth/useCanAct", () => ({ useCanAct: () => true }));
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 const mocks = vi.hoisted(() => {

@@ -318,6 +318,7 @@ function ApprovedBanner({
   loanId: number | null;
   chainId: number;
 }) {
+  const mayRegister = useCanAct("registerDebtToken");
   return (
     <div className="flex flex-col gap-[12px]">
       <div
@@ -344,7 +345,7 @@ function ApprovedBanner({
           </Link>
         )}
       </div>
-      {loanId != null && (
+      {loanId != null && mayRegister && (
         <RegisterDebtTokenAction
           chainId={chainId}
           loanId={loanId}
@@ -473,6 +474,7 @@ function OriginationDetail() {
 
   const detail = useOriginationDetail(id, stateSubmission);
   const review = useOriginationReview(id);
+  const mayReview = useCanAct("reviewSubmission");
 
   if (detail.state === "loading") {
     return (
@@ -585,7 +587,7 @@ function OriginationDetail() {
               : review.errorDetails
           }
         />
-        {detail.statusKind === "in-review" && review.drawSchedule && (
+        {mayReview && detail.statusKind === "in-review" && review.drawSchedule && (
           <CouncilSchedule
             testId="origination-detail-draw"
             readyAt={review.drawSchedule.readyAt}

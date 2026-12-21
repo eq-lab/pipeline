@@ -3584,7 +3584,7 @@ AccessManager stays the last word on chain.
 | Risk Council | `risk_council` | — |
 | Cash Management | `cash_reporter`, `trustee` | each role its own (bank deposit: `cash_reporter`, `trustee`) |
 | LP Counterparties / KYB | `cash_reporter`, `trustee` (#2803: Record deposit sits on the LP page) | KYB and document decisions: `trustee`; Record deposit: `cash_reporter`, `trustee` |
-| Loans | everyone but an originator-only session | disburse and revalue `trustee`; repayment and coupon `cash_reporter`; close loan (principal repayment, then close) `cash_reporter`, `trustee`; security records `security_agent` / `inspection_operator`; terms `risk_council` |
+| Loans | everyone but an originator-only session | disburse and revalue `trustee`; repayment and coupon `cash_reporter`; close loan: repayment `cash_reporter`, close `trustee`; security actions `security_agent`, consent `trustee`, enter inspection `inspection_operator`; terms and escalate `risk_council` |
 | Audit Log | everyone but an originator-only session | — |
 
 `TrusteeNavItem.roles` (`lib/nav.ts`) is the any-of list per section; `navItemsFor(roles)` filters
@@ -3611,15 +3611,20 @@ the sidebar. The buttons ask one table, `ACTION_ROLES` in `lib/actionRoles.ts`, 
 - Cash Management: ramp Approve / Reject → `reviewRampEvent` (`trustee`); Book income →
   `recordIncome` (`cash_reporter`). Wire-outs, escrowed wires, conversions and the withdrawal
   top-up stay visible to everyone who sees the section; their on-chain `can_call` gates them.
-- Loans: Register debt token, Disburse and Complete off-ramp → `disburse` (`trustee`); Record
-  coupon and the past-due Record payment → `repayment` (`cash_reporter`); Close loan →
-  `closeLoan` (`cash_reporter`, `trustee`: it opens Record Repayment, whose principal `repay` is the
-  Cash reporter's and `close_loan` the Trustee's, each gated on chain); Repayment recovery →
-  `repaymentRecovery` (`cash_reporter`, `risk_council`: step 1 `reverse_repay` is the Risk
-  Council's, step 2 `repay` the Cash reporter's); Set price → `revalue` (`trustee`); Enter inspection and the security
-  actions card → `securityRecords` (`security_agent`, `inspection_operator`); Roll over and the
-  scheduled rollover's Execute → `terms` (`risk_council`). Update lifecycle and Escalate to Risk
-  Council are not in the matrix and stay visible.
+- One action, one role (#2818). Loans: Register debt token (also in the Origination Approved
+  banner) → `registerDebtToken` and Disburse / Complete off-ramp → `disburse` (`trustee`); Record
+  coupon and the past-due Record payment → `repayment` (`cash_reporter`); the Close loan entry shows
+  to `repayment` or `closeLoan` and opens Record Repayment, whose Record repayment button is
+  `repayment` (`cash_reporter`, `repay`) and Close loan button `closeLoan` (`trustee`, `close_loan`);
+  Repayment recovery card shows to either role, its step 1 Reverse → `recoveryReverse`
+  (`risk_council`) and step 2 Record corrected repayment → `recoveryRepay` (`cash_reporter`); Set
+  price → `revalue` (`trustee`); Enter inspection → `enterInspection` (`inspection_operator`); Check
+  coverage and the security-agent actions → `securityAgent` (`security_agent`); Record consent →
+  `recordConsent` (`trustee`); Update lifecycle → `updateLifecycle` (`trustee`); Roll over, the
+  scheduled rollover's Execute → `terms` and Escalate to Risk Council → `escalate`
+  (`risk_council`). Cash Management Mint PLUSD → `mintPlusd` (`cash_reporter`). Execute draw
+  follows Approve (`reviewSubmission`). The `/risk-council/*` routes are wrapped in
+  `RequireAction` (`terms`) and send other roles to Overview.
 
 Figma → token mapping: card white surface, border matches `--color-pipeline-line`, `rounded-[24px]`
 (no existing radius token is 24px — `--radius-pipeline-card-lg` is 16px — a documented one-off),

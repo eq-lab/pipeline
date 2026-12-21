@@ -1255,7 +1255,7 @@ function PastDueNotice({
 }: {
   /** Absent when the session may not record payments (`repayment`). */
   onRecord?: () => void;
-  onEscalate: () => void;
+  onEscalate?: () => void;
 }) {
   return (
     <div
@@ -1293,15 +1293,17 @@ function PastDueNotice({
             Record payment
           </button>
         )}
-        <button
-          type="button"
-          data-testid="loan-detail-past-due-escalate"
-          onClick={onEscalate}
-          className="h-[40px] rounded-[4px] border border-solid px-[16px] font-[family-name:var(--font-body)] text-[15px]"
-          style={{ borderColor: LINE_COLOR, color: INK }}
-        >
-          Escalate to Risk Council
-        </button>
+        {onEscalate && (
+          <button
+            type="button"
+            data-testid="loan-detail-past-due-escalate"
+            onClick={onEscalate}
+            className="h-[40px] rounded-[4px] border border-solid px-[16px] font-[family-name:var(--font-body)] text-[15px]"
+            style={{ borderColor: LINE_COLOR, color: INK }}
+          >
+            Escalate to Risk Council
+          </button>
+        )}
       </div>
     </div>
   );
@@ -1323,9 +1325,12 @@ function LoanDetail() {
   const mayDisburse = useCanAct("disburse");
   const mayRepay = useCanAct("repayment");
   const mayClose = useCanAct("closeLoan");
-  const mayRecover = useCanAct("repaymentRecovery");
+  const mayReverse = useCanAct("recoveryReverse");
+  const mayRecoveryRepay = useCanAct("recoveryRepay");
+  const mayRecover = mayReverse || mayRecoveryRepay;
   const mayTerms = useCanAct("terms");
-  const maySecurity = useCanAct("securityRecords");
+  const mayUpdate = useCanAct("updateLifecycle");
+  const mayEscalate = useCanAct("escalate");
   // A scheduled rollover is executed from its own card; a second dialog would send unscheduled terms.
   const hideRollover = rollover.hidden || rollover.scheduled || !mayTerms;
   const otherActions = {
@@ -1333,7 +1338,9 @@ function LoanDetail() {
     actions: detail.otherActions.actions.filter(
       (a) =>
         !(a === "Roll over" && hideRollover) &&
-        !(a === "Close loan" && !mayClose) &&
+        !(a === "Close loan" && !mayClose && !mayRepay) &&
+        !(a === "Update lifecycle" && !mayUpdate) &&
+        !(a === "Escalate to Risk Council" && !mayEscalate) &&
         !(REPAYMENT_ACTIONS.has(a) && !mayRepay),
     ),
   };
@@ -1421,13 +1428,11 @@ function LoanDetail() {
             chainId={chain}
             loanId={id}
           />
-          {maySecurity && (
-            <SecurityActionsCard
-              view={detail.securityActions}
-              chainId={chain}
-              loanId={debtLoanId}
-            />
-          )}
+          <SecurityActionsCard
+            view={detail.securityActions}
+            chainId={chain}
+            loanId={debtLoanId}
+          />
           {detail.currentStage && (
             <CurrentStageCard stage={detail.currentStage} />
           )}
@@ -1465,7 +1470,11 @@ function LoanDetail() {
             onRecord={
               mayRepay ? () => onOtherAction("Record coupon") : undefined
             }
-            onEscalate={() => onOtherAction("Escalate to Risk Council")}
+            onEscalate={
+              mayEscalate
+                ? () => onOtherAction("Escalate to Risk Council")
+                : undefined
+            }
           />
           <SummaryTiles tiles={detail.tiles} />
           <div className="flex w-full flex-col gap-[16px] lg:flex-row">
@@ -1489,13 +1498,11 @@ function LoanDetail() {
             chainId={chain}
             loanId={id}
           />
-          {maySecurity && (
-            <SecurityActionsCard
-              view={detail.securityActions}
-              chainId={chain}
-              loanId={debtLoanId}
-            />
-          )}
+          <SecurityActionsCard
+            view={detail.securityActions}
+            chainId={chain}
+            loanId={debtLoanId}
+          />
           {mayDisburse && (
             <>
               <RegisterDebtTokenAction
@@ -1553,13 +1560,11 @@ function LoanDetail() {
             chainId={chain}
             loanId={id}
           />
-          {maySecurity && (
-            <SecurityActionsCard
-              view={detail.securityActions}
-              chainId={chain}
-              loanId={debtLoanId}
-            />
-          )}
+          <SecurityActionsCard
+            view={detail.securityActions}
+            chainId={chain}
+            loanId={debtLoanId}
+          />
           {detail.variant === "disbursing" && mayDisburse && (
             <DisbursementActionCard
               loanName={detail.hero.title}

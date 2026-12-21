@@ -450,7 +450,7 @@ export function SecurityRecordsCard({
   const [inspectionResult, setInspectionResult] =
     useState<InspectionEntered | null>(null);
   const mayRevalue = useCanAct("revalue");
-  const mayInspect = useCanAct("securityRecords");
+  const mayInspect = useCanAct("enterInspection");
   if (view.state === "hidden") return null;
   const chain = chainId ?? DEFAULT_TARGET_CHAIN_ID;
   const enter: EnterControl | null =

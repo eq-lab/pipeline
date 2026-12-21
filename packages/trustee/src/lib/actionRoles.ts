@@ -9,13 +9,18 @@ export const ACTION_ROLES = {
   recordIncome: ["cash_reporter"],
   disburse: ["trustee"],
   revalue: ["trustee"],
+  mintPlusd: ["cash_reporter"],
   repayment: ["cash_reporter"],
-  // "Close loan" opens Record Repayment: the principal `repay` is CASH_REPORTER, `close_loan` TRUSTEE.
-  closeLoan: ["cash_reporter", "trustee"],
-  // Recovery step 1 `reverse_repay` is RISK_COUNCIL, step 2 `repay` CASH_REPORTER.
-  repaymentRecovery: ["cash_reporter", "risk_council"],
-  securityRecords: ["security_agent", "inspection_operator"],
+  closeLoan: ["trustee"],
+  recoveryReverse: ["risk_council"],
+  recoveryRepay: ["cash_reporter"],
+  registerDebtToken: ["trustee"],
+  updateLifecycle: ["trustee"],
+  recordConsent: ["trustee"],
+  securityAgent: ["security_agent"],
+  enterInspection: ["inspection_operator"],
   terms: ["risk_council"],
+  escalate: ["risk_council"],
 } as const satisfies Record<string, readonly string[]>;
 
 export type UiAction = keyof typeof ACTION_ROLES;

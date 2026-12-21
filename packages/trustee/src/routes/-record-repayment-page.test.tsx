@@ -1,5 +1,7 @@
 // spec: docs/frontend/trustee-flows.md#recording-a-payment--minterrepay-1712
 import { describe, it, expect, vi, beforeEach } from "vitest";
+
+vi.mock("@/auth/useCanAct", () => ({ useCanAct: () => true }));
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { LoanBookResponse } from "@/api/useLoanBook";
