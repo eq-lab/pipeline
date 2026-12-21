@@ -3,10 +3,18 @@ import { describe, it, expect, vi } from "vitest";
 vi.mock("@/lib/env", () => ({
   ENV: { STELLAR_CHAIN_ID: 99_000_001, EVM_CHAIN_ID: 560048 },
 }));
+const seenRead = vi.hoisted(() => vi.fn());
+vi.mock("@pipeline/wallet-connect", () => ({
+  bankReferenceRefHash: async () => "ab".repeat(32),
+  readRefHashSeen: seenRead,
+  readEvmRefHashSeen: seenRead,
+  readPlusdAuthorization: vi.fn(),
+}));
 
 import { ApiError } from "@/api/client";
 import type { LpBankDeposit } from "@/api/useLpBankDeposits";
 import {
+  checkReferenceBeforeRecord,
   depositError,
   mapDepositToRow,
   matchedChainReason,
@@ -114,6 +122,8 @@ const DEPOSIT: LpBankDeposit = {
   recorded_by: "GT",
   created_at: "2026-10-05T16:00:00Z",
   matched_reference: null,
+  voided_at: null,
+  void_reason: null,
 };
 
 const MATCHED = {
@@ -122,6 +132,44 @@ const MATCHED = {
   receiver_address: "GSHOWN",
   issued_at: "2026-10-04T10:00:00Z",
 };
+
+describe("checkReferenceBeforeRecord", () => {
+  it("reports a reference the minter has seen", async () => {
+    seenRead.mockResolvedValueOnce(true);
+    await expect(checkReferenceBeforeRecord("stellar", "R-1")).resolves.toBe(
+      "seen",
+    );
+  });
+
+  it("reports an unseen reference", async () => {
+    seenRead.mockResolvedValueOnce(false);
+    await expect(checkReferenceBeforeRecord("evm", "R-1")).resolves.toBe(
+      "unseen",
+    );
+  });
+
+  it("does not block when the RPC read fails", async () => {
+    seenRead.mockRejectedValueOnce(new Error("rpc down"));
+    await expect(checkReferenceBeforeRecord("stellar", "R-1")).resolves.toBe(
+      "unchecked",
+    );
+  });
+});
+
+describe("mapDepositToRow booked on-chain", () => {
+  it("flags only an open row whose reference is seen", () => {
+    expect(mapDepositToRow(DEPOSIT, false, true).bookedOnChain).toBe(true);
+    expect(mapDepositToRow(DEPOSIT).bookedOnChain).toBe(false);
+    expect(
+      mapDepositToRow({ ...DEPOSIT, voided_at: "2026-12-21T10:00:00Z" }, false, true)
+        .bookedOnChain,
+    ).toBe(false);
+    expect(
+      mapDepositToRow({ ...DEPOSIT, is_minted: true }, false, true)
+        .bookedOnChain,
+    ).toBe(false);
+  });
+});
 
 describe("mapDepositToRow matched", () => {
   it("is null for a hand-attributed deposit", () => {

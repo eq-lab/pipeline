@@ -6,7 +6,7 @@ use std::sync::Arc;
 use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, on, MethodFilter};
+use axum::routing::{get, on, post, MethodFilter};
 use axum::{Json, Router};
 use bigdecimal::BigDecimal;
 use chrono::{DateTime, Utc};
@@ -87,6 +87,14 @@ pub struct BankDepositResponse {
     /// The issued reference this wire was matched to; `null` when the Trustee
     /// attributed the wire by hand.
     pub matched_reference: Option<MatchedReference>,
+    /// ISO-8601 UTC; `null` unless the Trustee voided this deposit.
+    pub voided_at: Option<String>,
+    pub void_reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct VoidBankDepositRequest {
+    pub reason: String,
 }
 
 impl From<LpBankDepositRow> for BankDepositResponse {
@@ -115,6 +123,8 @@ impl From<LpBankDepositRow> for BankDepositResponse {
             recorded_by: row.recorded_by,
             created_at: iso_utc(&row.created_at),
             matched_reference,
+            voided_at: row.voided_at.as_ref().map(iso_utc),
+            void_reason: row.void_reason,
         }
     }
 }
@@ -160,9 +170,15 @@ impl PaymentDetailsResponse {
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(list_bank_deposits, record_bank_deposit, get_my_payment_details),
+    paths(
+        list_bank_deposits,
+        record_bank_deposit,
+        void_bank_deposit,
+        get_my_payment_details
+    ),
     components(schemas(
         RecordBankDepositRequest,
+        VoidBankDepositRequest,
         BankDepositResponse,
         MatchedReference,
         BankDepositsResponse,
@@ -187,6 +203,10 @@ pub fn router() -> Router<Arc<AppState>> {
         .route(
             "/lps/{id}/bank-deposits",
             get(list_bank_deposits).post(record_bank_deposit),
+        )
+        .route(
+            "/lps/{id}/bank-deposits/{deposit_id}/void",
+            post(void_bank_deposit),
         )
 }
 
@@ -279,6 +299,56 @@ async fn record_bank_deposit(
         StatusCode::CREATED,
         Json(BankDepositResponse::from(deposit)),
     ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/lps/{id}/bank-deposits/{deposit_id}/void",
+    params(
+        ("id" = i64, Path, description = "LP id"),
+        ("deposit_id" = i64, Path, description = "Deposit id")
+    ),
+    request_body = VoidBankDepositRequest,
+    responses(
+        (status = 200, description = "Deposit voided; it no longer counts as pending", body = BankDepositResponse),
+        (status = 400, description = "Blank reason"),
+        (status = 401, description = "Missing, invalid, or expired token"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
+        (status = 404, description = "No LP with this id, or no open deposit of this LP with this id: it is minted, already voided, or its own WireIn is on-chain (minted, or in escrow awaiting assignment)"),
+    ),
+    security(("bearer_auth" = [])),
+    tag = "LpBankDeposits"
+)]
+async fn void_bank_deposit(
+    AuthClaims(claims): AuthClaims,
+    State(state): State<Arc<AppState>>,
+    Path((id, deposit_id)): Path<(i64, i64)>,
+    Json(payload): Json<VoidBankDepositRequest>,
+) -> Result<Json<BankDepositResponse>, ApiError> {
+    require(&claims, Action::RecordBankDeposit)?;
+    let reason = payload.reason.trim();
+    if reason.is_empty() {
+        return Err(ApiError::BadRequest(
+            "`reason` must not be blank".to_owned(),
+        ));
+    }
+    known_lp(&state, id).await?;
+
+    let mut tx = state.pool.begin().await?;
+    let deposit = LpBankDepositRepo::void(&mut tx, id, deposit_id, &claims.sub, reason)
+        .await?
+        .ok_or_else(|| {
+            ApiError::NotFound(format!(
+                "no open deposit {deposit_id} for LP {id}: it is minted, already voided, \
+                 or its wire-in is already on-chain (minted or in escrow)"
+            ))
+        })?;
+    LpLedgerRepo::insert_void_correction(&mut tx, id, &deposit.amount, deposit.id, &claims.sub)
+        .await?;
+    tx.commit().await?;
+    tracing::info!(lp_id = id, deposit_id, voided_by = %claims.sub, reason, "bank deposit voided");
+
+    Ok(Json(BankDepositResponse::from(deposit)))
 }
 
 pub fn deposit_insert_error(e: sqlx::Error, payment_reference: &str) -> ApiError {

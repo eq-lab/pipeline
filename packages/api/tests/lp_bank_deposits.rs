@@ -264,6 +264,8 @@ fn row(link: bool, chain_id: Option<i64>, receiver: Option<&str>) -> LpBankDepos
         matched_chain_id: chain_id,
         matched_receiver_address: receiver.map(str::to_owned),
         matched_issued_at: link.then_some(at),
+        voided_at: None,
+        void_reason: None,
     }
 }
 

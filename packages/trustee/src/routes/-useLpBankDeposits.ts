@@ -1,9 +1,10 @@
 // spec: docs/frontend/trustee-flows.md#lp-bank-deposits
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import {
   useLpBankDeposits,
   useRecordBankDeposit,
+  useVoidBankDeposit,
   LP_BANK_DEPOSITS_REFETCH_MS,
   type LpBankDeposit,
 } from "@/api/useLpBankDeposits";
@@ -23,7 +24,10 @@ import {
 } from "@/utils/userError";
 import { ensureMinterPlusdId } from "@/api/useEscrowedWires";
 import {
+  bankReferenceRefHash,
+  readEvmRefHashSeen,
   readPlusdAuthorization,
+  readRefHashSeen,
   type PlusdAuthorization,
 } from "@pipeline/wallet-connect";
 import { useChainWallet } from "@/lib/chainWallet";
@@ -36,6 +40,45 @@ import { formatUsdDecimal, parseUsdCentsInput } from "@/utils/formatUsd";
 
 export const MINT_PENDING_WINDOW_MS = 120_000;
 export const MINT_PENDING_REFETCH_MS = 5_000;
+
+export const REFERENCE_BOOKED_COPY =
+  "This bank reference is already booked on-chain (wire-in or income). Use the bank's unique reference for this wire.";
+export const SEEN_CHECK_WARNING =
+  "Could not check this reference against the minter. The deposit was saved; minting is refused if the reference was already booked on-chain.";
+
+export function readBookedOnChain(
+  kind: SettlementChainKind,
+  refHash: string,
+): Promise<boolean> {
+  return kind === "evm"
+    ? readEvmRefHashSeen({
+        minter: ENV.EVM_MINTER_ADDRESS,
+        refHash: `0x${refHash.replace(/^0x/, "")}`,
+      })
+    : readRefHashSeen({
+        minterId: ENV.STELLAR_YIELD_MINTER_ID,
+        refHash,
+        rpcUrl: ENV.STELLAR_RPC_URL,
+        networkPassphrase: ENV.STELLAR_NETWORK_PASSPHRASE,
+      });
+}
+
+export type RecordCheck = "unseen" | "seen" | "unchecked";
+
+export async function checkReferenceBeforeRecord(
+  kind: SettlementChainKind,
+  reference: string,
+): Promise<RecordCheck> {
+  try {
+    const seen = await readBookedOnChain(
+      kind,
+      await bankReferenceRefHash(reference),
+    );
+    return seen ? "seen" : "unseen";
+  } catch {
+    return "unchecked";
+  }
+}
 
 export function depositError(error: Error | null) {
   if (!error) return null;
@@ -207,6 +250,9 @@ export interface DepositRow {
   isPending: boolean;
   recordedBy: string;
   matched: MatchedRow | null;
+  isVoided: boolean;
+  voidReason: string | null;
+  bookedOnChain: boolean;
 }
 
 export function matchedChainReason(
@@ -222,6 +268,7 @@ export function matchedChainReason(
 export function mapDepositToRow(
   deposit: LpBankDeposit,
   isPending = false,
+  bookedOnChain = false,
 ): DepositRow {
   return {
     id: deposit.id,
@@ -234,6 +281,10 @@ export function mapDepositToRow(
     isMinted: deposit.is_minted,
     isPending: !deposit.is_minted && isPending,
     recordedBy: deposit.recorded_by,
+    isVoided: deposit.voided_at !== null,
+    voidReason: deposit.void_reason,
+    bookedOnChain:
+      bookedOnChain && !deposit.is_minted && deposit.voided_at === null,
     matched: deposit.matched_reference
       ? {
           paymentDetails: deposit.matched_reference.payment_details,
@@ -325,6 +376,27 @@ export function useLpBankDepositsSection(
   const chainId = useSessionState().chainId ?? ENV.STELLAR_CHAIN_ID;
   const kind = chainKindOf(chainId);
   const chainLabel = targetChainLabel(chainId);
+  const openDeposits = deposits.filter(
+    (deposit) => !deposit.is_minted && deposit.voided_at === null,
+  );
+  const seenReads = useQueries({
+    queries: openDeposits.map((deposit) => ({
+      queryKey: ["ref-hash-seen", kind, deposit.ref_hash],
+      queryFn: () => readBookedOnChain(kind, deposit.ref_hash),
+      staleTime: 30_000,
+      retry: false,
+    })),
+  });
+  const bookedHashes = new Set(
+    openDeposits
+      .filter((_, index) => seenReads[index]?.data === true)
+      .map((deposit) => deposit.ref_hash),
+  );
+  const voidMutation = useVoidBankDeposit();
+  const [voidTarget, setVoidTarget] = useState<DepositRow | null>(null);
+  const [voidReason, setVoidReason] = useState("");
+  const [bookedError, setBookedError] = useState<string | null>(null);
+  const [seenWarning, setSeenWarning] = useState<string | null>(null);
   const capitalWallets: CapitalWallets = {
     stellar: ENV.STELLAR_CAPITAL_WALLET_ID,
     evm: ENV.EVM_CAPITAL_WALLET_ADDRESS,
@@ -389,6 +461,8 @@ export function useLpBankDepositsSection(
   function openDialog(prefill?: string) {
     if (submitting.current) return;
     mutation.reset();
+    setBookedError(null);
+    setSeenWarning(null);
     setAmount("");
     setReference("");
     setPaymentDetails(prefill ?? "");
@@ -413,7 +487,14 @@ export function useLpBankDepositsSection(
     submitting.current = true;
     const details = paymentDetails.trim();
     setSentPaymentDetails(details !== "");
+    setBookedError(null);
     try {
+      const check = await checkReferenceBeforeRecord(kind, reference);
+      if (check === "seen") {
+        setBookedError(REFERENCE_BOOKED_COPY);
+        return;
+      }
+      setSeenWarning(check === "unchecked" ? SEEN_CHECK_WARNING : null);
       await mutation.mutateAsync({
         lpId,
         amount: normalizedAmount!,
@@ -580,6 +661,32 @@ export function useLpBankDepositsSection(
     }
   }
 
+  function openVoid(row: DepositRow) {
+    voidMutation.reset();
+    setVoidReason("");
+    setVoidTarget(row);
+  }
+
+  function closeVoid() {
+    if (voidMutation.isPending) return;
+    setVoidTarget(null);
+  }
+
+  async function confirmVoid() {
+    const reason = voidReason.trim();
+    if (!voidTarget || !reason || voidMutation.isPending) return;
+    try {
+      await voidMutation.mutateAsync({
+        lpId,
+        depositId: voidTarget.id,
+        reason,
+      });
+      setVoidTarget(null);
+    } catch {
+      return;
+    }
+  }
+
   function closeMint() {
     if (mintingDepositId !== null) return;
     readToken.current += 1;
@@ -590,8 +697,22 @@ export function useLpBankDepositsSection(
   return {
     query,
     rows: deposits.map((deposit) =>
-      mapDepositToRow(deposit, pendingDeadlines.has(deposit.id)),
+      mapDepositToRow(
+        deposit,
+        pendingDeadlines.has(deposit.id),
+        bookedHashes.has(deposit.ref_hash),
+      ),
     ),
+    bookedError,
+    seenWarning,
+    voidTarget,
+    voidReason,
+    setVoidReason,
+    openVoid,
+    closeVoid,
+    confirmVoid,
+    voidBusy: voidMutation.isPending,
+    voidError: depositError(voidMutation.error),
     state: query.isPending
       ? ("loading" as const)
       : query.isError && !query.data
