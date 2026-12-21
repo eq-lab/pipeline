@@ -839,6 +839,98 @@ async fn poll_chain_links_by_nonce_a_replaced_transaction_that_reverted_without_
     }
 }
 
+// spec: GitHub issue #2944 (an RPC without historical state, like arb1.arbitrum.io, fails the
+// nonce search; the contract_logs match and the horizon still run)
+#[tokio::test]
+async fn poll_chain_still_links_by_logs_and_marks_unknown_when_the_rpc_has_no_historical_state() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let chain_id = 8_400_000_000
+        + i64::from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+                % 1_000_000,
+        );
+    let h = |n: u8| format!("{chain_id:060x}{n:04x}");
+    let landed_at = Utc::now().timestamp() - 60;
+    let replaced = record(&pool, chain_id, "0xab", "not_on_chain", 1, Some(&h(4))).await;
+    let stale = record(&pool, chain_id, "0xcd", "not_on_chain", 8 * 24, None).await;
+    indexed(&pool, chain_id, &h(17), 0, landed_at).await;
+
+    let mut server = Server::new_async().await;
+    let receipt_of = "eth_getTransactionReceipt";
+    let mocks = vec![
+        answer(&mut server, receipt_of, Some(&h(4)), Value::Null).await,
+        answer(
+            &mut server,
+            "eth_getTransactionByHash",
+            Some(&h(17)),
+            tx(&h(17), "0xab"),
+        )
+        .await,
+        answer(
+            &mut server,
+            receipt_of,
+            Some(&h(17)),
+            receipt(&h(17), false),
+        )
+        .await,
+    ];
+    answer(&mut server, "eth_getBlockByNumber", None, block(landed_at)).await;
+    answer(&mut server, "eth_blockNumber", None, json!("0x20")).await;
+    // The vault's nonce is known at the latest block only, as arb1.arbitrum.io answers.
+    let history = server
+        .mock("POST", "/")
+        .match_body(Matcher::PartialJson(
+            json!({ "method": "eth_getTransactionCount" }),
+        ))
+        .with_header("content-type", "application/json")
+        .with_body_from_request(|req| {
+            let body: Value = serde_json::from_slice(req.body().unwrap()).unwrap();
+            let answer = if body["params"][1] == "0x20" {
+                json!({ "jsonrpc": "2.0", "id": body["id"], "result": "0x1" })
+            } else {
+                json!({ "jsonrpc": "2.0", "id": body["id"],
+                        "error": { "code": -32000, "message": "missing trie node" } })
+            };
+            answer.to_string().into()
+        })
+        .expect_at_least(2)
+        .create_async()
+        .await;
+    let provider = ProviderBuilder::new().on_client(evm_rpc_client(server.url().parse().unwrap()));
+
+    let changed = poll_chain(
+        &pool,
+        chain_id,
+        &provider,
+        TimeDelta::days(7),
+        &mut HashSet::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(changed, 2);
+    assert_eq!(
+        row(&pool, replaced).await,
+        (
+            "failed".into(),
+            Some(h(17)),
+            Some(16),
+            DateTime::from_timestamp(landed_at, 0)
+        )
+    );
+    assert_eq!(row(&pool, stale).await.0, "unknown");
+    history.assert_async().await;
+    for m in mocks {
+        m.assert_async().await;
+    }
+}
+
 // spec: GitHub issue #2944 (the nonce search walks back past later calls and stops at the oldest pending record)
 #[tokio::test]
 async fn poll_chain_finds_an_earlier_vault_nonce_and_does_not_search_checked_nonces_again() {

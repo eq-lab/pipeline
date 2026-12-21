@@ -27,7 +27,7 @@ line, whichever section it lands in.
 - **Date:** 2026-12-21
 - **Location:** `packages/worker/src/trustee_evm_tx_status.rs` (`vault_hashes`) — Issue #2944.
 - **Gap:** A replaced-hash transaction without indexed events (or reverted) is found by binary-searching `eth_getTransactionCount(vault, block)` per vault nonce: about log2(latest block) RPC calls per nonce, at most 4 new nonces per vault per tick, checked nonces remembered per process only, and only for `not_on_chain` records (an `unknown` record that lands late without events is still not found).
-- **Impact:** Needs an RPC that serves historical state; without it every tick with a content-matched pending record fails and no record turns `unknown`. A restart re-searches the nonces since the oldest pending record.
+- **Impact:** Needs an RPC that serves historical state; the documented public ones (`arb1.arbitrum.io/rpc`, publicnode Hoodi) answer `missing trie node` / `state not available`, so there the search fails with a warning every tick, matching falls back to contract_logs only and a reverted or event-less replacement still turns `unknown`. A restart re-searches the nonces since the oldest pending record.
 - **Suggested fix:** Index the vault's outgoing transactions (or store the nonce Fordefi signed with on the record) and match against that table.
 
 ### TD-208: E2E remaps draw_loan and rollover to RISK_COUNCIL after deploy-all

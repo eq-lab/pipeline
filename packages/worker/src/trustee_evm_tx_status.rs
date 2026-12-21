@@ -119,7 +119,7 @@ async fn seen(provider: &HttpProvider, hash: B256) -> anyhow::Result<Option<Seen
 }
 
 /// Hashes of the vault's transactions mined since `since` whose call is wanted, found by nonce: a call without events (or a reverted one) is a candidate too.
-// shortcut: binary search over historical eth_getTransactionCount (needs an archive RPC; an error stops the tick, so nothing turns `unknown`), at most NONCES_PER_TICK new nonces per vault per tick; checked nonces are remembered per process, upgrade to an indexed source of vault transactions.
+// shortcut: binary search over historical eth_getTransactionCount (needs an RPC with historical state; on an error the vault is matched through contract_logs only for that tick, so without such an RPC a reverted or event-less replacement still turns `unknown`), at most NONCES_PER_TICK new nonces per vault per tick; checked nonces are remembered per process, upgrade to an indexed source of vault transactions.
 async fn vault_hashes<S: BuildHasher>(
     provider: &HttpProvider,
     chain_id: i64,
@@ -243,8 +243,14 @@ async fn relink<S: BuildHasher>(
         *at = (*at).min(row.created_at);
     }
     for (vault, at) in since {
-        hashes
-            .extend(vault_hashes(provider, chain_id, vault.parse()?, at, &wanted, rejected).await?);
+        // Public RPCs (arb1.arbitrum.io, publicnode) serve no historical state: a failed search
+        // must not stop the contract_logs match or the horizon, as it did for every tick there.
+        match vault_hashes(provider, chain_id, vault.parse()?, at, &wanted, rejected).await {
+            Ok(found) => hashes.extend(found),
+            Err(e) => {
+                tracing::warn!(chain_id, vault, error = %format!("{e:#}"), "trustee evm vault nonce search failed");
+            }
+        }
     }
     hashes.sort();
     hashes.dedup();
