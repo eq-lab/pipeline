@@ -129,7 +129,7 @@ async fn relink<S: BuildHasher>(
         hashes.extend(
             sqlx::query_scalar::<_, String>(
                 "SELECT DISTINCT tx_hash FROM contract_logs WHERE chain_id = $1 \
-                 AND lower(contract_address) = ANY($2) AND block_timestamp >= $3",
+                 AND lower(contract_address) = ANY($2) AND block_timestamp >= $3 AND block_timestamp < $4",
             )
             .bind(chain_id)
             .bind(
@@ -140,6 +140,7 @@ async fn relink<S: BuildHasher>(
                     .collect::<Vec<_>>(),
             )
             .bind(row.created_at.timestamp())
+            .bind((row.created_at + TimeDelta::days(CONTENT_WINDOW_DAYS)).timestamp())
             .fetch_all(pool)
             .await?,
         );
@@ -225,7 +226,12 @@ pub async fn poll_chain<S: BuildHasher>(
     let mut changed = 0;
     let mut by_content = Vec::new();
     let all = list_unsettled(pool, chain_id).await?;
-    for row in &all {
+    // shortcut: an unknown record older than the content window is no longer rechecked, even by its reported hash; upgrade to a slow cadence if late landings matter.
+    let window = TimeDelta::days(CONTENT_WINDOW_DAYS);
+    for row in all
+        .iter()
+        .filter(|r| r.status != "unknown" || !past_horizon(Utc::now(), r.created_at, window))
+    {
         let by_hash = match &row.reported_hash {
             Some(h) => seen(provider, h.parse()?).await?.map(|s| (h, s)),
             None => None,
