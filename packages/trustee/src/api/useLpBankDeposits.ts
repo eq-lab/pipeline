@@ -87,11 +87,14 @@ export function useVoidBankDeposit() {
   const client = useQueryClient();
   return useMutation<LpBankDeposit, Error, VoidBankDepositInput>({
     mutationFn: ({ lpId, depositId, reason }) =>
-      lpFetch<LpBankDeposit>(`/v1/lps/${lpId}/bank-deposits/${depositId}/void`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reason }),
-      }),
+      lpFetch<LpBankDeposit>(
+        `/v1/lps/${lpId}/bank-deposits/${depositId}/void`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reason }),
+        },
+      ),
     onSettled: (_, __, input) =>
       client.invalidateQueries({ queryKey: lpBankDepositsKey(input.lpId) }),
   });
