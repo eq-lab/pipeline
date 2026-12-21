@@ -21,6 +21,7 @@ import { CardTitle, DetailCard } from "@/components/detail/DetailCard";
 import { KeyValueRow as BaseRow } from "@/components/detail/KeyValueRow";
 import { StatusChip } from "@/components/detail/StatusChip";
 import { LINE_COLOR, type StatusBand } from "@/components/detail/detailTokens";
+import { Select } from "@/components/Select";
 import { useToast } from "@/components/ToastProvider";
 import { ENV } from "@/lib/env";
 import { formatIsoDateTimeUtc } from "@/utils/formatDate";
@@ -486,14 +487,14 @@ function Transactions() {
           setPage(0);
         }}
       />
-      <select
+      <Select
         aria-label="Chain filter"
         value={chainId}
         onChange={(e) => {
           setChainId(e.target.value);
           setPage(0);
         }}
-        className="self-start rounded-[4px] border border-solid px-3 py-2"
+        className="self-start"
       >
         <option value="">All chains</option>
         {CHAIN_FILTER.map(([id, label]) => (
@@ -501,7 +502,7 @@ function Transactions() {
             {label}
           </option>
         ))}
-      </select>
+      </Select>
       <input
         type="search"
         aria-label="Search by hash"
