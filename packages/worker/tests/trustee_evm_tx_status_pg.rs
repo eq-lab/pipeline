@@ -382,6 +382,85 @@ async fn poll_chain_settles_unknown_records_that_land_late_and_leaves_the_rest_u
     assert_eq!(row(&pool, still).await.0, "unknown");
 }
 
+// spec: GitHub issue #2945 (RPC rechecks of a record stop at its content window)
+#[tokio::test]
+async fn poll_chain_skips_unknown_records_past_the_content_window_and_bounds_the_log_scan() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let chain_id = 8_400_000_000
+        + i64::from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+                % 1_000_000,
+        );
+    let h = |n: u8| format!("{chain_id:060x}{n:04x}");
+    let now = Utc::now().timestamp();
+    let landed_at = now - 60;
+    let day = 24 * 3600;
+
+    // `unknown` and past the 30-day window: neither its hash nor its content is rechecked.
+    let stale_hash = record(&pool, chain_id, "0x01", "unknown", 24 * 31, Some(&h(1))).await;
+    let stale_content = record(&pool, chain_id, "0xbb", "unknown", 24 * 31, None).await;
+    // `unknown` inside the window: still rechecked by its hash.
+    let young = record(&pool, chain_id, "0x02", "unknown", 24 * 8, Some(&h(2))).await;
+    // Still `not_on_chain` long after creation (the job was down): its log scan ends at its window.
+    let old = record(&pool, chain_id, "0xcc", "not_on_chain", 24 * 40, None).await;
+    // Inside `old`'s window, a different call: fetched once and rejected.
+    indexed(&pool, chain_id, &h(16), 0, now - 35 * day).await;
+    // Inside only `stale_content`'s window, its own call.
+    indexed(&pool, chain_id, &h(17), 1, now - 2 * day).await;
+    // After `old`'s window, its own call.
+    indexed(&pool, chain_id, &h(14), 2, landed_at).await;
+
+    let mut server = Server::new_async().await;
+    let receipt_of = "eth_getTransactionReceipt";
+    let by_hash = "eth_getTransactionByHash";
+    let mocks = vec![
+        answer(&mut server, receipt_of, Some(&h(1)), receipt(&h(1), true))
+            .await
+            .expect(0),
+        answer(&mut server, receipt_of, Some(&h(2)), receipt(&h(2), true)).await,
+        answer(&mut server, by_hash, Some(&h(16)), tx(&h(16), "0xdd")).await,
+        answer(&mut server, by_hash, Some(&h(17)), tx(&h(17), "0xbb"))
+            .await
+            .expect(0),
+        answer(&mut server, by_hash, Some(&h(14)), tx(&h(14), "0xcc"))
+            .await
+            .expect(0),
+    ];
+    answer(&mut server, "eth_getBlockByNumber", None, block(landed_at)).await;
+    let provider = ProviderBuilder::new().on_client(evm_rpc_client(server.url().parse().unwrap()));
+
+    let changed = poll_chain(
+        &pool,
+        chain_id,
+        &provider,
+        TimeDelta::days(7),
+        &mut HashSet::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(changed, 2);
+    assert_eq!(row(&pool, young).await.0, "executed");
+    assert_eq!(row(&pool, old).await, ("unknown".into(), None, None, None));
+    assert_eq!(
+        row(&pool, stale_hash).await,
+        ("unknown".into(), None, None, None)
+    );
+    assert_eq!(
+        row(&pool, stale_content).await,
+        ("unknown".into(), None, None, None)
+    );
+    for m in mocks {
+        m.assert_async().await;
+    }
+}
+
 // spec: GitHub issue #2931 (content match also takes candidates from the target contract's events)
 #[tokio::test]
 async fn poll_chain_links_by_content_a_call_whose_events_are_only_on_its_target() {
