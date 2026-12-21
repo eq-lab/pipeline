@@ -34,6 +34,7 @@ import {
   evmSecurityAgentSelector,
   type EvmSecurityAgentCall,
 } from "./securityAgent";
+import { accessManagerAbi } from "./accessManager";
 import "./testRecorder";
 import type { NewSecurityRecordInput } from "../../stellar/contracts/securityRegistry";
 
@@ -222,7 +223,29 @@ describe("Security agent and inspection on Arbitrum One", () => {
     }
 
     it("schedules the call on the AccessManager when nothing is scheduled", async () => {
-      delayed(0, 1_900_000_000);
+      delayed(0);
+      wagmi.waitForTransactionReceipt.mockResolvedValue({
+        status: "success",
+        logs: [
+          {
+            address: AM,
+            topics: encodeEventTopics({
+              abi: accessManagerAbi,
+              eventName: "OperationScheduled",
+              args: { operationId: OP, nonce: 1 },
+            }),
+            data: encodeAbiParameters(
+              [
+                { type: "uint48" },
+                { type: "address" },
+                { type: "address" },
+                { type: "bytes" },
+              ],
+              [1_900_000_000, VAULT, REGISTRY, "0x12345678"],
+            ),
+          },
+        ],
+      });
       await expect(send(call)).resolves.toEqual({
         hash: TX,
         id: null,

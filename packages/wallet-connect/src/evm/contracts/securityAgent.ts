@@ -21,6 +21,7 @@ import {
   type SecurityAgentCall,
 } from "../../stellar/contracts/securityRegistry";
 import {
+  accessManagerAbi,
   readEvmCanCall,
   readEvmOperationSchedule,
   relayEvm,
@@ -466,15 +467,26 @@ export async function callEvmSecurityAgent({
     };
     const { readyAt } = await readEvmOperationSchedule(schedule);
     if (readyAt === 0) {
-      const { hash } = await relayEvm({
+      const { hash, receipt } = await relayEvm({
         ...schedule,
         mode: "schedule",
         chainId,
         errorAbi: evmSecurityErrorAbi,
         onStageChange,
       });
-      const scheduled = await readEvmOperationSchedule(schedule);
-      return { hash, id: null, readyAt: scheduled.readyAt };
+      const [scheduled] = parseEventLogs({
+        abi: accessManagerAbi,
+        eventName: "OperationScheduled",
+        logs: receipt.logs.filter(
+          (l) => l.address.toLowerCase() === addresses.accessManager.toLowerCase(),
+        ),
+      });
+      if (!scheduled) {
+        throw new Error(
+          `The schedule transaction ${hash} did not emit OperationScheduled.`,
+        );
+      }
+      return { hash, id: null, readyAt: Number(scheduled.args.schedule) };
     }
     if (readyAt > Date.now() / 1000) {
       throw new Error(
