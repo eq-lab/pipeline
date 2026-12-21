@@ -181,11 +181,12 @@ async fn relink<S: BuildHasher>(
     }
     let mut pending = Vec::new();
     for r in rows {
-        // A later record with the same call (any status) is the trustee's new attempt: it takes over.
+        // A later unsettled record with the same call is the trustee's new attempt: it takes over.
         let next: Option<DateTime<Utc>> = sqlx::query_scalar(
             "SELECT min(created_at) FROM trustee_evm_transactions WHERE chain_id = $1 \
              AND lower(vault_address) = lower($2) AND lower(contract_address) = lower($3) \
-             AND calldata = $4 AND value = $5 AND created_at > $6",
+             AND calldata = $4 AND value = $5 AND created_at > $6 \
+             AND status IN ('not_on_chain', 'unknown')",
         )
         .bind(chain_id)
         .bind(&r.vault_address)

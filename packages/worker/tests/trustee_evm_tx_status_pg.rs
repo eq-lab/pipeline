@@ -471,3 +471,72 @@ async fn poll_chain_links_by_content_a_call_whose_events_are_only_on_its_target(
         m.assert_async().await;
     }
 }
+
+// spec: GitHub issue #2970 (a settled or abandoned later record does not end an old record's window)
+#[tokio::test]
+async fn poll_chain_links_a_late_landing_to_the_old_record_when_later_identical_records_are_final()
+{
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let chain_id = 8_400_000_000
+        + i64::from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+                % 1_000_000,
+        );
+    let h = |n: u8| format!("{chain_id:060x}{n:04x}");
+    let landed_at = Utc::now().timestamp() - 60;
+
+    // An old `unknown` record whose transaction was replaced (no reported hash), then two later
+    // records with the same call that are final: one executed by its own hash, one abandoned.
+    let old = record(&pool, chain_id, "0xee", "unknown", 24 * 8, None).await;
+    let settled = record(&pool, chain_id, "0xee", "executed", 24 * 2, None).await;
+    let abandoned = record(&pool, chain_id, "0xee", "abandoned", 24, None).await;
+    // The old record's transaction lands after both later records were created.
+    indexed(&pool, chain_id, &h(13), 0, landed_at).await;
+
+    let mut server = Server::new_async().await;
+    let receipt_of = "eth_getTransactionReceipt";
+    let mocks = vec![
+        answer(
+            &mut server,
+            "eth_getTransactionByHash",
+            Some(&h(13)),
+            tx(&h(13), "0xee"),
+        )
+        .await,
+        answer(&mut server, receipt_of, Some(&h(13)), receipt(&h(13), true)).await,
+    ];
+    answer(&mut server, "eth_getBlockByNumber", None, block(landed_at)).await;
+    let provider = ProviderBuilder::new().on_client(evm_rpc_client(server.url().parse().unwrap()));
+
+    let changed = poll_chain(
+        &pool,
+        chain_id,
+        &provider,
+        TimeDelta::days(7),
+        &mut HashSet::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(changed, 1);
+    assert_eq!(
+        row(&pool, old).await,
+        (
+            "executed".into(),
+            Some(h(13)),
+            Some(16),
+            DateTime::from_timestamp(landed_at, 0)
+        )
+    );
+    assert_eq!(row(&pool, settled).await.1, None);
+    assert_eq!(row(&pool, abandoned).await.0, "abandoned");
+    for m in mocks {
+        m.assert_async().await;
+    }
+}
