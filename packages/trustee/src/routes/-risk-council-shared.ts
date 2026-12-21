@@ -57,6 +57,9 @@ export interface ActionView {
   hash: string | null;
   noLongerScheduled: string | null;
   chip: string | null;
+  // The scheduled operation this card executes, set only while the card
+  // offers Execute for it (#3013).
+  scheduledOperationId?: string | null;
   run: () => void;
 }
 
@@ -288,6 +291,10 @@ export function useRiskCouncilActionView({
     hash: relay.hash,
     noLongerScheduled: noLonger ? NO_LONGER_SCHEDULED : null,
     chip: chipFor(action, canCall?.delay),
+    scheduledOperationId:
+      action === "execute-scheduled" && found?.operationId
+        ? found.operationId
+        : null,
     run: () => {
       if (mode === null || call === null) return;
       setLastMode(mode);
