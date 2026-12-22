@@ -17,7 +17,7 @@ pub const DEFAULT_INTERVAL_SECS: u64 = 30;
 pub const DEFAULT_HORIZON_SECS: u64 = 7 * 24 * 3600;
 pub const DEFAULT_UNKNOWN_RECHECK_SECS: u64 = 3600;
 
-fn secs_from_env(key: &str, default: u64) -> u64 {
+pub(crate) fn secs_from_env(key: &str, default: u64) -> u64 {
     std::env::var(key)
         .ok()
         .and_then(|v| v.trim().parse().ok())

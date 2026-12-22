@@ -151,6 +151,8 @@ async fn main() -> anyhow::Result<()> {
         });
     }
 
+    pipeline_worker::contract_reference_check::spawn_contract_reference_checks();
+
     match shared::fordefi::FordefiSettings::from_env(&[]) {
         Ok(settings) => {
             let interval = fordefi_role_sync::interval_from_env();
