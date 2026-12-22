@@ -118,7 +118,7 @@ The parser is table-driven (`security_registry_parsers.rs`): one spec per topic 
 | `LoanRegistrySet(address)` | registry | `SecurityLoanRegistrySet` | |
 | `Paused(address)` / `Unpaused(address)` | registry | `SecurityRegistryPaused` / `SecurityRegistryUnpaused` | `{}` (the account is not stored) |
 
-That is 25 decoders and 25 stored names: 21 from the registry and 4 from the RecordNft (`DocAdded`, `InspectionRecorded`, `RecordFlagged`, `InspectorsSet`). The `f92d719` `TermsSet` row above is no longer decoded (#2851). `DefaultBreachPriceStale` carries `defaultRatioBps` on chain, so it is stored with it (the history row keeps `default_ratio_bps`). The handler checks `log.address()`.
+With `RecordPaidDown` (`SecurityRecordPaidDown`, registry, #2861) that is 26 decoders and 26 stored names: 22 from the registry and 4 from the RecordNft (`DocAdded`, `InspectionRecorded`, `RecordFlagged`, `InspectorsSet`). The `f92d719` `TermsSet` row above is no longer decoded (#2851). `DefaultBreachPriceStale` carries `defaultRatioBps` on chain, so it is stored with it (the history row keeps `default_ratio_bps`). The handler checks `log.address()`.
 
 ### Deployed versions
 

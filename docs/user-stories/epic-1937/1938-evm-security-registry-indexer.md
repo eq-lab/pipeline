@@ -80,14 +80,14 @@ Persona: operator (worker logs, env keys, database). There is no UI or API in th
 
 ## Story 5 — Inspections and the lot's latest inspection
 
-**Given** an inspection recorded and approved by two different operators, flagged by a variance
+**Given** a recorded inspection, flagged by a variance (there is no approval step)
 
 **When** the flag is resolved with `Accepted`
 
 **Then:**
 
-- `contract_logs` has `SecurityInspectionRecorded` and `SecurityInspectionApproved` rows under the RecordNft address and `SecurityFlagResolved` under the registry address
-- `security_inspections` has the row with entered fields, approval, the three variances and `flagged = true`, then the resolution
+- `contract_logs` has `SecurityInspectionRecorded` and `SecurityRecordFlagged` rows under the RecordNft address and `SecurityFlagResolved` under the registry address
+- `security_inspections` has the row with entered fields, `approved_by` null, the three variances and `flagged = true`, then the resolution
 - The record's `reference_quantity` is the inspection's quantity and its `flagged_by` is 0
 - `security_lots.latest_inspection_id` is the latest non-assay inspection of the lot
 - `security_registry_state.inspectors` equals the RecordNft's `inspectors()`

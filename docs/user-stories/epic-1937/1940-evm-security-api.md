@@ -78,17 +78,17 @@ Persona: a frontend (#1942, #1943) or an operator with `curl`. The keys are `CHA
 
 ---
 
-## Story 5 — An inspection approved on the RecordNft is served inline
+## Story 5 — An inspection recorded on the RecordNft is served inline
 
-**Given** an inspection recorded and approved on the RecordNft
+**Given** an inspection recorded on the RecordNft (there is no approval step)
 
-**When** a client calls the route right after the approval, and again after the next fold
+**When** a client calls the route right after the recording, and again after the next fold
 
 **Then:**
 
-- First `refresh_pending` is `true`, because the RecordNft's `SecurityInspectionApproved` row is newer than the projection watermark; a Trustee poll keeps going until it is `false`
+- First `refresh_pending` is `true`, because the RecordNft's `SecurityInspectionRecorded` row is newer than the projection watermark; a Trustee poll keeps going until it is `false`
 - After the fold `records[0].inspections[]` carries the inspection with its 6-dp `quantity` and `grade`, and `records[0].lot.latest_quantity` follows it
-- Without the RecordNft key the route would not see the approval, which is why both keys are required
+- Without the RecordNft key the route would not see the recording, which is why both keys are required
 
 ---
 

@@ -14,7 +14,7 @@ All checks use the real API and Stellar testnet on staging, no localStorage mock
 
 **Prerequisites and live-testing risks:**
 
-- `VITE_STELLAR_DEAL_TOKEN_FACTORY_ID` must be set for the environment (testnet factories: `CAIBACM6…OSIP` on 99000001, `CBAZFRND…V3UH` on 99000002) and equal the indexer's `…_DEAL_TOKEN_FACTORY_ADDRESS`. Without it the control reads "Debt token registration isn't configured for this environment."
+- `VITE_STELLAR_DEAL_TOKEN_FACTORY_ID` must be set for the environment (testnet factories: `CAIBACM6…OSIP` on 99000001, `CCYPUEAY…WXQB2` on 99000002) and equal the indexer's `…_DEAL_TOKEN_FACTORY_ADDRESS`. Without it the control reads "Debt token registration isn't configured for this environment."
 - `register_deal` is `#[only_owner]` with the AccessManager as owner. The connected wallet needs the `TRUSTEE` role on the AccessManager for the factory's `register_deal`; this must be confirmed on testnet before the stories below.
 - The DEBT token issuer must already have signed `set_admin(factory)` for the loan, otherwise the registration fails with the issuer message in Story 7.
 - The deployed factory returns `Deal` as `{ cargo, debt }`; the app reads `debt` only.
