@@ -35,6 +35,8 @@ export interface TrusteeTransaction {
   closed_at: string | null;
   signed_hash_mismatch: string | null;
   landed_hash: string | null;
+  abandoned_by: string | null;
+  abandoned_at: string | null;
 }
 
 export interface TrusteeEvmTransaction {
@@ -94,13 +96,16 @@ export function useTrusteeTransactions(
   });
 }
 
-export function useAbandonEvmTransaction() {
+export function useAbandonTransaction() {
   const queryClient = useQueryClient();
-  return useMutation<TrusteeEvmTransaction, Error, string>({
-    mutationFn: (recordId) =>
-      apiFetch(`/v1/trustee-evm-transactions/${recordId}/abandon`, {
-        method: "POST",
-      }),
+  return useMutation<TrusteeTransactionItem, Error, TrusteeTransactionItem>({
+    mutationFn: (tx) =>
+      apiFetch(
+        isEvmTx(tx)
+          ? `/v1/trustee-evm-transactions/${tx.record_id}/abandon`
+          : `/v1/trustee-transactions/${tx.chain_id}/${tx.hash}/abandon`,
+        { method: "POST" },
+      ),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: ["trustee-transactions"] }),
   });

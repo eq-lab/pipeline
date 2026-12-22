@@ -4,9 +4,11 @@ import { useMemo } from "react";
 import { useStellarWallet as useRawStellarWallet } from "@pipeline/wallet-connect";
 import {
   recordThenSign,
+  type PendingRecord,
   type TxRecorder,
 } from "@pipeline/wallet-connect/record-then-sign";
 import { apiFetch } from "@/api/client";
+import { confirmPendingTx } from "@/lib/confirmPendingTx";
 import { ENV } from "@/lib/env";
 
 const json = (body: unknown): RequestInit => ({
@@ -23,13 +25,13 @@ export const apiTxRecorder: TxRecorder = {
         json({ chain_id: ENV.STELLAR_CHAIN_ID, xdr }),
       )
     ).hash,
-  pendingXdrs: async () =>
+  pendingRecords: async () =>
     (
-      await apiFetch<{ items: { unsigned_xdr: string }[] }>(
-        "/v1/trustee-transactions?status=not_on_chain&limit=200",
+      await apiFetch<{ items: PendingRecord[] }>(
+        `/v1/trustee-transactions?status=not_on_chain&chain_id=${ENV.STELLAR_CHAIN_ID}&limit=200`,
       )
-    ).items.map((t) => t.unsigned_xdr),
-  confirm: (message) => window.confirm(message),
+    ).items,
+  confirm: confirmPendingTx,
   reportSignedHash: (hash, signedHash) =>
     apiFetch(
       `/v1/trustee-transactions/${ENV.STELLAR_CHAIN_ID}/${hash}/signed-hash`,

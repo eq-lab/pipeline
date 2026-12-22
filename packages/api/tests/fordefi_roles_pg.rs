@@ -430,6 +430,11 @@ async fn trustee_transactions_refuse_non_staff() {
             format!("/trustee-transactions/1/{hash}/signed-hash"),
             r#"{"signed_hash":"b"}"#,
         ),
+        (
+            Method::POST,
+            format!("/trustee-transactions/1/{hash}/abandon"),
+            "",
+        ),
     ] {
         let req = Request::builder()
             .method(method)

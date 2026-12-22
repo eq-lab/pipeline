@@ -76,6 +76,8 @@ pub struct TrusteeTransaction {
     pub signed_hash_mismatch: Option<String>,
     /// On-chain hash when the transaction landed re-sequenced under another hash.
     pub landed_hash: Option<String>,
+    pub abandoned_by: Option<String>,
+    pub abandoned_at: Option<String>,
 }
 
 impl From<TrusteeTxRow> for TrusteeTransaction {
@@ -107,6 +109,8 @@ impl From<TrusteeTxRow> for TrusteeTransaction {
             closed_at: r.closed_at.as_ref().map(iso_utc),
             signed_hash_mismatch: r.signed_hash_mismatch,
             landed_hash: r.landed_hash,
+            abandoned_by: r.abandoned_by,
+            abandoned_at: r.abandoned_at.as_ref().map(iso_utc),
         }
     }
 }
@@ -236,7 +240,7 @@ pub struct TrusteeTransactionsResponse {
 
 #[derive(Debug, Deserialize, IntoParams)]
 pub struct ListQuery {
-    /// `not_on_chain`, `executed`, `failed`, `expired`, `unknown` or `abandoned` (EVM only).
+    /// `not_on_chain`, `executed`, `failed`, `expired`, `unknown` or `abandoned`.
     pub status: Option<String>,
     pub chain_id: Option<i64>,
     /// Transaction hash, Stellar or EVM (`0x` optional); surrounding spaces and case are ignored.
@@ -248,7 +252,7 @@ pub struct ListQuery {
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(record, list, detail, signed_hash, record_evm, detail_evm, reported_hash, abandon),
+    paths(record, list, detail, signed_hash, record_evm, detail_evm, reported_hash, abandon, abandon_stellar),
     components(schemas(
         RecordRequest,
         SignedHashRequest,
@@ -274,6 +278,10 @@ pub fn router() -> Router<Arc<AppState>> {
         .route(
             "/trustee-transactions/{chain_id}/{hash}/signed-hash",
             post(signed_hash),
+        )
+        .route(
+            "/trustee-transactions/{chain_id}/{hash}/abandon",
+            post(abandon_stellar),
         )
         .route("/trustee-evm-transactions", post(record_evm))
         .route("/trustee-evm-transactions/{record_id}", get(detail_evm))
@@ -513,6 +521,43 @@ async fn signed_hash(
         repo::set_signed_hash_mismatch(&state.pool, chain_id, &hash, &signed).await?
     };
     Ok(Json(row.ok_or_else(not_found)?.into()))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/trustee-transactions/{chain_id}/{hash}/abandon",
+    params(("chain_id" = i64, Path), ("hash" = String, Path)),
+    responses(
+        (status = 200, description = "Abandoned; no longer counts as pending", body = TrusteeTransaction),
+        (status = 400, description = "Malformed hash"),
+        (status = 401, description = "Missing, invalid, or expired token"),
+        (status = 403, description = "role_required: staff only"),
+        (status = 404, description = "Not recorded"),
+        (status = 409, description = "The record is not pending"),
+    ),
+    security(("bearer_auth" = [])),
+    tag = "TrusteeTransactions"
+)]
+async fn abandon_stellar(
+    AuthClaims(claims): AuthClaims,
+    State(state): State<Arc<AppState>>,
+    Path((chain_id, hash)): Path<(i64, String)>,
+) -> Result<Json<TrusteeTransaction>, ApiError> {
+    require(&claims, Action::StaffRead)?;
+    let hash = normalize_hash(&hash)?;
+    let (email, _) = initiator(&state, &claims).await?;
+    let by = email.unwrap_or_else(|| claims.account_id.to_string());
+    let Some(row) = repo::abandon(&state.pool, chain_id, &hash, &by).await? else {
+        let row = repo::find(&state.pool, chain_id, &hash)
+            .await?
+            .ok_or_else(|| ApiError::NotFound(format!("no trustee transaction {hash}")))?;
+        return Err(ApiError::Conflict(format!(
+            "the record is {}, not pending",
+            row.status
+        )));
+    };
+    tracing::info!(target: "audit", %hash, chain_id, abandoned_by = %by, "trustee Stellar transaction abandoned");
+    Ok(Json(row.into()))
 }
 
 fn parse_address(what: &str, raw: &str) -> Result<Address, ApiError> {

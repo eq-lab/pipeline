@@ -1,7 +1,8 @@
 // spec: GitHub issue #2843; docs/RELIABILITY.md § DB-backed integration tests
 use serde_json::json;
 use shared::trustee_tx_repo::{
-    find, insert_or_get, list, set_landed, set_signed_hash_mismatch, taken_hashes, NewTrusteeTx,
+    abandon, find, insert_or_get, list, set_landed, set_signed_hash_mismatch, taken_hashes,
+    NewTrusteeTx,
 };
 use sqlx::PgPool;
 
@@ -74,6 +75,24 @@ async fn recording_twice_keeps_one_row_and_hash_filter_finds_it() {
         .await
         .unwrap()
         .is_none());
+
+    let gone = abandon(&pool, chain_id, &hash, "t@example.com")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(gone.status, "abandoned");
+    assert_eq!(gone.abandoned_by.as_deref(), Some("t@example.com"));
+    assert!(gone.abandoned_at.is_some());
+    assert!(abandon(&pool, chain_id, &hash, "t@example.com")
+        .await
+        .unwrap()
+        .is_none());
+    assert!(
+        list(&pool, Some(chain_id), Some("not_on_chain"), None, 50, 0)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[tokio::test]

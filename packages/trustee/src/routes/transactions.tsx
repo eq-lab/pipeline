@@ -7,7 +7,7 @@ import {
   isEvmTx,
   isPartialHash,
   txKey,
-  useAbandonEvmTransaction,
+  useAbandonTransaction,
   useTrusteeTransactions,
   type TargetCall,
   type TrusteeEvmTransaction,
@@ -186,6 +186,43 @@ function CallRows({
   );
 }
 
+function AbandonControl({ tx }: { tx: TrusteeTransactionItem }) {
+  const abandon = useAbandonTransaction();
+  if (tx.status !== "not_on_chain") return null;
+  const error = abandon.error
+    ? toUserError(abandon.error, "Failed to mark as abandoned.")
+    : null;
+  return (
+    <>
+      <button
+        type="button"
+        disabled={abandon.isPending}
+        className="self-start underline"
+        onClick={() => {
+          if (window.confirm(ABANDON_CONFIRM)) {
+            abandon.mutate(tx);
+          }
+        }}
+      >
+        Mark as abandoned (rejected or lost in Fordefi)
+      </button>
+      {error && (
+        <p role="alert" className={WARNING_CLASS}>
+          {error.message}
+        </p>
+      )}
+    </>
+  );
+}
+
+function AbandonedRow({ tx }: { tx: TrusteeTransactionItem }) {
+  return (
+    <KeyValueRow label="Abandoned" isLast>
+      {tx.abandoned_by ?? "—"} · {formatIsoDateTimeUtc(tx.abandoned_at)}
+    </KeyValueRow>
+  );
+}
+
 function StellarRows({ tx }: { tx: TrusteeTransaction }) {
   const copyHash = useCopyHash();
   return (
@@ -206,7 +243,7 @@ function StellarRows({ tx }: { tx: TrusteeTransaction }) {
       )}
       <KeyValueRow
         label={tx.landed_hash ? "Signed as" : "Hash"}
-        isLast={!tx.landed_hash}
+        isLast={!tx.landed_hash && tx.status !== "abandoned"}
       >
         <button
           type="button"
@@ -229,20 +266,18 @@ function StellarRows({ tx }: { tx: TrusteeTransaction }) {
           </button>
         </KeyValueRow>
       )}
+      {tx.status === "abandoned" && <AbandonedRow tx={tx} />}
       <details>
         <summary tabIndex={0}>Raw XDR</summary>
         <pre className="break-all whitespace-pre-wrap">{tx.unsigned_xdr}</pre>
       </details>
+      <AbandonControl tx={tx} />
     </>
   );
 }
 
 function EvmRows({ tx }: { tx: TrusteeEvmTransaction }) {
   const copyHash = useCopyHash();
-  const abandon = useAbandonEvmTransaction();
-  const error = abandon.error
-    ? toUserError(abandon.error, "Failed to mark as abandoned.")
-    : null;
   return (
     <>
       <KeyValueRow label="Vault">
@@ -303,32 +338,8 @@ function EvmRows({ tx }: { tx: TrusteeEvmTransaction }) {
           "Not reported yet"
         )}
       </KeyValueRow>
-      {tx.status === "abandoned" && (
-        <KeyValueRow label="Abandoned" isLast>
-          {tx.abandoned_by ?? "—"} · {formatIsoDateTimeUtc(tx.abandoned_at)}
-        </KeyValueRow>
-      )}
-      {tx.status === "not_on_chain" && (
-        <>
-          <button
-            type="button"
-            disabled={abandon.isPending}
-            className="self-start underline"
-            onClick={() => {
-              if (window.confirm(ABANDON_CONFIRM)) {
-                abandon.mutate(tx.record_id);
-              }
-            }}
-          >
-            Mark as abandoned (rejected or lost in Fordefi)
-          </button>
-          {error && (
-            <p role="alert" className={WARNING_CLASS}>
-              {error.message}
-            </p>
-          )}
-        </>
-      )}
+      {tx.status === "abandoned" && <AbandonedRow tx={tx} />}
+      <AbandonControl tx={tx} />
     </>
   );
 }
@@ -462,7 +473,9 @@ function TxCard({
 }
 
 function Transactions() {
-  const [hash, setHash] = useState("");
+  const [hash, setHash] = useState(
+    () => new URLSearchParams(window.location.search).get("hash") ?? "",
+  );
   const [status, setStatus] = useState("");
   const [chainId, setChainId] = useState("");
   const [page, setPage] = useState(0);

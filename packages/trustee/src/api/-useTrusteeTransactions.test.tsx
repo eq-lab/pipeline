@@ -5,7 +5,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   isPartialHash,
-  useAbandonEvmTransaction,
+  useAbandonTransaction,
   useTrusteeTransactions,
 } from "./useTrusteeTransactions";
 
@@ -71,8 +71,8 @@ describe("useTrusteeTransactions", () => {
   });
 });
 
-describe("useAbandonEvmTransaction", () => {
-  it("posts the abandon for the record and refetches the list", async () => {
+describe("useAbandonTransaction", () => {
+  it("posts the abandon for an EVM or Stellar record and refetches the list", async () => {
     fetchMock.mockReset();
     fetchMock.mockImplementation(
       async () => new Response(JSON.stringify({ items: [] }), { status: 200 }),
@@ -84,14 +84,14 @@ describe("useAbandonEvmTransaction", () => {
     const { result } = renderHook(
       () => ({
         list: useTrusteeTransactions("", "", 0),
-        abandon: useAbandonEvmTransaction(),
+        abandon: useAbandonTransaction(),
       }),
       { wrapper },
     );
     await waitFor(() => expect(result.current.list.data).toBeDefined());
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    result.current.abandon.mutate("rec-1");
+    result.current.abandon.mutate({ record_id: "rec-1" } as never);
     await waitFor(() => expect(result.current.abandon.isSuccess).toBe(true));
     const [url, init] = fetchMock.mock.calls[1] ?? [];
     expect(new URL(String(url)).pathname).toBe(
@@ -101,6 +101,12 @@ describe("useAbandonEvmTransaction", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
     expect(new URL(String(fetchMock.mock.calls[2]?.[0])).pathname).toBe(
       "/v1/trustee-transactions",
+    );
+
+    result.current.abandon.mutate({ chain_id: 99, hash: "ab" } as never);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
+    expect(new URL(String(fetchMock.mock.calls[3]?.[0])).pathname).toBe(
+      "/v1/trustee-transactions/99/ab/abandon",
     );
   });
 });
