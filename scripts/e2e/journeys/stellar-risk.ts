@@ -12,7 +12,7 @@ import { rejection, riskApi, riskChecks } from "./risk-checks";
 
 const DEPOSIT = 20n * ONE;
 const STAKE = 8n * ONE;
-const SHARES = 5n * ONE;
+const SHARES = 5n * ONE * 1_000_000n; // sPLUSD has decimals_offset 6
 const WITHDRAW = 5n * ONE;
 /** The loan journey's steps that take a loan to Performing; they run on a scratch record, the loan journey's own figures stay as they are. */
 const ORIGINATE = ["submit and approve", "draw", "debt token", "wire in and disburse"];
