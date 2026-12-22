@@ -1653,7 +1653,7 @@ recovery card lives (#1711). It is informational only and changes no gating; the
 
 When `/financials.onchain_status` is `Default`, Record Repayment differs as follows:
 
-- **Amount.** The presenter requests `/waterfall?amount=0` and prefills the input once from `default_max_amount` (outstanding senior principal + accrued interest headroom, capped by the offtaker balance; computed by the API, `null` for other statuses). The input is editable, so a smaller partial recovery can be recorded. A larger amount gets the Default waterfall error.
+- **Amount.** The presenter requests `/waterfall?amount=0` and prefills the input once from `default_max_amount` (outstanding senior principal + accrued interest headroom, capped by the offtaker balance; computed by the API, `null` for other statuses). The input is editable, so a smaller partial recovery can be recorded. A larger amount gets the Default waterfall error. The limit is not cached between visits, so reopening the page after a partial recovery prefills the new limit; after a recorded payment the waterfall error is hidden, because the entered amount no longer fits the reduced limit.
 - **Copy.** A note says that senior principal is repaid first, then accrued interest, which goes to the loan's Pocket, and that fees, OET and originator residual are 0. The coupon row reads "Net senior coupon → Pocket".
 - **No close here.** `closeLoan` refuses a `Default` loan, so the close checklist and button are replaced by "A defaulted loan is closed by the Risk Council."
 

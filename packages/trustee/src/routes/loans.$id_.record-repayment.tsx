@@ -525,7 +525,7 @@ function RecordRepayment() {
               ))}
             </div>
           )}
-          {view.waterfall.errorMessage && (
+          {view.waterfall.errorMessage && !record.isSuccess && (
             <div data-testid="record-repayment-waterfall-error">
               <InlineError
                 message={view.waterfall.errorMessage}

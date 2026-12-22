@@ -72,6 +72,8 @@ export function useLoanWaterfall(
     // when the amount exceeds what's left, #916) — retrying just delays the
     // error message. Surface it immediately so the form can explain it.
     retry: false,
+    // The zero-amount limit is prefilled once, so a reopened page must not get a cached one.
+    ...(allowZero ? { gcTime: 0 } : {}),
   });
 
   return {
