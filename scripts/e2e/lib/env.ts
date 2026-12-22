@@ -342,6 +342,7 @@ function evmEnv(
     [`${E}_INDEXER_PLUSD_ADDRESS`]: a.PipelineUSD,
     [`${E}_INDEXER_ACCESS_MANAGER_ADDRESS`]: a.AccessManager,
     [`${E}_INDEXER_LOG_CONFIRMATIONS_DELAY`]: "0",
+    TRUSTEE_EVM_TX_STATUS_INTERVAL_SECS: "5",
     [`${E}_PRICE_POLLER_STAKED_PLUSD_ADDRESS`]: a.StakedPipelineUSD,
     [`${E}_PRICE_POLLER_POLL_INTERVAL_SECS`]: "10",
     [`${E}_PRICE_POLLER_START_BLOCK`]: String(pricePollerStartBlock),

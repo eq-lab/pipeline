@@ -11,7 +11,7 @@ Two chains, Stellar and EVM; `--chains stellar,evm` picks them (default both). I
 - Docker via colima, with docker compose (`brew install colima docker docker-compose && colima start`).
 - Stellar CLI 30 (`brew install stellar-cli`), `just`, `jq`, `python3` and `curl` (the contracts deploy, `deployments/lib.sh`, uses `python3` for `strkey_to_pubkey` and `curl` for `latest_ledger`; on macOS `python3` comes with Xcode CLT: `xcode-select --install`).
 - Rust with the wasm target (`rustup target add wasm32v1-none`).
-- Node and yarn (`yarn install` in the checkout), Chromium for the journeys.
+- Node and yarn (`yarn install` in the checkout), Google Chrome for the EVM trustee journey.
 - Read access to `eq-lab/pipeline-stellar-contracts` over HTTPS (`gh auth setup-git`).
 - For EVM: Foundry 1.9 (`foundryup`; `forge` on the host), read access to `eq-lab/pipeline-contracts` and its submodules over HTTPS, and npm registry access (the OpenZeppelin upgrades plugin runs `npx @openzeppelin/upgrades-core` during the deploy).
 
@@ -183,7 +183,7 @@ The stack grants the `trustee` `SECURITY_AGENT` (`register`, `perfect`) and the 
 
 ## Deposit routing journeys
 
-`scripts/e2e/journeys/stellar-routing.ts` and `evm-routing.ts` (`--journeys routing`, shared steps and checks in `routing.ts`; in a full run Stellar's after the Stellar AML journey, EVM's after the EVM risk journey and before EVM AML, whose always-429 subject stalls the relayer): deposit routing (#2466) through the Fordefi stand-in. `up.sh` makes the stand-in's vault the deposit custodian (Stellar `deposit_manager.custodian`, EVM `setCustodian`), wallet 1 the withdrawal custodian (`deployer` on Stellar, account 2 on EVM; also the only `…_CUSTODY_ADDRESSES` entry and `VITE_*_CLEAN_WALLET_*`) and wallet 2 a fixed-seed account; on Stellar the vault and wallet 2 get friendbot funds and a USDC trustline. Routing, Fordefi and AML/KYT screening are required on every chain the relayer serves (#2522), so every local stack runs them; the voucher of a clear deposit is issued only after its routing row is `completed`. The `stellar-mainnet` profile has no local USDC issuer and no stand-in: its worker gets the real Fordefi and routing env from the owner's config (see [Stellar mainnet profile](#stellar-mainnet-profile)). Each step deposits from a fresh account with Sumsub green (the flagged one without), funded with USDC from the mock issuer or `anvil_dealERC20`; the vault, wallet 1 and wallet 2 balances are read before and after.
+`scripts/e2e/journeys/stellar-routing.ts` and `evm-routing.ts` (`--journeys routing`, shared steps and checks in `routing.ts`; in a full run Stellar's after the Stellar AML journey, EVM's after the EVM trustee journey and before EVM AML, whose always-429 subject stalls the relayer): deposit routing (#2466) through the Fordefi stand-in. `up.sh` makes the stand-in's vault the deposit custodian (Stellar `deposit_manager.custodian`, EVM `setCustodian`), wallet 1 the withdrawal custodian (`deployer` on Stellar, account 2 on EVM; also the only `…_CUSTODY_ADDRESSES` entry and `VITE_*_CLEAN_WALLET_*`) and wallet 2 a fixed-seed account; on Stellar the vault and wallet 2 get friendbot funds and a USDC trustline. Routing, Fordefi and AML/KYT screening are required on every chain the relayer serves (#2522), so every local stack runs them; the voucher of a clear deposit is issued only after its routing row is `completed`. The `stellar-mainnet` profile has no local USDC issuer and no stand-in: its worker gets the real Fordefi and routing env from the owner's config (see [Stellar mainnet profile](#stellar-mainnet-profile)). Each step deposits from a fresh account with Sumsub green (the flagged one without), funded with USDC from the mock issuer or `anvil_dealERC20`; the vault, wallet 1 and wallet 2 balances are read before and after.
 
 1. **Clear.** A deposit of 100 USDC (Stellar) or 1000 USDC (EVM); the journey polls the voucher and the `deposit_routings` row until the voucher is 200, recording each change of (voucher status, reason, row status).
 2. **Flagged.** A KYT-flagged sender (`stellarSubject("kytFlagged")`; EVM `INTERCEPTA.routingFlagged`, `0xe2e0…4030`, screened `High`) deposits; the journey waits for its routing row to settle and reads its voucher.
@@ -257,6 +257,32 @@ The same as on Stellar: play it once per stack, after the EVM LP journey, whose 
 | `evm.loan-book.margin-call` | the `SecurityMarginCall` row of `/v1/audit-log` for the loan against the latest chain `MarginCall`'s `cure_by` |
 | `evm.loan-book.summary` | while the loan is active: `weighted_rate` and `loan_book_yield` against the loan's rate; `deployed_senior` against `outstandingTotal()`; `/v1/financial-position` secured loans and `outstanding_in_loans` against Σ facility of the registry's active loans |
 | `evm.loan-book.closed` | after close: status `Closed`, `repaid_to_date` against Σ `PaymentRecorded` offtaker receipts, `deployed_senior` and secured loans as above |
+
+## EVM trustee journey
+
+`scripts/e2e/journeys/evm-trustee.ts` (`--chains evm --journeys trustee`; in a full run after the EVM risk journey): the harness's browser journey. It clicks every Arbitrum One row of the trustee inventories (#2838 Risk Council, #2839 Security agent and inspections, #2840 cash) in the trustee app, connected through the Fordefi stand-in, and takes a row as done only when the stand-in's next transaction succeeded on anvil with that row's function.
+
+```bash
+bash scripts/e2e/up.sh --tag <tag> --chains evm
+npx tsx scripts/e2e/run.ts --tag <tag> --chains evm --journeys trustee
+npx tsx scripts/e2e/check.ts --tag <tag>
+bash scripts/e2e/down.sh --tag <tag>
+```
+
+- **Browser:** `playwright-core` drives the installed Google Chrome, headless (`scripts/e2e/lib/trustee-ui.ts`); no browser is downloaded. When a row fails, the page is saved to `stacks/<tag>/logs/trustee-ui.png` and the error lists the page's alerts.
+- **Wallet:** the app's EVM e2e wallet registers under the Fordefi rdns, so **Connect wallet** takes the direct Fordefi path (`FORDEFI_EVM_RDNS`). `up.sh` generates its key (`E2E_EVM_TRUSTEE_KEY`, in `env.json` and `.env.e2e-trustee`) and grants it all the trustee-side roles (`TRUSTEE_APP_ROLES` in `stack.ts`). One key holds every role, so the journey does not prove that a role's vault is refused another role's action. A connection does not survive a page load; the driver connects again on each page.
+- **Session:** one operator in all the signing vault groups of the stand-in. The account chip says "No role for this wallet", because the key is not one of the mapped role vaults; the actions are decided by `canCall`.
+- **Submit-once:** the app refuses an identical call while the earlier one is unconfirmed, so the second `setDefault` waits for the first one's record. `TRUSTEE_EVM_TX_STATUS_INTERVAL_SECS=5` keeps that wait short.
+
+Steps: wires (record, assign, return, settle, cancel) → draw, register the debt token, disburse → security terms, inspectors, records, an inspection and its flag → amend, adjust, lifecycle, default, cure, default again, enforce, write down, close as defaulted → a second loan: reverse a repayment, record it again, close → a third loan: roll over → conversions and an expense → the API's records of all these calls.
+
+Set up by contract calls, not by clicks: the LP's whitelisting, the escrowed wires, the LP's wire-out requests, the origination of the second and third loans, the mis-split repayment to reverse, and the short maturity that makes the third loan past due. The mis-split repayment is dated at the latest block, before interest accrues: a loan repaid with interest cannot be closed in the app on EVM (BUG-44). `record_income` has no EVM function.
+
+| Check | What it compares |
+|-------|------------------|
+| `evm.trustee.risk-council`, `evm.trustee.security-agent`, `evm.trustee.cash` | every row of the inventory was signed by the stand-in with the row's function and succeeded |
+| `evm.trustee.chain-state` | the flag is cleared; the first loan is `Closed` for `Default` with the amended rate and adjustment and nothing outstanding; the second is repaid and `Closed`; the third has the new rate and a future maturity |
+| `evm.trustee.recorded` | `/v1/trustee-transactions` holds one record per signed call, from the stand-in's vault, `executed` |
 
 ## EVM AML journey
 
