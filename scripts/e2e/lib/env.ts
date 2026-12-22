@@ -1,6 +1,6 @@
 // The generated env of a local stack: every variable api, worker and the apps read; see docs/e2e.md "Local stack".
 
-import { FORDEFI } from "./fordefi";
+import { FORDEFI, ROLE_VAULTS } from "./fordefi";
 import {
   E2E_DATABASE,
   EVM_CHAIN_ID,
@@ -141,7 +141,7 @@ export function generateEnv({
   const chains = [...(stellar ? [net.id] : []), ...(evm ? [EVM_CHAIN_ID] : [])];
   // `staff` and the signing roles come only from an email session plus Fordefi (#2650, #2797): through each role vault's vault group on the local Stellar chain, else through the user group.
   const roles = Object.fromEntries(
-    [FORDEFI.trustee, FORDEFI.riskCouncil].map((t) => [
+    ROLE_VAULTS.map((t) => [
       t.role,
       {
         group: t.group,

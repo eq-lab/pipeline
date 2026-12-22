@@ -28,11 +28,16 @@ export const FORDEFI = {
   failures: { policyBlocked: 1_001_000_000n, serverError: 1_002_000_000n, aborted: 1_003_000_000n },
   /** The trustee role: a vault in a vault group permitted to the user group `pipeline-trustee` (FORDEFI_ROLES `trustee`). */
   trustee: roleVault("trustee", "pipeline-trustee", "1"),
-  /** The Risk Council role, the same way (FORDEFI_ROLES `risk_council`): the only one that may review a loan submission. shortcut: the other three role vaults (cash reporter, security agent, inspection operator) are not on the stand, no journey needs them; add one here when it does. */
+  /** The Risk Council role, the same way (FORDEFI_ROLES `risk_council`): the only one that may review a loan submission. */
   riskCouncil: roleVault("risk_council", "pipeline-risk-council", "2"),
+  cashReporter: roleVault("cash_reporter", "pipeline-cash-reporter", "4"),
+  securityAgent: roleVault("security_agent", "pipeline-security-agent", "5"),
+  inspectionOperator: roleVault("inspection_operator", "pipeline-inspection-operator", "6"),
   /** The originator role has no vault, only the user group (FORDEFI_ROLES `originator`): it signs nothing on chain. */
   originator: { role: "originator", group: "pipeline-originator", groupId: "e2e00000-0000-4000-8000-0000000000a3" },
 } as const;
+
+export const ROLE_VAULTS = [FORDEFI.trustee, FORDEFI.riskCouncil, FORDEFI.cashReporter, FORDEFI.securityAgent, FORDEFI.inspectionOperator];
 
 function roleVault(role: string, group: string, n: string) {
   return {
