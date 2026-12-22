@@ -44,6 +44,7 @@ export type { WalletGateContextValue } from "./WalletGateContext";
 
 // ── EVM namespace ─────────────────────────────────────────────────────────────
 export { EvmWalletProvider } from "./evm/EvmWalletProvider";
+export { registerEvmE2EConnector } from "./evm/config";
 export {
   useEvmWallet,
   useContractRead,
@@ -597,7 +598,7 @@ export type { GetErc20BalanceParams, Erc20Balance } from "./evm/erc20Balance";
 export { ConnectModalProvider } from "./ConnectModalProvider";
 export { useConnectModal } from "./ConnectModalContext";
 export type { ConnectModalContextValue } from "./ConnectModalContext";
-export { ConnectWalletModal } from "./ConnectWalletModal";
+export { ConnectWalletModal, FORDEFI_EVM_RDNS } from "./ConnectWalletModal";
 export type { ConnectWalletModalProps, WalletTab } from "./ConnectWalletModal";
 
 /**

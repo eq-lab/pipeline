@@ -1,6 +1,6 @@
 // The generated env of a local stack: every variable api, worker and the apps read; see docs/e2e.md "Local stack".
 
-import { FORDEFI } from "./fordefi";
+import { FORDEFI, ROLE_VAULTS } from "./fordefi";
 import {
   E2E_DATABASE,
   EVM_CHAIN_ID,
@@ -93,6 +93,8 @@ export interface EvmDeployment {
     custodian: string;
     browserLpKey: string;
     riskCouncilKey: string;
+    /** The trustee app's Fordefi stand-in. */
+    trusteeKey: string;
   };
   /** The last deploy block: from block 0 the price poller would retry a block without sPLUSD until block 300 exists. */
   pricePollerStartBlock: number;
@@ -141,7 +143,7 @@ export function generateEnv({
   const chains = [...(stellar ? [net.id] : []), ...(evm ? [EVM_CHAIN_ID] : [])];
   // `staff` and the signing roles come only from an email session plus Fordefi (#2650, #2797): through each role vault's vault group on the local Stellar chain, else through the user group.
   const roles = Object.fromEntries(
-    [FORDEFI.trustee, FORDEFI.riskCouncil].map((t) => [
+    ROLE_VAULTS.map((t) => [
       t.role,
       {
         group: t.group,
@@ -338,7 +340,9 @@ function evmEnv(
     [`${E}_INDEXER_SECURITY_REGISTRY_READER_ADDRESS`]: a.PipelineSecurityRegistryReader,
     [`${E}_INDEXER_DEAL_TOKEN_FACTORY_ADDRESS`]: a.PipelineDealTokenFactory,
     [`${E}_INDEXER_PLUSD_ADDRESS`]: a.PipelineUSD,
+    [`${E}_INDEXER_ACCESS_MANAGER_ADDRESS`]: a.AccessManager,
     [`${E}_INDEXER_LOG_CONFIRMATIONS_DELAY`]: "0",
+    TRUSTEE_EVM_TX_STATUS_INTERVAL_SECS: "5",
     [`${E}_PRICE_POLLER_STAKED_PLUSD_ADDRESS`]: a.StakedPipelineUSD,
     [`${E}_PRICE_POLLER_POLL_INTERVAL_SECS`]: "10",
     [`${E}_PRICE_POLLER_START_BLOCK`]: String(pricePollerStartBlock),
@@ -367,6 +371,13 @@ function evmEnv(
     VITE_EVM_MINTER_ADDRESS: a.PipelineMinter,
     VITE_EVM_CAPITAL_WALLET_ADDRESS: k.capitalWallet,
     E2E_EVM_WALLET_KEY: k.browserLpKey,
+    VITE_EVM_ENABLED: "true",
+    VITE_EVM_ACCESS_MANAGER_ADDRESS: a.AccessManager,
+    VITE_EVM_DEAL_TOKEN_FACTORY_ADDRESS: a.PipelineDealTokenFactory,
+    VITE_EVM_SECURITY_REGISTRY_ADDRESS: a.PipelineSecurityRegistry,
+    VITE_EVM_SECURITY_RECORD_NFT_ADDRESS: a.PipelineSecurityRecordNft,
+    VITE_EVM_USDC_ADDRESS: a.USDC,
+    E2E_EVM_TRUSTEE_KEY: k.trusteeKey,
     E2E_EVM_RISK_COUNCIL_KEY: k.riskCouncilKey,
     E2E_EVM_MINTER_READER_ADDRESS: a.PipelineMinterReader,
     VITE_E2E_WALLET: "1",

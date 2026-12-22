@@ -20,7 +20,7 @@
  */
 import { createAppKit } from "@reown/appkit/react";
 import { WagmiAdapter } from "@reown/appkit-adapter-wagmi";
-import type { Config } from "@wagmi/core";
+import type { Config, CreateConnectorFn } from "@wagmi/core";
 import { http } from "viem";
 import { getWalletConnectConfig } from "../config";
 import { getEvmChain } from "./chain";
@@ -83,6 +83,12 @@ export function initEvmWalletConnect(): Config {
 
   wagmiConfigCache = wagmiAdapter.wagmiConfig;
   return wagmiConfigCache;
+}
+
+/** Adds an e2e connector (`./e2eConnector`); the app decides whether to call it, see packages/frontend/src/wallet/README.md "E2E test wallet". */
+export function registerEvmE2EConnector(connector: CreateConnectorFn): void {
+  const { connectors } = initEvmWalletConnect()._internal;
+  connectors.setState((x) => [...x, connectors.setup(connector)]);
 }
 
 /** Test helper — clears the memoized wagmi config so tests can reconfigure. FOR TESTS ONLY. */

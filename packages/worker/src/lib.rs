@@ -4,6 +4,7 @@
 #![allow(clippy::double_must_use)]
 
 pub mod asset_price_collector;
+pub mod contract_reference_check;
 pub mod evm_http;
 pub mod fordefi_role_check;
 pub mod fordefi_role_sync;

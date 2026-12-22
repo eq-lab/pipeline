@@ -10,7 +10,7 @@ import { after, describe, it } from "node:test";
 import { generateKeyPairSync, randomUUID, sign, type KeyObject } from "node:crypto";
 import { fordefi, INTERCEPTA, intercepta, interceptaKyt, route, STELLAR_INTERCEPTA, stellarSubject, type FordefiSend } from "./fakes";
 import { EVM_CONTRACTS, generateEnv, PORTS, type Addresses, type EvmAddresses } from "./lib/env";
-import { FORDEFI } from "./lib/fordefi";
+import { FORDEFI, ROLE_VAULTS } from "./lib/fordefi";
 import { guard } from "./lib/guard";
 import { findPasscode } from "./passcode";
 import { stackDir } from "./lib/stack";
@@ -51,7 +51,7 @@ const stellar = {
 const E = "0x00000000000000000000000000000000000000E2";
 const evm = {
   addresses: Object.fromEntries([...EVM_CONTRACTS, "USDC"].map((k) => [k, E])) as EvmAddresses,
-  accounts: { relayerKey: `0x${"11".repeat(32)}`, verifierKey: `0x${"22".repeat(32)}`, capitalWallet: E, custodian: E, browserLpKey: `0x${"33".repeat(32)}`, riskCouncilKey: `0x${"44".repeat(32)}` },
+  accounts: { relayerKey: `0x${"11".repeat(32)}`, verifierKey: `0x${"22".repeat(32)}`, capitalWallet: E, custodian: E, browserLpKey: `0x${"33".repeat(32)}`, riskCouncilKey: `0x${"44".repeat(32)}`, trusteeKey: `0x${"55".repeat(32)}` },
   pricePollerStartBlock: 60,
 };
 const envInput = {
@@ -161,6 +161,7 @@ describe("generated env", () => {
     assert.deepEqual(role(evmOnly, "trustee"), { group: FORDEFI.trustee.group, app_roles: ["staff", "trustee"], vaults: {} });
     assert.deepEqual(role(evmOnly, "risk_council"), { group: FORDEFI.riskCouncil.group, app_roles: ["staff", "risk_council"], vaults: {} });
     assert.deepEqual(role(evmOnly, "originator"), { group: FORDEFI.originator.group, app_roles: ["staff", "originator"], vaults: {} });
+    for (const name of ["cash_reporter", "security_agent", "inspection_operator"]) assert.deepEqual(role(evmOnly, name).app_roles, ["staff", name]);
     assert.equal(evmOnly.FORDEFI_ROLE_SYNC_INTERVAL_SECS, "5");
   });
 
@@ -590,11 +591,10 @@ describe("fakes", () => {
       assert.deepEqual([user.user_type, user.state, user.user_groups], ["person", "active", [{ id: FORDEFI.trustee.groupId, name: FORDEFI.trustee.group }]]);
       const [group] = (await get("vault-groups")).vault_groups;
       assert.deepEqual(group.permissions.access_permissions, { access_type: "permitted", user_groups: [{ id: FORDEFI.trustee.groupId, name: FORDEFI.trustee.group }], users: [] });
-      const council = FORDEFI.riskCouncil;
-      assert.deepEqual((await get("vaults")).vaults, [
-        { id: FORDEFI.trustee.vaultId, vault_groups: [{ id: group.id, name: FORDEFI.trustee.group }] },
-        { id: council.vaultId, vault_groups: [{ id: council.vaultGroupId, name: council.group }] },
-      ]);
+      assert.deepEqual((await get("vaults")).vaults, ROLE_VAULTS.map((v) => ({ id: v.vaultId, vault_groups: [{ id: v.vaultGroupId, name: v.group }] })));
+      // Role access follows these ids, so a collision would hand one role another's vault.
+      const ids = [...ROLE_VAULTS.flatMap((v) => [v.groupId, v.vaultGroupId, v.vaultId]), FORDEFI.originator.groupId];
+      assert.equal(new Set(ids).size, ids.length);
       await set([]);
       assert.deepEqual((await get("users")).users.find((u: { email: string }) => u.email === email).user_groups, []);
     });

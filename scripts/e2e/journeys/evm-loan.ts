@@ -128,7 +128,7 @@ async function activeFacility(): Promise<bigint> {
   return sum;
 }
 
-async function security() {
+async function securityState() {
   const { registry, security, securityReader } = ids();
   const [detail, money, marginCalls] = await Promise.all([
     chain<Entry>(securityReader, "coverageDetail", [loanId]),
@@ -143,6 +143,41 @@ async function security() {
     accrued: money.accruedInterest,
     marginCalls: marginCalls.map((e) => ({ ltv: e.ltvBps, ratio: e.marginCallRatioBps, cureBy: e.cureBy })),
   };
+}
+
+/** The originator's submission of a loan through the API, its documents pinned in the stack's bucket; it stays in review. */
+export async function submitLoan(tag: string) {
+  const docs = [
+    { name: "Facility Agreement", body: `E2E EVM facility agreement ${ref()}` },
+    { name: "Warehouse Receipt", body: `E2E EVM warehouse receipt ${ref()}` },
+  ].map((d) => ({ ...d, sha256: sha256(d.body), uri: `ipfs://${pin(tag, d.body)}` }));
+  const documents = docs.map(({ name, uri }) => ({ name, uri }));
+  const meta = { originator: "E2E Originator", borrowerId: `borrower-${now()}`, commodity: "Gold", corridor: "CH-AE", governingLaw: "English law", protection: "LC at sight", documents };
+  const metadataUri = `ipfs://${pin(tag, JSON.stringify(meta))}`;
+  const body = {
+    metadata_uri: metadataUri,
+    data_room_id: `e2e-data-room-${ref().slice(2, 14)}`,
+    originator: meta.originator,
+    borrower_id: meta.borrowerId,
+    commodity: meta.commodity,
+    corridor: meta.corridor,
+    governing_law: meta.governingLaw,
+    protection: meta.protection,
+    documents,
+    economics: {
+      original_facility_size: String(Number(SENIOR) + Number(EQUITY)),
+      original_senior_tranche: SENIOR,
+      original_equity_tranche: EQUITY,
+      original_offtaker_price: OFFTAKER_PRICE,
+      senior_interest_rate_bps: RATE_BPS,
+      origination_date: Number(now()) - 60,
+      original_maturity_date: Number(now()) + 90 * 86_400,
+    },
+    collateral_valuation: { valuation_mode: "StandardGoods", asset: "XAU", price_provider: "metal_price", haircut_pct: "0", quantity_dmt: "0.0000311035" },
+    fee_schedule: { mgmt_fee_rate_bps: 0, perf_fee_rate_bps: 0, oet_alloc_rate_bps: 0 },
+  };
+  const submitted = ok(await http("POST", `/v1/loan-book/loan?${EVM_CHAIN}`, { token: originatorToken, body }), "submit loan") as Entry;
+  return { id: submitted.id as number, docs, metadataUri };
 }
 
 const journey: Journey = {
@@ -162,36 +197,7 @@ const journey: Journey = {
     {
       name: "submit and approve",
       run: async ({ tag, recorded }) => {
-        const docs = [
-          { name: "Facility Agreement", body: `E2E EVM facility agreement ${ref()}` },
-          { name: "Warehouse Receipt", body: `E2E EVM warehouse receipt ${ref()}` },
-        ].map((d) => ({ ...d, sha256: sha256(d.body), uri: `ipfs://${pin(tag, d.body)}` }));
-        const documents = docs.map(({ name, uri }) => ({ name, uri }));
-        const meta = { originator: "E2E Originator", borrowerId: `borrower-${now()}`, commodity: "Gold", corridor: "CH-AE", governingLaw: "English law", protection: "LC at sight", documents };
-        const metadataUri = `ipfs://${pin(tag, JSON.stringify(meta))}`;
-        const body = {
-          metadata_uri: metadataUri,
-          data_room_id: `e2e-data-room-${ref().slice(2, 14)}`,
-          originator: meta.originator,
-          borrower_id: meta.borrowerId,
-          commodity: meta.commodity,
-          corridor: meta.corridor,
-          governing_law: meta.governingLaw,
-          protection: meta.protection,
-          documents,
-          economics: {
-            original_facility_size: String(Number(SENIOR) + Number(EQUITY)),
-            original_senior_tranche: SENIOR,
-            original_equity_tranche: EQUITY,
-            original_offtaker_price: OFFTAKER_PRICE,
-            senior_interest_rate_bps: RATE_BPS,
-            origination_date: Number(now()) - 60,
-            original_maturity_date: Number(now()) + 90 * 86_400,
-          },
-          collateral_valuation: { valuation_mode: "StandardGoods", asset: "XAU", price_provider: "metal_price", haircut_pct: "0", quantity_dmt: "0.0000311035" },
-          fee_schedule: { mgmt_fee_rate_bps: 0, perf_fee_rate_bps: 0, oet_alloc_rate_bps: 0 },
-        };
-        const submitted = ok(await http("POST", `/v1/loan-book/loan?${EVM_CHAIN}`, { token: originatorToken, body }), "submit loan");
+        const { docs, metadataUri, ...submitted } = await submitLoan(tag);
         const find = async (q: string) => (ok(await http("GET", `/v1/loan-book/submissions?${q}${EVM_CHAIN}`), "submissions") as Entry[]).find((s) => s.id === submitted.id);
         const before = await find("");
         ok(await http("POST", `/v1/loan-book/submissions/${submitted.id}/review`, { token: councilToken, body: { decision: "Approved" } }), "approve");
@@ -316,9 +322,9 @@ const journey: Journey = {
         await send(agent, security, abi, "perfect", [recordId, `0x${sha256(`perfection ${recordId}`)}`]);
         const revalue = (perUnit: bigint) => send(role("SecurityValuer"), security, abi, "revalue", [recordId, perUnit, stringToHex("XAU", { size: 32 }), `0x${sha256(`mark ${perUnit}`)}`]);
         await revalue(units(PRICE, 6));
-        const marked = await security();
+        const marked = await securityState();
         await revalue(MARK_DOWN);
-        const called = await security();
+        const called = await securityState();
         const onChain = await chain<Entry>(securityReader, "record", [recordId]);
         recorded["evm.loan.collateral"] = str({
           recordId,
@@ -338,7 +344,7 @@ const journey: Journey = {
           const lb = await loanBook();
           return lb.entry?.collateral && lb.entry.status === "Performing" ? lb : undefined;
         }, 180_000);
-        const s = await security();
+        const s = await securityState();
         const last = s.marginCalls.at(-1);
         const auditLog = async () => (ok(await http("GET", `/v1/audit-log?${EVM_CHAIN}`), "audit log").items as Entry[]).find((i) => i.event_name === "SecurityMarginCall" && i.scope?.loan_id === String(loanId) && String(i.details?.cure_by) === String(last?.cureBy));
         const marginCall = last ? await until("the audit log to show the margin call", auditLog, 60_000).catch(() => null) : null;
