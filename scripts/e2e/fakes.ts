@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Keypair, TransactionBuilder, type Transaction } from "@stellar/stellar-sdk";
 import { encodeFunctionData, isAddress, parseAbi, toHex } from "viem";
 import { PORTS } from "./lib/env";
-import { FORDEFI } from "./lib/fordefi";
+import { FORDEFI, ROLE_VAULTS } from "./lib/fordefi";
 import { EVM_CHAIN_ID, STANDALONE_PASSPHRASE } from "./lib/guard";
 
 const json = (body: unknown) => ({ status: 200, body: JSON.stringify(body), type: "application/json" });
@@ -207,8 +207,7 @@ function signedBy(body: string, ts: unknown, sig: unknown): boolean {
 }
 
 const fordefiUsers = new Map<string, string>();
-const roleVaults = [FORDEFI.trustee, FORDEFI.riskCouncil];
-const userGroups = [...roleVaults, FORDEFI.originator];
+const userGroups = [...ROLE_VAULTS, FORDEFI.originator];
 const memberGroups = new Map<string, string[]>();
 
 /** The journeys' hand on the stand-in, as an admin would act in the console (Fordefi has no such API): `POST /fordefi/e2e/members` `{ email, groups }` makes the email an active person in exactly those user groups. */
@@ -247,10 +246,10 @@ function fordefiDirectory(path: string): Reply | undefined {
   if (path.endsWith("/vault-groups")) {
     return page(
       "vault_groups",
-      roleVaults.map((t) => ({ id: t.vaultGroupId, name: t.group, permissions: { access_permissions: { access_type: "permitted", user_groups: [{ id: t.groupId, name: t.group }], users: [] } } })),
+      ROLE_VAULTS.map((t) => ({ id: t.vaultGroupId, name: t.group, permissions: { access_permissions: { access_type: "permitted", user_groups: [{ id: t.groupId, name: t.group }], users: [] } } })),
     );
   }
-  if (path.endsWith("/vaults")) return page("vaults", roleVaults.map((t) => ({ id: t.vaultId, vault_groups: [{ id: t.vaultGroupId, name: t.group }] })));
+  if (path.endsWith("/vaults")) return page("vaults", ROLE_VAULTS.map((t) => ({ id: t.vaultId, vault_groups: [{ id: t.vaultGroupId, name: t.group }] })));
   return undefined;
 }
 
