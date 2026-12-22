@@ -9332,10 +9332,20 @@ __metadata:
   resolution: "pipeline@workspace:."
   dependencies:
     husky: "npm:9.1.7"
+    playwright-core: "npm:1.57.0"
     tsx: "npm:4.21.0"
     typescript: "npm:5.9.3"
   languageName: unknown
   linkType: soft
+
+"playwright-core@npm:1.57.0":
+  version: 1.57.0
+  resolution: "playwright-core@npm:1.57.0"
+  bin:
+    playwright-core: cli.js
+  checksum: 10c0/798e35d83bf48419a8c73de20bb94d68be5dde68de23f95d80a0ebe401e3b83e29e3e84aea7894d67fa6c79d2d3d40cc5bcde3e166f657ce50987aaa2421b6a9
+  languageName: node
+  linkType: hard
 
 "pngjs@npm:^5.0.0":
   version: 5.0.0

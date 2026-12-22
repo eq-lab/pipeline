@@ -295,7 +295,11 @@ describe("ConnectModalProvider — fordefi-only open() routing (#2759)", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("connects the Fordefi EVM provider directly on the EVM network (#2837)", async () => {
+  it.each([
+    ["", undefined],
+    [" with the Stellar e2e wallet registered", "e2e-wallet"],
+  ])("connects the Fordefi EVM provider directly on EVM%s", async (_, id) => {
+    connectors.e2eWalletId = id;
     setWalletConnectConfig({ ...baseConfig, wallets: "fordefi-only" });
     const user = userEvent.setup();
     render(

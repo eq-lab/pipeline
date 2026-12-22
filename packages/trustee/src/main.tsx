@@ -20,7 +20,7 @@ import { ENV } from "@/lib/env";
 import { AppErrorBoundary, AppErrorView } from "@/components/AppErrorBoundary";
 import { ConnectWalletOnDemand } from "@/components/ConnectWalletOnDemand";
 import { installGlobalErrorReporting } from "@/lib/diagnostics";
-import { loadE2EWallet } from "@/lib/e2eWallet";
+import { loadE2EFordefiEvm, loadE2EWallet } from "@/lib/e2eWallet";
 
 // Must precede render (the wallet providers init their kits lazily on first
 // render). spec: docs/frontend/trustee-flows.md#app-bootstrap--providers.
@@ -45,6 +45,7 @@ setStellarInclusionFeeConfig({
 setEvmAccessManager(ENV.EVM_ACCESS_MANAGER_ADDRESS);
 setEvmTxRecorder(apiEvmTxRecorder);
 void loadE2EWallet();
+void loadE2EFordefiEvm();
 
 function ActiveNetworkConnectModalProvider({
   children,

@@ -191,6 +191,7 @@ export const EVM_ROLES = {
   SecurityTrustee: 0,
 } as const;
 const EVM_ACCOUNTS = 10;
+const TRUSTEE_APP_ROLES = ["RISK_COUNCIL_ROLE", "LOAN_REGISTRY_MANAGER_ADMIN_ROLE", "MINT_CALLER_ROLE", "MINTER_OPS_ROLE", "SECURITY_AGENT_ROLE", "SECURITY_RISK_COUNCIL_ROLE", "SECURITY_INSPECTION_OPERATOR_ROLE"];
 
 /**
  * shortcut: the pinned scripts hard-code anvil's default-mnemonic holders and mainnet USDC for chain 31337, so the
@@ -334,18 +335,23 @@ async function deployEvmContracts(tag: string, contracts: string, mnemonic: stri
   // shortcut: the pinned scripts give the risk actions to LoanRegistryManager and leave pause/unpause to the AccessManager admin; the stack moves them to the role of one generated key (a Safe on mainnet), drop this once the scripts have a risk council.
   const riskCouncilKey = generatePrivateKey();
   const riskCouncil = privateKeyToAccount(riskCouncilKey).address;
-  const roleId = String(BigInt(`0x${keccak256(toHex("RISK_COUNCIL_ROLE")).slice(2, 18)}`));
+  const roleIdOf = (name: string) => String(BigInt(`0x${keccak256(toHex(name)).slice(2, 18)}`));
+  const roleId = roleIdOf("RISK_COUNCIL_ROLE");
   const cast = (...args: string[]) => logged(log, "cast", ["send", "--unlocked", "--from", deployer, "--rpc-url", `http://localhost:${PORTS.evm}`, addresses.AccessManager, ...args], { env });
   const mapRole = (target: string, sigs: string[]) => cast("setTargetFunctionRole(address,bytes4[],uint64)", target, `[${sigs.map((s) => toFunctionSelector(s)).join(",")}]`, roleId);
   mapRole(addresses.PipelineLoanRegistry, ["setDefault(uint256)", "writeDown(uint256,uint256)", "closeDefaulted(uint256,uint8)"]);
   for (const c of ["PipelineDepositManager", "PipelineUSD", "StakedPipelineUSD", "PipelineWithdrawalQueue"] as const) mapRole(addresses[c], ["pause()", "unpause()"]);
   cast("grantRole(uint64,address,uint32)", roleId, riskCouncil, "0");
+  // shortcut: the trustee app's Fordefi stand-in is one key holding every role its pages sign with (one vault per role in production); split it when a journey has to switch vaults.
+  const trusteeKey = generatePrivateKey();
+  const trustee = privateKeyToAccount(trusteeKey).address;
+  for (const name of TRUSTEE_APP_ROLES) cast("grantRole(uint64,address,uint32)", roleIdOf(name), trustee, "0");
   // Deposits land on the Fordefi stand-in's vault, which routes them to wallet 1 (the custodian) or wallet 2.
   logged(log, "cast", ["send", "--unlocked", "--from", deployer, "--rpc-url", `http://localhost:${PORTS.evm}`, addresses.PipelineDepositManager, "setCustodian(address)", FORDEFI.evm.vault], { env });
   // The LP app's e2e test wallet starts with 100 ETH and 1000 USDC; the risk council needs gas.
   const browserLpKey = generatePrivateKey();
   const browserLp = privateKeyToAccount(browserLpKey).address;
-  const fund: [string, unknown[]][] = [["anvil_setBalance", [browserLp, toHex(10n ** 20n)]], ["anvil_setBalance", [riskCouncil, toHex(10n ** 20n)]], ["anvil_dealERC20", [browserLp, usdc, toHex(1_000_000_000n)]]];
+  const fund: [string, unknown[]][] = [["anvil_setBalance", [browserLp, toHex(10n ** 20n)]], ["anvil_setBalance", [riskCouncil, toHex(10n ** 20n)]], ["anvil_setBalance", [trustee, toHex(10n ** 20n)]], ["anvil_dealERC20", [browserLp, usdc, toHex(1_000_000_000n)]]];
   for (const [method, params] of fund)
     if ((await jsonRpc(`http://localhost:${PORTS.evm}`, method, params)) === undefined) throw new E2EError(`${method} failed for the LP app's e2e test wallet`);
   const pricePollerStartBlock = Number(await jsonRpc<string>(`http://localhost:${PORTS.evm}`, "eth_blockNumber", []));
@@ -358,6 +364,7 @@ async function deployEvmContracts(tag: string, contracts: string, mnemonic: stri
       custodian: at("Custodian").address,
       browserLpKey,
       riskCouncilKey,
+      trusteeKey,
     },
     pricePollerStartBlock,
   };
@@ -526,7 +533,10 @@ export async function up(tag: string, reclaim: boolean, chains: readonly Chain[]
   const vite = Object.entries(env).filter(([k]) => k.startsWith("VITE_"));
   const wallet = Object.entries(env).filter(([k]) => k === "E2E_WALLET_SECRET" || k === "E2E_EVM_WALLET_KEY");
   // The console's test wallet signs actions as the stack's `trustee` key (the contract roles); sign-in is by email (#2710).
-  const operator = stellar ? [["E2E_WALLET_SECRET", stackKey(tag, "trustee").secret()]] : [];
+  const operator = [
+    ...(stellar ? [["E2E_WALLET_SECRET", stackKey(tag, "trustee").secret()]] : []),
+    ...(evm ? [["E2E_EVM_WALLET_KEY", env.E2E_EVM_TRUSTEE_KEY]] : []),
+  ];
   const envFiles = { frontend: [...vite, ...wallet], trustee: [...vite, ...operator] };
   for (const [app, vars] of Object.entries(envFiles)) fs.writeFileSync(join(dir, `.env.e2e-${app}`), vars.map(([k, v]) => `${k}=${v}`).join("\n") + "\n", { mode: 0o600 });
   fs.mkdirSync(join(dir, "ipfs"), { recursive: true });
@@ -548,6 +558,12 @@ export async function up(tag: string, reclaim: boolean, chains: readonly Chain[]
     await waitFor(name, s.log, probe);
     console.log(`✅ ${name} healthy`);
   }
+  // anvil stamps each block at least a second after the last, so a fast deploy leaves the chain ahead of the clock, and the API hides events from the future.
+  if (evm)
+    await waitFor("anvil's clock", join(dir, "logs", "evm-deploy.log"), async () => {
+      const block = await jsonRpc<{ timestamp: string }>(`http://localhost:${PORTS.evm}`, "eth_getBlockByNumber", ["latest", false]);
+      return block !== undefined && Number(block.timestamp) * 1000 <= Date.now();
+    });
   const state = {
     tag,
     chains,
