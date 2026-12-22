@@ -164,6 +164,9 @@ pub struct WaterfallResponse {
     /// (`disbursed − repaid − written_down`) to zero — the senior debt is fully retired.
     pub senior_principal_fully_repaid: bool,
     pub offtaker_fully_received: bool,
+    /// Largest `amount` a `Default` loan accepts as of this request: outstanding senior principal
+    /// plus interest headroom, capped by the outstanding offtaker balance. `null` otherwise.
+    pub default_max_amount: Option<String>,
 }
 
 /// OpenAPI doc bundle for the waterfall route.
@@ -305,6 +308,7 @@ pub struct WaterfallBreakdown {
     pub equity_distributed: BigDecimal,
     pub senior_principal_fully_repaid: bool,
     pub offtaker_fully_received: bool,
+    pub default_max_amount: Option<BigDecimal>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -538,6 +542,7 @@ pub fn compute_waterfall(
         equity_distributed,
         senior_principal_fully_repaid,
         offtaker_fully_received,
+        default_max_amount: None,
     })
 }
 
@@ -569,6 +574,9 @@ fn default_breakdown(
         equity_distributed: BigDecimal::zero(),
         senior_principal_fully_repaid,
         offtaker_fully_received: outstanding_offtaker - amount <= BigDecimal::zero(),
+        default_max_amount: Some(trunc(
+            &(outstanding + headroom).min(outstanding_offtaker.clone()),
+        )),
     })
 }
 
@@ -613,5 +621,9 @@ pub fn build_response(chain_id: i64, b: &WaterfallBreakdown) -> WaterfallRespons
         equity_distributed: b.equity_distributed.to_plain_string(),
         senior_principal_fully_repaid: b.senior_principal_fully_repaid,
         offtaker_fully_received: b.offtaker_fully_received,
+        default_max_amount: b
+            .default_max_amount
+            .as_ref()
+            .map(BigDecimal::to_plain_string),
     }
 }

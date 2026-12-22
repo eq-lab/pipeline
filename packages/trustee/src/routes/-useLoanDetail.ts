@@ -20,6 +20,7 @@ import { useLoanDeal } from "@/api/useDealToken";
 import { debtTokenRegistered, type DealReadState } from "@/lib/dealToken";
 import {
   CLOSED_OTHER_ACTIONS,
+  DEFAULT_OTHER_ACTIONS,
   DISBURSING_OTHER_ACTIONS,
   MATURED_OTHER_ACTIONS,
   MATURED_ROLLOVER_CARD,
@@ -144,6 +145,7 @@ export function selectOtherActions(
   variant: LoanDetailVariant,
 ): OtherActions {
   if (chipLabel === "Closed") return CLOSED_OTHER_ACTIONS;
+  if (chipLabel === "Default") return DEFAULT_OTHER_ACTIONS;
   return variant === "watchlist"
     ? WATCHLIST_OTHER_ACTIONS
     : variant === "matured"

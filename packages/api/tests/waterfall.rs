@@ -833,6 +833,26 @@ fn default_loan_offtaker_ceiling_wins_over_headroom_rejection() {
     );
 }
 
+#[test]
+fn default_loan_serves_the_largest_accepted_amount() {
+    let s = default_snapshot("2000000");
+    let at = |amount: &str| {
+        compute_waterfall(
+            &s,
+            &latest(&s),
+            &dec(amount),
+            ONE_YEAR_LATER,
+            &fees(0, 0, 0),
+            &genesis(&s),
+            None,
+        )
+    };
+    let max = at("0").unwrap().default_max_amount.unwrap();
+    assert!(max > dec("1000000"));
+    assert!(at(&max.to_plain_string()).is_ok());
+    assert!(at(&(max + dec("1")).to_plain_string()).is_err());
+}
+
 // ── Senior principal ceiling ─────────────────────────────────────────────────────
 
 #[test]

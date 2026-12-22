@@ -11,8 +11,10 @@ import {
 import { securityResult } from "./-riskCouncilFixtures";
 import {
   CLOSED_OTHER_ACTIONS,
+  DEFAULT_OTHER_ACTIONS,
   MATURED_OTHER_ACTIONS,
   PERFORMING_OTHER_ACTIONS,
+  WATCHLIST_OTHER_ACTIONS,
 } from "./-loanDetailStatic";
 
 const mockNavigate = vi.fn();
@@ -1332,6 +1334,22 @@ describe("Loan detail route — Close loan (#884)", () => {
     expect(
       screen.queryByTestId("update-lifecycle-dialog"),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("Loan detail route — repayment entry per status (#3030)", () => {
+  it.each([
+    ["Default", DEFAULT_OTHER_ACTIONS, "Record repayment"],
+    ["WatchList", WATCHLIST_OTHER_ACTIONS, "Close loan"],
+  ])("opens Record Repayment on a %s loan", (_status, otherActions, label) => {
+    mockUseLoanDetail.mockReturnValue(makeResult({ otherActions }));
+    renderRoute();
+    fireEvent.click(screen.getByTestId(`loan-detail-action-${label}`));
+    expect(mockNavigate).toHaveBeenCalledWith({
+      to: "/loans/$id/record-repayment",
+      params: { id: "4488" },
+      search: { chain: 99_000_001 },
+    });
   });
 });
 

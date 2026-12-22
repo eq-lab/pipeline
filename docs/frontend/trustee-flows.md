@@ -1612,7 +1612,8 @@ and, for `AccessManager.execute`, the `canCall(wallet, target, selector)` refusa
   amortise the senior and the loan stays closable. When senior is already fully repaid the
   waterfall returns principal `0` and the residual legitimately goes to equity, so the coupon
   stays recordable. A wire larger than interest + OET but smaller than the full offtaker balance
-  cannot be recorded on either page (no partial principal repayments).
+  cannot be recorded on either page (no partial principal repayments), except on a `Default` loan
+  (see [Default loans](#default-loans-3030)).
 
 ### Record Repayment — Principal (#884) — key difference from Record Coupon
 
@@ -1622,6 +1623,7 @@ the residual after all five carve-outs (principal + interest + fees) — clamped
 negative — so the six components still sum exactly to `offtaker_received`. The amount input is
 prefilled (one-shot, then read-only) to the full remaining `offtaker_outstanding` once financials
 load — a principal repayment always pays it all; there are no partial principal repayments.
+`Default` loans are the exception, see [Default loans](#default-loans-3030).
 The prefill (`prefillAmountInput`) is exact to the served 6-dp `offtaker_outstanding` string:
 validated, trailing fractional zeros trimmed (`"6150000.000000"` → `6,150,000`), then grouped, with
 no float round-trip. Stellar USDC has 7 dp while `/financials` serves a 6-dp truncated value, so a
@@ -1646,6 +1648,16 @@ by a muted `record-repayment-senior-outstanding` line: "Senior principal of $X i
 outstanding on-chain, so this loan can't be closed from the app." followed by an "Open repayment
 recovery" link (`record-repayment-recovery-link`) to the loan detail page, where the Repayment
 recovery card lives (#1711). It is informational only and changes no gating; the recovery procedure (Minter reverse then corrected repay, roles, limits) is in [loan-repayment-recovery.md](../product-specs/loan-repayment-recovery.md) (#1655).
+
+### Default loans (#3030)
+
+When `/financials.onchain_status` is `Default`, Record Repayment differs as follows:
+
+- **Amount.** The presenter requests `/waterfall?amount=0` and prefills the input once from `default_max_amount` (outstanding senior principal + accrued interest headroom, capped by the offtaker balance; computed by the API, `null` for other statuses). The input is editable, so a smaller partial recovery can be recorded. A larger amount gets the Default waterfall error. The limit is not cached between visits (its query has its own key, because a key shared with the disabled empty-amount preview would keep that preview's 5-minute cache time), so reopening the page after a partial recovery prefills the new limit; after a recorded payment the waterfall error is hidden, because the entered amount no longer fits the reduced limit.
+- **Copy.** A note says that senior principal is repaid first, then accrued interest, which goes to the loan's Pocket, and that fees, OET and originator residual are 0. The coupon row reads "Net senior coupon → Pocket".
+- **No close here.** `closeLoan` refuses a `Default` loan, so the close checklist and button are replaced by "A defaulted loan is closed by the Risk Council."
+
+Other actions on the loan detail: `Default` offers "Update lifecycle", "Record repayment" (`repayment` role, opens this page) and "Escalate to Risk Council"; `WatchList` offers "Close loan" (opens this page) next to "Record coupon".
 
 ### Close-loan gating — the close checklist (#1090, supersedes the #884 gate)
 

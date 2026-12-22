@@ -19,6 +19,7 @@ import {
 } from "./-useLoanDetail";
 import {
   CLOSED_OTHER_ACTIONS,
+  DEFAULT_OTHER_ACTIONS,
   DISBURSING_OTHER_ACTIONS,
   MATURED_OTHER_ACTIONS,
   PERFORMING_OTHER_ACTIONS,
@@ -79,6 +80,11 @@ describe("selectOtherActions (#1092)", () => {
     expect(selectOtherActions("Disbursing", "disbursing")).toBe(
       DISBURSING_OTHER_ACTIONS,
     );
+    expect(selectOtherActions("Default", "performing")).toBe(
+      DEFAULT_OTHER_ACTIONS,
+    );
+    expect(DEFAULT_OTHER_ACTIONS.actions).toContain("Record repayment");
+    expect(WATCHLIST_OTHER_ACTIONS.actions).toContain("Close loan");
     expect(selectOtherActions(null, "performing")).toBe(
       PERFORMING_OTHER_ACTIONS,
     );
