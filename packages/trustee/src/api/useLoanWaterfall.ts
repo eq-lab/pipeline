@@ -60,7 +60,14 @@ export function useLoanWaterfall(
     (allowZero || amount !== "0");
 
   const query = useQuery<WaterfallResponse, Error>({
-    queryKey: ["loan-waterfall", chainId, loanId, amount, asOf],
+    queryKey: [
+      "loan-waterfall",
+      chainId,
+      loanId,
+      amount,
+      asOf,
+      ...(allowZero ? ["limit"] : []),
+    ],
     queryFn: () =>
       apiFetch<WaterfallResponse>(
         `/v1/loan-book/${encodeURIComponent(loanId)}/waterfall` +
@@ -72,7 +79,6 @@ export function useLoanWaterfall(
     // when the amount exceeds what's left, #916) — retrying just delays the
     // error message. Surface it immediately so the form can explain it.
     retry: false,
-    // The zero-amount limit is prefilled once, so a reopened page must not get a cached one.
     ...(allowZero ? { gcTime: 0 } : {}),
   });
 

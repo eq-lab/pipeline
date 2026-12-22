@@ -1,0 +1,76 @@
+// spec: docs/frontend/trustee-flows.md#default-loans-3030
+import { afterEach, describe, expect, it, vi } from "vitest";
+import React from "react";
+import { renderHook, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+const { apiFetch, financials } = vi.hoisted(() => ({
+  apiFetch: vi.fn(),
+  financials: {
+    data: { onchain_status: "Default", offtaker_outstanding: "8.000000" },
+  },
+}));
+vi.mock("@/api/client", () => ({ apiFetch }));
+vi.mock("@/api/useLoanBook", () => ({
+  useLoanBook: () => ({ data: undefined, isLoading: false, error: null }),
+}));
+vi.mock("@/api/useLoanFinancials", () => ({
+  useLoanFinancials: () => financials,
+}));
+vi.mock("@/api/useCashReporterAccess", () => ({
+  useCashReporterAccess: () => ({ reason: null }),
+}));
+
+import { useRecordRepayment } from "./-record-repayment";
+
+function serve(limit: string) {
+  apiFetch.mockResolvedValue({
+    senior_principal_returned: "0",
+    senior_coupon_net: "0",
+    management_fee: "0",
+    performance_fee: "0",
+    oet_allocation: "0",
+    default_max_amount: limit,
+  });
+}
+
+function openPage() {
+  const client = new QueryClient();
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  return () =>
+    renderHook(() => useRecordRepayment(99_000_001, "2"), { wrapper });
+}
+
+afterEach(() => {
+  apiFetch.mockReset();
+});
+
+describe("useRecordRepayment — Default limit (#3030)", () => {
+  it("prefills the new limit when the page is reopened after a partial recovery", async () => {
+    const open = openPage();
+
+    serve("10000140");
+    const first = open();
+    await waitFor(() =>
+      expect(first.result.current.amountInput).toBe("1.000014"),
+    );
+    first.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    serve("5000140");
+    const second = open();
+    await waitFor(() => expect(second.result.current.amountInput).not.toBe(""));
+    expect(second.result.current.amountInput).toBe("0.500014");
+  });
+
+  it("does not treat the limit request as a preview of the empty amount", async () => {
+    serve("0");
+    const { result } = openPage()();
+    await waitFor(() => expect(apiFetch).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(result.current.waterfall.ready).toBe(false);
+    expect(result.current.waterfall.rows).toEqual([]);
+  });
+});

@@ -458,7 +458,7 @@ export function useRecordRepayment(
     ? toUserError(loanBook.error, "Failed to load the loan.")
     : null;
   const waterfallError = mapWaterfallError(
-    waterfall.error ?? defaultLimit.error,
+    waterfall.error ?? (waterfall.data == null ? defaultLimit.error : null),
   );
 
   return {
