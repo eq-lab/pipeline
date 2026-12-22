@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::chains::ChainKind;
 
-pub const SECURITY_PROJECTION_VERSION: i32 = 1;
+pub const SECURITY_PROJECTION_VERSION: i32 = 2;
 
 pub const SECURITY_LOAN_EVENT_NAMES: [&str; 23] = [
     "SecurityRecordRegistered",

@@ -495,6 +495,59 @@ fn flagged_approval_sets_the_flag_and_accept_adopts_the_measured_reference() {
 }
 
 #[test]
+fn recorded_inspection_applies_variances_flag_and_lot_latest_without_approval() {
+    let recorded = || {
+        vec![
+            registered(1, 1, 1, "WarehousePledge", 100, t(0), 1),
+            raw_at(
+                "inspection_recorded",
+                &[1, 1, 1],
+                encode_map(vec![
+                    ("lot_id", ScVal::U32(1)),
+                    ("inspector", address_val(G_ADDR)),
+                    ("kind", enum_val("StockCount")),
+                    ("variance_reference_bps", ScVal::I32(-1000)),
+                    ("variance_previous_bps", ScVal::I32(20)),
+                    ("variance_grade_bps", ScVal::I32(-5)),
+                    ("out_of_tolerance", ScVal::Bool(true)),
+                ]),
+                101,
+                t(1),
+                2,
+            ),
+            raw_at(
+                "record_flagged",
+                &[1, 1],
+                encode_map(vec![("inspection_id", ScVal::U32(1))]),
+                101,
+                t(1),
+                3,
+            ),
+        ]
+    };
+    let snapshot = || {
+        let view = inspection_view(1, 1, 1, "StockCount", "100", "900000000", "0");
+        vec![(1, 100, view)]
+    };
+    let p = replay(recorded(), vec![], snapshot(), None);
+    assert_eq!(rec(&p, 1).flagged_by, Some(1));
+    let i = &p.inspections[0];
+    assert_eq!(i.flagged, Some(true));
+    assert_eq!(i.variance_reference_bps, Some(-1000));
+    assert_eq!(i.variance_previous_bps, Some(20));
+    assert_eq!(i.variance_grade_bps, Some(-5));
+    assert_eq!(i.approved_by, None);
+    assert_eq!(p.lots[0].latest_inspection_id, Some(1));
+    assert_eq!(p.lots[0].latest_quantity, Some(bd("900000000")));
+
+    let mut events = recorded();
+    events.push(flag_resolved(1, 1, 1, "Accepted", 102, t(2), 4));
+    let p = replay(events, vec![], snapshot(), None);
+    assert_eq!(rec(&p, 1).flagged_by, Some(0));
+    assert_eq!(rec(&p, 1).reference_quantity, Some(bd("900000000")));
+}
+
+#[test]
 fn accept_of_an_assay_keeps_the_quantity_and_zero_grade_keeps_the_grade() {
     let p = flag_flow("Accepted", "SamplingAssay", "0");
     let r = rec(&p, 1);

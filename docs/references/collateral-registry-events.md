@@ -10,9 +10,10 @@ SecurityRegistry, indexed under its own key and event names
 Stellar id stay as history and the legacy parser stays; the EVM arm is removed (see below). In `/v1/audit-log` the Stellar rows render with the suffix ` (legacy collateral registry)` in `action` (#1781); `details` are unchanged.
 
 Source of truth for Stellar: `pipeline-stellar-contracts/contracts/collateral-registry/src/event.rs`
-at mainnet deployment commit `b4d4a57`. Deployed ids: testnet
+at mainnet deployment commit `b4d4a57`. Retired ids, kept for reading history only: testnet
 `CBSMJS5QIFSSH5LPPYPZ23SMGJP5LK5GTKTFCTUVQNQECNMCNGG77PGS`, mainnet
-`CA76K5CUD3C2TX6IZDOB7Z6QGPD6FJ73KFYNNQZ6BOHMVJXGFCIZBOT3`.
+`CA76K5CUD3C2TX6IZDOB7Z6QGPD6FJ73KFYNNQZ6BOHMVJXGFCIZBOT3` (replaced by the SecurityRegistry; current
+ids are in `.env.example`).
 
 ## Configuration
 
