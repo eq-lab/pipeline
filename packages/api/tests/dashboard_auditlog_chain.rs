@@ -1201,10 +1201,12 @@ fn evm_collateral_registry_rows_render_byte_identically() {
     let items: Vec<Value> = expected_rows
         .into_iter()
         .zip(stamps)
-        .map(|((name, action, details), ts)| {
+        .enumerate()
+        .map(|(i, ((name, action, details), ts))| {
             json!({
                 "chain_id": 1,
                 "timestamp": ts,
+                "tx_hash": format!("0xhash{}", i + 1),
                 "action": action,
                 "scope": { "loan_id": "7", "label": "Loan #7" },
                 "reference": "",
@@ -1356,12 +1358,17 @@ fn audit_log_openapi_marks_chain_id_optional_with_400_and_item_chain_id() {
     assert!(get["responses"]["400"].is_object());
 
     let item = &doc["components"]["schemas"]["AuditLogItem"];
-    assert!(item["properties"]["chain_id"].is_object());
-    assert!(item["required"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|v| v == "chain_id"));
+    for field in ["chain_id", "tx_hash"] {
+        assert!(item["properties"][field].is_object(), "{field}");
+        assert!(
+            item["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == field),
+            "{field}"
+        );
+    }
 }
 
 // ── AuditLog: no-op syncs, signed amounts ───────────────────────────────────

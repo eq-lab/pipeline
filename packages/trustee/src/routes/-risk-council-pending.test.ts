@@ -710,7 +710,7 @@ describe("mergePendingOps", () => {
     });
     expect(items.map((i) => [i.operationId, i.executed])).toEqual([
       [keepId, null],
-      [OPERATION_ID, { hash: "EH" }],
+      [OPERATION_ID, { hash: "EH", at: 0 }],
     ]);
   });
 
@@ -723,7 +723,7 @@ describe("mergePendingOps", () => {
       executed: executedMap({ operationId: sessionId, readyAt: READY_AT }),
     });
     expect(items).toHaveLength(1);
-    expect(items[0]!.executed).toEqual({ hash: "EH" });
+    expect(items[0]!.executed).toEqual({ hash: "EH", at: 0 });
   });
 
   it("drops an executed session row that has no executed record", () => {
@@ -755,7 +755,7 @@ describe("mergePendingOps", () => {
       served: [pendingOp()],
       executed: executedMap({ operationId: OPERATION_ID, readyAt: null }),
     });
-    expect(items[0]!.executed).toEqual({ hash: "EH" });
+    expect(items[0]!.executed).toEqual({ hash: "EH", at: 0 });
   });
 
   it("lists operations of every contract and stamps the given loan id", () => {
@@ -977,7 +977,7 @@ describe("usePendingOperationView", () => {
   it("shows an executed row with its hash and a disabled button", () => {
     const item = {
       ...fromServed(pendingOp()),
-      executed: { hash: "EXECHASH" },
+      executed: { hash: "EXECHASH", at: 0 },
     };
     const v = view({ item });
     expect(v.disabled).toBe(true);

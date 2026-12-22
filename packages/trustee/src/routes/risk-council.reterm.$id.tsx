@@ -198,15 +198,20 @@ function RiskCouncilReterm() {
               items={view.pending}
               chainId={chain}
               owner="reterm"
-              executeGate={view.pendingGate}
+              executeGate={null}
+              unavailable={view.pendingGate}
               expectedTarget={view.expectedTarget}
               cardOperationIds={cardExecuteIds([
                 view.amend.action,
                 view.adjust.action,
               ])}
             />
-            <AmendEconomicsCard form={view.amend} />
-            <AdjustInterestCard form={view.adjust} />
+            {!view.eligibilityNote && (
+              <>
+                <AmendEconomicsCard form={view.amend} />
+                <AdjustInterestCard form={view.adjust} />
+              </>
+            )}
           </div>
         </div>
       </main>

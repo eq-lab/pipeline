@@ -4,6 +4,8 @@ import { Link } from "@tanstack/react-router";
 import { InlineError } from "@pipeline/ui";
 import { ConnectWalletLinkFor } from "@/components/ConnectWalletLink";
 import { useChainWallet } from "@/lib/chainWallet";
+import { txExplorerUrl } from "@/lib/explorer";
+import { formatIsoDateTimeUtc } from "@/utils/formatDate";
 import {
   callerText,
   pendingActionLabel,
@@ -20,6 +22,7 @@ import {
   type PendingOpItem,
   type PendingOwner,
 } from "./-risk-council-pending";
+import type { CompletedHistory } from "./-risk-council-history";
 import type { ActionView, LabelValue, PageState } from "./-risk-council-shared";
 
 export const LINE_COLOR = "rgba(56, 55, 53, 0.18)";
@@ -159,6 +162,79 @@ export function Muted({
     >
       {children}
     </p>
+  );
+}
+
+export function TxHash({
+  chainId,
+  hash,
+  testId,
+}: {
+  chainId: number;
+  hash: string | null;
+  testId?: string;
+}) {
+  if (hash === null) return "—";
+  const url = txExplorerUrl(chainId, hash);
+  return url === null ? (
+    <span data-testid={testId} className="break-all">
+      {hash}
+    </span>
+  ) : (
+    <a
+      data-testid={testId}
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      className="break-all text-[#000080] underline"
+    >
+      {hash}
+    </a>
+  );
+}
+
+export function CompletedActionsCard({
+  testId,
+  history,
+  chainId,
+  emptyText,
+}: {
+  testId: string;
+  history: CompletedHistory;
+  chainId: number;
+  emptyText: string | null;
+}) {
+  const { actions, loading, error } = history;
+  if (actions.length === 0 && error === null && emptyText === null) return null;
+  return (
+    <Card testId={testId} title="Completed actions">
+      {error && <InlineError message={error.message} details={error.details} />}
+      {actions.length === 0 && error === null && (
+        <Muted testId={`${testId}-empty`}>
+          {loading ? "Loading…" : emptyText}
+        </Muted>
+      )}
+      {actions.map((action) => (
+        <div
+          key={action.key}
+          data-testid={`${testId}-row`}
+          className="flex flex-col rounded-[4px] p-[14px]"
+          style={{ border: `1px solid ${LINE_COLOR}` }}
+        >
+          <strong className="font-[family-name:var(--font-body)] text-[16px]">
+            {action.title}
+          </strong>
+          {action.rows.map((row) => (
+            <Row key={row.label} label={row.label} value={row.value} />
+          ))}
+          <Row
+            label="Transaction"
+            value={<TxHash chainId={chainId} hash={action.txHash} />}
+            isLast
+          />
+        </div>
+      ))}
+    </Card>
   );
 }
 
@@ -515,11 +591,13 @@ export function PendingOperationItem({
   executeGate,
   expectedTarget,
   confirmText,
+  unavailable,
   cardExecutes,
   locked,
   onBusyChange,
 }: {
   prefix: string;
+  unavailable?: string | null;
   rowTestId: string;
   chainId: number;
   item: PendingOpItem;
@@ -559,7 +637,22 @@ export function PendingOperationItem({
       {item.source === "session" && (
         <Muted testId={`${prefix}-session`}>{PENDING_SESSION_NOTE}</Muted>
       )}
-      {owned && cardExecutes ? (
+      {item.executed !== null ? (
+        <Muted testId={`${prefix}-result`}>
+          {PENDING_EXECUTED} ·{" "}
+          {formatIsoDateTimeUtc(new Date(item.executed.at).toISOString())} ·{" "}
+          <TxHash
+            chainId={chainId}
+            hash={item.executed.hash}
+            testId={`${prefix}-hash`}
+          />
+        </Muted>
+      ) : owned && unavailable ? (
+        <>
+          <Muted testId={`${prefix}-role`}>{pendingStateText(item)}</Muted>
+          <Muted testId={`${prefix}-notice`}>{unavailable}</Muted>
+        </>
+      ) : owned && cardExecutes ? (
         <Muted testId={`${prefix}-card-pointer`}>
           {item.executed !== null ? PENDING_EXECUTED : pendingStateText(item)} ·
           Execute it from the action card on this page.
@@ -595,11 +688,13 @@ export function PendingOperationsList({
   executeGateFor,
   expectedTarget,
   confirmTextFor,
+  unavailable,
   cardOperationIds,
   locked,
   onBusyChange,
 }: {
   testId: string;
+  unavailable?: string | null;
   items: ReadonlyArray<PendingOpItem>;
   chainId: number;
   owner: PendingOwner;
@@ -627,6 +722,7 @@ export function PendingOperationsList({
           executeGate={executeGateFor ? executeGateFor(item) : executeGate}
           expectedTarget={expectedTarget}
           confirmText={confirmTextFor?.(item)}
+          unavailable={unavailable}
           cardExecutes={cardOperationIds?.includes(
             item.operationId.toLowerCase(),
           )}
@@ -650,6 +746,7 @@ export function PendingOperationsCard({
   executeGateFor?: (item: PendingOpItem) => string | null;
   expectedTarget: string;
   confirmTextFor?: (item: PendingOpItem) => string | undefined;
+  unavailable?: string | null;
   cardOperationIds?: ReadonlyArray<string>;
 }) {
   return (

@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { parseLoanRouteSearch } from "@/lib/loanRoute";
 import {
   CLOSURE_TABLE,
+  LOAN_CLOSED,
   NOT_IN_DEFAULT,
   useRiskCouncilWritedown,
   type CloseView,
@@ -15,6 +16,7 @@ import {
   Card,
   ChainStateRows,
   Chip,
+  CompletedActionsCard,
   FIELD_CLASS,
   Field,
   INK,
@@ -122,14 +124,17 @@ function RiskCouncilWritedown() {
         <h1 className="font-[family-name:var(--font-display)] text-[44px] leading-[48.4px] text-[#262524]">
           Default resolution — {view.loan}
         </h1>
-        {view.writeDown.action.chip && (
+        {!view.closed && view.writeDown.action.chip && (
           <div className="flex flex-wrap items-center gap-[8px] pt-[4px]">
             <Chip testId="risk-council-writedown-chip">
               {view.writeDown.action.chip}
             </Chip>
           </div>
         )}
-        {view.notInDefault && (
+        {view.closed && (
+          <Muted testId="risk-council-writedown-closed">{LOAN_CLOSED}</Muted>
+        )}
+        {view.notInDefault && !view.closed && (
           <Muted testId="risk-council-writedown-not-default">
             {NOT_IN_DEFAULT}{" "}
             <Link
@@ -150,6 +155,16 @@ function RiskCouncilWritedown() {
             />
           </Card>
           <div className="flex w-full flex-1 flex-col gap-[20px]">
+            <CompletedActionsCard
+              testId="risk-council-writedown-completed"
+              history={view.history}
+              chainId={chain}
+              emptyText={
+                view.closed
+                  ? "No write-down or default closure found for this loan."
+                  : null
+              }
+            />
             <PendingOperationsCard
               testId="risk-council-writedown-pending"
               items={view.pending}
@@ -158,15 +173,18 @@ function RiskCouncilWritedown() {
               executeGate={null}
               executeGateFor={view.pendingGateFor}
               expectedTarget={view.expectedTarget}
+              unavailable={view.unavailable}
               cardOperationIds={cardExecuteIds([
-                view.writeDown.action,
-                view.close.action,
-                view.cure.action,
+                ...(view.visible.writeDown ? [view.writeDown.action] : []),
+                ...(view.visible.close ? [view.close.action] : []),
+                ...(view.visible.cure ? [view.cure.action] : []),
               ])}
             />
-            <WriteDownCard form={view.writeDown} />
-            <CloseCard form={view.close} />
-            <CureCard effects={view.cure.effects} view={view.cure.action} />
+            {view.visible.writeDown && <WriteDownCard form={view.writeDown} />}
+            {view.visible.close && <CloseCard form={view.close} />}
+            {view.visible.cure && (
+              <CureCard effects={view.cure.effects} view={view.cure.action} />
+            )}
           </div>
         </div>
       </main>

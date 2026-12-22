@@ -393,10 +393,8 @@ describe("Amend economics — read-only states", () => {
     expect(
       screen.getByTestId("risk-council-reterm-eligibility"),
     ).toHaveTextContent("Not available for a Closed loan.");
-    fillAmend();
-    expect(
-      screen.getByTestId("risk-council-reterm-amend-button"),
-    ).toBeDisabled();
+    expect(screen.queryByTestId("risk-council-reterm-amend")).toBeNull();
+    expect(screen.queryByTestId("risk-council-reterm-adjust")).toBeNull();
   });
 
   it("shows the Stellar-only reason for another chain", () => {
@@ -532,10 +530,10 @@ describe("Amend economics — scheduled operations", () => {
     );
   });
 
-  it("disables ready owned rows for a Closed loan and leaves link rows alone", () => {
+  it("offers no Execute on owned rows of a Closed loan and leaves link rows alone", () => {
     setup(DELAYED, "Closed", [AMEND, WRITE_DOWN]);
     renderRoute();
-    expect(screen.getByTestId(`${id(AMEND)}-button`)).toBeDisabled();
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
     expect(screen.getByTestId(`${id(AMEND)}-notice`)).toHaveTextContent(
       "Not available for a Closed loan.",
     );

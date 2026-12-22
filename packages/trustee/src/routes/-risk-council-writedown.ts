@@ -7,7 +7,17 @@ import type {
 import { chainAmountDecimals, riskCouncilTargetId } from "@/lib/targetChains";
 import { usdInputToSacBaseUnits } from "@/utils/stellarSacUnits";
 import { formatChainAmount } from "./-repayment-recovery";
-import { useLoanPendingOps, type PendingOpItem } from "./-risk-council-pending";
+import {
+  describeResolution,
+  useCompletedActions,
+  withoutIndexed,
+  type CompletedHistory,
+} from "./-risk-council-history";
+import {
+  executedFn,
+  useLoanPendingOps,
+  type PendingOpItem,
+} from "./-risk-council-pending";
 import {
   chainStateRows,
   formatLoanLabel,
@@ -24,6 +34,7 @@ export const CLOSE_GATE = "Executable once the outstanding principal is zero.";
 export const CURE_EFFECTS =
   "The loan returns to WatchList. The pocket stays open; later repayments still go to the pocket holders.";
 export const NOT_IN_DEFAULT = "This loan is not in Default.";
+export const LOAN_CLOSED = "This loan is Closed.";
 
 export const CLOSURE_TABLE: ReadonlyArray<{
   reason: RiskCouncilClosureReason;
@@ -91,6 +102,10 @@ export interface RiskCouncilWritedownView {
   loan: string;
   chainState: LabelValue[];
   notInDefault: boolean;
+  closed: boolean;
+  history: CompletedHistory;
+  visible: { writeDown: boolean; close: boolean; cure: boolean };
+  unavailable: string | null;
   writeDown: WriteDownView;
   close: CloseView;
   cure: { effects: string; action: ActionView };
@@ -114,6 +129,8 @@ export function useRiskCouncilWritedown(
   });
   const inDefault = base.chainStatus === "Default";
   const notInDefault = base.chainStatus != null && !inDefault;
+  const closed = base.chainStatus === "Closed";
+  const history = useCompletedActions(chainId, base.loanId, describeResolution);
   const outstanding = base.chainState?.money.outstanding;
   const amountInput = amountEdit ?? writeDownPrefill(outstanding, chainId);
 
@@ -170,6 +187,14 @@ export function useRiskCouncilWritedown(
       "closure",
     ]),
     notInDefault,
+    closed,
+    history,
+    visible: {
+      writeDown: !notInDefault && outstanding !== "0",
+      close: !notInDefault && !executedFn(pending, "close_defaulted"),
+      cure: !notInDefault && !executedFn(pending, "cure"),
+    },
+    unavailable: closed ? LOAN_CLOSED : notInDefault ? NOT_IN_DEFAULT : null,
     writeDown: {
       amountInput,
       setAmountInput: setAmountEdit,
@@ -177,13 +202,11 @@ export function useRiskCouncilWritedown(
     },
     close: { reason, setReason, action: close },
     cure: { effects: CURE_EFFECTS, action: cure },
-    pending,
+    pending: withoutIndexed(pending, history.actions),
     expectedTarget: riskCouncilTargetId(chainId, "loan_registry"),
     pendingGateFor: (item) =>
-      notInDefault
-        ? NOT_IN_DEFAULT
-        : item.fn === "close_defaulted" && outstanding != null
-          ? closeExecuteGate(outstanding)
-          : null,
+      item.fn === "close_defaulted" && outstanding != null
+        ? closeExecuteGate(outstanding)
+        : null,
   };
 }

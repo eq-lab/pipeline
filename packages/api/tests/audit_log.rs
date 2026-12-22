@@ -413,7 +413,6 @@ fn empty_feed_maps_to_no_items() {
 #[test]
 fn every_row_is_returned_in_input_order() {
     // No pagination: the whole feed comes back, newest-first order preserved from input.
-    // Distinguish rows by event_name (not tx_hash, which is no longer on the DTO).
     let rows = vec![
         row(9, "LoanDrawn", Some("9"), json!({})),
         row(8, "LoanClosed", Some("8"), json!({})),
@@ -447,13 +446,16 @@ fn protocol_scoped_row_has_no_loan_id() {
 }
 
 #[test]
-fn item_carries_timestamp_and_event_name() {
+fn item_carries_timestamp_event_name_and_tx_hash() {
     let resp = build_response(
         vec![row(5, "LoanDrawn", Some("1"), json!({}))],
         &evm_chain(),
     );
     let item = &resp.items[0];
     assert_eq!(item.event_name, "LoanDrawn");
+    assert_eq!(item.tx_hash, "0xhash5");
+    let json = serde_json::to_value(item).unwrap();
+    assert_eq!(json["tx_hash"], "0xhash5");
     assert_eq!(item.timestamp, "2023-11-14T22:13:20Z"); // 1_700_000_000 unix
 }
 
