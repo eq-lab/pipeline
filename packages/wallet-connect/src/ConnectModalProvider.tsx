@@ -67,16 +67,20 @@ export function ConnectModalProvider({
   // test wallet keeps the list); the modal then opens only for the
   // "extension not found" message.
   // #2837: `chain="evm"` (the trustee's active network) connects the Fordefi
-  // EVM provider directly instead.
+  // EVM provider directly instead, also in the e2e build (#2876: its stand-in
+  // is registered under the Fordefi rdns).
   const { connectWallet: connectEvmWallet } = useEvmConnectors();
   const open = useCallback(() => {
-    const direct =
-      getWalletConnectConfig().wallets === "fordefi-only" && !e2eWalletId;
-    if (direct && chain === "evm") {
+    const fordefiOnly = getWalletConnectConfig().wallets === "fordefi-only";
+    if (fordefiOnly && chain === "evm") {
       openGate(() => connectEvmWallet(FORDEFI_EVM_RDNS, openModal));
       return;
     }
-    openGate(direct ? () => void connectFordefi(openModal) : openModal);
+    openGate(
+      fordefiOnly && !e2eWalletId
+        ? () => void connectFordefi(openModal)
+        : openModal,
+    );
   }, [
     openGate,
     openModal,

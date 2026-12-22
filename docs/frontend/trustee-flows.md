@@ -1275,7 +1275,7 @@ On a loan of `ENV.EVM_CHAIN_ID` the Security actions card shows only this sectio
 - **Direct call, gated by `canCall`.** Every function is `restricted` on its target, `attest` stores `msg.sender` and `recordInspection` reverts `SecurityRecordNftDirectCallOnly` when the AccessManager relays it, so the vault calls the target itself, never `AccessManager.execute`. Before any signature `callEvmSecurityAgent` reads `canCall(vault, target, selector)` on `ENV.EVM_ACCESS_MANAGER_ADDRESS`: `immediate` sends; `delay > 0` (both roles have delay 0 today, #2883) reads `getSchedule(hashOperation(vault, target, calldata))`: none or expired → `AccessManager.schedule(target, calldata, 0)` and the section shows "Scheduled … Submit the same action with the same inputs from <readyAt>"; not yet ready → refused with the time; ready → the vault calls the target itself, which consumes the schedule (still never `execute`). The section and the Enter inspection button count a delayed role as allowed on EVM (`accessState(access, true)`); otherwise "Connect the vault that holds its role." The section's no-role notice uses the same read (`useSecurityRegistryAccess(fn, enabled, chainId)`). A wallet on another chain is refused by `sendEvmContractCall` (wrong network).
 - **Encoding** (`encodeEvmSecurityAgentCalldata`, `packages/wallet-connect/src/evm/contracts/securityAgent.ts`, signatures checked against the vendored `pipeline-contracts@0bbec7b` by `vendoredAbiGuard.test.ts`). Ids `uint256`; enums `uint8` ordinals in declaration order (`Protection`, `Unit`, `Perfection`, `ControlKind`, `DocKind`, `InspectionKind`, same lists as Stellar); hashes `bytes32` from 64 hex; quantity and grade at 6 decimals (`value = quantity × price / 1e6`), so the register form allows at most 6 decimals on Arbitrum One. The new record id and inspection id come from the `RecordRegistered` / `InspectionRecorded` log of the target.
 - **Config:** `VITE_EVM_ACCESS_MANAGER_ADDRESS`, `VITE_EVM_SECURITY_REGISTRY_ADDRESS`, `VITE_EVM_SECURITY_RECORD_NFT_ADDRESS`; with one missing the section and Enter inspection are hidden. Contract errors carry the SecurityRegistry and RecordNft custom-error names in the details; no extra copy.
-- Tests use a mocked EVM provider; the run through the Fordefi stand-in on a local chain is #2876.
+- Tests use a mocked EVM provider; the run through the Fordefi stand-in on a local chain is the [EVM trustee journey](../e2e.md#evm-trustee-journey) (#2876).
 
 ### Repayment recovery (#1711)
 
@@ -1559,7 +1559,7 @@ and, for `AccessManager.execute`, the `canCall(wallet, target, selector)` refusa
   pool-state view on the 0bbec7b Minter).
 - LP bank-deposit mint on Arbitrum One (`-useLpBankDeposits.ts`): see "Mint PLUSD → EVM
   sessions (#2840)" under LP bank deposits. EVM settlement
-  addresses on LP counterparty pages already show (`settlementAddressRows`, network-independent). Tests run against a mocked EVM provider; the Fordefi stand-in run is #2876.
+  addresses on LP counterparty pages already show (`settlementAddressRows`, network-independent). Tests run against a mocked EVM provider; the Fordefi stand-in run is the [EVM trustee journey](../e2e.md#evm-trustee-journey) (#2876).
 
 ### Scale handling (both flows; verified against `-useLoanDetail.ts` / `useLoanWaterfall.ts`)
 
@@ -2934,7 +2934,7 @@ Every Risk Council action of the Stellar pages on Arbitrum One (`pipeline-contra
 | Loan detail, Repayment recovery | Reverse repayment (`reverse_repay`) | Minter (`EVM_MINTER_ADDRESS`) | `reverseRepay(uint256,uint256,bytes32)` | `0x0cff7536` |
 | Origination detail | Register debt token (`register_deal`) | DealTokenFactory | `registerDeal(uint256)` | `0x19da0d36` |
 
-Hooks: draw and rollover `useCouncilLoan` with `useDrawLoan` / `useRollover` (`drawEvmLoan` / `rolloverEvmLoan` take `mode`; a scheduled draw returns no loan id); the per-loan pages `useRiskCouncilAccess` / `useRiskCouncilRelay` and `usePendingOperationExecute`; reversal `useRepaymentRecovery`; debt token `useDealToken`. Tests (mocked EVM provider, no anvil; the Fordefi stand-in run is #2876): `wallet-connect/src/evm/contracts/riskCouncilActions.test.ts` and `trusteeActions.test.ts` pin, per row, the selector of the calldata, `canCall` before any signature, schedule then execute of the same calldata, the no-role refusal and the wrong-chain refusal; `trustee/src/api/-useCouncilLoan.test.tsx` covers the Arbitrum reads and the expiry fallback.
+Hooks: draw and rollover `useCouncilLoan` with `useDrawLoan` / `useRollover` (`drawEvmLoan` / `rolloverEvmLoan` take `mode`; a scheduled draw returns no loan id); the per-loan pages `useRiskCouncilAccess` / `useRiskCouncilRelay` and `usePendingOperationExecute`; reversal `useRepaymentRecovery`; debt token `useDealToken`. Tests (mocked EVM provider, no anvil; the Fordefi stand-in run is the [EVM trustee journey](../e2e.md#evm-trustee-journey), #2876): `wallet-connect/src/evm/contracts/riskCouncilActions.test.ts` and `trusteeActions.test.ts` pin, per row, the selector of the calldata, `canCall` before any signature, schedule then execute of the same calldata, the no-role refusal and the wrong-chain refusal; `trustee/src/api/-useCouncilLoan.test.tsx` covers the Arbitrum reads and the expiry fallback.
 
 ### Errors, config and roles
 

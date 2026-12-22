@@ -138,9 +138,9 @@ async function fordefiMember(email: string, groups: string[]): Promise<void> {
 const trusteeEmail = (kind: string) => `${kind}-${Date.now()}-${randomBytes(4).toString("hex")}@example.com`;
 
 /** A trustee session as the dashboard signs in, never touching the LP signup: the Fordefi stand-in puts a fresh email in `pipeline-trustee`, the role sync invites it, "First sign-in" (`/v1/auth/trustee/code` + `/v1/auth/trustee/password`) sets the password, then `POST /v1/auth/login`. */
-export async function trusteeSession(tag: string, email = trusteeEmail("trustee"), vault: { group: string } = FORDEFI.trustee): Promise<{ email: string; password: string; token: string }> {
+export async function trusteeSession(tag: string, email = trusteeEmail("trustee"), ...vaults: { group: string }[]): Promise<{ email: string; password: string; token: string }> {
   const password = `E2e-${randomBytes(8).toString("hex")}!1`;
-  await fordefiMember(email, [vault.group]);
+  await fordefiMember(email, (vaults.length ? vaults : [FORDEFI.trustee]).map((v) => v.group));
   // 202 for every address; a code is mailed only once the sync has invited the account with a current role.
   const code = await until("the role sync to invite the trustee and the first sign-in passcode in logs/api.log", async () => {
     const asked = await http("POST", "/v1/auth/trustee/code", { body: { email } });
