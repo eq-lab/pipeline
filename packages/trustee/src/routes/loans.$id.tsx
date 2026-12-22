@@ -12,6 +12,7 @@ import {
   useUpdateLifecycle,
 } from "@/api/useUpdateLifecycle";
 import { DocumentIcon } from "@/components/DocumentIcon";
+import { Select } from "@/components/Select";
 import { DetailHero } from "@/components/detail/DetailHero";
 import { CardTitle } from "@/components/detail/DetailCard";
 import { KeyValueRow } from "@/components/detail/KeyValueRow";
@@ -1182,12 +1183,11 @@ function UpdateLifecycleDialog({
 
         <label className="flex flex-col gap-[6px] pt-[4px]">
           <span className={labelClass}>Status</span>
-          <select
+          <Select
             data-testid="update-lifecycle-status"
             value={status}
             disabled={pending || targets.length === 0}
             onChange={(e) => setStatus(e.target.value)}
-            className={fieldClass}
           >
             {targets.length === 0 && <option value="">—</option>}
             {targets.map((t) => (
@@ -1195,7 +1195,7 @@ function UpdateLifecycleDialog({
                 {LIFECYCLE_LABELS[t] ?? t}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
 
         <label className="flex flex-col gap-[6px]">

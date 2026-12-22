@@ -2,6 +2,7 @@
 import { Button, InlineError } from "@pipeline/ui";
 import { ConnectWalletLinkFor } from "@/components/ConnectWalletLink";
 import { KeyValueRow } from "@/components/detail/KeyValueRow";
+import { Select } from "@/components/Select";
 import { StatusChip } from "@/components/detail/StatusChip";
 import {
   DETAIL_SECONDARY_BUTTON_CLASS,
@@ -358,9 +359,8 @@ function AssignWireDialog({
         <WireSummary row={state.row} />
         <label className="flex flex-col gap-2 text-sm">
           Lender
-          <select
+          <Select
             data-testid="escrow-assign-lp"
-            className={INPUT_CLASS}
             value={state.lpId ?? ""}
             disabled={state.submitting}
             onChange={(event) =>
@@ -375,7 +375,7 @@ function AssignWireDialog({
                 {lp.legal_name} — {truncateAddress(lp.stellar_address ?? "")}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         {state.notice && (
           <p

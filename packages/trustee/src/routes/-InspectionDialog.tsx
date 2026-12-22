@@ -8,6 +8,7 @@ import {
 } from "@pipeline/wallet-connect";
 import { useRecordInspection } from "@/api/useSecurityInspections";
 import { KeyValueRow } from "@/components/detail/KeyValueRow";
+import { Select } from "@/components/Select";
 import {
   DETAIL_SECONDARY_BUTTON_CLASS,
   detailSecondaryButtonStyle,
@@ -144,9 +145,8 @@ export function InspectionDialog({
         </div>
         <p className={HINT_CLASS}>{ENTER_HELP}</p>
         <Field label="Inspector">
-          <select
+          <Select
             data-testid="inspection-inspector"
-            className={INPUT_CLASS}
             value={form.inspector}
             disabled={pending}
             onChange={(event) => set("inspector", event.target.value)}
@@ -157,12 +157,11 @@ export function InspectionDialog({
                 {truncateAddress(address)}
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
         <Field label="Kind">
-          <select
+          <Select
             data-testid="inspection-kind"
-            className={INPUT_CLASS}
             value={form.kind}
             disabled={pending}
             onChange={(event) =>
@@ -175,7 +174,7 @@ export function InspectionDialog({
                 {kind}
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
         <Field label="Inspection date (UTC)">
           <input

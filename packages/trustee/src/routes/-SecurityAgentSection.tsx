@@ -19,6 +19,7 @@ import {
   RefreshWalletButton,
 } from "@/components/ConnectWalletLink";
 import { INK_MUTED } from "@/components/detail/detailTokens";
+import { Select as SharedSelect } from "@/components/Select";
 import { scheduledCopy, stageLabel } from "@/lib/accessManagerAction";
 import {
   EMPTY_AGENT_FORM,
@@ -89,9 +90,8 @@ function Select({
 }) {
   return (
     <Field label={label}>
-      <select
+      <SharedSelect
         data-testid={testId}
-        className={INPUT_CLASS}
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
@@ -101,7 +101,7 @@ function Select({
             {o}
           </option>
         ))}
-      </select>
+      </SharedSelect>
     </Field>
   );
 }
@@ -347,9 +347,8 @@ export function SecurityAgentSection({
         </p>
       )}
       <Field label="Action">
-        <select
+        <SharedSelect
           data-testid="agent-action"
-          className={INPUT_CLASS}
           value={fn}
           disabled={pending}
           onChange={(e) => {
@@ -363,7 +362,7 @@ export function SecurityAgentSection({
               {a.label}
             </option>
           ))}
-        </select>
+        </SharedSelect>
       </Field>
       {fn === "release" && (
         <p

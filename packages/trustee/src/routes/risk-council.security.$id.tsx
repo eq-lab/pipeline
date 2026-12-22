@@ -9,6 +9,7 @@ import {
   DETAIL_SECONDARY_BUTTON_CLASS,
   detailSecondaryButtonStyle,
 } from "@/components/detail/detailTokens";
+import { Select } from "@/components/Select";
 import { parseLoanRouteSearch } from "@/lib/loanRoute";
 import {
   NO_FLAGGED_RECORDS,
@@ -155,7 +156,7 @@ function SetTermsCard({ form }: { form: SetTermsFormView }) {
         );
       })}
       <Field label="Payment term">
-        <select
+        <Select
           data-testid="risk-council-security-terms-paymentTerm"
           value={form.values.paymentTerm}
           onChange={(e) =>
@@ -163,8 +164,6 @@ function SetTermsCard({ form }: { form: SetTermsFormView }) {
               e.target.value as (typeof SECURITY_PAYMENT_TERMS)[number] | "",
             )
           }
-          className={FIELD_CLASS}
-          style={{ borderColor: LINE_COLOR }}
         >
           <option value="">Select…</option>
           {SECURITY_PAYMENT_TERMS.map((term) => (
@@ -172,7 +171,7 @@ function SetTermsCard({ form }: { form: SetTermsFormView }) {
               {PAYMENT_TERM_LABELS[term]}
             </option>
           ))}
-        </select>
+        </Select>
       </Field>
       {form.ratioOrderError && (
         <span
@@ -314,12 +313,10 @@ function ReleaseCard({ form }: { form: ReleaseFormView }) {
       ) : (
         <>
           <Field label="Record">
-            <select
+            <Select
               data-testid="risk-council-security-release-record"
               value={form.selected}
               onChange={(e) => form.setSelected(e.target.value)}
-              className={FIELD_CLASS}
-              style={{ borderColor: LINE_COLOR }}
             >
               <option value="">Select a record…</option>
               {form.options.map((option) => (
@@ -327,7 +324,7 @@ function ReleaseCard({ form }: { form: ReleaseFormView }) {
                   {option.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
           <Field label="Consent reference">
             <input

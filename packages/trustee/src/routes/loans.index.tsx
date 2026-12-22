@@ -10,6 +10,7 @@ import {
 import { parseLoanBookSearch, rememberLoanBookSearch } from "./-loanBookSearch";
 import { InlineError } from "@pipeline/ui";
 import { useServedTargetChains } from "@/api/useChains";
+import { Select } from "@/components/Select";
 import type { TargetChainOption } from "@/lib/targetChains";
 
 /**
@@ -187,7 +188,7 @@ function ChainFilter({
   return (
     <label className="flex items-center gap-[8px] font-[family-name:var(--font-body)] text-[14px] text-[color:var(--color-pipeline-ink-muted)]">
       Chain
-      <select
+      <Select
         data-testid="loans-chain-filter"
         aria-label="Chain filter"
         value={value == null ? ALL_CHAINS : String(value)}
@@ -199,8 +200,6 @@ function ChainFilter({
               : Number.parseInt(e.target.value, 10),
           )
         }
-        className="rounded-[4px] bg-[color:var(--color-pipeline-surface)] px-[12px] py-[9px] text-[16px] text-[color:var(--color-pipeline-ink)]"
-        style={{ border: `1px solid ${LINE_COLOR}` }}
       >
         <option value={ALL_CHAINS}>All chains</option>
         {options.map((chain) => (
@@ -208,7 +207,7 @@ function ChainFilter({
             {chain.label}
           </option>
         ))}
-      </select>
+      </Select>
     </label>
   );
 }

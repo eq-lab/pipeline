@@ -5,6 +5,7 @@ import {
   type FieldDef,
   type OriginationNewForm,
 } from "./-origination-new";
+import { Select } from "@/components/Select";
 import type { UserFacingError } from "@/utils/userError";
 import { IconButton, InlineError } from "@pipeline/ui";
 
@@ -49,19 +50,19 @@ function FieldInput({
           {field.label}
         </span>
         {field.options ? (
-          <select
+          <Select
+            bare
             data-testid={`submit-loan-field-${field.path}`}
             value={value}
             disabled={disabled}
             onChange={(e) => onChange(e.target.value)}
-            className={`${FIELD_INPUT_CLASS} disabled:cursor-not-allowed disabled:opacity-50`}
           >
             {(options ?? field.options).map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
               </option>
             ))}
-          </select>
+          </Select>
         ) : (
           <input
             type="text"
