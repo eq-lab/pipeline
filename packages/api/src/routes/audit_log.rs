@@ -1388,7 +1388,6 @@ fn render_security(
             (action, details)
         }
 
-        // EVM 0bbec7b: the record NFT flags a record when an inspection is out of tolerance.
         "SecurityRecordFlagged" => {
             let action = match (&record, &inspection) {
                 (Some(r), Some(i)) => {

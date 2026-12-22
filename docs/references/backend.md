@@ -1142,7 +1142,7 @@ UUPS proxies mean the implementation behind a contract can change. If `PLUSD_Imp
 
 ### Stellar contract ids and signer roles
 
-Source of truth: `pipeline-stellar-contracts` `deployments/networks/<testnet|mainnet>/addresses.json` (contract ids) and `config.json` (mainnet `usdc`, the `verifier`s, the `custodian`s, the `access.<role>` holders). Current values are in `.env.example`, recorded at the contracts commit named there (`e9881ac`; testnet = deployments #36 + #42, mainnet = #37). `VITE_STELLAR_*` keys are synced separately (frontend).
+Source of truth: `pipeline-stellar-contracts` `deployments/networks/<testnet|mainnet>/addresses.json` (contract ids) and `config.json` (mainnet `usdc`, the `verifier`s, the `custodian`s, the `access.<role>` holders). Current values are in `.env.example`, recorded at the contracts commit named there (testnet: `e9881ac`, deployments #36 + #42; mainnet: the `.env.example` mainnet block, `4738187` interface). `VITE_STELLAR_*` keys are synced separately (frontend).
 
 | `addresses.json` key | Contract | Worker keys | API keys | Relayer key |
 |---|---|---|---|---|

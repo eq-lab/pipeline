@@ -244,6 +244,36 @@ fn inspection_events_decode_with_negative_variances() {
         "SecurityInspectionRecorded",
         json!({"loan_id": "1", "record_id": "5", "inspection_id": "3", "lot_id": "9", "inspector": G_ADDR, "kind": "SamplingAssay"}),
     );
+    check(
+        &raw(
+            "inspection_recorded",
+            &[1, 5, 3],
+            encode_map(vec![
+                ("lot_id", ScVal::U32(9)),
+                ("inspector", address_val(G_ADDR)),
+                ("kind", enum_val("StockCount")),
+                ("variance_reference_bps", ScVal::I32(-250)),
+                ("variance_previous_bps", ScVal::I32(10)),
+                ("variance_grade_bps", ScVal::I32(0)),
+                ("out_of_tolerance", ScVal::Bool(true)),
+            ]),
+        ),
+        "SecurityInspectionRecorded",
+        json!({
+            "loan_id": "1", "record_id": "5", "inspection_id": "3", "lot_id": "9", "inspector": G_ADDR,
+            "kind": "StockCount", "variance_reference_bps": -250, "variance_previous_bps": 10,
+            "variance_grade_bps": 0, "out_of_tolerance": true,
+        }),
+    );
+    check(
+        &raw(
+            "record_flagged",
+            &[1, 5],
+            encode_map(vec![("inspection_id", ScVal::U32(3))]),
+        ),
+        "SecurityRecordFlagged",
+        json!({"loan_id": "1", "record_id": "5", "inspection_id": "3"}),
+    );
     for flagged in [true, false] {
         check(
             &raw(
@@ -481,7 +511,7 @@ fn unknown_and_malformed_topics_are_dropped() {
 
 #[test]
 fn topic_table_matches_the_shared_names() {
-    assert_eq!(SECURITY_REGISTRY_EVENT_TOPICS.len(), 22);
+    assert_eq!(SECURITY_REGISTRY_EVENT_TOPICS.len(), 23);
     for (_, name) in SECURITY_REGISTRY_EVENT_TOPICS {
         assert!(is_security_registry_event(name), "{name}");
     }
@@ -577,7 +607,7 @@ fn stored_names_collide_with_no_existing_name() {
         .collect();
     names.sort_unstable();
     names.dedup();
-    assert_eq!(names.len(), 22);
+    assert_eq!(names.len(), 23);
 }
 
 #[test]

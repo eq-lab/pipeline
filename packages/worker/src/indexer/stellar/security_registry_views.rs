@@ -147,8 +147,15 @@ pub fn decode_inspection(scval: &ScVal) -> Result<InspectionView> {
         certificate_no: map_string(&m, "certificate_no", "Inspection")?,
         entered_by: address(&m, "entered_by", "Inspection")?,
         entered_at: map_u64(&m, "entered_at", "Inspection")?.to_string(),
-        approved_by: opt_address(&m, "approved_by", "Inspection")?,
-        approved_at: map_u64(&m, "approved_at", "Inspection")?.to_string(),
+        approved_by: map_entry(&m, "approved_by")
+            .map(|_| opt_address(&m, "approved_by", "Inspection"))
+            .transpose()?
+            .flatten(),
+        approved_at: map_entry(&m, "approved_at")
+            .map(|_| map_u64(&m, "approved_at", "Inspection"))
+            .transpose()?
+            .unwrap_or(0)
+            .to_string(),
         variance_reference_bps: i32_field(&m, "variance_reference_bps", "Inspection")?,
         variance_previous_bps: i32_field(&m, "variance_previous_bps", "Inspection")?,
         variance_grade_bps: i32_field(&m, "variance_grade_bps", "Inspection")?,

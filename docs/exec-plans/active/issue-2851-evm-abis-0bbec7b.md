@@ -28,8 +28,9 @@ addresses in `deployments/arbitrum-v1.json`).
 - Worker: `InspectionApproved` decoder, its test helper and the `flagged_approval_*` test removed;
   the EVM flag tests use `InspectionRecorded` + `RecordFlagged`. The EVM collateral-registry
   decoders, `CHAIN_<id>_EVM_INDEXER_COLLATERAL_REGISTRY_ADDRESS` and the security-only trap are
-  removed. The worker guard has no `PENDING_REMOVAL` list any more. Stellar is unchanged
-  (`SECURITY_STELLAR_ONLY_EVENT_NAMES` names the Stellar-only `SecurityInspectionApproved`).
+  removed. The worker guard has no `PENDING_REMOVAL` list any more. Stellar then still had an approval step; #2885 removed it
+  (contracts #71 dropped `approve_inspection` on Stellar too). `SecurityInspectionApproved` is decoded
+  for history only (testnet still runs the e9881ac registry); no chain expects an approval.
 - Wallet-connect: `readEvmMinterRepayment` reads the 0bbec7b `MinterStorage.repayments` slot through
   `extsload` only; the Hoodi `repayment(uint256,uint256)` view attempt is removed.
 - The two "unidentified topics" are not events. Both are 32-byte PUSH constants the compiler

@@ -77,8 +77,9 @@ Every stored name carries the `Security` prefix because the EVM CollateralRegist
 | `margin_call` | `loan_id` | `ltv_bps`, `margin_call_ratio_bps`, `cure_by` | `SecurityMarginCall` | `loan_id`, `ltv_bps`, `margin_call_ratio_bps`, `cure_by` |
 | `price_stale` | `loan_id` | `ltv_bps`, `margin_call_ratio_bps` | `SecurityPriceStale` | `loan_id`, `ltv_bps`, `margin_call_ratio_bps` |
 | `margin_call_cured` | `loan_id` | `ltv_bps` | `SecurityMarginCallCured` | `loan_id`, `ltv_bps` |
-| `inspection_recorded` | `loan_id`, `record_id`, `inspection_id` | `lot_id`, `inspector`, `kind` | `SecurityInspectionRecorded` | `loan_id`, `record_id`, `inspection_id`, `lot_id`, `inspector`, `kind` |
-| `inspection_approved` | `loan_id`, `record_id`, `inspection_id` | `approved_by`, `variance_reference_bps`, `variance_previous_bps`, `variance_grade_bps`, `flagged` | `SecurityInspectionApproved` | all of them |
+| `inspection_recorded` | `loan_id`, `record_id`, `inspection_id` | `lot_id`, `inspector`, `kind`; since contracts #71 also `variance_reference_bps`, `variance_previous_bps`, `variance_grade_bps`, `out_of_tolerance` | `SecurityInspectionRecorded` | all of them; the four #71 fields are absent on e9881ac |
+| `record_flagged` (since contracts #71) | `loan_id`, `record_id` | `inspection_id` | `SecurityRecordFlagged` | `loan_id`, `record_id`, `inspection_id`; sets `flagged_by` on the record |
+| `inspection_approved` (legacy, history only: contracts #71 removed the approval step; testnet e9881ac still emits it) | `loan_id`, `record_id`, `inspection_id` | `approved_by`, `variance_reference_bps`, `variance_previous_bps`, `variance_grade_bps`, `flagged` | `SecurityInspectionApproved` | all of them |
 | `flag_resolved` | `loan_id`, `record_id` | `inspection_id`, `outcome`, `reason_hash` | `SecurityFlagResolved` | `loan_id`, `record_id`, `inspection_id`, `outcome`, `reason_hash` |
 | `extension_consent` | `loan_id` | `new_maturity`, `consent_hash` | `SecurityExtensionConsent` | `loan_id`, `new_maturity`, `consent_hash` |
 | `inspectors_set` | none | `inspectors: Vec<Address>` | `SecurityInspectorsSet` | `inspectors` (JSON array of Strkeys, in order) |
@@ -110,7 +111,7 @@ The parser is table-driven (`security_registry_parsers.rs`): one spec per topic 
 | `DefaultBreachPriceStale(loanId, ltvBps, defaultRatioBps)` | registry | `SecurityDefaultBreachPriceStale` | EVM only: `loan_id`, `ltv_bps`, `default_ratio_bps` |
 | `DefaultBreachCleared(loanId, ltvBps)` | registry | `SecurityDefaultBreachCleared` | EVM only: `loan_id`, `ltv_bps` |
 | `InspectionRecorded(loanId, recordId, inspectionId, lotId, inspector, InspectionKind, 3 × int32, outOfTolerance)` | RecordNft | `SecurityInspectionRecorded` | 0bbec7b: variances and `out_of_tolerance` are set at recording; there is no approval step and no `InspectionApproved` on EVM |
-| `RecordFlagged(loanId, recordId, inspectionId)` | RecordNft | `SecurityRecordFlagged` | EVM only: sets `flagged_by` on the record |
+| `RecordFlagged(loanId, recordId, inspectionId)` | RecordNft | `SecurityRecordFlagged` | Sets `flagged_by` on the record (Stellar emits it too since contracts #71) |
 | `FlagResolved(loanId, recordId, inspectionId, FlagOutcome, reasonHash)` | registry | `SecurityFlagResolved` | |
 | `ExtensionConsent(loanId, newMaturity, consentHash)` | registry | `SecurityExtensionConsent` | |
 | `InspectorsSet(address[])` | RecordNft | `SecurityInspectorsSet` | |

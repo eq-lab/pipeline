@@ -11,12 +11,12 @@ use crate::indexer::stellar::parsers::{sc_address_to_strkey, synthesise_log_inde
 use crate::indexer::stellar::rpc::RawEvent;
 use crate::stellar::scval::i128_from_parts;
 
-pub const SECURITY_REGISTRY_EVENT_TOPICS: [(&str, &str); 22] = derive_topics();
+pub const SECURITY_REGISTRY_EVENT_TOPICS: [(&str, &str); 23] = derive_topics();
 
-const fn derive_topics() -> [(&'static str, &'static str); 22] {
-    let mut out = [("", ""); 22];
+const fn derive_topics() -> [(&'static str, &'static str); 23] {
+    let mut out = [("", ""); 23];
     let mut i = 0;
-    while i < 22 {
+    while i < 23 {
         out[i] = (SPECS[i].topic, SPECS[i].name);
         i += 1;
     }
@@ -85,11 +85,18 @@ const TERMS15_EXTRA_FIELDS: [(&str, Kind); 3] = [
     ("default_breach_at", Kind::U64),
 ];
 
+const INSPECTION_APPLIED_FIELDS: [(&str, Kind); 4] = [
+    ("variance_reference_bps", Kind::I32),
+    ("variance_previous_bps", Kind::I32),
+    ("variance_grade_bps", Kind::I32),
+    ("out_of_tolerance", Kind::Bool),
+];
+
 const LOAN: &[&str] = &["loan_id"];
 const LOAN_RECORD: &[&str] = &["loan_id", "record_id"];
 const LOAN_RECORD_INSPECTION: &[&str] = &["loan_id", "record_id", "inspection_id"];
 
-const SPECS: [Spec; 22] = [
+const SPECS: [Spec; 23] = [
     Spec {
         topic: "record_registered",
         name: "SecurityRecordRegistered",
@@ -221,6 +228,13 @@ const SPECS: [Spec; 22] = [
         ],
     },
     Spec {
+        topic: "record_flagged",
+        name: "SecurityRecordFlagged",
+        id_topics: LOAN_RECORD,
+        nested: None,
+        fields: &[("inspection_id", Kind::IdStr)],
+    },
+    Spec {
         topic: "flag_resolved",
         name: "SecurityFlagResolved",
         id_topics: LOAN_RECORD,
@@ -326,11 +340,14 @@ fn parse_with(raw: &RawEvent, name: &str, spec: &Spec) -> Option<StellarLog> {
             decode_field(map_entry(source, key)?, *kind)?,
         );
     }
-    if spec.name == "SecurityTermsSet" {
-        for (key, kind) in TERMS15_EXTRA_FIELDS {
-            if let Some(v) = map_entry(source, key) {
-                params.insert(key.to_owned(), decode_field(v, kind)?);
-            }
+    let optional: &[(&str, Kind)] = match spec.name {
+        "SecurityTermsSet" => &TERMS15_EXTRA_FIELDS,
+        "SecurityInspectionRecorded" => &INSPECTION_APPLIED_FIELDS,
+        _ => &[],
+    };
+    for &(key, kind) in optional {
+        if let Some(v) = map_entry(source, key) {
+            params.insert(key.to_owned(), decode_field(v, kind)?);
         }
     }
     Some(StellarLog {

@@ -119,6 +119,19 @@ fn inspection_unapproved_and_approved() {
     assert_eq!(v.entered_by, C_ADDR);
     assert_eq!(v.approved_by, None);
     assert_eq!(v.variance_reference_bps, -250);
+    let ScVal::Map(Some(mut current)) = inspection_val(ScVal::Void) else {
+        panic!("inspection is a map");
+    };
+    let entries: Vec<_> = current
+        .0
+        .iter()
+        .filter(|e| !matches!(&e.key, ScVal::Symbol(s) if s.0.to_utf8_string_lossy().starts_with("approved_")))
+        .cloned()
+        .collect();
+    current.0 = entries.try_into().unwrap();
+    let v = decode_inspection(&ScVal::Map(Some(current))).unwrap();
+    assert_eq!(v.approved_by, None);
+    assert_eq!(v.approved_at, "0");
     let v = decode_inspection(&inspection_val(address_val(G_ADDR))).unwrap();
     assert_eq!(v.approved_by.as_deref(), Some(G_ADDR));
     assert_eq!(v.variance_grade_bps, 12);

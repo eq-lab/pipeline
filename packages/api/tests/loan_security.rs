@@ -1707,7 +1707,7 @@ fn inspection_approval_follows_the_chain_params() {
     assert_eq!(build_evm(&evm_rows(), None)["inspection_approval"], false);
     assert_eq!(
         build(&LoanSecurityRows::default(), None)["inspection_approval"],
-        true
+        false
     );
 }
 

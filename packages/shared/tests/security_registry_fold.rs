@@ -393,7 +393,7 @@ fn attested_event_for_an_unknown_record_is_skipped_silently() {
     assert_eq!(skipped, 1);
 }
 
-fn seeded_inspection(id: u32, approved_at: &str) -> InspectionView {
+fn recorded_view(id: u32, entered_at: &str, variance: i32) -> InspectionView {
     InspectionView {
         inspection_id: id,
         record_id: 1,
@@ -408,30 +408,30 @@ fn seeded_inspection(id: u32, approved_at: &str) -> InspectionView {
         certificate_hash: "00".into(),
         certificate_no: "c".into(),
         entered_by: "GE".into(),
-        entered_at: "50".into(),
-        approved_by: Some("GA".into()),
-        approved_at: approved_at.into(),
-        variance_reference_bps: 0,
+        entered_at: entered_at.into(),
+        approved_by: None,
+        approved_at: "0".into(),
+        variance_reference_bps: variance,
         variance_previous_bps: 0,
         variance_grade_bps: 0,
     }
 }
 
 #[test]
-fn seeded_approval_tie_break_handles_exponent_scale_times() {
+fn stellar_inspection_counts_at_recording_without_approval() {
     let snaps: HashMap<u32, Snapshot<InspectionView>> = [
         (
             1,
             Snapshot {
                 as_of_ledger: 10,
-                view: seeded_inspection(1, "179e7"),
+                view: recorded_view(1, "50", -250),
             },
         ),
         (
             2,
             Snapshot {
                 as_of_ledger: 10,
-                view: seeded_inspection(2, "1789999999"),
+                view: recorded_view(2, "60", 10),
             },
         ),
     ]
@@ -446,7 +446,10 @@ fn seeded_approval_tie_break_handles_exponent_scale_times() {
         &STELLAR_SECURITY_PARAMS,
     );
     assert_eq!(p.lots.len(), 1);
-    assert_eq!(p.lots[0].latest_inspection_id, Some(1));
+    assert_eq!(p.lots[0].latest_inspection_id, Some(2));
+    let first = p.inspections.iter().find(|i| i.inspection_id == 1).unwrap();
+    assert_eq!(first.variance_reference_bps, Some(-250));
+    assert_eq!(first.approved_by, None);
 }
 
 fn fold_evm(events: &[SecurityEventRow], loan: Option<&Snapshot<LoanView>>) -> LoanProjection {
