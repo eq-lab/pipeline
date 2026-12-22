@@ -30,14 +30,6 @@ line, whichever section it lands in.
 - **Impact:** Needs an RPC that serves historical state; the documented public ones (`arb1.arbitrum.io/rpc`, publicnode Hoodi) answer `missing trie node` / `state not available`, so there the search fails with a warning every tick, matching falls back to contract_logs only and a reverted or event-less replacement still turns `unknown`. A restart re-searches the nonces since the oldest pending record.
 - **Suggested fix:** Index the vault's outgoing transactions (or store the nonce Fordefi signed with on the record) and match against that table.
 
-### TD-208: E2E remaps draw_loan and rollover to RISK_COUNCIL after deploy-all
-
-- **Date:** 2026-12-11
-- **Location:** `scripts/e2e/stack.ts` (`deployContracts`, after `just deploy-all`) — Issue #2713.
-- **Gap:** The pinned Stellar contracts ref (`e9881ac`) maps `draw_loan` and `rollover` to `TRUSTEE`; the deployed AccessManager (contracts #47, `acd296d`) maps them to `RISK_COUNCIL`, so the stack remaps them with one `set_target_function_role`.
-- **Impact:** Any other role change after the pin is not in e2e until the pin moves.
-- **Suggested fix:** move `E2E_STELLAR_CONTRACTS_REF` to a ref that includes #47 and drop the remap.
-
 ### TD-206: Deposit routing thresholds are constants and `unknown` rows need a manual fix
 
 - **Date:** 2026-12-04

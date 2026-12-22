@@ -1,11 +1,11 @@
-// Stellar loan journey: submit → approve → draw → wire in, disburse → security record, LTV, margin call → repay → close → yield, and the loan-book reconcile; see docs/e2e.md "Stellar loan journey".
+// Stellar loan journey: submit → approve → draw → wire in, disburse → security record, LTV, margin call → coupon → repay → close → yield, and the loan-book reconcile; see docs/e2e.md "Stellar loan journey".
 
 import { createHash, randomBytes } from "node:crypto";
 import { AuthClawbackEnabledFlag, AuthRevocableFlag, type AuthFlag, xdr } from "@stellar/stellar-sdk";
 import type { Check, Journey, Recorded } from "../lib/journey";
 import { PORTS } from "../lib/env";
 import { STANDALONE_PASSPHRASE } from "../lib/guard";
-import { addr, Asset, classic, contractError, i128, invoke, Operation, read, stackKey, submit, trust, type Keypair } from "../lib/stellar";
+import { addr, Asset, classic, contractError, i128, invoke, Operation, read, stackKey, trust, type Keypair } from "../lib/stellar";
 import { registerDealArgs } from "../../../packages/wallet-connect/src/stellar/contracts/dealTokenFactory";
 import { CHAIN, http, minioPut, ok, ONE, until, world, type World } from "../lib/stellar-world";
 import { encodeCloseLoanArgs, encodeDrawLoanArgs, readCouncilLoanSchedule, type DrawLoanArgs } from "../../../packages/wallet-connect/src/stellar/contracts/loanRegistry";
@@ -19,7 +19,7 @@ const EQUITY = "200";
 const RATE_BPS = 1200;
 const PRICE = "2500"; // the fakes' static MetalpriceAPI XAU rate
 const MARK_DOWN = 900n * ONE;
-const TERMS = { advanceRatioBps: 8000, marginCallRatioBps: 8500 };
+const TERMS = { advanceRatioBps: 8000, marginCallRatioBps: 8500, defaultRatioBps: 12000, originatorFeeRate: 0 };
 const GATEWAY = `http://localhost:${PORTS.fakes}/ipfs`;
 
 let w: World;
@@ -78,16 +78,61 @@ async function activeFacility(): Promise<bigint> {
 }
 
 async function chainMoney() {
-  const { registry, security, vault } = ids();
-  const [money, mutable, outstandingTotal, value, terms, vaultAssets] = await Promise.all([
+  const { registry, security, vault, minter } = ids();
+  const [money, mutable, outstandingTotal, value, terms, vaultAssets, pendingYield] = await Promise.all([
     chain<Entry>(registry, "loan_money", [u32(loanId)]),
     chain<Entry>(registry, "mutable_loan_data", [u32(loanId)]),
     chain<bigint>(registry, "outstanding_total"),
     chain<bigint>(security, "collateral_value", [u32(loanId)]),
     chain<Entry>(security, "terms", [u32(loanId)]),
     chain<bigint>(vault, "total_assets"),
+    chain<bigint>(minter, "pending_yield"),
   ]);
-  return { money, mutable, outstandingTotal, value, terms, vaultAssets };
+  return { money, mutable, outstandingTotal, value, terms, vaultAssets, pendingYield };
+}
+
+/** One `repay` of the accrued interest and `principalOf` the outstanding, as Cash reporter; what the chain then holds and, once it agrees (or after a minute), what the API serves. */
+async function repay(debtSac: string, principalOf: (outstanding: bigint) => bigint) {
+  const { registry, minter } = ids();
+  const before = await chainMoney();
+  const interest = before.money.accrued_interest as bigint;
+  const principal = principalOf(before.money.outstanding);
+  const repayment = {
+    offtaker_received: (principal + interest).toString(),
+    senior_principal_repaid: principal.toString(),
+    senior_interest: interest.toString(),
+    equity_distributed: "0",
+    mgmt_fee: "0",
+    perf_fee: "0",
+    oet_alloc: "0",
+  };
+  const repaymentId = Number(await invoke(trustee, minter, "repay", encodeRepayArgs({ caller: me(), loanId, repayment, valueDate: now(), refHash: ref() })));
+  const after = await chainMoney();
+  let minted = 0n;
+  for (let r = 0; r <= repaymentId; r++) minted += (await chain<Entry>(minter, "repayment", [u32(loanId), u32(r)])).interest_minted;
+  const onChain = { repaid: (await chain<Entry>(registry, "cumulative_repayment_data", [u32(loanId)])).offtaker_received, minted, outstanding: after.money.outstanding };
+  const served = async () => {
+    const { entry } = await loanBook();
+    const financials = ok(await http("GET", `/v1/loan-book/${loanId}/financials?${CHAIN}`, { token: w.trusteeToken }), "loan financials");
+    return { repaid: entry?.repaid_to_date ?? null, minted: financials.minted_yield, outstanding: entry?.senior_outstanding ?? null };
+  };
+  const api = await until("the API to index the repayment", async () => {
+    const s = await served();
+    return sameRepaid(s, onChain) ? s : undefined;
+  }, 60_000).catch(served);
+  return str({
+    repaymentId,
+    repayment,
+    interestMinted: (await chain<Entry>(minter, "repayment", [u32(loanId), u32(repaymentId)])).interest_minted,
+    // The interest is minted to the minter and vests into the vault over the next 30-day epoch.
+    yieldDelta: after.vaultAssets + after.pendingYield - before.vaultAssets - before.pendingYield,
+    outstandingBefore: before.money.outstanding,
+    outstandingAfter: after.money.outstanding,
+    debtBalance: await chain<bigint>(debtSac, "balance", [addr(w.capital.publicKey())]),
+    registryRepaid: (await chain<Entry>(registry, "repayment_data", [u32(loanId), u32(repaymentId)])).senior_interest,
+    api,
+    chain: onChain,
+  });
 }
 
 const journey: Journey = {
@@ -194,14 +239,12 @@ const journey: Journey = {
     {
       name: "debt token",
       run: async ({ recorded }) => {
-        // What the contracts repo's `just new-deal <id>` does for ops: the DEBT<nnnn> SAC (issuer: the trustee) with the factory as admin, and the capital wallet's trustline.
+        // What the contracts repo's `just new-deal <id>` does for ops (register_deal deploys the DEBT<nnnn> SAC and takes its admin from the issuer, the trustee), and the capital wallet's trustline.
         const factory = w.env.VITE_STELLAR_DEAL_TOKEN_FACTORY_ID;
         const debt = new Asset(`DEBT${String(loanId).padStart(4, "0")}`, me());
         const sac = debt.contractId(STANDALONE_PASSPHRASE);
         // sync_debt freezes the holder after each mint (AUTH_REVOCABLE) and claws DEBT back on repayment (AUTH_CLAWBACK_ENABLED, before the trustline opens).
         await classic(trustee, [Operation.setOptions({ setFlags: (AuthRevocableFlag | AuthClawbackEnabledFlag) as AuthFlag })]);
-        await submit(trustee, Operation.createStellarAssetContract({ asset: debt }), "deploy DEBT SAC");
-        await invoke(trustee, sac, "set_admin", [addr(factory)]);
         await classic(w.capital, [trust(debt)]);
         await execute(trustee, factory, "register_deal", registerDealArgs(loanId));
         recorded["loan.debtToken"] = { sac, registered: (await chain<Entry>(factory, "deal", [u32(loanId)])).debt };
@@ -273,8 +316,11 @@ const journey: Journey = {
           const lb = await loanBook();
           return lb.entry?.collateral && lb.entry.status === "Performing" ? lb : undefined;
         }, 180_000);
-        // The security projection folds every 30 s; it may also never show for this contracts ref, which the check then reports.
-        const security = await until("the loan book to show the margin call", async () => ((await loanBook()).entry?.margin_call_open === true ? (await loanBook()).entry : undefined), 120_000).catch(() => entry!);
+        // The security projection folds every 30 s; ltv_bps comes from a later view read than margin_call_open. What never shows, the checks report.
+        const security = await until("the loan book to show the margin call", async () => {
+          const e = (await loanBook()).entry;
+          return e?.margin_call_open === true && e.ltv_bps >= TERMS.marginCallRatioBps ? e : undefined;
+        }, 120_000).catch(() => entry!);
         const c = await chainMoney();
         const immutable = await chain<Entry>(ids().registry, "immutable_loan_data", [u32(loanId)]);
         recorded["loanBook.active"] = str({
@@ -298,33 +344,12 @@ const journey: Journey = {
       },
     },
     {
+      name: "coupon",
+      run: async ({ recorded }) => void (recorded["loan.coupon"] = await repay((recorded["loan.debtToken"] as Entry).sac, () => 0n)),
+    },
+    {
       name: "repay",
-      run: async ({ recorded }) => {
-        const { registry, minter } = ids();
-        const before = await chainMoney();
-        const interest = before.money.accrued_interest as bigint;
-        const principal = before.money.outstanding as bigint;
-        const repayment = {
-          offtaker_received: (principal + interest).toString(),
-          senior_principal_repaid: principal.toString(),
-          senior_interest: interest.toString(),
-          equity_distributed: "0",
-          mgmt_fee: "0",
-          perf_fee: "0",
-          oet_alloc: "0",
-        };
-        const repaymentId = Number(await invoke(trustee, minter, "repay", encodeRepayArgs({ caller: me(), loanId, repayment, valueDate: now(), refHash: ref() })));
-        const after = await chainMoney();
-        const booked = await chain<Entry>(minter, "repayment", [u32(loanId), u32(repaymentId)]);
-        recorded["loan.repay"] = str({
-          repaymentId,
-          repayment,
-          interestMinted: booked.interest_minted,
-          vaultDelta: (after.vaultAssets as bigint) - (before.vaultAssets as bigint),
-          outstandingAfter: after.money.outstanding,
-          registryRepaid: (await chain<Entry>(registry, "repayment_data", [u32(loanId), u32(repaymentId)])).senior_interest,
-        });
-      },
+      run: async ({ recorded }) => void (recorded["loan.repay"] = await repay((recorded["loan.debtToken"] as Entry).sac, (outstanding) => outstanding)),
     },
     {
       name: "close",
@@ -349,7 +374,7 @@ const journey: Journey = {
           const m = await chain<Entry>(registry, "mutable_loan_data", [u32(id)]).catch(() => undefined);
           for (let r = 0; m && r < m.next_repayment_id; r++) {
             const rep = await chain<Entry>(minter, "repayment", [u32(id), u32(r)]).catch(() => undefined);
-            if (rep && !rep.reversed && !rep.carved_out) minted += rep.interest_minted as bigint;
+            if (rep && !rep.reversed && !rep.to_pocket) minted += rep.interest_minted as bigint;
           }
         }
         const yieldTotal = await until("the API to index the repayment", async () => {
@@ -362,6 +387,7 @@ const journey: Journey = {
           deployedSenior: summary.deployed_senior,
           financialPosition: ok(await http("GET", `/v1/financial-position?${CHAIN}`), "financial position").assets.deployed.secured_loans_outstanding,
           yieldTotal,
+          cashRepaid: (ok(await http("GET", `/v1/audit-log?${CHAIN}`), "audit log").items as Entry[]).filter((i) => i.event_name === "CashRepaid" && i.scope.loan_id === String(loanId)).map((i) => String(i.details.repayment_id)).sort(),
           chain: {
             offtakerReceived: (await chain<Entry>(registry, "cumulative_repayment_data", [u32(loanId)])).offtaker_received,
             outstandingTotal: c.outstandingTotal,
@@ -390,6 +416,10 @@ const verdict = (ok: boolean, details: string) => ({ ok, ...(ok ? {} : { details
 /** An API 6-decimal USD string against a 7-decimal chain amount. */
 const same6 = (api: unknown, raw: unknown) => api !== null && api !== undefined && units(String(api), 6) === usd6(BigInt(String(raw)));
 const RATE = (RATE_BPS / 10_000).toFixed(6);
+const sameRepaid = (api: Rec, c: Rec) => same6(api.repaid, c.repaid) && same6(api.minted, c.minted) && same6(api.outstanding, c.outstanding);
+const booked = (p: Rec) => BigInt(p.repayment.senior_interest) > 0n && [p.interestMinted, p.yieldDelta, p.registryRepaid].every((x) => x === p.repayment.senior_interest);
+/** The debt the security registry measures against the collateral: the pool's, grossed up to the whole facility. */
+const facilityDebt = (pool: unknown) => (BigInt(String(pool)) * BigInt(Number(SENIOR) + Number(EQUITY)) + BigInt(SENIOR) - 1n) / BigInt(SENIOR);
 
 journey.checks = [
   check("stellar.loan.submission", "The originator submits through the API, the trustee approves, and the API serves the draw_loan args in contract units", (r) => {
@@ -429,13 +459,29 @@ journey.checks = [
   }),
   check("stellar.loan.margin-call", "Marking the collateral down past the margin-call ratio opens a margin call on chain", (r) => {
     const c = need(r, "loan.collateral").called;
-    const ltv = (BigInt(c.outstanding) * 10_000n) / BigInt(c.value);
+    const ltv = (facilityDebt(c.outstanding) * 10_000n) / BigInt(c.value);
     return verdict(ltv > BigInt(TERMS.marginCallRatioBps) && c.marginCallAt !== "0", `LTV ${ltv} bps, margin_call_at ${c.marginCallAt}`);
   }),
-  check("stellar.loan.repay", "repay through the minter books principal and accrued interest, clears the outstanding and mints the interest to sPLUSD", (r) => {
+  check("stellar.loan.coupon", "An interest-only repay through the minter books the accrued interest as yield and leaves the outstanding as it was", (r) => {
+    const p = need(r, "loan.coupon");
+    return verdict(booked(p) && p.outstandingBefore === units(SENIOR, 7).toString() && p.outstandingAfter === p.outstandingBefore, JSON.stringify(p));
+  }),
+  check("stellar.loan.repay", "repay through the minter books principal and accrued interest, clears the outstanding and books the interest as yield", (r) => {
     const p = need(r, "loan.repay");
-    const interest = p.repayment.senior_interest;
-    return verdict(BigInt(interest) > 0n && p.interestMinted === interest && p.vaultDelta === interest && p.outstandingAfter === "0" && p.registryRepaid === interest, JSON.stringify(p));
+    return verdict(booked(p) && p.outstandingAfter === "0", JSON.stringify(p));
+  }),
+  check("stellar.loan.debt-balance", "After each repayment the capital wallet's DEBT balance equals the loan's outstanding", (r) => {
+    const all = [need(r, "loan.coupon"), need(r, "loan.repay")];
+    return verdict(all.every((p) => p.debtBalance === p.outstandingAfter), all.map((p) => `DEBT ${p.debtBalance} vs outstanding ${p.outstandingAfter}`).join("; "));
+  }),
+  check("stellar.loan.cash-repaid", "Every repay call has exactly one indexed CashRepaid row in /v1/audit-log (#2964)", (r) => {
+    const calls = [need(r, "loan.coupon"), need(r, "loan.repay")].map((p) => String(p.repaymentId));
+    const { cashRepaid } = need(r, "loanBook.closed");
+    return verdict(calls.join() === cashRepaid.join(), `repay calls [${calls}] vs CashRepaid rows [${cashRepaid}]`);
+  }),
+  check("stellar.loan-book.repayments", "After each repayment the API's repaid_to_date, minted_yield and senior_outstanding equal the chain", (r) => {
+    const all = [need(r, "loan.coupon"), need(r, "loan.repay")];
+    return verdict(all.every((p) => sameRepaid(p.api, p.chain)), all.map((p) => `API ${JSON.stringify(p.api)} vs chain ${JSON.stringify(p.chain)}`).join("; "));
   }),
   check("stellar.loan.close", "close_loan with EarlyRepayment closes the repaid loan", (r) => {
     const c = need(r, "loan.close");
@@ -460,12 +506,12 @@ journey.checks = [
     const { security, chain: c } = need(r, "loanBook.active");
     return verdict(c.marginCallAt !== "0" && security.margin_call_open === true, `API margin_call_open ${security.margin_call_open} vs chain margin_call_at ${c.marginCallAt}`);
   }),
-  check("stellar.loan-book.ltv-bps", "/v1/loan-book ltv_bps equals the security registry's LTV (debt / collateral value, rounded up)", (r) => {
+  check("stellar.loan-book.ltv-bps", "/v1/loan-book ltv_bps equals the security registry's LTV (facility debt / collateral value, rounded up)", (r) => {
     const { security, chain: c } = need(r, "loanBook.active");
     const value = BigInt(c.value);
     const ceil = (debt: bigint) => (debt * 10_000n + value - 1n) / value;
-    const low = ceil(BigInt(c.outstanding));
-    const high = ceil(BigInt(c.outstanding) + BigInt(c.accrued));
+    const low = ceil(facilityDebt(c.outstanding));
+    const high = ceil(facilityDebt(BigInt(c.outstanding) + BigInt(c.accrued)));
     const ok = security.ltv_bps !== null && BigInt(security.ltv_bps) >= low && BigInt(security.ltv_bps) <= high;
     return verdict(ok, `API ltv_bps ${security.ltv_bps} (price_stale ${security.price_stale}) vs chain ${low}–${high} bps`);
   }),

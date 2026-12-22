@@ -27,13 +27,17 @@ scripts/e2e/down.sh --tag <tag>                 # remove containers (anvil too),
 
 The `stellar-mainnet` profile (`--chains stellar --network mainnet`) runs the same local stack against Stellar mainnet instead of a quickstart: see [Stellar mainnet profile](#stellar-mainnet-profile).
 
-- `E2E_STELLAR_CONTRACTS_REF` (default `e9881ac`) and `E2E_CONTRACTS_REF` (default `0bbec7b`, `eq-lab/pipeline-contracts`) pick the contracts refs; `E2E_HEALTH_TIMEOUT_MS` (default 180000) the health timeout.
+- `E2E_STELLAR_CONTRACTS_REF` (default `4738187`, the ref deployed on stage, see [Stellar contracts ref](#stellar-contracts-ref)) and `E2E_CONTRACTS_REF` (default `0bbec7b`, `eq-lab/pipeline-contracts`) pick the contracts refs; `E2E_HEALTH_TIMEOUT_MS` (default 180000) the health timeout.
 - The EVM chain: anvil runs with a mnemonic generated per run (never anvil's default one); its ten accounts are unlocked, and custody is plain EOAs among them. `up.sh` deploys the contracts' `test/mocks/USDCMock` as USDC, then runs `script/Deploy.s.sol`, `script/RoleSetup.s.sol` and `script/Configure.s.sol` (deployment tag `e2e`) with `forge script --unlocked` in a copy of the cached build under `stacks/<tag>/evm-contracts/`. The pinned scripts hard-code anvil's default-mnemonic accounts and mainnet USDC for chain `31337` (`script/base/ChainValues.sol`); the cache build rewrites each of those addresses to `vm.envAddress("E2E_EVM_<name>")` and stops if the ref's names differ from the expected set (`EVM_ROLES` in `scripts/e2e/stack.ts`: account 0 the admin, whitelist manager and relayer signer, 1 treasury, 2 custodian, 3 verifier and API voucher signer, 4 capital wallet, 5 loan registry manager, 6 mint caller, 7 minter ops, 8 security agent, 9 security valuer; account 0 is also the security risk council and trustee, 2 the security inspection operator). forge runs with only `PATH`, `HOME` and those variables. The indexer reads chain `31337` from block 0 with `CHAIN_31337_EVM_INDEXER_LOG_CONFIRMATIONS_DELAY=0`, the price poller from the last deploy block; `up.sh` returns only once the wall clock has caught up with the latest block (anvil stamps every block at least a second after the last, so a fast deploy runs ahead, and the API hides events dated in the future); the apps get `VITE_EVM_CHAIN_ID=31337`, `VITE_EVM_RPC_URL` and the deployed addresses.
 - `up.sh` also generates `lp-browser`, the key of the LP app's [E2E test wallet](../packages/frontend/src/wallet/README.md#e2e-test-wallet): funded by friendbot, a USDC trustline and 1000 USDC from the mock issuer (the app opens the PLUSD trustline itself). Its secret is `E2E_WALLET_SECRET` in `.env.e2e-frontend` only, next to the flag `VITE_E2E_WALLET=1`; `scripts/e2e/assert-prod-wallet.ts` (CI) proves a production build carries neither the module nor the secret. The Operations Console gets the same module with the stack's `trustee` key as its `E2E_WALLET_SECRET` (`.env.e2e-trustee`). With the EVM chain, `up.sh` likewise generates the EVM test wallet's key (`E2E_EVM_WALLET_KEY`, 100 ETH and 1000 USDC by `anvil_setBalance` / `anvil_dealERC20`), written to `.env.e2e-frontend` only.
 - `up.sh` deploys every contract with the contracts repository's own `just deploy-all` (network `e2e`, USDC a local SAC, every role granted, including `MINTER` on PLUSD to the deposit manager and the minter), builds `api` and `worker` from the working tree and starts every service. Before `deploy-all` it opens the capital wallet's USDC and PLUSD trustlines (the Minter refuses a custodian without them); after it, the custodian approves the withdrawal queue to spend its USDC (`deploy-all`'s own `approve-usdc` passes `--expiration_ledger`, but the SAC's `approve` takes `live_until_ledger`).
 - One stack per machine: `$E2E_HOME/stack.lock` names the tag holding it. `up.sh` of another tag is refused with the `down.sh` command to run.
 - `down.sh` finds containers, volumes and networks by the `pipeline-e2e.tag` label and processes by their pid files, so it works from any checkout and after the worktree that started the stack is gone. It is idempotent.
 - Exit `2`: a port is taken (named with the process holding it), another tag holds the lock, a service did not become healthy (named with its log path), or a deploy step failed (named with its output, such as `logs/evm-deploy.log` for forge).
+
+### Stellar contracts ref
+
+Stage runs `eq-lab/pipeline-stellar-contracts` at `4738187` (contracts #72) on chain `99000002`, and the local stack pins the same ref. That repository's `deployments/networks/mainnet/addresses.json` does not list the current stage ids, so the ref was determined from the chain on 2026-12-22: the wasm of the nine contracts in the `.env.example` mainnet block (deposit manager, withdrawal queue, sPLUSD, loan registry, Minter, security registry, deal token factory, access manager, Pocket) was fetched with `stellar contract fetch` and compared, section by section, with `stellar contract build` of `4738187` under Rust 1.98.1, the `rsver` that `stellar contract info meta` shows for the stage Minter. Every section is byte-identical except `contractmetav0`, which records the CLI version (27.0.0 on stage, 30.0.1 locally), so the plain wasm hashes differ. The previous commit, `ba950ed`, has another Pocket. When stage is redeployed, repeat the comparison and move the default.
 
 ### State
 
@@ -43,7 +47,7 @@ All state lives outside the repository under `$E2E_HOME` (default `~/.cache/pipe
 - `stacks/<tag>/`: `env.json` (the generated env), `.env.e2e-<app>` (the Vite variables), `pids/`, `logs/`, `stellar/` (the CLI config with the stack's keys), `contracts/` (the Stellar deployment and `addresses.json`), `evm-contracts/` (the EVM deployment, `deployments/anvil-e2e.json`) and `state.json`:
 
 ```json
-{ "tag": "x", "chains": ["stellar", "evm"], "contracts": { "stellar": "e9881ac", "evm": "3b74e98" }, "durations": { "up": 0 }, "startedAt": "…", "ports": { "postgres": 54329 } }
+{ "tag": "x", "chains": ["stellar", "evm"], "contracts": { "stellar": "4738187", "evm": "3b74e98" }, "durations": { "up": 0 }, "startedAt": "…", "ports": { "postgres": 54329 } }
 ```
 
 ### Clean environment
@@ -87,7 +91,7 @@ npx tsx scripts/e2e/check.ts --tag <tag> [--json] [--optional <id>] [--require <
 - **LP:** `POST /v1/auth/signup`, the passcode read from `logs/api.log` (`EMAIL_DEV_LOG=true`; it stays in the process), `POST /v1/auth/verify-otp`, `POST /v1/lps/me`, and the settlement address linked through the SEP-53 wallet challenge (`/v1/lps/me/link-address/challenge` and `/verify`).
 - **Operators:** there is no wallet login (`/v1/auth/challenge` and `/v1/auth/verify` are `404`, checked by `stellar.lp.operators`), so the journeys' trustee, Risk Council and originator tokens are email sign-ins without the LP signup: a fresh email put in the stand-in's `pipeline-trustee` group, invited by the role sync, its first password set through `POST /v1/auth/trustee/code` (the passcode from `logs/api.log`) and `POST /v1/auth/trustee/password`, then `POST /v1/auth/login` (`trusteeSession` in `lib/stellar-world.ts`). On-chain actions are still signed by the stack's `trustee` key; the trustee app's e2e test wallet signs as that key.
 - **KYC** (`passKyc`, after the LP's first deposit request, from which the relayer creates its profile): the applicant through the Sumsub stub, a signed `GREEN` webhook, then a wait until the relayer has authorized the LP on PLUSD.
-- **Contract roles:** granted by `up.sh` (`deploy-all`); the `trustee` key holds `TRUSTEE`, security agent and cash reporter; the generated `risk-council` key (in `stacks/<tag>/stellar`, like `trustee`) holds `RISK_COUNCIL` and `PAUSER`; `risk-council-delayed` holds `RISK_COUNCIL` with a 5 s execution delay, so its calls are scheduled, then executed; the `deployer` holds `PAUSER` and the AccessManager's `ADMIN`. After `deploy-all` the stack maps `draw_loan` and `rollover` to `RISK_COUNCIL`, as the deployed AccessManager does (shortcut: the pinned justfile predates contracts #47, which maps them so; dropped once the pin includes it).
+- **Contract roles:** granted by `up.sh` (`deploy-all`); the `trustee` key holds `TRUSTEE`, security agent and cash reporter; the generated `risk-council` key (in `stacks/<tag>/stellar`, like `trustee`) holds `RISK_COUNCIL` and `PAUSER`; `risk-council-delayed` holds `RISK_COUNCIL` with a 5 s execution delay, so its calls are scheduled, then executed; the `deployer` holds `PAUSER` and the AccessManager's `ADMIN`.
 
 ## Stellar LP journey
 
@@ -132,12 +136,13 @@ Open entries of [`known-bugs.md`](./exec-plans/known-bugs.md) that the Stellar j
 
 1. **Submit and approve.** Two documents and the loan metadata JSON are stored in MinIO under `ipfs/<cid>` and served by the IPFS stub. The originator submits a 1000 USDC facility (800 senior, 200 equity, 12 %, offtaker price 1100) with a `StandardGoods` XAU anchor of quantity 1 and no haircut (`POST /v1/loan-book/loan`); the trustee approves it (`/review`).
 2. **Draw** (#2713), as the trustee dashboard runs it for a Risk Council member with a delay: `can_call` of the `trustee` and `risk-council-delayed` keys on `draw_loan` and `rollover`; the AccessManager's `schedule` of `draw_loan` with the `draw_loan` args the API serves on the approved submission; the schedule read back with the dashboard's `readCouncilLoanSchedule` (what a reload does); an `execute` before the delay, which must fail; `execute` after it. The API links the submission to the loan id.
-3. **Debt token**, as the contracts repo's `just new-deal <id>` does for ops: the trustee (the stack's DEBT issuer) sets `AUTH_REVOCABLE` and `AUTH_CLAWBACK_ENABLED`, deploys the `DEBT<nnnn>` SAC and makes the factory its admin, the capital wallet opens its trustline, and `register_deal`; `disburse` and `repay` sync the DEBT balance.
+3. **Debt token**, as the contracts repo's `just new-deal <id>` does for ops: the trustee (the stack's DEBT issuer) sets `AUTH_REVOCABLE` and `AUTH_CLAWBACK_ENABLED`, the capital wallet opens its `DEBT<nnnn>` trustline, and `register_deal` deploys the SAC and makes the factory its admin; `disburse` and `repay` sync the DEBT balance.
 4. **Wire in and disburse.** As Cash reporter, `record_wire_in` of 800 USD into the minter's escrow; `disburse` of the senior tranche; the trustee marks the off-ramp complete.
-5. **Collateral and margin call.** `set_terms` (advance 80 %, margin call 85 %), `register` and `perfect` a 1 Mt warehouse pledge carrying the receipt's sha256, `revalue` at the static price (2500), then at 900, which opens a margin call.
+5. **Collateral and margin call.** `set_terms` (advance 80 %, margin call 85 %, default 120 % LTV), `register` and `perfect` a 1 Mt warehouse pledge carrying the receipt's sha256, `revalue` at the static price (2500), then at 900, which opens a margin call.
 6. **Loan book while active**, read once the price collector has priced the loan.
-7. **Repay** through the minter (`repay`, as Cash reporter): the outstanding principal and the interest accrued so far; the interest is minted to sPLUSD.
-8. **Close** (`close_loan`, `EarlyRepayment`) and the **loan book after close**.
+7. **Coupon**: an interest-only `repay` through the minter, as Cash reporter, of the interest accrued so far. The minter mints the interest to itself and releases it into sPLUSD over the next 30-day epoch, so the yield is compared as the vault's `total_assets` plus the minter's `pending_yield`. After this and the next repayment the journey waits up to a minute for the API to show the chain's figures, then records what it serves.
+8. **Repay** the same way: the outstanding principal and the interest accrued since the coupon.
+9. **Close** (`close_loan`, `EarlyRepayment`) and the **loan book after close**.
 
 The stack grants the `trustee` `SECURITY_AGENT` (`register`, `perfect`) and the `risk-council` key `RISK_COUNCIL` (`set_terms`), so the journey signs the security registry calls with them. Play the journeys once per stack: the loan journey's active loans are not in a second LP reconcile's `stellar.reconcile.financial-position` `outstanding_total`.
 
@@ -150,13 +155,17 @@ The stack grants the `trustee` `SECURITY_AGENT` (`register`, `perfect`) and the 
 | `stellar.loan.disburse` | the wire booked the cash, `disburse` took it and drew the tranche; the loan is `Performing` |
 | `stellar.loan.collateral` | the pledge is `Active` with the receipt's hash and valued at the static price; no margin call yet |
 | `stellar.loan.margin-call` | after the mark-down, LTV above 85 % and `margin_call_at` set |
-| `stellar.loan.repay` | interest minted equals the interest repaid and the sPLUSD vault's `total_assets` delta; outstanding 0 |
+| `stellar.loan.coupon` | interest minted equals the interest repaid and the delta of the vault's `total_assets` plus the minter's `pending_yield`; the outstanding is still the senior tranche |
+| `stellar.loan.repay` | the same interest figures; outstanding 0 |
+| `stellar.loan.debt-balance` | after each repayment the capital wallet's DEBT balance equals the outstanding |
+| `stellar.loan.cash-repaid` | the loan's `CashRepaid` rows in `/v1/audit-log`: exactly one per `repay` call (#2964) |
+| `stellar.loan-book.repayments` | after each repayment: `repaid_to_date` against the cumulative offtaker receipts, `/v1/loan-book/{id}/financials` `minted_yield` against Σ `interest_minted`, `senior_outstanding` against the registry |
 | `stellar.loan.close` | `Closed` with `EarlyRepayment` |
 | `stellar.loan-book.entry` | `/v1/loan-book` `principal`, `original_senior_tranche`, `senior_outstanding` and `rate` against the registry |
 | `stellar.loan-book.collateral` | `spot_price` and `collateral` against the static price × quantity, less the haircut |
 | `stellar.loan-book.ltv-range` | optional, #765: `ltv` within 0–200 % and equal to `principal / collateral`; `details` always carry the LTV |
 | `stellar.loan-book.margin-call` | `margin_call_open` against the security registry's `margin_call_at` |
-| `stellar.loan-book.ltv-bps` | `ltv_bps` against `ceil(debt × 10000 / value)` from the security registry (the worker reads `coverage_detail`) |
+| `stellar.loan-book.ltv-bps` | `ltv_bps` against `ceil(debt × 10000 / value)` from the security registry, whose debt is the outstanding and accrued interest times facility over senior tranche (the worker reads `coverage_detail`) |
 | `stellar.loan-book.summary` | while the loan is active: `weighted_rate` and `/v1/dashboard/summary` `loan_book_yield` against the loan's rate; `deployed_senior` against `outstanding_total`; `/v1/financial-position` secured loans and `outstanding_in_loans` against Σ facility of the registry's active loans (the spec's senior + equity, [dashboards.md](./product-specs/dashboards.md)) |
 | `stellar.loan-book.closed` | after close: status `Closed`, `repaid_to_date` against the cumulative offtaker receipts, `deployed_senior` and secured loans as above |
 | `stellar.loan-book.yield` | `/v1/dashboard/summary` `cumulative_yield_total` against Σ `interest_minted` of the minter's repayments |
@@ -380,7 +389,7 @@ Unit tests (`yarn test:e2e-scripts`, `scripts/e2e/mainnet.test.ts`) cover the pr
   "schemaVersion": 1,
   "tag": "2026-11-17-a",
   "commit": "<pipeline sha>",
-  "contracts": { "stellar": "e9881ac", "evm": "3b74e98" },
+  "contracts": { "stellar": "4738187", "evm": "3b74e98" },
   "startedAt": "…", "finishedAt": "…",
   "durations": { "up": 0, "run": 0, "check": 0 },
   "ok": true,

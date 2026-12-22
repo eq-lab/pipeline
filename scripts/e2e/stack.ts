@@ -150,7 +150,7 @@ export interface ContractsSource {
 export const STELLAR_CONTRACTS: ContractsSource = {
   name: "pipeline-stellar-contracts",
   repo: process.env.E2E_STELLAR_CONTRACTS_REPO || "https://github.com/eq-lab/pipeline-stellar-contracts.git",
-  ref: process.env.E2E_STELLAR_CONTRACTS_REF || "e9881ac",
+  ref: process.env.E2E_STELLAR_CONTRACTS_REF || "4738187",
   build: (dir, log) => logged(log, "stellar", ["contract", "build"], { cwd: dir }),
 };
 
@@ -418,7 +418,7 @@ async function deployContracts(tag: string, contracts: string, startLedger: numb
     deposit_manager: { custodian: FORDEFI.stellar.vault.publicKey(), verifier: addr.verifier, min_deposit: "10000000", tx_limit: "50000000000000", window_limit: "100000000000000", window: "86400", shift: "0" },
     // No approve_amount: deploy-all's approve-usdc passes --expiration_ledger, but the USDC SAC's approve takes live_until_ledger; the approval follows deploy-all.
     withdrawal_queue: { custodian: addr.deployer, verifier: addr.verifier },
-    staked_pl_usd: { name: "Staked Pipeline USD", symbol: "sPLUSD", decimals_offset: "0" },
+    staked_pl_usd: { name: "Staked Pipeline USD", symbol: "sPLUSD", decimals_offset: "6" },
     loan_registry: { name: "Pipeline Loan Registry", symbol: "PLLR", capital_wallet: addr.capital, max_fee_bps: "5000", max_residual: "1000000000" },
     deal_tokens: { debt_issuer: addr.trustee },
     minter: { treasury: addr.capital, custodians: [addr.capital], tx_limit: "10000000000000", window_limit: "100000000000000", window: "86400", shift: "0" },
@@ -438,9 +438,6 @@ async function deployContracts(tag: string, contracts: string, startLedger: numb
   fs.writeFileSync(join(net, "config.json"), JSON.stringify(config, null, 2));
   logged(log, "just", ["deploy-all"], { cwd: join(work, "deployments"), env });
   const addresses = readJson<Addresses>(join(net, "addresses.json"))!;
-  // shortcut: the pinned justfile predates pipeline-stellar-contracts #47 ("Credit policy v2"), which maps draw_loan and
-  // rollover to RISK_COUNCIL; remap them as the deployed AccessManager does. Drop this once the pin includes #47 (acd296d).
-  logged(log, "stellar", ["contract", "invoke", "--id", addresses.access_manager, "--source-account", "deployer", "--network", "e2e", "--", "set_target_function_role", "--target", addresses.loan_registry, "--functions", '["draw_loan","rollover"]', "--role", "RISK_COUNCIL", "--caller", addr.deployer], { env });
   const expiration = startLedger + Number(config.allowance_ttl);
   logged(log, "stellar", ["contract", "invoke", "--id", addresses.usdc, "--source-account", "deployer", "--network", "e2e", "--", "approve", "--from", addr.deployer, "--spender", addresses.withdrawal_queue, "--amount", "100000000000000", "--live_until_ledger", String(expiration)], { env });
   // The LP app's e2e test wallet (lp-browser) starts with 1000 USDC; the app opens the PLUSD trustline itself.
