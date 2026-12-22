@@ -1,18 +1,17 @@
 // spec: docs/frontend/trustee-flows.md#risk-council-actions
 import { useState } from "react";
-import { useAuditLog } from "@/api/useAuditLog";
 import type {
   RiskCouncilCall,
   RiskCouncilClosureReason,
 } from "@/api/useRiskCouncil";
 import { chainAmountDecimals, riskCouncilTargetId } from "@/lib/targetChains";
 import { usdInputToSacBaseUnits } from "@/utils/stellarSacUnits";
-import { toUserError, type UserFacingError } from "@/utils/userError";
 import { formatChainAmount } from "./-repayment-recovery";
 import {
-  completedResolutionActions,
+  describeResolution,
+  useCompletedActions,
   withoutIndexed,
-  type CompletedAction,
+  type CompletedHistory,
 } from "./-risk-council-history";
 import {
   executedFn,
@@ -104,9 +103,7 @@ export interface RiskCouncilWritedownView {
   chainState: LabelValue[];
   notInDefault: boolean;
   closed: boolean;
-  completed: CompletedAction[];
-  completedLoading: boolean;
-  completedError: UserFacingError | null;
+  history: CompletedHistory;
   visible: { writeDown: boolean; close: boolean; cure: boolean };
   unavailable: string | null;
   writeDown: WriteDownView;
@@ -133,8 +130,7 @@ export function useRiskCouncilWritedown(
   const inDefault = base.chainStatus === "Default";
   const notInDefault = base.chainStatus != null && !inDefault;
   const closed = base.chainStatus === "Closed";
-  const audit = useAuditLog(chainId);
-  const completed = completedResolutionActions(audit.data?.items, base.loanId);
+  const history = useCompletedActions(chainId, base.loanId, describeResolution);
   const outstanding = base.chainState?.money.outstanding;
   const amountInput = amountEdit ?? writeDownPrefill(outstanding, chainId);
 
@@ -192,12 +188,7 @@ export function useRiskCouncilWritedown(
     ]),
     notInDefault,
     closed,
-    completed,
-    completedLoading: audit.isLoading,
-    completedError:
-      audit.error && audit.data === undefined
-        ? toUserError(audit.error, "Failed to load the completed actions.")
-        : null,
+    history,
     visible: {
       writeDown: !notInDefault && outstanding !== "0",
       close: !notInDefault && !executedFn(pending, "close_defaulted"),
@@ -211,7 +202,7 @@ export function useRiskCouncilWritedown(
     },
     close: { reason, setReason, action: close },
     cure: { effects: CURE_EFFECTS, action: cure },
-    pending: withoutIndexed(pending, completed),
+    pending: withoutIndexed(pending, history.actions),
     expectedTarget: riskCouncilTargetId(chainId, "loan_registry"),
     pendingGateFor: (item) =>
       item.fn === "close_defaulted" && outstanding != null

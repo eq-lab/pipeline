@@ -8,7 +8,6 @@ import {
   type PortfolioImpactView,
   type RiskCouncilEscalateView,
 } from "./-risk-council-escalate";
-import { executedFn } from "./-risk-council-pending";
 import {
   ActionControls,
   BackLink,
@@ -16,12 +15,14 @@ import {
   cardExecuteIds,
   ChainStateRows,
   Chip,
+  CompletedActionsCard,
   INK,
   MAIN_CLASS,
   Muted,
   PageGate,
   PendingOperationsCard,
   Row,
+  TxHash,
 } from "./-RiskCouncilParts";
 
 const TONE_COLOR = {
@@ -161,15 +162,18 @@ function DeclareDefaultCard({
     <Card testId="risk-council-escalate-declare" title="Declare default">
       <Muted testId="risk-council-escalate-effects">{view.effects}</Muted>
       <EligibilityLine view={view} id={id} chain={chain} />
-      {(view.eligibility.kind === "eligible" ||
-        view.eligibility.kind === "unknown") &&
-        !executedFn(view.pending, "set_default") && (
-          <ActionControls
-            prefix="risk-council-escalate"
-            view={view.action}
-            confirmText={declareConfirmText(id)}
-          />
-        )}
+      {view.showControls && (
+        <ActionControls
+          prefix="risk-council-escalate"
+          view={view.action}
+          confirmText={declareConfirmText(id)}
+        />
+      )}
+      {view.submittedHash !== null && (
+        <Muted testId="risk-council-escalate-submitted">
+          Submitted · <TxHash chainId={chain} hash={view.submittedHash} />
+        </Muted>
+      )}
       <ChainStateRows
         rows={view.chainState}
         testId="risk-council-escalate-chain-state"
@@ -215,6 +219,12 @@ function RiskCouncilEscalate() {
             portfolioImpact={view.portfolioImpact}
           />
           <div className="flex w-full flex-1 flex-col gap-[20px]">
+            <CompletedActionsCard
+              testId="risk-council-escalate-completed"
+              history={view.history}
+              chainId={chain}
+              emptyText={null}
+            />
             <PendingOperationsCard
               testId="risk-council-escalate-pending"
               items={view.pending}

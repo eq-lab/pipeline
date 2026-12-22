@@ -85,7 +85,9 @@ vi.mock("@pipeline/wallet-connect", () => ({
     address: walletState.evmAddress,
     isConnected: walletState.evmAddress !== undefined,
   }),
+  evmChainInfo: () => ({ explorer: { url: "https://evm.example" } }),
 }));
+vi.mock("@/api/useAuditLog", () => ({ useAuditLog: vi.fn() }));
 vi.mock("@/api/useLoanBook", () => ({ useLoanBook: vi.fn() }));
 vi.mock("@/api/useLoanSecurity", () => ({ useLoanSecurity: vi.fn() }));
 vi.mock("@/api/useRiskCouncil", async () => {
@@ -104,6 +106,7 @@ vi.mock("@/api/useRiskCouncil", async () => {
   };
 });
 
+import { useAuditLog, type AuditLogItem } from "@/api/useAuditLog";
 import { useLoanBook } from "@/api/useLoanBook";
 import { useLoanSecurity } from "@/api/useLoanSecurity";
 import {
@@ -115,6 +118,7 @@ import {
 import { _resetRiskCouncilOpsForTests } from "@/lib/riskCouncilOps";
 import { Route } from "./risk-council.escalate.$id";
 
+const mockAuditLog = vi.mocked(useAuditLog);
 const mockLoanBook = vi.mocked(useLoanBook);
 const mockSecurity = vi.mocked(useLoanSecurity);
 const mockAccess = vi.mocked(useRiskCouncilAccess);
@@ -144,7 +148,9 @@ function setup({
   entryChain = STELLAR,
   state,
   pending,
+  audit = [],
 }: {
+  audit?: AuditLogItem[];
   access?: Parameters<typeof accessResult>[0];
   status?: string;
   onchainStatus?: string;
@@ -152,6 +158,12 @@ function setup({
   state?: ReturnType<typeof loanState> | null;
   pending?: ReturnType<typeof pendingOp>[];
 } = {}) {
+  mockAuditLog.mockReturnValue({
+    data: { items: audit },
+    isLoading: false,
+    error: null,
+    refetch: () => {},
+  });
   mockLoanBook.mockReturnValue(
     loanBookResult([
       loanEntry({
@@ -419,6 +431,53 @@ describe("Escalate to Default — eligibility", () => {
       screen.getByTestId("risk-council-escalate-eligibility"),
     ).toHaveTextContent("Not available for a Closed loan.");
     expect(screen.queryByTestId("risk-council-escalate-button")).toBeNull();
+  });
+});
+
+describe("Escalate to Default — completed default", () => {
+  const DEFAULTED: AuditLogItem = {
+    chain_id: STELLAR,
+    timestamp: "2026-12-21T15:31:00Z",
+    tx_hash: "defaulthash",
+    action: "Loan defaulted",
+    scope: { loan_id: "4471", label: "Loan #4471" },
+    reference: "",
+    event_name: "LoanDefaulted",
+    details: { outstanding: "1840000.000000", moved: "1840000.000000" },
+  };
+  const COMPLETED = "risk-council-escalate-completed-row";
+  const SUBMITTED = "risk-council-escalate-submitted";
+
+  it("shows the declared default with its hash and no button", () => {
+    setup({ access: IMMEDIATE, status: "Default", audit: [DEFAULTED] });
+    renderRoute();
+    const row = screen.getByTestId(COMPLETED);
+    expect(row).toHaveTextContent("Default declared");
+    expect(row).toHaveTextContent("Outstanding principal$1,840,000.00");
+    expect(row).toHaveTextContent("Executed21 Dec 2026, 15:31 UTC");
+    expect(
+      within(row).getByRole("link", { name: "defaulthash" }),
+    ).toBeInTheDocument();
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it("keeps the hash of an immediate default until the audit log serves it", () => {
+    relay = relayResult({ hash: "DEFAULTHASH" });
+    setup({ access: IMMEDIATE, status: "Default" });
+    const { unmount } = renderRoute();
+    expect(screen.getByTestId(SUBMITTED)).toHaveTextContent("DEFAULTHASH");
+    unmount();
+    setup({ access: IMMEDIATE, status: "Default", audit: [DEFAULTED] });
+    renderRoute();
+    expect(screen.queryByTestId(SUBMITTED)).toBeNull();
+    expect(screen.getAllByTestId(COMPLETED)).toHaveLength(1);
+  });
+
+  it("keeps the form for a cured loan with an earlier default", () => {
+    setup({ access: IMMEDIATE, status: "WatchList", audit: [DEFAULTED] });
+    renderRoute();
+    expect(screen.getAllByTestId(COMPLETED)).toHaveLength(1);
+    expect(screen.getByTestId("risk-council-escalate-button")).toBeEnabled();
   });
 });
 

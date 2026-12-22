@@ -13,7 +13,18 @@ import {
   type LtvTone,
 } from "./-loanSecurity";
 import { formatChainAmount } from "./-repayment-recovery";
-import { useLoanPendingOps, type PendingOpItem } from "./-risk-council-pending";
+import {
+  describeDefault,
+  isIndexed,
+  useCompletedActions,
+  withoutIndexed,
+  type CompletedHistory,
+} from "./-risk-council-history";
+import {
+  executedFn,
+  useLoanPendingOps,
+  type PendingOpItem,
+} from "./-risk-council-pending";
 import {
   chainStateRows,
   notAvailableNote,
@@ -136,6 +147,9 @@ export interface RiskCouncilEscalateView {
   chainState: LabelValue[];
   eligibility: Eligibility;
   effects: string;
+  history: CompletedHistory;
+  showControls: boolean;
+  submittedHash: string | null;
   action: ActionView;
   pending: PendingOpItem[];
   expectedTarget: string;
@@ -170,6 +184,13 @@ export function useRiskCouncilEscalate(
     },
     enabled: eligibility.kind === "eligible",
   });
+
+  const history = useCompletedActions(chainId, base.loanId, describeDefault);
+  const executed = executedFn(pending, "set_default");
+  const showControls =
+    (eligibility.kind === "eligible" || eligibility.kind === "unknown") &&
+    !executed;
+  const executedHash = action.executedHash ?? null;
 
   const originator = entry?.originator ?? "";
   const concentration = buildConcentration(
@@ -216,8 +237,17 @@ export function useRiskCouncilEscalate(
     ]),
     eligibility,
     effects: DEFAULT_EFFECTS,
+    history,
+    showControls,
+    submittedHash:
+      !showControls &&
+      !executed &&
+      executedHash !== null &&
+      !isIndexed(history.actions, executedHash)
+        ? executedHash
+        : null,
     action,
-    pending,
+    pending: withoutIndexed(pending, history.actions),
     expectedTarget: riskCouncilTargetId(chainId, "loan_registry"),
     pendingGate:
       eligibility.kind === "default"

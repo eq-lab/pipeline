@@ -22,6 +22,7 @@ import {
   type PendingOpItem,
   type PendingOwner,
 } from "./-risk-council-pending";
+import type { CompletedHistory } from "./-risk-council-history";
 import type { ActionView, LabelValue, PageState } from "./-risk-council-shared";
 
 export const LINE_COLOR = "rgba(56, 55, 53, 0.18)";
@@ -189,6 +190,51 @@ export function TxHash({
     >
       {hash}
     </a>
+  );
+}
+
+export function CompletedActionsCard({
+  testId,
+  history,
+  chainId,
+  emptyText,
+}: {
+  testId: string;
+  history: CompletedHistory;
+  chainId: number;
+  emptyText: string | null;
+}) {
+  const { actions, loading, error } = history;
+  if (actions.length === 0 && error === null && emptyText === null) return null;
+  return (
+    <Card testId={testId} title="Completed actions">
+      {error && <InlineError message={error.message} details={error.details} />}
+      {actions.length === 0 && error === null && (
+        <Muted testId={`${testId}-empty`}>
+          {loading ? "Loading…" : emptyText}
+        </Muted>
+      )}
+      {actions.map((action) => (
+        <div
+          key={action.key}
+          data-testid={`${testId}-row`}
+          className="flex flex-col rounded-[4px] p-[14px]"
+          style={{ border: `1px solid ${LINE_COLOR}` }}
+        >
+          <strong className="font-[family-name:var(--font-body)] text-[16px]">
+            {action.title}
+          </strong>
+          {action.rows.map((row) => (
+            <Row key={row.label} label={row.label} value={row.value} />
+          ))}
+          <Row
+            label="Transaction"
+            value={<TxHash chainId={chainId} hash={action.txHash} />}
+            isLast
+          />
+        </div>
+      ))}
+    </Card>
   );
 }
 

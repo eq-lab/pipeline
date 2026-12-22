@@ -1,7 +1,8 @@
 // spec: docs/frontend/trustee-flows.md#risk-council-completed-actions
-import type { AuditLogItem } from "@/api/useAuditLog";
+import { useAuditLog, type AuditLogItem } from "@/api/useAuditLog";
 import { formatIsoDateTimeUtc } from "@/utils/formatDate";
 import { formatUsdDecimal } from "@/utils/formatUsd";
+import { toUserError, type UserFacingError } from "@/utils/userError";
 import { CLOSURE_LABELS, type PendingOpItem } from "./-risk-council-pending";
 import type { LabelValue } from "./-risk-council-shared";
 
@@ -12,9 +13,16 @@ export interface CompletedAction {
   txHash: string | null;
 }
 
-function describe(
-  item: AuditLogItem,
-): Pick<CompletedAction, "title" | "rows"> | null {
+export interface CompletedHistory {
+  actions: CompletedAction[];
+  loading: boolean;
+  error: UserFacingError | null;
+}
+
+type Described = Pick<CompletedAction, "title" | "rows">;
+type Describe = (item: AuditLogItem) => Described | null;
+
+export function describeResolution(item: AuditLogItem): Described | null {
   if (item.event_name === "LoanWrittenDown") {
     const { amount } = item.details;
     return {
@@ -40,9 +48,27 @@ function describe(
   return null;
 }
 
-export function completedResolutionActions(
+export function describeDefault(item: AuditLogItem): Described | null {
+  if (item.event_name !== "LoanDefaulted") return null;
+  const { outstanding } = item.details;
+  return {
+    title: "Default declared",
+    rows:
+      typeof outstanding === "string"
+        ? [
+            {
+              label: "Outstanding principal",
+              value: formatUsdDecimal(outstanding),
+            },
+          ]
+        : [],
+  };
+}
+
+function completedActions(
   items: ReadonlyArray<AuditLogItem> | undefined,
   loanId: number | null,
+  describe: Describe,
 ): CompletedAction[] {
   if (items === undefined || loanId === null) return [];
   const own = items.filter((item) => item.scope.loan_id === String(loanId));
@@ -67,21 +93,41 @@ export function completedResolutionActions(
     .reverse();
 }
 
+export function useCompletedActions(
+  chainId: number,
+  loanId: number | null,
+  describe: Describe,
+): CompletedHistory {
+  const audit = useAuditLog(chainId);
+  return {
+    actions: completedActions(audit.data?.items, loanId, describe),
+    loading: audit.isLoading,
+    error:
+      audit.error && audit.data === undefined
+        ? toUserError(audit.error, "Failed to load the completed actions.")
+        : null,
+  };
+}
+
 function normalizedHash(hash: string): string {
   return hash.toLowerCase().replace(/^0x/, "");
+}
+
+export function isIndexed(
+  completed: ReadonlyArray<CompletedAction>,
+  hash: string,
+): boolean {
+  return completed.some(
+    ({ txHash }) =>
+      txHash !== null && normalizedHash(txHash) === normalizedHash(hash),
+  );
 }
 
 export function withoutIndexed(
   pending: ReadonlyArray<PendingOpItem>,
   completed: ReadonlyArray<CompletedAction>,
 ): PendingOpItem[] {
-  const indexed = new Set(
-    completed.flatMap(({ txHash }) =>
-      txHash === null ? [] : [normalizedHash(txHash)],
-    ),
-  );
   return pending.filter(
-    ({ executed }) =>
-      executed === null || !indexed.has(normalizedHash(executed.hash)),
+    ({ executed }) => executed === null || !isIndexed(completed, executed.hash),
   );
 }

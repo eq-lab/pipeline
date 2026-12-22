@@ -60,6 +60,7 @@ export interface ActionView {
   // The scheduled operation this card executes, set only while the card
   // offers Execute for it (#3013).
   scheduledOperationId?: string | null;
+  executedHash?: string | null;
   run: () => void;
 }
 
@@ -289,6 +290,7 @@ export function useRiskCouncilActionView({
     stageText: relay.isPending ? stageLabel(relay.stage, "Working…") : "",
     error: relayError ?? accessError,
     hash: relay.hash,
+    executedHash: lastMode === "execute" ? relay.hash : null,
     noLongerScheduled: noLonger ? NO_LONGER_SCHEDULED : null,
     chip: chipFor(action, canCall?.delay),
     scheduledOperationId:
