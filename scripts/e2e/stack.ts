@@ -558,6 +558,12 @@ export async function up(tag: string, reclaim: boolean, chains: readonly Chain[]
     await waitFor(name, s.log, probe);
     console.log(`✅ ${name} healthy`);
   }
+  // anvil stamps each block at least a second after the last, so a fast deploy leaves the chain ahead of the clock, and the API hides events from the future.
+  if (evm)
+    await waitFor("anvil's clock", join(dir, "logs", "evm-deploy.log"), async () => {
+      const block = await jsonRpc<{ timestamp: string }>(`http://localhost:${PORTS.evm}`, "eth_getBlockByNumber", ["latest", false]);
+      return block !== undefined && Number(block.timestamp) * 1000 <= Date.now();
+    });
   const state = {
     tag,
     chains,

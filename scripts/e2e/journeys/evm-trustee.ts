@@ -20,6 +20,8 @@ const OFFTAKER_PRICE = units("1100", 6);
 const seedAbi = parseAbi([
   "function allow(address user)",
   "function requestWireOut(uint256 amount) returns (uint256)",
+  "function maxDeposit(address receiver) view returns (uint256)",
+  "function transfer(address to, uint256 amount) returns (bool)",
   "function amendEconomics(uint256 loanId, uint32 newRate, uint64 newMaturityTimestamp)",
 ]);
 
@@ -147,6 +149,9 @@ const journey: Journey = {
         w = await evmWorld(ctx.tag, ctx.recorded);
         // The LP receives wires and requests wire-outs; its KYC is the LP journey's subject, so the whitelist manager allows it here.
         if (!(await read<boolean>(w.whitelist, "isAllowed", [w.lp.address]))) await send(role("WhitelistManager"), w.whitelist, seedAbi, "allow", [w.lp.address]);
+        // The risk journey's write-down empties the vault under the LP's shares, and an impaired vault refuses the stake of a wire: the LP refills it.
+        const { vault: staked } = ids();
+        if ((await read<bigint>(staked, "maxDeposit", [w.lp.address], seedAbi)) === 0n) await send(w.lp, w.plusd, seedAbi, "transfer", [staked, units("100", 6)]);
         lpId = ok(await http("GET", "/v1/lps/me", { token: w.lpToken }), "own LP").id;
         vault = privateKeyToAccount(w.env.E2E_EVM_TRUSTEE_KEY as Hex).address;
         const session = await trusteeSession(ctx.tag, undefined, FORDEFI.trustee, FORDEFI.riskCouncil, FORDEFI.cashReporter, FORDEFI.securityAgent, FORDEFI.inspectionOperator);
