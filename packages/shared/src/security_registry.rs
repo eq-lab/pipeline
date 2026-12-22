@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::chains::ChainKind;
 
-pub const SECURITY_PROJECTION_VERSION: i32 = 1;
+pub const SECURITY_PROJECTION_VERSION: i32 = 2;
 
 pub const SECURITY_LOAN_EVENT_NAMES: [&str; 23] = [
     "SecurityRecordRegistered",
@@ -39,11 +39,10 @@ pub const SECURITY_LOAN_EVENT_NAMES: [&str; 23] = [
     "SecurityRecordPaidDown",
 ];
 
-pub const SECURITY_EVM_ONLY_EVENT_NAMES: [&str; 5] = [
+pub const SECURITY_EVM_ONLY_EVENT_NAMES: [&str; 4] = [
     "SecurityDefaultBreach",
     "SecurityDefaultBreachPriceStale",
     "SecurityDefaultBreachCleared",
-    "SecurityRecordFlagged",
     "SecurityRecordPaidDown",
 ];
 
@@ -88,10 +87,9 @@ pub struct SecurityChainParams {
     pub decimals: u32,
     pub release_debt: ReleaseDebt,
     pub has_default_breach: bool,
-    /// Stellar has a separate approval step (`InspectionApproved`); only approved inspections
-    /// count for the lot. EVM 0bbec7b has none: `recordInspection` applies the inspection at
-    /// once, so every recorded non-assay inspection counts and a later recording wins a tie on
-    /// `inspectedAt` (`PipelineSecurityRecordNft._apply`, `inspectedAt >= latest.inspectedAt`).
+    /// `false` on every live chain: recording applies the inspection at once, so every recorded
+    /// non-assay inspection counts and a later recording wins a tie on `inspectedAt`. Old Stellar
+    /// `InspectionApproved` events (testnet e9881ac) are still decoded, for history only.
     pub inspection_approval: bool,
 }
 
@@ -100,7 +98,7 @@ pub const STELLAR_SECURITY_PARAMS: SecurityChainParams = SecurityChainParams {
     decimals: 7,
     release_debt: ReleaseDebt::OutstandingPlusAccrued,
     has_default_breach: false,
-    inspection_approval: true,
+    inspection_approval: false,
 };
 
 pub const EVM_SECURITY_PARAMS: SecurityChainParams = SecurityChainParams {
@@ -589,7 +587,6 @@ fn inspection_from_view(
     params: &SecurityChainParams,
 ) -> Option<InspectionRow> {
     let approved = v.approved_by.is_some();
-    // EVM computes the variances at recording, so the snapshot carries them unapproved.
     let has_variances = approved || !params.inspection_approval;
     Some(InspectionRow {
         inspection_id: i64::from(v.inspection_id),
@@ -902,8 +899,6 @@ fn apply_record_event(
                 }
             }
         }
-        // EVM 0bbec7b: the record NFT flags a record (possibly the counted one, not the
-        // inspected one) when an inspection is out of tolerance; there is no approval step.
         "SecurityRecordFlagged" => {
             let rid = p_id(p, "record_id")?;
             let iid = p_i64(p, "inspection_id")?;
@@ -972,7 +967,6 @@ fn apply_inspection_event(
             st.recorded_event = Some((ev.block_number, ev.log_index));
             st.row.recorded_ledger = Some(ev.block_number);
             st.row.complete = true;
-            // EVM 0bbec7b computes variances at recording; there is no InspectionApproved.
             if let Some(out_of_tolerance) = p.get("out_of_tolerance").and_then(Value::as_bool) {
                 let bps = |k: &str| p_i64(p, k).and_then(|v| i32::try_from(v).ok());
                 st.row.variance_reference_bps = bps("variance_reference_bps");

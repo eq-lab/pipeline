@@ -68,7 +68,7 @@ All checks use the real API on staging, no localStorage mocks. Open DevTools Net
 
 **Given** a record with inspections
 
-**Then** its table shows kind, inspected date, quantity, grade, entered by / at, approved by / at (or "Awaiting approval"), the three variances in bps, a "Flagged" pill and the resolution
+**Then** its table shows kind, inspected date, quantity, grade, entered by / at, approved by / at (history of older registries only, `—` otherwise; there is no approval step, #2885), the three variances in bps, a "Flagged" pill and the resolution
 
 ---
 

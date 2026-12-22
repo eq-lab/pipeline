@@ -21,7 +21,7 @@ export const NO_PANEL_CARD = "No inspectors are on the panel.";
 export const ENTER_HELP =
   "An entered inspection applies at once. The record is flagged when a variance is above the loan's tolerance; only the Risk Council clears a flag.";
 export const COUNTED_QTY_NOTE =
-  "Counted quantity is the smaller of the document quantity and the latest approved inspection.";
+  "Counted quantity is the smaller of the document quantity and the latest inspection.";
 
 const INSPECTABLE_PROTECTIONS = [
   "EndorsedBl",
@@ -196,7 +196,7 @@ export const INSPECTION_ERROR_COPY: Record<string, string> = {
   "4": "The quantity found must be greater than zero.",
   "12": "This record's status does not allow an inspection.",
   "14": "This loan has no security terms yet. Set them first.",
-  "23": "This wallet is not allowed to enter or approve inspections.",
+  "23": "This wallet is not allowed to enter inspections.",
   "25": "This inspection does not exist on-chain.",
   "26": "Only goods records are inspected.",
   "27": "The inspector is not on the inspector panel. The panel may have changed; reload.",

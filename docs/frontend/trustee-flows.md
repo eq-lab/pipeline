@@ -878,13 +878,14 @@ Per record (`records[]`), everything verbatim from the served value:
   (`certificate_no`), Kind, Inspected, Quantity (+ record unit), Grade (`formatDecimal7`),
   Entered (address + date), Approved (address + date; "Awaiting approval" when `approved_by` is
   null, `complete !== false` and the top-level `inspection_approval` is not `false`; `—` otherwise,
-  so an EVM inspection, final at recording, never reads "Awaiting approval" (#2910)), the three
+  so an inspection, final at recording on every chain, never reads "Awaiting approval" (#2910,
+  #2885)), the three
   variances in bps, a "Flagged" pill, the
   resolution ([Security inspections (#1857)](#security-inspections-1857)); there is no action column.
 - **Latest inspection** row under Counted quantity: "{`lot.latest_quantity`} {unit} · Inspection
   #{`lot.latest_inspection_id`} · {`lot.latest_inspected_at`}", `—` when no latest inspection is
   served, with the static note "Counted quantity is the smaller of the document quantity and the
-  latest approved inspection." (`docs/user-docs/risks/credit-policy.md`).
+  latest inspection." (`docs/user-docs/risks/credit-policy.md`).
 - **Open flag** row when `flagged_by` is set: "Inspection #{flagged_by}. The Risk Council settles
   it." with an "Open" link to `/risk-council/security/$id?chain=` (`loan-detail-open-flag`).
 - **Inspector panel** block above the records (`loan-detail-inspector-panel`): the served
@@ -1071,7 +1072,7 @@ behind "View details"; "You cancelled the transaction" passes through.
 | 4 | InvalidQuantity | "The quantity found must be greater than zero." |
 | 12 | WrongRecordStatus | "This record's status does not allow an inspection." |
 | 14 | NoTerms | "This loan has no security terms yet. Set them first." |
-| 23 | Unauthorized | "This wallet is not allowed to enter or approve inspections." |
+| 23 | Unauthorized | "This wallet is not allowed to enter inspections." |
 | 25 | NonExistentInspection | "This inspection does not exist on-chain." |
 | 26 | NotGoodsRecord | "Only goods records are inspected." |
 | 27 | NotInspector | "The inspector is not on the inspector panel. The panel may have changed; reload." |

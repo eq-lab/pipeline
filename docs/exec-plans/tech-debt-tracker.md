@@ -2639,9 +2639,9 @@ line, whichever section it lands in.
 
 - **Date:** 2026-11-20
 - **Location:** `packages/trustee/src/routes/-SecurityRecordsCard.tsx`, `packages/wallet-connect/src/evm/contracts/securityRegistry.ts` — Issue #1857.
-- **Gap:** Enter inspection and Approve are Stellar only. The EVM `PipelineSecurityRecordNft` has the same pair, `recordInspection(uint256, NewInspection) restricted returns (uint256)` and `approveInspection(uint256) restricted`, both direct calls from `msg.sender` (`SecurityRecordNftSameOperator` / `AlreadyApproved` / `NotInspector`).
-- **Impact:** An EVM loan shows the inspections and the panel read-only; operators cannot enter or approve from the Trustee.
-- **Suggested fix:** Add an EVM arm with `useChainWallet` and a direct `restricted` call, reusing the form and the four-eyes hide rule.
+- **Gap:** Enter inspection is Stellar only. The EVM `PipelineSecurityRecordNft` has the same `recordInspection(uint256, NewInspection) restricted returns (uint256)`, a direct call from `msg.sender` (`NotInspector`). Neither chain has an approval step (#2885).
+- **Impact:** An EVM loan shows the inspections and the panel read-only; operators cannot enter one from the Trustee.
+- **Suggested fix:** Add an EVM arm with `useChainWallet` and a direct `restricted` call, reusing the form.
 
 ### TD-199: The inspector panel on the loan page is the served copy and can lag set_inspectors
 
