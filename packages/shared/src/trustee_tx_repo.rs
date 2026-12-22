@@ -29,6 +29,8 @@ pub struct TrusteeTxRow {
     pub rpc_covered_from: Option<DateTime<Utc>>,
     pub rpc_covered_to: Option<DateTime<Utc>>,
     pub landed_hash: Option<String>,
+    pub abandoned_by: Option<String>,
+    pub abandoned_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -103,6 +105,23 @@ pub async fn set_signed_hash_mismatch(
     .bind(chain_id)
     .bind(hash)
     .bind(signed_hash)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn abandon(
+    pool: &PgPool,
+    chain_id: i64,
+    hash: &str,
+    by: &str,
+) -> Result<Option<TrusteeTxRow>, sqlx::Error> {
+    sqlx::query_as(
+        "UPDATE trustee_transactions SET status = 'abandoned', abandoned_by = $3, abandoned_at = now() \
+         WHERE chain_id = $1 AND hash = $2 AND status = 'not_on_chain' RETURNING *",
+    )
+    .bind(chain_id)
+    .bind(hash)
+    .bind(by)
     .fetch_optional(pool)
     .await
 }

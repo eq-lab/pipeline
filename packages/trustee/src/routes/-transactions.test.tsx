@@ -24,7 +24,7 @@ vi.mock("@/api/useTrusteeTransactions", () => ({
     mockHook(...args);
     return { data: { items: mockItems() }, isLoading: false, error: null };
   },
-  useAbandonEvmTransaction: () => ({
+  useAbandonTransaction: () => ({
     mutate: mockAbandon,
     isPending: false,
     error: null,
@@ -56,6 +56,8 @@ function tx(over: Partial<TrusteeTransaction>): TrusteeTransaction {
     closed_at: null,
     signed_hash_mismatch: null,
     landed_hash: null,
+    abandoned_by: null,
+    abandoned_at: null,
     ...over,
   };
 }
@@ -264,7 +266,9 @@ describe("Transactions page", () => {
     expect(mockAbandon).not.toHaveBeenCalled();
     confirm.mockReturnValue(true);
     fireEvent.click(button);
-    expect(mockAbandon).toHaveBeenCalledWith("rec-1");
+    expect(mockAbandon).toHaveBeenCalledWith(
+      expect.objectContaining({ record_id: "rec-1" }),
+    );
   });
 
   it("shows who abandoned a record and offers no second abandon", () => {

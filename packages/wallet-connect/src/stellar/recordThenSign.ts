@@ -5,23 +5,42 @@ import type { StellarWalletState } from "./useStellarWallet";
 
 export type SignTransaction = StellarWalletState["signTransaction"];
 
+export interface PendingRecord {
+  hash: string;
+  unsigned_xdr: string;
+  function: string;
+  args: Record<string, unknown>;
+  target: { function: string; args: Record<string, unknown> } | null;
+  created_at: string;
+}
+
 export interface TxRecorder {
   record(unsignedXdr: string): Promise<string>;
   reportSignedHash(hash: string, signedHash: string): Promise<unknown>;
-  pendingXdrs?(): Promise<string[]>;
-  confirm?(message: string): boolean | Promise<boolean>;
+  pendingRecords?(): Promise<PendingRecord[]>;
+  confirm?(
+    message: string,
+    pending: PendingRecord[],
+  ): boolean | Promise<boolean>;
 }
 
 export const PENDING_SAME_VAULT_WARNING =
   "Another transaction from this vault is still waiting for approvals. Fordefi may reorder them; this one may land under a different hash.";
 
-const sourceOf = (xdr: string) => {
+export function describePending(p: PendingRecord): string {
+  const call = p.target ?? p;
+  const loan = call.args.loan_id;
+  const loanText = loan == null ? "" : `, loan ${String(loan)}`;
+  return `${call.function}${loanText}, created ${p.created_at}`;
+}
+
+const headOf = (xdr: string) => {
   try {
-    return stellarXdr.TransactionEnvelope.fromXDR(xdr, "base64")
-      .v1()
-      .tx()
-      .sourceAccount()
-      .toXDR("base64");
+    const tx = stellarXdr.TransactionEnvelope.fromXDR(xdr, "base64").v1().tx();
+    return {
+      source: tx.sourceAccount().toXDR("base64"),
+      seq: BigInt(tx.seqNum().toString()),
+    };
   } catch {
     return null;
   }
@@ -76,13 +95,16 @@ export function recordThenSign(
     if (!recorder) throw new TxNotRecordedError("No recorder is configured.");
     const passphrase = opts?.networkPassphrase ?? getNetworkPassphrase();
     const hash = txHash(xdr, passphrase);
-    const source = sourceOf(xdr);
-    const pending = (await recorder.pendingXdrs?.().catch(() => [])) ?? [];
+    const head = headOf(xdr);
+    const records = (await recorder.pendingRecords?.().catch(() => [])) ?? [];
+    const pending = records.filter((p) => {
+      const other = p.unsigned_xdr === xdr ? null : headOf(p.unsigned_xdr);
+      return !!head && other?.source === head.source && other.seq >= head.seq;
+    });
     if (
-      source &&
-      pending.some((p) => p !== xdr && sourceOf(p) === source) &&
+      pending.length > 0 &&
       recorder.confirm &&
-      !(await recorder.confirm(PENDING_SAME_VAULT_WARNING))
+      !(await recorder.confirm(PENDING_SAME_VAULT_WARNING, pending))
     ) {
       throw new Error("Signing cancelled.");
     }

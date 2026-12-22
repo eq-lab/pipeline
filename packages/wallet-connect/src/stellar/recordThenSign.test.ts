@@ -22,8 +22,8 @@ const opts = {
   address: key.publicKey(),
 };
 
-function build(fee: string) {
-  return new TransactionBuilder(new Account(key.publicKey(), "1"), {
+function build(fee: string, accountSeq = "1") {
+  return new TransactionBuilder(new Account(key.publicKey(), accountSeq), {
     fee,
     networkPassphrase: Networks.STANDALONE,
   })
@@ -112,15 +112,41 @@ describe("recordThenSign", () => {
     ).rejects.toThrow(SignedHashMismatchError);
   });
 
-  it("asks before signing when another record from the same account is pending", async () => {
-    const pendingXdrs = async () => [build("500").toXDR()];
-    const rec = { ...recorder(async () => hash), pendingXdrs };
+  const pendingRecord = (unsigned_xdr: string) => ({
+    hash: "a".repeat(64),
+    unsigned_xdr,
+    function: "disburse",
+    args: { loan_id: "7" },
+    target: null,
+    created_at: "2026-12-21T10:02:00Z",
+  });
+
+  it("does not ask when the pending record's sequence number is already consumed", async () => {
+    // `xdr` is built at sequence 2, this one at 1.
+    const stale = pendingRecord(build("500", "0").toXDR());
+    const confirm = vi.fn(() => false);
+    const sign = signer();
+    await recordThenSign(sign, {
+      ...recorder(async () => hash),
+      pendingRecords: async () => [stale],
+      confirm,
+    })(xdr, opts);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(sign).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks before signing, naming the record, when another from the same account is pending", async () => {
+    const other = pendingRecord(build("500").toXDR());
+    const rec = {
+      ...recorder(async () => hash),
+      pendingRecords: async () => [other],
+    };
     const no = vi.fn(() => false);
     const sign = signer();
     await expect(
       recordThenSign(sign, { ...rec, confirm: no })(xdr, opts),
     ).rejects.toThrow(/cancelled/);
-    expect(no).toHaveBeenCalledWith(PENDING_SAME_VAULT_WARNING);
+    expect(no).toHaveBeenCalledWith(PENDING_SAME_VAULT_WARNING, [other]);
     expect(sign).not.toHaveBeenCalled();
     const yes = vi.fn(() => true);
     await recordThenSign(sign, { ...rec, confirm: yes })(xdr, opts);
