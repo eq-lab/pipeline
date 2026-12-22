@@ -30,6 +30,8 @@ export interface WaterfallResponse {
   performance_fee: string;
   /** OET allocation carve-out. → oetAlloc. */
   oet_allocation: string;
+  /** Largest accepted amount for a `Default` loan; `null` otherwise. */
+  default_max_amount?: string | null;
 }
 
 export interface UseLoanWaterfallResult {
@@ -50,9 +52,12 @@ export function useLoanWaterfall(
   loanId: string,
   amount: string,
   asOf: number | null,
+  allowZero = false,
 ): UseLoanWaterfallResult {
   const enabled =
-    loanId.length > 0 && /^[0-9]+$/.test(amount) && amount !== "0";
+    loanId.length > 0 &&
+    /^[0-9]+$/.test(amount) &&
+    (allowZero || amount !== "0");
 
   const query = useQuery<WaterfallResponse, Error>({
     queryKey: ["loan-waterfall", chainId, loanId, amount, asOf],

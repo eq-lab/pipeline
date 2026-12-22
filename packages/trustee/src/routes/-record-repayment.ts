@@ -212,6 +212,8 @@ export interface RecordRepaymentView {
    * the fully-repaid notice instead of the amount form/waterfall.
    */
   offtakerFullyPaid: boolean;
+  /** `Default` on chain: the amount is editable and the loan cannot be closed here. */
+  isDefault: boolean;
   seniorStillOutstanding: string | null;
   /**
    * The close-loan checklist (#1090) — Close-loan enables only when every item
@@ -275,6 +277,16 @@ export function useRecordRepayment(
   const offtakerFullyPaid =
     offtakerOutstandingUsd != null && offtakerOutstandingUsd <= 0;
 
+  const isDefault = financials.data?.onchain_status === "Default";
+  // A zero-amount preview is how the API serves the Default limit.
+  const defaultLimit = useLoanWaterfall(
+    chainId,
+    loanId,
+    isDefault ? "0" : "",
+    null,
+    true,
+  );
+
   const enteredUsd = offtakerFullyPaid ? null : parseUsdInput(debouncedAmount);
   const amountBaseUnits = offtakerFullyPaid
     ? "0"
@@ -305,13 +317,18 @@ export function useRecordRepayment(
 
   const outstandingSeniorUsd = parseServedUsd(entry?.senior_outstanding);
 
-  // Set the amount to the full remaining owed once financials load — a
-  // principal repayment always pays it ALL (the input is read-only on the page,
-  // no partial principal repayments). One-shot so a later refetch never
-  // clobbers it; the field is disabled, so the trustee can't edit it down.
+  // One-shot so a later refetch never clobbers the field. A Default loan takes
+  // the API limit (editable); any other loan the full remaining owed (read-only).
   const [prefilled, setPrefilled] = useState(false);
   useEffect(() => {
-    const prefill = prefillAmountInput(financials.data?.offtaker_outstanding);
+    const prefill = prefillAmountInput(
+      isDefault
+        ? sacBaseUnitsToUsdDecimal(
+            defaultLimit.data?.default_max_amount,
+            decimals,
+          )
+        : financials.data?.offtaker_outstanding,
+    );
     if (
       !prefilled &&
       amountInput === "" &&
@@ -327,6 +344,9 @@ export function useRecordRepayment(
     amountInput,
     offtakerOutstandingUsd,
     financials.data?.offtaker_outstanding,
+    isDefault,
+    defaultLimit.data?.default_max_amount,
+    decimals,
   ]);
 
   const finalPeriod = computeFinalPeriod(financials.data?.epoch ?? null);
@@ -392,9 +412,11 @@ export function useRecordRepayment(
             sub: null,
           },
           {
-            label: "Net senior coupon → vault",
+            label: `Net senior coupon → ${isDefault ? "Pocket" : "vault"}`,
             value: usdFull(netSeniorCouponUsd),
-            sub: "Mints to sPLUSD, lifts NAV",
+            sub: isDefault
+              ? "Mints to the loan's Pocket, no share-price effect"
+              : "Mints to sPLUSD, lifts NAV",
           },
           {
             // The offtaker-received residual after principal + interest + fees.
@@ -435,7 +457,9 @@ export function useRecordRepayment(
   const loanBookError: UserFacingError | null = loanBook.error
     ? toUserError(loanBook.error, "Failed to load the loan.")
     : null;
-  const waterfallError = mapWaterfallError(waterfall.error);
+  const waterfallError = mapWaterfallError(
+    waterfall.error ?? defaultLimit.error,
+  );
 
   return {
     state,
@@ -468,6 +492,7 @@ export function useRecordRepayment(
     onChainBlockedReason,
     roleBlockedReason,
     offtakerFullyPaid,
+    isDefault,
     seniorStillOutstanding:
       offtakerFullyPaid &&
       outstandingSeniorUsd != null &&

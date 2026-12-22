@@ -60,11 +60,15 @@ const ON_CHAIN_ACTIONS: ReadonlySet<string> = new Set([
   "Update lifecycle",
   "Roll over",
   "Record coupon",
+  "Record repayment",
   "Close loan",
 ]);
 
 /** Other actions shown only to a `repayment` role (#2797). */
-const REPAYMENT_ACTIONS: ReadonlySet<string> = new Set(["Record coupon"]);
+const REPAYMENT_ACTIONS: ReadonlySet<string> = new Set([
+  "Record coupon",
+  "Record repayment",
+]);
 
 /** Minimal mapped-error shape shared by the three on-chain action dialogs below. */
 interface DialogError {
@@ -1367,7 +1371,7 @@ function LoanDetail() {
         params: { id },
         search: { chain },
       });
-    } else if (label === "Close loan") {
+    } else if (label === "Close loan" || label === "Record repayment") {
       void navigate({
         to: "/loans/$id/record-repayment",
         params: { id },

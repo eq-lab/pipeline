@@ -67,8 +67,19 @@ export const WATCHLIST_CURRENT_STAGE: CurrentStage = {
 };
 
 export const WATCHLIST_OTHER_ACTIONS: OtherActions = {
-  actions: ["Update lifecycle", "Record coupon", "Escalate to Risk Council"],
+  actions: [
+    "Update lifecycle",
+    "Record coupon",
+    "Close loan",
+    "Escalate to Risk Council",
+  ],
   note: "",
+};
+
+// The contract refuses a Trustee close in Default.
+export const DEFAULT_OTHER_ACTIONS: OtherActions = {
+  actions: ["Update lifecycle", "Record repayment", "Escalate to Risk Council"],
+  note: "Cure, write-down and closing a defaulted loan belong to the Risk Council.",
 };
 
 export const MATURED_ROLLOVER_CARD: RolloverCard = {

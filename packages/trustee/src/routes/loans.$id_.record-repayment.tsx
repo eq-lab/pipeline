@@ -11,7 +11,8 @@ import { lastLoanBookSearch } from "./-loanBookSearch";
 
 /**
  * Record Repayment — Principal full-page route — the destination opened by
- * clicking the existing "Close loan" other-action on the loan-detail page.
+ * the "Close loan" (in Default: "Record repayment") other-action on the
+ * loan-detail page.
  *
  * spec: docs/frontend/trustee-flows.md#route-registration--page-shell
  * (routing, close-loan write, chips).
@@ -384,15 +385,13 @@ function RecordRepayment() {
                 >
                   Offtaker payment received (USD, Trust account)
                 </span>
-                {/* Principal repayment always pays the full remaining owed — the
-                    amount is fixed to it and read-only (no partial principal
-                    repayment). */}
                 <input
                   type="text"
                   inputMode="decimal"
                   data-testid="record-repayment-amount"
                   value={view.amountInput}
-                  disabled
+                  disabled={!view.isDefault}
+                  onChange={(e) => view.onAmountChange(e.target.value)}
                   className={FIELD_INPUT_CLASS}
                 />
               </label>
@@ -421,6 +420,19 @@ function RecordRepayment() {
                 Check the amount against the correspondent bank wire before
                 recording — there is no automatic bank feed.
               </p>
+              {view.isDefault && (
+                <p
+                  data-testid="record-repayment-default-note"
+                  className="font-[family-name:var(--font-body)] text-[13px] leading-[18.2px]"
+                  style={{ color: INK_MUTED }}
+                >
+                  This loan is in Default: a payment repays senior principal
+                  first, then accrued interest, which goes to the loan&apos;s
+                  Pocket. Fees, OET and originator residual are 0. The prefilled
+                  amount is the most it can take now; enter less for a partial
+                  recovery.
+                </p>
+              )}
             </>
           )}
         </div>
@@ -610,81 +622,95 @@ function RecordRepayment() {
                     : "Record repayment"}
               </button>
             )}
-            <div
-              data-testid="record-repayment-close-checklist"
-              className="flex flex-col gap-[8px]"
-            >
-              <ChecklistRow
-                ok={view.closeChecklist.seniorZero}
-                label="Senior principal outstanding is zero"
-                detail={
-                  view.closeChecklist.seniorZero
-                    ? null
-                    : `${view.closeChecklist.seniorOutstanding} outstanding`
-                }
-              />
-              <ChecklistRow
-                ok={view.closeChecklist.nothingToMint}
-                label="Nothing left to mint on either leg"
-                detail={
-                  view.closeChecklist.nothingToMint
-                    ? null
-                    : `${view.closeChecklist.unminted} unminted — no manual override`
-                }
-              />
-              {view.closeChecklist.offtakerCovered ? (
-                <ChecklistRow
-                  ok
-                  label="Remaining offtaker balance acknowledged"
-                  detail="received covers the contracted price"
-                />
-              ) : (
-                <label className="flex items-start gap-[10px] font-[family-name:var(--font-body)] text-[14px] leading-[19.6px] text-[#262524]">
-                  <input
-                    type="checkbox"
-                    data-testid="record-repayment-offtaker-ack"
-                    checked={view.closeChecklist.offtakerAck}
-                    onChange={(e) =>
-                      view.closeChecklist.onOfftakerAckChange(e.target.checked)
-                    }
-                    className="mt-[3px] size-[14px] accent-[#000080]"
-                  />
-                  <span>
-                    Acknowledge remaining offtaker balance (early payoff or
-                    waiver)
-                  </span>
-                </label>
-              )}
-            </div>
-            <button
-              type="button"
-              data-testid="record-repayment-close-submit"
-              disabled={
-                !mayClose ||
-                !closeReady ||
-                view.closureReason == null ||
-                closeLoan.isPending
-              }
-              onClick={onCloseLoan}
-              className="flex h-[48px] w-full items-center justify-center rounded-[4px] border border-solid px-[28px] font-[family-name:var(--font-body)] text-[16px] disabled:cursor-not-allowed disabled:opacity-50"
-              style={{
-                backgroundColor: FIELD_FILL,
-                borderColor: LINE_COLOR,
-                color: "#262524",
-              }}
-            >
-              {closeLoan.isPending
-                ? closeStageLabel(closeLoan.stage)
-                : "Next step — close loan"}
-            </button>
-            {!mayClose && (
-              <span
-                data-testid="record-repayment-close-role-hint"
-                className="font-[family-name:var(--font-body)] text-[13px]"
+            {view.isDefault ? (
+              <p
+                data-testid="record-repayment-default-close-note"
+                className="font-[family-name:var(--font-body)] text-[13px] leading-[18.2px]"
                 style={{ color: INK_MUTED }}
               >
-                {CLOSE_LOAN_ROLE_MESSAGE}
-              </span>
+                A defaulted loan is closed by the Risk Council.
+              </p>
+            ) : (
+              <>
+                <div
+                  data-testid="record-repayment-close-checklist"
+                  className="flex flex-col gap-[8px]"
+                >
+                  <ChecklistRow
+                    ok={view.closeChecklist.seniorZero}
+                    label="Senior principal outstanding is zero"
+                    detail={
+                      view.closeChecklist.seniorZero
+                        ? null
+                        : `${view.closeChecklist.seniorOutstanding} outstanding`
+                    }
+                  />
+                  <ChecklistRow
+                    ok={view.closeChecklist.nothingToMint}
+                    label="Nothing left to mint on either leg"
+                    detail={
+                      view.closeChecklist.nothingToMint
+                        ? null
+                        : `${view.closeChecklist.unminted} unminted — no manual override`
+                    }
+                  />
+                  {view.closeChecklist.offtakerCovered ? (
+                    <ChecklistRow
+                      ok
+                      label="Remaining offtaker balance acknowledged"
+                      detail="received covers the contracted price"
+                    />
+                  ) : (
+                    <label className="flex items-start gap-[10px] font-[family-name:var(--font-body)] text-[14px] leading-[19.6px] text-[#262524]">
+                      <input
+                        type="checkbox"
+                        data-testid="record-repayment-offtaker-ack"
+                        checked={view.closeChecklist.offtakerAck}
+                        onChange={(e) =>
+                          view.closeChecklist.onOfftakerAckChange(
+                            e.target.checked,
+                          )
+                        }
+                        className="mt-[3px] size-[14px] accent-[#000080]"
+                      />
+                      <span>
+                        Acknowledge remaining offtaker balance (early payoff or
+                        waiver)
+                      </span>
+                    </label>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  data-testid="record-repayment-close-submit"
+                  disabled={
+                    !mayClose ||
+                    !closeReady ||
+                    view.closureReason == null ||
+                    closeLoan.isPending
+                  }
+                  onClick={onCloseLoan}
+                  className="flex h-[48px] w-full items-center justify-center rounded-[4px] border border-solid px-[28px] font-[family-name:var(--font-body)] text-[16px] disabled:cursor-not-allowed disabled:opacity-50"
+                  style={{
+                    backgroundColor: FIELD_FILL,
+                    borderColor: LINE_COLOR,
+                    color: "#262524",
+                  }}
+                >
+                  {closeLoan.isPending
+                    ? closeStageLabel(closeLoan.stage)
+                    : "Next step — close loan"}
+                </button>
+                {!mayClose && (
+                  <span
+                    data-testid="record-repayment-close-role-hint"
+                    className="font-[family-name:var(--font-body)] text-[13px]"
+                    style={{ color: INK_MUTED }}
+                  >
+                    {CLOSE_LOAN_ROLE_MESSAGE}
+                  </span>
+                )}
+              </>
             )}
           </div>
         </div>

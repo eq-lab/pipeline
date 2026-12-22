@@ -335,6 +335,25 @@ describe("Record Repayment route — ready state", () => {
     expect(screen.getByTestId("record-repayment-submit")).toBeDisabled();
   });
 
+  it("prefills a Default loan with the API limit and lets the operator lower it (#3030)", async () => {
+    mockUseLoanFinancials.mockReturnValue({
+      data: { ...FINANCIALS_RESPONSE, onchain_status: "Default" },
+      isLoading: false,
+      error: null,
+      refetch: () => {},
+    });
+    mockWaterfall({ ...WATERFALL_TERMINAL, default_max_amount: "10000140" });
+    renderRoute();
+    const input = screen.getByTestId("record-repayment-amount");
+    await waitFor(() => expect(input).toHaveValue("1.000014"));
+    expect(input).toBeEnabled();
+    fireEvent.change(input, { target: { value: "0.5" } });
+    expect(input).toHaveValue("0.5");
+    expect(
+      screen.queryByTestId("record-repayment-close-submit"),
+    ).not.toBeInTheDocument();
+  });
+
   it("prefills the amount with the full remaining owed and locks it read-only — no partial principal repayment (#884)", async () => {
     mockWaterfall(undefined);
     renderRoute();
