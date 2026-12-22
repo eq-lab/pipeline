@@ -128,7 +128,7 @@ async function activeFacility(): Promise<bigint> {
   return sum;
 }
 
-async function security() {
+async function securityState() {
   const { registry, security, securityReader } = ids();
   const [detail, money, marginCalls] = await Promise.all([
     chain<Entry>(securityReader, "coverageDetail", [loanId]),
@@ -322,9 +322,9 @@ const journey: Journey = {
         await send(agent, security, abi, "perfect", [recordId, `0x${sha256(`perfection ${recordId}`)}`]);
         const revalue = (perUnit: bigint) => send(role("SecurityValuer"), security, abi, "revalue", [recordId, perUnit, stringToHex("XAU", { size: 32 }), `0x${sha256(`mark ${perUnit}`)}`]);
         await revalue(units(PRICE, 6));
-        const marked = await security();
+        const marked = await securityState();
         await revalue(MARK_DOWN);
-        const called = await security();
+        const called = await securityState();
         const onChain = await chain<Entry>(securityReader, "record", [recordId]);
         recorded["evm.loan.collateral"] = str({
           recordId,
@@ -344,7 +344,7 @@ const journey: Journey = {
           const lb = await loanBook();
           return lb.entry?.collateral && lb.entry.status === "Performing" ? lb : undefined;
         }, 180_000);
-        const s = await security();
+        const s = await securityState();
         const last = s.marginCalls.at(-1);
         const auditLog = async () => (ok(await http("GET", `/v1/audit-log?${EVM_CHAIN}`), "audit log").items as Entry[]).find((i) => i.event_name === "SecurityMarginCall" && i.scope?.loan_id === String(loanId) && String(i.details?.cure_by) === String(last?.cureBy));
         const marginCall = last ? await until("the audit log to show the margin call", auditLog, 60_000).catch(() => null) : null;
