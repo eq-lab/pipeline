@@ -920,9 +920,18 @@ and USDC by `up.sh`), exposed the same way as `E2E_WALLET_SECRET`. It is reached
 through the existing connect flow, not auto-connected, so the terms gate stays
 in the walk: the Connect modal's EVM tab lists an **E2E test wallet** row first
 (`useEvmConnectors().e2eWalletId`). It does not reconnect after a full page
-load. The trustee app's adapter (`initEvmWalletConnect`) does not get it.
+load.
 
-**Operations Console (Stellar only).** `packages/trustee/src/lib/e2eWallet.ts`
+**Operations Console, EVM.** `loadE2EFordefiEvm`
+(`packages/trustee/src/lib/e2eWallet.ts`, called by `main.tsx`) registers the
+same connector under the same guards with the Fordefi extension's id
+(`FORDEFI_EVM_RDNS`) through `registerEvmE2EConnector`, so **Connect wallet**
+reaches it by the direct Fordefi path of `ConnectModalProvider`
+(`wallets: "fordefi-only"`), as in production. Its `E2E_EVM_WALLET_KEY` (in
+`.env.e2e-trustee`) is a key of its own that holds every AccessManager role the
+console signs with (`TRUSTEE_APP_ROLES` in `scripts/e2e/stack.ts`).
+
+**Operations Console, Stellar.** `packages/trustee/src/lib/e2eWallet.ts` also
 loads the same Stellar module under the same guards (a dynamic `import()`
 inside a branch on the literal `import.meta.env.DEV`, `VITE_E2E_WALLET`, the
 standalone passphrase) and hands it to `registerStellarE2EWallet` of

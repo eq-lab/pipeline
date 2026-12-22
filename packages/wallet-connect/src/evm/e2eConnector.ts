@@ -30,12 +30,13 @@ interface RpcTx {
 export function e2eEvmConnector(
   env: E2EEvmWalletEnv,
   chainId: number,
+  identity = { id: E2E_EVM_WALLET_ID, name: "E2E test wallet" },
 ): CreateConnectorFn | undefined {
   if (env.DEV !== true || !env.VITE_E2E_WALLET || chainId !== E2E_EVM_CHAIN_ID)
     return undefined;
   if (!env.E2E_EVM_WALLET_KEY)
     throw new Error(
-      "VITE_E2E_WALLET is set but E2E_EVM_WALLET_KEY is not: start the LP app through scripts/e2e/up.sh",
+      "VITE_E2E_WALLET is set but E2E_EVM_WALLET_KEY is not: start the app through scripts/e2e/up.sh",
     );
   const account = privateKeyToAccount(env.E2E_EVM_WALLET_KEY as Hex);
   let connected = false;
@@ -72,8 +73,7 @@ export function e2eEvmConnector(
       },
     };
     return {
-      id: E2E_EVM_WALLET_ID,
-      name: "E2E test wallet",
+      ...identity,
       type: "e2e",
       async connect() {
         connected = true;
