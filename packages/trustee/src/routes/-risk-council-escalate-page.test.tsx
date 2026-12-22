@@ -632,7 +632,7 @@ describe("Escalate to Default — scheduled operations", () => {
   it("blocks an owned ready row when the loan is already in Default", () => {
     setup({ status: "Default", pending: [SET_DEFAULT, AMEND] });
     renderRoute();
-    expect(screen.getByTestId(`${id(SET_DEFAULT)}-button`)).toBeDisabled();
+    expect(screen.queryByTestId(`${id(SET_DEFAULT)}-button`)).toBeNull();
     expect(screen.getByTestId(`${id(SET_DEFAULT)}-notice`)).toHaveTextContent(
       "This loan is in Default.",
     );
@@ -643,7 +643,7 @@ describe("Escalate to Default — scheduled operations", () => {
   it("blocks an owned ready row for a Closed loan with the not-available note", () => {
     setup({ status: "Closed", pending: [SET_DEFAULT] });
     renderRoute();
-    expect(screen.getByTestId(`${id(SET_DEFAULT)}-button`)).toBeDisabled();
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
     expect(screen.getByTestId(`${id(SET_DEFAULT)}-notice`)).toHaveTextContent(
       "Not available for a Closed loan.",
     );

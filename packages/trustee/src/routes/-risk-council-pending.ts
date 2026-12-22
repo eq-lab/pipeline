@@ -943,7 +943,7 @@ function termsForRows(
   };
 }
 
-const CLOSURE_LABELS: Record<RiskCouncilClosureReason, string> = {
+export const CLOSURE_LABELS: Record<RiskCouncilClosureReason, string> = {
   Default: "Default",
   OtherWriteDown: "Other write-down",
 };

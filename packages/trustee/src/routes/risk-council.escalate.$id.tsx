@@ -220,7 +220,8 @@ function RiskCouncilEscalate() {
               items={view.pending}
               chainId={chain}
               owner="escalate"
-              executeGate={view.pendingGate}
+              executeGate={null}
+              unavailable={view.pendingGate}
               expectedTarget={view.expectedTarget}
               cardOperationIds={cardExecuteIds([view.action])}
               confirmTextFor={(item) =>

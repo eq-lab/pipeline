@@ -17,7 +17,7 @@
 //!
 //! Each item carries a server-rendered human-readable `action`, the raw `event_name`, a
 //! curated `details` object (the same scalars the action string is built from), the
-//! resolved `scope` (`Loan #<id>` / `Protocol`), an ISO-8601 `timestamp`, and `reference`
+//! resolved `scope` (`Loan #<id>` / `Protocol`), an ISO-8601 `timestamp`, the `tx_hash`, and `reference`
 //! — the friendly loan name (`"<originator> — <commodity>"`, sourced from the loan
 //! snapshot), empty string for protocol-scoped events, for loans missing either field, and
 //! for Minter / CollateralRegistry / SecurityRegistry / DealTokenFactory / Pocket rows (no snapshot).
@@ -180,6 +180,8 @@ pub struct AuditLogItem {
     pub chain_id: i64,
     /// Event time, ISO-8601 UTC (from the on-chain block timestamp).
     pub timestamp: String,
+    /// Hash of the transaction that emitted the event, as indexed (EVM `0x`-prefixed, Stellar bare hex).
+    pub tx_hash: String,
     /// Server-rendered, human-readable description of the action.
     pub action: String,
     /// What the action pertains to.
@@ -397,6 +399,7 @@ fn map_item(
     AuditLogItem {
         chain_id: row.chain_id,
         timestamp: iso_utc_from_unix(row.block_timestamp),
+        tx_hash: row.tx_hash,
         action,
         scope,
         reference,

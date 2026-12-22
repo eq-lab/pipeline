@@ -4,6 +4,8 @@ import { Link } from "@tanstack/react-router";
 import { InlineError } from "@pipeline/ui";
 import { ConnectWalletLinkFor } from "@/components/ConnectWalletLink";
 import { useChainWallet } from "@/lib/chainWallet";
+import { txExplorerUrl } from "@/lib/explorer";
+import { formatIsoDateTimeUtc } from "@/utils/formatDate";
 import {
   callerText,
   pendingActionLabel,
@@ -159,6 +161,34 @@ export function Muted({
     >
       {children}
     </p>
+  );
+}
+
+export function TxHash({
+  chainId,
+  hash,
+  testId,
+}: {
+  chainId: number;
+  hash: string | null;
+  testId?: string;
+}) {
+  if (hash === null) return "—";
+  const url = txExplorerUrl(chainId, hash);
+  return url === null ? (
+    <span data-testid={testId} className="break-all">
+      {hash}
+    </span>
+  ) : (
+    <a
+      data-testid={testId}
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      className="break-all text-[#000080] underline"
+    >
+      {hash}
+    </a>
   );
 }
 
@@ -515,11 +545,13 @@ export function PendingOperationItem({
   executeGate,
   expectedTarget,
   confirmText,
+  unavailable,
   cardExecutes,
   locked,
   onBusyChange,
 }: {
   prefix: string;
+  unavailable?: string | null;
   rowTestId: string;
   chainId: number;
   item: PendingOpItem;
@@ -561,9 +593,19 @@ export function PendingOperationItem({
       )}
       {item.executed !== null ? (
         <Muted testId={`${prefix}-result`}>
-          {PENDING_EXECUTED} · {new Date(item.executed.at).toLocaleString()} ·{" "}
-          <span data-testid={`${prefix}-hash`}>{item.executed.hash}</span>
+          {PENDING_EXECUTED} ·{" "}
+          {formatIsoDateTimeUtc(new Date(item.executed.at).toISOString())} ·{" "}
+          <TxHash
+            chainId={chainId}
+            hash={item.executed.hash}
+            testId={`${prefix}-hash`}
+          />
         </Muted>
+      ) : owned && unavailable ? (
+        <>
+          <Muted testId={`${prefix}-role`}>{pendingStateText(item)}</Muted>
+          <Muted testId={`${prefix}-notice`}>{unavailable}</Muted>
+        </>
       ) : owned && cardExecutes ? (
         <Muted testId={`${prefix}-card-pointer`}>
           {item.executed !== null ? PENDING_EXECUTED : pendingStateText(item)} ·
@@ -600,11 +642,13 @@ export function PendingOperationsList({
   executeGateFor,
   expectedTarget,
   confirmTextFor,
+  unavailable,
   cardOperationIds,
   locked,
   onBusyChange,
 }: {
   testId: string;
+  unavailable?: string | null;
   items: ReadonlyArray<PendingOpItem>;
   chainId: number;
   owner: PendingOwner;
@@ -632,6 +676,7 @@ export function PendingOperationsList({
           executeGate={executeGateFor ? executeGateFor(item) : executeGate}
           expectedTarget={expectedTarget}
           confirmText={confirmTextFor?.(item)}
+          unavailable={unavailable}
           cardExecutes={cardOperationIds?.includes(
             item.operationId.toLowerCase(),
           )}
@@ -655,6 +700,7 @@ export function PendingOperationsCard({
   executeGateFor?: (item: PendingOpItem) => string | null;
   expectedTarget: string;
   confirmTextFor?: (item: PendingOpItem) => string | undefined;
+  unavailable?: string | null;
   cardOperationIds?: ReadonlyArray<string>;
 }) {
   return (

@@ -19,6 +19,7 @@ export interface AuditScope {
 export interface AuditLogItem {
   chain_id: number;
   timestamp: string;
+  tx_hash?: string;
   action: string;
   scope: AuditScope;
   reference: string;

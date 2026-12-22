@@ -86,8 +86,10 @@ vi.mock("@pipeline/wallet-connect", () => ({
     address: walletState.evmAddress,
     isConnected: walletState.evmAddress !== undefined,
   }),
+  evmChainInfo: () => ({ explorer: { url: "https://evm.example" } }),
 }));
 
+vi.mock("@/api/useAuditLog", () => ({ useAuditLog: vi.fn() }));
 vi.mock("@/api/useLoanBook", () => ({ useLoanBook: vi.fn() }));
 vi.mock("@/api/useRiskCouncil", async () => {
   const actual = await vi.importActual<typeof import("@/api/useRiskCouncil")>(
@@ -105,6 +107,7 @@ vi.mock("@/api/useRiskCouncil", async () => {
   };
 });
 
+import { useAuditLog, type AuditLogItem } from "@/api/useAuditLog";
 import { useLoanBook } from "@/api/useLoanBook";
 import {
   usePendingOperationExecute,
@@ -114,6 +117,7 @@ import {
 } from "@/api/useRiskCouncil";
 import { Route } from "./risk-council.writedown.$id";
 
+const mockAuditLog = vi.mocked(useAuditLog);
 const mockLoanBook = vi.mocked(useLoanBook);
 const mockAccess = vi.mocked(useRiskCouncilAccess);
 const mockLoanState = vi.mocked(useRiskCouncilLoanState);
@@ -141,13 +145,21 @@ function setup({
   status = "Default",
   outstanding = "18400000000000",
   pending,
+  audit = [],
 }: {
+  audit?: AuditLogItem[];
   access?: RiskCouncilAccess | undefined;
   perFn?: Partial<Record<string, RiskCouncilAccess>>;
   status?: string;
   outstanding?: string;
   pending?: ReturnType<typeof pendingOp>[];
 } = {}) {
+  mockAuditLog.mockReturnValue({
+    data: { items: audit },
+    isLoading: false,
+    error: null,
+    refetch: () => {},
+  });
   mockLoanBook.mockReturnValue(
     loanBookResult([
       loanEntry({
@@ -343,7 +355,7 @@ describe("Default resolution — roles and states", () => {
     }
   });
 
-  it("points a non-Default loan back to escalate and disables the actions", () => {
+  it("points a non-Default loan back to escalate and hides the actions", () => {
     setup({ status: "WatchList" });
     renderRoute();
     expect(
@@ -352,9 +364,7 @@ describe("Default resolution — roles and states", () => {
     expect(
       screen.getByRole("link", { name: /Back to Escalate to Default/ }),
     ).toHaveAttribute("href", `/risk-council/escalate/4471?chain=${STELLAR}`);
-    expect(
-      screen.getByTestId("risk-council-writedown-cure-button"),
-    ).toBeDisabled();
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 
   it("says the schedule is gone when a page-local op reads zero and was not executed here", () => {
@@ -531,11 +541,11 @@ describe("Default resolution — scheduled operations", () => {
     );
   });
 
-  it("disables ready owned rows of a loan that is not in Default and leaves link rows alone", () => {
+  it("offers no Execute on owned rows of a loan that is not in Default and leaves link rows alone", () => {
     setup({ status: "WatchList", pending: [WRITE_DOWN, CURE, AMEND] });
     renderRoute();
     for (const op of [WRITE_DOWN, CURE]) {
-      expect(screen.getByTestId(`${id(op)}-button`)).toBeDisabled();
+      expect(screen.queryByTestId(`${id(op)}-button`)).toBeNull();
       expect(screen.getByTestId(`${id(op)}-notice`)).toHaveTextContent(
         "This loan is not in Default.",
       );
@@ -595,26 +605,119 @@ describe("Default resolution — completed actions", () => {
     args: [4471, "5000000"],
     args_xdr: "WDXDR",
   });
+  const CURE = loanRegistryOp("cure", { args: [4471] });
   const row = `risk-council-writedown-pending-${WRITE_DOWN.operation_id}`;
+  const COMPLETED = "risk-council-writedown-completed-row";
 
-  it("replaces an executed write-down form with a result row and keeps the others", () => {
-    setup({ pending: [WRITE_DOWN] });
+  const event = (
+    event_name: string,
+    tx_hash: string,
+    details: Record<string, unknown> = {},
+    loan_id = "4471",
+  ): AuditLogItem => ({
+    chain_id: STELLAR,
+    timestamp: "2026-12-21T15:31:00Z",
+    tx_hash,
+    action: event_name,
+    scope: { loan_id, label: `Loan #${loan_id}` },
+    reference: "",
+    event_name,
+    details,
+  });
+  const WRITTEN_DOWN = event("LoanWrittenDown", "wdhash", {
+    amount: "1840000.000000",
+  });
+  const CLOSED = event("LoanClosed", "closehash", {
+    closure_reason: "OtherWriteDown",
+  });
+
+  it("shows the write-down and the closure of a freshly opened Closed loan with no controls", () => {
+    setup({
+      status: "Closed",
+      outstanding: "0",
+      pending: [CURE],
+      audit: [CLOSED, WRITTEN_DOWN, event("LoanDrawn", "drawhash")],
+    });
     renderRoute();
-    act(() =>
-      markOperationExecuted(STELLAR, WRITE_DOWN.operation_id, "WDHASH", null),
+    const [writeDown, close, ...rest] = screen.getAllByTestId(COMPLETED);
+    expect(rest).toHaveLength(0);
+    expect(writeDown).toHaveTextContent("Written down");
+    expect(writeDown).toHaveTextContent("Amount$1,840,000.00");
+    expect(writeDown).toHaveTextContent("Executed21 Dec 2026, 15:31 UTC");
+    expect(
+      within(writeDown!).getByRole("link", { name: "wdhash" }),
+    ).toHaveAttribute(
+      "href",
+      "https://stellar.expert/explorer/testnet/tx/wdhash",
     );
-    expect(screen.getByTestId(`${row}-hash`)).toHaveTextContent("WDHASH");
+    expect(close).toHaveTextContent("Closure reasonOther write-down");
+    expect(
+      within(close!).getByRole("link", { name: "closehash" }),
+    ).toBeInTheDocument();
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
+    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+  });
+
+  it("ignores other loans, repayment closures and events older than the loan's own draw", () => {
+    setup({
+      status: "Closed",
+      outstanding: "0",
+      audit: [
+        event("LoanClosed", "repaid", { closure_reason: "EarlyRepayment" }),
+        event("LoanWrittenDown", "other", { amount: "1.000000" }, "9"),
+        event("LoanDrawn", "drawhash"),
+        WRITTEN_DOWN,
+      ],
+    });
+    renderRoute();
+    expect(screen.queryAllByTestId(COMPLETED)).toHaveLength(0);
+    expect(
+      screen.getByTestId("risk-council-writedown-completed-empty"),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the session result row until the audit log serves the same transaction", () => {
+    setup({ outstanding: "0", pending: [WRITE_DOWN] });
+    const { unmount } = renderRoute();
+    act(() =>
+      markOperationExecuted(STELLAR, WRITE_DOWN.operation_id, "0xWDHASH", null),
+    );
+    expect(screen.getByTestId(`${row}-hash`)).toHaveTextContent("0xWDHASH");
     expect(screen.queryByTestId(`${row}-button`)).toBeNull();
     expect(screen.queryByTestId("risk-council-writedown-writedown")).toBeNull();
     expect(screen.getByTestId("risk-council-writedown-close")).toBeVisible();
+    unmount();
+    setup({ outstanding: "0", pending: [WRITE_DOWN], audit: [WRITTEN_DOWN] });
+    renderRoute();
+    expect(screen.queryByTestId(`${row}-hash`)).toBeNull();
+    expect(screen.getAllByTestId(COMPLETED)).toHaveLength(1);
   });
 
-  it("is read-only for a Closed loan", () => {
-    setup({ status: "Closed", outstanding: "0" });
+  it("keeps the write-down form after a partial write-down", () => {
+    setup({ outstanding: "5000000", audit: [WRITTEN_DOWN] });
     renderRoute();
-    expect(screen.queryAllByRole("button")).toHaveLength(0);
-    expect(screen.queryByTestId("risk-council-writedown-close")).toBeNull();
-    expect(screen.queryByTestId("risk-council-writedown-cure")).toBeNull();
+    expect(screen.getAllByTestId(COMPLETED)).toHaveLength(1);
+    expect(
+      screen.getByTestId("risk-council-writedown-writedown-button"),
+    ).toBeEnabled();
+  });
+
+  it("says so when the completed actions cannot be loaded", () => {
+    setup({ status: "Closed", outstanding: "0" });
+    mockAuditLog.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      error: new Error("boom"),
+      refetch: () => {},
+    });
+    renderRoute();
+    expect(
+      screen.getByTestId("risk-council-writedown-completed"),
+    ).toHaveTextContent("Failed to load the completed actions.");
+    expect(
+      screen.queryByTestId("risk-council-writedown-completed-empty"),
+    ).toBeNull();
   });
 });
 
