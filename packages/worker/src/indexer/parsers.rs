@@ -46,6 +46,23 @@ mod loan_registry {
         event LoanClosed(uint256 indexed loanId, uint8 indexed reason);
         event LoanRolledOver(uint256 indexed loanId, uint32 newRate, uint64 newMaturityTimestamp);
         event EconomicsAmended(uint256 indexed loanId, uint32 newRate, uint64 newMaturityTimestamp);
+        event InterestSettled(uint256 indexed loanId, uint256 accrued, uint256 paid, uint256 waived);
+        event CapitalWalletSet(address capitalWallet);
+        event MaxFeeBpsSet(uint32 maxFeeBps);
+        event MaxResidualSet(uint256 maxResidual);
+    }
+}
+
+mod deposit_manager {
+    use alloy::sol;
+    sol! {
+        event RateLimitApplied(uint256 timestamp, uint256 updatedWindowCumulativeMint);
+        event TxLimitIncreased(uint256 newTxLimit);
+        event TxLimitDecreased(uint256 newTxLimit);
+        event WindowLimitIncreased(uint256 newWindowLimit);
+        event WindowLimitDecreased(uint256 newWindowLimit);
+        event CustodianSet(address newCustodian);
+        event MinDepositSet(uint256 newMinDeposit);
     }
 }
 
@@ -68,6 +85,10 @@ mod minter {
         event CashCorrected(uint256 indexed originalId, uint256 entryId, int256 delta, bytes32 reasonHash);
         event MintCorrected(uint256 amount, bytes32 refHash);
         event LossAbsorbed(uint256 requested, uint256 pulled, uint256 covered);
+        event YieldBooked(uint256 indexed epoch, uint256 amount);
+        event TreasurySet(address treasury);
+        event CustodiansSet(address[] custodians);
+        event YieldCustodiansSet(address source, address destination);
     }
 }
 
@@ -443,6 +464,97 @@ pub fn parse_economics_amended(log: &Log) -> Option<ContractLog> {
     })
 }
 
+pub fn parse_interest_settled(log: &Log) -> Option<ContractLog> {
+    let decoded = loan_registry::InterestSettled::decode_log(log.as_ref(), true).ok()?;
+    minter_log(
+        log,
+        "InterestSettled",
+        json!({
+            "loan_id": decoded.loanId.to_string(),
+            "accrued": decoded.accrued.to_string(),
+            "paid": decoded.paid.to_string(),
+            "waived": decoded.waived.to_string(),
+        }),
+    )
+}
+
+pub fn parse_loan_registry_setter(log: &Log) -> Option<ContractLog> {
+    if let Ok(d) = loan_registry::CapitalWalletSet::decode_log(log.as_ref(), true) {
+        return minter_log(
+            log,
+            "CapitalWalletSet",
+            json!({ "capital_wallet": d.capitalWallet.to_checksum(None) }),
+        );
+    }
+    if let Ok(d) = loan_registry::MaxFeeBpsSet::decode_log(log.as_ref(), true) {
+        return minter_log(log, "MaxFeeBpsSet", json!({ "max_fee_bps": d.maxFeeBps }));
+    }
+    let d = loan_registry::MaxResidualSet::decode_log(log.as_ref(), true).ok()?;
+    minter_log(
+        log,
+        "MaxResidualSet",
+        json!({ "max_residual": d.maxResidual.to_string() }),
+    )
+}
+
+// --- DepositManager rate limiter and setters ---
+
+pub fn parse_deposit_manager_event(log: &Log) -> Option<ContractLog> {
+    use deposit_manager as dm;
+    let raw = log.as_ref();
+    if let Ok(d) = dm::RateLimitApplied::decode_log(raw, true) {
+        return minter_log(
+            log,
+            "RateLimitApplied",
+            json!({
+                "timestamp": d.timestamp.to_string(),
+                "window_cumulative_mint": d.updatedWindowCumulativeMint.to_string(),
+            }),
+        );
+    }
+    if let Ok(d) = dm::TxLimitIncreased::decode_log(raw, true) {
+        return minter_log(
+            log,
+            "TxLimitIncreased",
+            json!({ "tx_limit": d.newTxLimit.to_string() }),
+        );
+    }
+    if let Ok(d) = dm::TxLimitDecreased::decode_log(raw, true) {
+        return minter_log(
+            log,
+            "TxLimitDecreased",
+            json!({ "tx_limit": d.newTxLimit.to_string() }),
+        );
+    }
+    if let Ok(d) = dm::WindowLimitIncreased::decode_log(raw, true) {
+        return minter_log(
+            log,
+            "WindowLimitIncreased",
+            json!({ "window_limit": d.newWindowLimit.to_string() }),
+        );
+    }
+    if let Ok(d) = dm::WindowLimitDecreased::decode_log(raw, true) {
+        return minter_log(
+            log,
+            "WindowLimitDecreased",
+            json!({ "window_limit": d.newWindowLimit.to_string() }),
+        );
+    }
+    if let Ok(d) = dm::CustodianSet::decode_log(raw, true) {
+        return minter_log(
+            log,
+            "CustodianSet",
+            json!({ "custodian": d.newCustodian.to_checksum(None) }),
+        );
+    }
+    let d = dm::MinDepositSet::decode_log(raw, true).ok()?;
+    minter_log(
+        log,
+        "MinDepositSet",
+        json!({ "min_deposit": d.newMinDeposit.to_string() }),
+    )
+}
+
 // --- Minter parsers ---
 
 pub fn parse_wire_in(log: &Log) -> Option<ContractLog> {
@@ -569,7 +681,7 @@ pub fn parse_cash_repaid(log: &Log) -> Option<ContractLog> {
                 "repayment_id": decoded.repaymentId.to_string(),
                 "sale_id": decoded.saleId.to_string(),
                 "cash": decoded.cash.to_string(),
-                // shortcut: 0bbec7b books yield via YieldBooked, not per repayment; wire YieldBooked into the yield total in the follow-up.
+                // shortcut: 0bbec7b books yield via YieldBooked (stored as its own row); the API yield totals do not sum YieldBooked yet, upgrade when the dashboard yield spec counts it.
                 "interest_minted": "0",
                 "fees": decoded.fees.to_string(),
                 "value_date": decoded.valueDate.to_string(),
@@ -712,6 +824,41 @@ pub fn parse_loss_absorbed(log: &Log) -> Option<ContractLog> {
     )
 }
 
+pub fn parse_yield_booked(log: &Log) -> Option<ContractLog> {
+    let decoded = minter::YieldBooked::decode_log(log.as_ref(), true).ok()?;
+    minter_log(
+        log,
+        "YieldBooked",
+        json!({
+                "epoch": decoded.epoch.to_string(),
+                "amount": decoded.amount.to_string(),
+        }),
+    )
+}
+
+pub fn parse_minter_setter(log: &Log) -> Option<ContractLog> {
+    if let Ok(d) = minter::TreasurySet::decode_log(log.as_ref(), true) {
+        return minter_log(
+            log,
+            "TreasurySet",
+            json!({ "treasury": d.treasury.to_checksum(None) }),
+        );
+    }
+    if let Ok(d) = minter::CustodiansSet::decode_log(log.as_ref(), true) {
+        let custodians: Vec<String> = d.custodians.iter().map(|a| a.to_checksum(None)).collect();
+        return minter_log(log, "CustodiansSet", json!({ "custodians": custodians }));
+    }
+    let d = minter::YieldCustodiansSet::decode_log(log.as_ref(), true).ok()?;
+    minter_log(
+        log,
+        "YieldCustodiansSet",
+        json!({
+                "source": d.source.to_checksum(None),
+                "destination": d.destination.to_checksum(None),
+        }),
+    )
+}
+
 pub fn parse_minter_event(log: &Log) -> Option<ContractLog> {
     parse_wire_in(log)
         .or_else(|| parse_wire_in_assigned(log))
@@ -729,4 +876,6 @@ pub fn parse_minter_event(log: &Log) -> Option<ContractLog> {
         .or_else(|| parse_cash_corrected(log))
         .or_else(|| parse_mint_corrected(log))
         .or_else(|| parse_loss_absorbed(log))
+        .or_else(|| parse_yield_booked(log))
+        .or_else(|| parse_minter_setter(log))
 }

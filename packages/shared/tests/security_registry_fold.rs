@@ -345,7 +345,7 @@ fn valuation_row_renders_plain_integers() {
 
 #[test]
 fn event_name_lists_are_complete_and_disjoint() {
-    assert_eq!(SECURITY_LOAN_EVENT_NAMES.len(), 22);
+    assert_eq!(SECURITY_LOAN_EVENT_NAMES.len(), 23);
     assert_eq!(SECURITY_CONTRACT_EVENT_NAMES.len(), 4);
     for n in SECURITY_LOAN_EVENT_NAMES {
         assert!(!SECURITY_CONTRACT_EVENT_NAMES.contains(&n));

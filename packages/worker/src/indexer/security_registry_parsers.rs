@@ -35,6 +35,7 @@ pub mod sr {
         event RecordHandedOver(uint256 indexed loanId, uint256 indexed fromRecordId, uint256 indexed toRecordId, bytes32 evidenceHash);
         event RecordAttested(uint256 indexed loanId, uint256 indexed recordId, address attestedBy);
         event RecordReleased(uint256 indexed loanId, uint256 indexed recordId, bytes32 reasonHash, bool byConsent);
+        event RecordPaidDown(uint256 indexed loanId, uint256 indexed recordId, uint256 previousQuantity, uint256 newQuantity, bytes32 evidenceHash);
         event MandateBreach(uint256 indexed loanId, bytes32 evidenceHash);
         event EnforcementStarted(uint256 indexed loanId, uint256 indexed recordId);
         event RecordEnforced(uint256 indexed loanId, uint256 indexed recordId, bytes32 proceedsHash);
@@ -247,12 +248,12 @@ fn shared_terms_keys(loan_id: alloy::primitives::U256, t: SharedTerms) -> Value 
 const REGISTRY: SecurityEmitter = SecurityEmitter::Registry;
 const NFT: SecurityEmitter = SecurityEmitter::RecordNft;
 
-pub const SECURITY_REGISTRY_EVENT_TOPICS: [(SecurityEmitter, B256, &str); 25] = derive_topics();
+pub const SECURITY_REGISTRY_EVENT_TOPICS: [(SecurityEmitter, B256, &str); 26] = derive_topics();
 
-const fn derive_topics() -> [(SecurityEmitter, B256, &'static str); 25] {
-    let mut out = [(REGISTRY, B256::ZERO, ""); 25];
+const fn derive_topics() -> [(SecurityEmitter, B256, &'static str); 26] {
+    let mut out = [(REGISTRY, B256::ZERO, ""); 26];
     let mut i = 0;
-    while i < 25 {
+    while i < 26 {
         out[i] = (SPECS[i].emitter, SPECS[i].topic, SPECS[i].name);
         i += 1;
     }
@@ -272,7 +273,7 @@ pub const SECURITY_REGISTRY_ALLOW_LISTED_TOPICS: [(SecurityEmitter, B256); 10] =
     (NFT, sr::ApprovalForAll::SIGNATURE_HASH),
 ];
 
-const SPECS: [Spec; 25] = [
+const SPECS: [Spec; 26] = [
     Spec {
         emitter: REGISTRY,
         topic: sr::RecordRegistered::SIGNATURE_HASH,
@@ -352,6 +353,21 @@ const SPECS: [Spec; 25] = [
                 "record_id": id(d.recordId),
                 "reason_hash": hash(&d.reasonHash),
                 "by_consent": d.byConsent,
+            }))
+        },
+    },
+    Spec {
+        emitter: REGISTRY,
+        topic: sr::RecordPaidDown::SIGNATURE_HASH,
+        name: "SecurityRecordPaidDown",
+        decode: |log| {
+            let d = dec::<sr::RecordPaidDown>(log)?;
+            Some(json!({
+                "loan_id": id(d.loanId),
+                "record_id": id(d.recordId),
+                "previous_quantity": d.previousQuantity.to_string(),
+                "new_quantity": d.newQuantity.to_string(),
+                "evidence_hash": hash(&d.evidenceHash),
             }))
         },
     },
