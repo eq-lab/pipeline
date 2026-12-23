@@ -148,6 +148,17 @@ describe("generated env", () => {
       assert.equal(generated[`CHAIN_${id}_DEPOSIT_ROUTING_FLAGGED_WALLET`], flagged);
       assert.equal(generated[custody], clean);
     }
+    // A custody list without its ramp list is ignored by the api and the worker, and the EVM worker also needs the asset.
+    const { evmRampWallet: evmRamp, stellarRampWallet } = FORDEFI;
+    const stellarRamp = stellarRampWallet.publicKey();
+    assert.deepEqual(
+      [generated.CHAIN_31337_EVM_API_RAMP_ADDRESSES, generated.JOB_INDEXER_EVM_31337_ASSET_ADDRESS, generated.JOB_INDEXER_EVM_31337_CUSTODY_ADDRESSES, generated.JOB_INDEXER_EVM_31337_RAMP_ADDRESSES],
+      [evmRamp, E, E, evmRamp],
+    );
+    assert.deepEqual(
+      [generated.CHAIN_99000001_API_STELLAR_RAMP_ADDRESSES, generated.JOB_INDEXER_STELLAR_CUSTODY_ADDRESSES, generated.JOB_INDEXER_STELLAR_RAMP_ADDRESSES],
+      [stellarRamp, G, stellarRamp],
+    );
     assert.equal(generated.CHAIN_31337_DEPOSIT_ROUTING_ASSET, E);
     assert.equal(generated.CHAIN_99000001_DEPOSIT_ROUTING_ASSET, `USDC:${G}`);
     assert.deepEqual([generated.VITE_EVM_CLEAN_WALLET_ADDRESS, generated.VITE_STELLAR_CLEAN_WALLET_ID], [E, G]);
