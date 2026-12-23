@@ -339,6 +339,7 @@ const journey: Journey = {
             rate: c.mutable.current_rate,
             value: c.value,
             marginCallAt: c.terms.margin_call_at,
+            priceStale: (await chain<Entry>(ids().security, "coverage_detail", [u32(loanId)])).price_stale,
           },
         });
       },
@@ -506,14 +507,14 @@ journey.checks = [
     const { security, chain: c } = need(r, "loanBook.active");
     return verdict(c.marginCallAt !== "0" && security.margin_call_open === true, `API margin_call_open ${security.margin_call_open} vs chain margin_call_at ${c.marginCallAt}`);
   }),
-  check("stellar.loan-book.ltv-bps", "/v1/loan-book ltv_bps equals the security registry's LTV (facility debt / collateral value, rounded up)", (r) => {
+  check("stellar.loan-book.ltv-bps", "/v1/loan-book ltv_bps equals the security registry's LTV (facility debt / collateral value, rounded up) and price_stale its flag", (r) => {
     const { security, chain: c } = need(r, "loanBook.active");
     const value = BigInt(c.value);
     const ceil = (debt: bigint) => (debt * 10_000n + value - 1n) / value;
     const low = ceil(facilityDebt(c.outstanding));
     const high = ceil(facilityDebt(BigInt(c.outstanding) + BigInt(c.accrued)));
-    const ok = security.ltv_bps !== null && BigInt(security.ltv_bps) >= low && BigInt(security.ltv_bps) <= high;
-    return verdict(ok, `API ltv_bps ${security.ltv_bps} (price_stale ${security.price_stale}) vs chain ${low}–${high} bps`);
+    const ok = security.ltv_bps !== null && BigInt(security.ltv_bps) >= low && BigInt(security.ltv_bps) <= high && security.price_stale === c.priceStale;
+    return verdict(ok, `API ltv_bps ${security.ltv_bps}, price_stale ${security.price_stale} vs chain ${low}–${high} bps, price_stale ${c.priceStale}`);
   }),
   check("stellar.loan-book.summary", "While the loan is active: weighted rate, deployed senior, /v1/dashboard/summary and /v1/financial-position match the registry", (r) => {
     const a = need(r, "loanBook.active");
