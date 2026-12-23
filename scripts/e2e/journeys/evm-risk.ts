@@ -13,6 +13,7 @@ import { withdrawalQueueAbi } from "../../../packages/frontend/src/wallet/evm/ab
 import loan, { chain, CLOSURE, ids, role, STATUS, trusteeTokenOf } from "./evm-loan";
 import lp, { voucher } from "./evm-lp";
 import { rejection, riskApi, riskChecks } from "./risk-checks";
+import { recoverDefaulted, recoveryChecks } from "./evm-default";
 
 /** The pinned contracts' anvil minimum deposit (`DepositManager__MinDeposit`, 1000 USDC): a smaller request reverts `DepositManagerLessThanMinAmount`. */
 const DEPOSIT = 1_000_000_000n;
@@ -38,6 +39,7 @@ let w: EvmWorld;
 let council: PrivateKeyAccount;
 let loanId = 0n;
 let pending: { id: bigint; signature: Hex };
+let debt: Address;
 const me = () => w.lp.address;
 const api = riskApi(EVM_CHAIN, trusteeTokenOf, () => loanId);
 const targets = (): Record<string, Address> => ({ deposit: w.dm, plusd: w.plusd, vault: w.vault, queue: w.wq });
@@ -113,11 +115,21 @@ const journey: Journey = {
       },
     },
     {
+      name: "recover a defaulted loan",
+      run: (ctx) =>
+        recoverDefaulted(ctx, w, council, async () => {
+          const scratch: Record<string, Entry> = {};
+          for (const s of loan.steps.filter((x) => ORIGINATE.includes(x.name))) await s.run({ ...ctx, recorded: scratch });
+          return BigInt(scratch["evm.loan.draw"].loanId);
+        }),
+    },
+    {
       name: "second loan",
       run: async (ctx) => {
         const scratch: Record<string, Entry> = {};
         for (const s of loan.steps.filter((x) => ORIGINATE.includes(x.name))) await s.run({ ...ctx, recorded: scratch });
         loanId = BigInt(scratch["evm.loan.draw"].loanId);
+        debt = (scratch["evm.loan.deal"] as { debt: Address }).debt;
       },
     },
     {
@@ -166,12 +178,13 @@ const journey: Journey = {
         const detail = await api.financials();
         recorded["evm.risk.close"] = {
           chain: { status: STATUS[m.status], reason: CLOSURE[m.closureReason], writtenDown: m.writtenDown.toString(), outstanding: outstanding.toString() },
+          debtSupply: (await read<bigint>(debt, "totalSupply")).toString(),
           api: { detail: [detail.status, detail.onchain_status], defaulted, defaultedBefore: (recorded["evm.risk.default"] as Entry).api.attention[0] },
         };
       },
     },
   ],
-  checks: riskChecks("evm"),
+  checks: [...riskChecks("evm"), ...recoveryChecks],
 };
 
 export default journey;

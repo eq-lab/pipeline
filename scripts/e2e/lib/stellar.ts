@@ -91,13 +91,18 @@ export const invoke = (signer: Keypair, contractId: string, fn: string, args: xd
 
 /** Simulates, signs and sends one Soroban operation; the return value as a native value. */
 export async function submit(signer: Keypair, op: xdr.Operation, fn: string): Promise<unknown> {
+  return send(signer, await assemble(signer.publicKey(), op, fn), fn);
+}
+
+/** The simulated, unsigned transaction of one Soroban operation at the source's next sequence number. */
+export async function assemble(source: string, op: xdr.Operation, fn: string): Promise<Transaction> {
   // Simulated in the ledger of the previous write, a per-ledger key (sPLUSD's HolderCheckpoint) lands outside the footprint.
   while ((await latestLedger()) <= lastWrite) await new Promise((r) => setTimeout(r, 250));
-  const account = await soroban.getAccount(signer.publicKey());
+  const account = await soroban.getAccount(source);
   const tx = new TransactionBuilder(account, { fee: HARNESS_FEE, networkPassphrase: net.passphrase }).addOperation(op).setTimeout(60).build();
   const sim = await soroban.simulateTransaction(tx);
   if (rpc.Api.isSimulationError(sim)) throw new Error(`${fn}: simulation failed: ${sim.error}`);
-  return send(signer, rpc.assembleTransaction(tx, sim).build(), fn);
+  return rpc.assembleTransaction(tx, sim).build();
 }
 
 export async function send(signer: Keypair, assembled: Transaction | string, fn: string): Promise<unknown> {
@@ -122,4 +127,4 @@ export async function read<T>(source: string, contractId: string, fn: string, ar
   return scValToNative(sim.result!.retval) as T;
 }
 
-export { Asset, Keypair, Operation };
+export { Asset, Contract, Keypair, Operation };

@@ -299,7 +299,7 @@ bash scripts/e2e/down.sh --tag <tag>
 - **Session:** one operator in all the signing vault groups of the stand-in. The account chip says "No role for this wallet", because `FORDEFI_ROLES` maps no vault on `31337`; the actions are decided by `canCall`.
 - **Submit-once:** the app refuses an identical call while the earlier one is unconfirmed, so the second `setDefault` waits for the first one's record. `TRUSTEE_EVM_TX_STATUS_INTERVAL_SECS=5` keeps that wait short.
 
-Steps: wires (record, assign, return, settle, cancel) → draw, register the debt token, disburse → security terms, inspectors, records, an inspection and its flag → amend, adjust, lifecycle, default, cure, default again, enforce, write down, close as defaulted → a second loan: reverse a repayment, record it again, close → a third loan: let interest accrue, repay it in full with the interest on the Record repayment page, close → a fourth loan: roll over → conversions and an expense → the API's records of all these calls.
+Steps: wires (record, assign, return, settle, cancel) → draw, register the debt token, disburse → security terms, inspectors, records, an inspection and its flag → amend, adjust, lifecycle, default, cure, default again, enforce, write down, close as defaulted → a second loan: reverse a repayment, record it again, close → a third loan: let interest accrue, repay it in full with the interest on the Record repayment page, close → a fourth loan: roll over → conversions and an expense → Book income (yield custodians unset, then set and funded by contract calls) → the API's records of all these calls.
 
 Play it once per stack, alone on a fresh stack or in a full run: its rolled-over loan stays active, and LP, loan and risk journeys replayed after it on the same stack had chain-wide checks red (`evm.reconcile.financial-position`, `evm.reconcile.tvl`, `evm.loan-book.summary`, `evm.risk.no-yield`) that are green on a fresh one. In a full run the risk journey's write-down has emptied the sPLUSD vault under the LP's shares, and the contract refuses every stake while the vault is impaired (`StakedPipelineUSDVaultImpaired`), so the journey's LP first sends the vault 100 PLUSD.
 
@@ -311,6 +311,8 @@ Set up by contract calls, not by clicks: the LP's whitelisting, the vault's refi
 | `evm.trustee.vaults` | with the trustee's vault connected, the Security agent's form and the Risk Council's declare default are disabled and the page names the vault; after the switch they are enabled |
 | `evm.trustee.chain-state` | the flag is cleared; the first loan is `Closed` for `Default` with the amended rate and adjustment and nothing outstanding; the second is repaid and `Closed`; the fourth has the new rate and a future maturity |
 | `evm.trustee.interest-closed` | the third loan's recorded senior interest is above 0 and the same in `PaymentRecorded` and `/v1/loan-book/{id}/financials`; the loan is `Closed` on chain and in the API |
+| `evm.trustee.book-income` | **Book income** is disabled with "Yield wallets are not configured." and absent for trustee-only and Risk Council-only logins; once configured it calls `mintYield`, which emits `YieldBooked` (#3048) |
+| `evm.trustee.yield-booked` | `cumulative_yield_total` grows by the booked amount; the interest-closed loan's financials show interest and `not_minted_yield` 0 (#3049). The API serves no received / booked / awaiting-reconciliation figures, so none are compared |
 | `evm.trustee.recorded` | `/v1/trustee-transactions` holds one record per signed call, from the vault that signed it, `executed` |
 
 ## EVM AML journey
@@ -350,6 +352,13 @@ Set up by contract calls, not by clicks: the LP's whitelisting, the vault's refi
 | `stellar.risk.default`, `evm.risk.default` | status Default on chain, in the loan book and in the loan detail; the defaulted attention count up by one; `at_risk_wl_and_default_senior` against the outstanding |
 | `stellar.risk.no-yield`, `evm.risk.no-yield` | vault assets, minted yield, cumulative yield and the accrued senior interest unchanged after Default; the accrued interest above zero; no active loan in the weighted rate |
 | `stellar.risk.close`, `evm.risk.close` | after `write_down` and `close_defaulted`: Closed with reason Default on chain, Closed in the API, the defaulted count back |
+| `stellar.risk.written-down-debt`, `evm.risk.written-down-debt` | optional, expected to fail until fixed: after the close the loan's DEBT supply is 0 (`write_down` / `writeDown` does not sync the token) |
+| `stellar.risk.stale-record` | a recorded, never submitted trustee transaction raises the pending warning while its sequence number is free, and none once another transaction has used it, through the app's `recordThenSign`; the next transaction goes through (#3041) |
+| `evm.risk.default-repay` | the trustee app's loan page offers **Record repayment**; the amount is editable, prefilled with `default_max_amount`; 1 USD more is refused with the Default message and the button disabled; the Cash reporter records the maximum and `closeDefaulted` closes the loan (#3031) |
+| `evm.risk.default-pocket` | the LP app's `/stake` card: Pocket balance and Claimable are the released amount; **Claim** pays the snapshot holder (`Claimed`, PLUSD up), then Claimable is 0 and Claimed the paid amount; the non-holder sees 0 and a disabled button (#1758) |
+| `evm.risk.apy-after-loss` | `/v1/stats` serves a negative `apy` and the `/stake` headline shows "—" with the loss tooltip (#3046) |
+
+The EVM recovery runs on its own loan before the refusal and write-down steps (`journeys/evm-default.ts`). The LP app's test wallet holds two keys: the first becomes the only sPLUSD staker at the default (the world LP redeems and stakes again after the snapshot), the second never holds any. `/v1/stats` needs 7 days of share prices, so the journey copies the latest sample 8 days back; the stack's price poller samples every block. The pocket claim, the APY and the Default repayment have no Stellar check.
 
 ## Stellar mainnet profile
 

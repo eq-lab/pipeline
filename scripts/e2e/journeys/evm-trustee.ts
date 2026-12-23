@@ -2,7 +2,7 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { parseAbi, type Address, type Hex } from "viem";
+import { parseAbi, toHex, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import type { Journey, Recorded } from "../lib/journey";
 import { anvil, EVM_CHAIN, evmWorld, read, send, views, type EvmWorld } from "../lib/evm-world";
@@ -25,6 +25,7 @@ const seedAbi = parseAbi([
   "function transfer(address to, uint256 amount) returns (bool)",
   "function amendEconomics(uint256 loanId, uint32 newRate, uint64 newMaturityTimestamp)",
 ]);
+const yieldAbi = parseAbi(["function setYieldCustodians(address source, address destination)", "event YieldBooked(uint256 indexed epoch, uint256 amount)"]);
 
 /** The rows by inventory, as docs/frontend/trustee-flows.md lists them, with the function each must send. */
 const ROWS = {
@@ -398,7 +399,7 @@ const journey: Journey = {
           return f.onchain_status === "Closed" ? f : undefined;
         });
         const [paid] = await events(ids().registry, "PaymentRecorded", { loanId: id });
-        ctx.recorded["evm.trustee.interest"] = { interest: String(paid.repayment.seniorInterest), status: await statusOf(id), api: { interest: api.interest, status: api.onchain_status } };
+        ctx.recorded["evm.trustee.interest"] = { id: String(id), interest: String(paid.repayment.seniorInterest), status: await statusOf(id), api: { interest: api.interest, status: api.onchain_status } };
       },
     },
     {
@@ -444,6 +445,55 @@ const journey: Journey = {
       },
     },
     {
+      name: "book income",
+      run: async (ctx) => {
+        const { minter } = ids();
+        const amount = units("25", 6);
+        const dashboard = async () => units(String(ok(await http("GET", `/v1/dashboard/summary?${EVM_CHAIN}`), "dashboard").cumulative_yield_total), 6);
+        const open = "cash-management-income-open";
+        await ui.go("/cash-management", vaults.CASH_REPORTER);
+        await ui.page.getByText("Yield wallets are not configured.").waitFor();
+        const unset = { disabled: await ui.id(open).isDisabled() };
+        const admin = role("AccessManagerOwner");
+        await send(admin, minter, yieldAbi, "setYieldCustodians", [w.custodian, w.capital]);
+        await anvil.request({ method: "anvil_dealERC20", params: [w.custodian, w.usdc, toHex((await read<bigint>(w.usdc, "balanceOf", [w.custodian])) + amount)] } as never);
+        await send(w.custodian, w.usdc, views, "approve", [minter, amount]);
+
+        // Logins without the Cash reporter role, on the same configured page.
+        const others: Record<string, number> = {};
+        for (const [who, operator, vault] of [["trustee", FORDEFI.trustee, vaults.TRUSTEE], ["riskCouncil", FORDEFI.riskCouncil, vaults.RISK_COUNCIL]] as const) {
+          const other = await TrusteeUi.open(ctx.tag, await trusteeSession(ctx.tag, undefined, operator), vault);
+          await other.go("/cash-management", vault);
+          await other.id("cash-management-income-chain").waitFor();
+          others[who] = await other.id(open).count();
+          await other.close();
+        }
+
+        const before = await dashboard();
+        const from = await anvil.getBlockNumber({ cacheTime: 0 });
+        await ui.go("/cash-management", vaults.CASH_REPORTER);
+        await ui.click(open);
+        await ui.fill("cash-management-income-amount", "25");
+        const signed = await ui.signed("mintYield(uint256)", () => ui.click("cash-management-income-submit"));
+        const booked = await anvil.getContractEvents({ address: minter, abi: yieldAbi, eventName: "YieldBooked", fromBlock: from });
+        const after = await until("the dashboard yield to count the booking", async () => {
+          const total = await dashboard();
+          return total !== before ? total : undefined;
+        }).catch(dashboard);
+        const { id } = need(ctx.recorded, "evm.trustee.interest");
+        const loanYield = ok(await http("GET", `/v1/loan-book/${id}/financials?${EVM_CHAIN}`, { token }), "financials");
+        ctx.recorded["evm.trustee.income"] = {
+          unset,
+          others,
+          hash: signed.hash,
+          amount: String(amount),
+          booked: booked.map((e) => String(e.args.amount)),
+          dashboard: { before: String(before), after: String(after) },
+          loan: { interest: loanYield.interest, minted: loanYield.minted_yield, notMinted: loanYield.not_minted_yield },
+        };
+      },
+    },
+    {
       name: "records",
       run: async ({ recorded }) => {
         const calls = Object.values(need(recorded, "evm.trustee.rows")) as SignedCall[];
@@ -480,6 +530,15 @@ journey.checks = [
   check("evm.trustee.interest-closed", "A loan repaid in full with interest on the Record repayment page is closed there: the recorded interest is above 0 and the loan is Closed on chain and in the API", (r) => {
     const i = need(r, "evm.trustee.interest");
     return verdict(BigInt(i.interest) > 0n && same("interest", i.api.interest, i.interest).ok && i.status === "Closed" && i.api.status === "Closed", JSON.stringify(i));
+  }),
+  check("evm.trustee.book-income", "Book income is disabled while the yield custodians are unset and hidden from trustee-only and Risk Council-only logins; once configured and funded it calls mintYield, which emits YieldBooked (#3048)", (r) => {
+    const i = need(r, "evm.trustee.income");
+    return verdict(i.unset.disabled && i.others.trustee === 0 && i.others.riskCouncil === 0 && i.booked.join() === i.amount, JSON.stringify(i));
+  }),
+  check("evm.trustee.yield-booked", "The booked amount is counted in the dashboard cumulative_yield_total, and an EVM loan's financials show its interest with nothing left unminted (#3049)", (r) => {
+    const i = need(r, "evm.trustee.income");
+    const counted = BigInt(i.dashboard.after) - BigInt(i.dashboard.before) === BigInt(i.amount);
+    return verdict(counted && units(String(i.loan.interest), 6) > 0n && units(String(i.loan.notMinted), 6) === 0n, JSON.stringify(i));
   }),
   check("evm.trustee.recorded", "The API holds one record per signed call, from the vault that signed it, and confirms it on chain", (r) => {
     const found = need(r, "evm.trustee.recorded");

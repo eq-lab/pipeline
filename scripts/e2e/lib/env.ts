@@ -108,6 +108,8 @@ export interface EvmDeployment {
     capitalWallet: string;
     custodian: string;
     browserLpKey: string;
+    /** A second account of the LP app's test wallet that never holds sPLUSD: the non-holder of a default pocket. */
+    bystanderKey: string;
     vaultKeys: Record<EvmVault, string>;
   };
   /** The last deploy block: from block 0 the price poller would retry a block without sPLUSD until block 300 exists. */
@@ -368,6 +370,8 @@ function evmEnv(
     TRUSTEE_EVM_TX_STATUS_INTERVAL_SECS: "5",
     [`${E}_PRICE_POLLER_STAKED_PLUSD_ADDRESS`]: a.StakedPipelineUSD,
     [`${E}_PRICE_POLLER_POLL_INTERVAL_SECS`]: "10",
+    // The default samples every 300th block, which an anvil run never reaches, so the share price would never move.
+    [`${E}_PRICE_POLLER_BLOCK_INTERVAL`]: "1",
     [`${E}_PRICE_POLLER_START_BLOCK`]: String(pricePollerStartBlock),
     [`${C}_RELAYER_SIGNER_KEY`]: k.relayerKey,
     [`${C}_RELAYER_REGISTRY_ADDRESS`]: a.WhitelistRegistry,
@@ -399,6 +403,8 @@ function evmEnv(
     VITE_EVM_MINTER_ADDRESS: a.PipelineMinter,
     VITE_EVM_CAPITAL_WALLET_ADDRESS: k.capitalWallet,
     E2E_EVM_WALLET_KEY: k.browserLpKey,
+    E2E_EVM_BYSTANDER_KEY: k.bystanderKey,
+    VITE_EVM_POCKET_ADDRESS: a.PipelinePocket,
     VITE_EVM_ENABLED: "true",
     VITE_EVM_ACCESS_MANAGER_ADDRESS: a.AccessManager,
     VITE_EVM_DEAL_TOKEN_FACTORY_ADDRESS: a.PipelineDealTokenFactory,
