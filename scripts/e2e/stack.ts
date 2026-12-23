@@ -294,6 +294,8 @@ export async function ensureContracts(src: ContractsSource = STELLAR_CONTRACTS):
 }
 
 export async function prepare() {
+  for (const tool of ["python3", "curl"])
+    if (spawnSync(tool, ["--version"]).status !== 0) throw new E2EError(`${tool} is missing or does not run; the contracts deploy needs it (see docs/e2e.md)`);
   fs.mkdirSync(e2eHome(), { recursive: true });
   logged(join(e2eHome(), "prepare.log"), "docker", ["compose", "-f", COMPOSE, "pull"], { env: composeEnv("prepare") });
   for (const src of [STELLAR_CONTRACTS, EVM_CONTRACTS_SOURCE]) console.log(`contracts: ${await ensureContracts(src)}`);
