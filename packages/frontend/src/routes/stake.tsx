@@ -275,7 +275,7 @@ function Stake() {
                 <div className="relative flex w-full justify-center">
                   <InfoTooltip
                     label="Why is there no rate?"
-                    text="The sPLUSD share price fell recently because of a loan default, so no annual rate is shown."
+                    text="The sPLUSD share price fell recently, for example because of a loan default, so no annual rate is shown."
                     data-testid="stake-apy-loss-info"
                   />
                 </div>

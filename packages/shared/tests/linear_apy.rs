@@ -1,26 +1,59 @@
 // spec: docs/product-specs/yield-apy-semantics.md#v1stats-apy
-use std::str::FromStr;
-
 use bigdecimal::BigDecimal;
 use shared::time_weighted_return::{linear_apy, MIN_APY_SPAN_SECS};
 
-fn apy_over_8_days(latest: &str) -> f64 {
-    let price = |p: &str| BigDecimal::from_str(p).unwrap();
-    linear_apy(&price(latest), &price("1"), 8 * 86_400, MIN_APY_SPAN_SECS).unwrap()
+const SHARES: i64 = 17;
+const ONE_CARVE_OUT_APY: f64 = -2.683_824;
+const TWO_CARVE_OUTS_APY: f64 = -5.367_647;
+
+struct Plusd {
+    vault: i64,
+    pocket: i64,
+}
+
+impl Plusd {
+    fn staked() -> Self {
+        Self {
+            vault: SHARES,
+            pocket: 0,
+        }
+    }
+
+    fn carve_out(mut self, amount: i64) -> Self {
+        self.vault -= amount;
+        self.pocket += amount;
+        self
+    }
+
+    fn write_down_burn(mut self, amount: i64) -> Self {
+        self.pocket -= amount;
+        self
+    }
+
+    fn assert_apy_after_8_days(&self, expected: f64) {
+        let price = BigDecimal::from(self.vault) / BigDecimal::from(SHARES);
+        let apy = linear_apy(&price, &BigDecimal::from(1), 8 * 86_400, MIN_APY_SPAN_SECS).unwrap();
+        assert!((apy - expected).abs() < 1e-6, "{apy} != {expected}");
+    }
 }
 
 #[test]
-fn default_losses_count_once_at_carve_out() {
-    let first_carve_out = "0.941176";
-    let after_write_down_burn = first_carve_out;
-    let second_carve_out = "0.882352";
-    let released_unclaimed_pocket = second_carve_out;
+fn carve_out_gives_a_negative_apy() {
+    let plusd = Plusd::staked().carve_out(1);
+    assert_eq!((plusd.vault, plusd.pocket), (16, 1));
+    plusd.assert_apy_after_8_days(ONE_CARVE_OUT_APY);
+}
 
-    assert!(apy_over_8_days(first_carve_out) < 0.0);
-    assert_eq!(
-        apy_over_8_days(after_write_down_burn),
-        apy_over_8_days(first_carve_out)
-    );
-    assert!(apy_over_8_days(second_carve_out) < apy_over_8_days(first_carve_out));
-    assert!((apy_over_8_days(released_unclaimed_pocket) + 5.368).abs() < 0.001);
+#[test]
+fn write_down_burn_does_not_count_the_loss_twice() {
+    let plusd = Plusd::staked().carve_out(1).write_down_burn(1);
+    assert_eq!((plusd.vault, plusd.pocket), (16, 0));
+    plusd.assert_apy_after_8_days(ONE_CARVE_OUT_APY);
+}
+
+#[test]
+fn released_unclaimed_pocket_is_not_counted_as_recovered() {
+    let plusd = Plusd::staked().carve_out(1).write_down_burn(1).carve_out(1);
+    assert_eq!((plusd.vault, plusd.pocket), (15, 1));
+    plusd.assert_apy_after_8_days(TWO_CARVE_OUTS_APY);
 }

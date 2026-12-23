@@ -1950,7 +1950,7 @@ See also [`wallet-flows.md` § Request state model](./wallet-flows.md#request-st
 
 Chain-aware stake/unstake page driving two flows via the `useStakeFlow` adapter, which selects between the EVM and Stellar/Soroban stacks based on `useWalletView().kind`.
 
-**Headline APY (#3046):** `Earn <apy> p.a.` from `/v1/stats`. A negative `apy` reads `Earn — p.a.` with an `InfoTooltip` (`stake-apy-loss-info`) under the heading explaining the default loss; see [`yield-apy-semantics.md`](../product-specs/yield-apy-semantics.md#v1stats-apy).
+**Headline APY (#3046):** `Earn <apy> p.a.` from `/v1/stats`. A negative `apy` reads `Earn — p.a.` with an `InfoTooltip` (`stake-apy-loss-info`) under the heading saying the share price fell, with a loan default as an example cause; see [`yield-apy-semantics.md`](../product-specs/yield-apy-semantics.md#v1stats-apy).
 
 **Step sequences per chain/tab:**
 
