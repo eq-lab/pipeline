@@ -105,7 +105,7 @@ const ref = (): Hex => `0x${randomBytes(32).toString("hex")}`;
 const now = () => BigInt(Math.floor(Date.now() / 1000));
 const str = (o: Record<string, unknown>) => JSON.parse(JSON.stringify(o, (_, v) => (typeof v === "bigint" ? v.toString() : v)));
 const pick = (o: Entry, keys: string[]) => Object.fromEntries(keys.map((k) => [k, o?.[k] ?? null]));
-const events = async (address: Address, eventName: "MarginCall" | "CashRepaid" | "PaymentRecorded", args?: Entry) =>
+export const events = async (address: Address, eventName: "MarginCall" | "CashRepaid" | "PaymentRecorded", args?: Entry) =>
   (await anvil.getContractEvents({ address, abi, eventName, args, fromBlock: 0n } as never)).map((e) => (e as { args: Entry }).args);
 
 function pin(tag: string, body: string): string {
