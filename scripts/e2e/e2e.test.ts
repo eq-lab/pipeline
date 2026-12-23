@@ -8,6 +8,7 @@ import { after, beforeEach, describe, it } from "node:test";
 import { buildResult, check, exitCode, parseChecksFile, type BuildInput } from "./check";
 import { riskChecks } from "./journeys/risk-checks";
 import type { Journey } from "./lib/journey";
+import { MAINNET_SECRET_NAMES } from "./lib/mainnet";
 import { redact, stackSecrets } from "./lib/redact";
 import { stackDir } from "./lib/stack";
 import { run, type RunRecord } from "./run";
@@ -304,12 +305,17 @@ describe("run.ts and check.ts on disk", { timeout: 30_000 }, () => {
     const key = "e2e-vendor-key-only-in-file";
     const file = join(dir(), "mainnet.env");
     writeFileSync(join(dir(), "state.json"), JSON.stringify({ tag, network: "mainnet", mainnetEnvFile: file }));
-    writeFileSync(file, `INTERCEPTA_API_KEY=${key}\n`);
+    const others = MAINNET_SECRET_NAMES.filter((name) => name !== "INTERCEPTA_API_KEY").map((name) => `${name}=value-of-${name}\n`).join("");
+    writeFileSync(file, `${others}INTERCEPTA_API_KEY=${key}\n`);
     writeFileSync(join(dir(), "logs", "api.log"), `DEBUG X-API-KEY ${key}\n`);
     const mainnet: Journey = { ...fakeJourney(100), network: "mainnet" };
     assert.equal(await run(["--tag", tag], [mainnet]), 0);
     assert.equal(check(["--tag", tag], [mainnet], checksPath), 0);
     assert.ok(!readFileSync(join(dir(), "logs", "api.log"), "utf8").includes(key), `${key} leaked into api.log`);
+    // The key was exported for up.sh only: the readable file does not have it.
+    writeFileSync(file, others);
+    assert.equal(check(["--tag", tag], [mainnet], checksPath), 2);
+    assert.match(JSON.parse(readResult()).error, /without INTERCEPTA_API_KEY:/);
     rmSync(file);
     assert.equal(check(["--tag", tag], [mainnet], checksPath), 2);
     writeFileSync(join(dir(), "state.json"), JSON.stringify({ tag, network: "mainnet" }));

@@ -27,9 +27,10 @@ export function stackSecrets(dir: string): string[] {
   const generated = readJson<Record<string, string>>(join(dir, "env.json")) ?? {};
   const state = readJson<StackState>(join(dir, "state.json"));
   const file = process.env.E2E_MAINNET_ENV_FILE || state?.mainnetEnvFile;
-  if (!file && state?.network === "mainnet" && MAINNET_SECRET_NAMES.some((name) => !process.env[name]))
-    throw new Error(`mainnet stack: set E2E_MAINNET_ENV_FILE or export ${MAINNET_SECRET_NAMES.join(", ")}, else the logs cannot be redacted`);
-  const mainnet = file ? parseEnv(readFileSync(file, "utf8")) : {};
+  const mainnet: NodeJS.ProcessEnv = file ? parseEnv(readFileSync(file, "utf8")) : {};
+  const missing = state?.network === "mainnet" ? MAINNET_SECRET_NAMES.filter((name) => !process.env[name] && !mainnet[name]) : [];
+  if (missing.length)
+    throw new Error(`mainnet stack: the logs cannot be redacted without ${missing.join(", ")}: export them or set E2E_MAINNET_ENV_FILE to a file that has them${file ? ` (read ${file})` : ""}`);
   return [...new Set([...envSecrets(), ...envSecrets(generated), ...envSecrets(mainnet)])];
 }
 
