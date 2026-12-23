@@ -2,6 +2,8 @@
 
 Fixes the definitions of every APY / yield figure served by `/v1/pnl`, `/v1/stats`, the LoanBook financials and the Protocol Dashboard (#1634). Contract facts: Minter `repay` mints `interest` into the vault for a non-carved-out loan (raises the share price, LP yield) and into the Pocket for a carved-out (defaulted) loan (no share-price effect); fees (`mgmt + perf + oet`) are staked for the treasury (no share-price effect). Legacy `YieldMinted` carried `s_plusd_amount` (vault) and `treasury_amount` (fees).
 
+**EVM at `pipeline-contracts@0bbec7b`:** interest does not arrive through `repay`, which mints none. It arrives only through `Minter.mintYield(amount)`, booked by the Cash reporter as one total per period (`YieldBooked`, #3048). The indexer and the yield totals below do not count `YieldBooked` yet.
+
 ## /v1/pnl avg_apy
 
 Time-weighted return of the wallet's share-price exposure, `shared::time_weighted_return::time_weighted_apy`:

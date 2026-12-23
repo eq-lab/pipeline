@@ -171,7 +171,16 @@ LP-counterparties lookup links to `?tab=escrow`.
 
 ### Bank income tab (#1762)
 
-`routes/-cash-management-income.ts` (`useBankIncome`), `routes/-BankIncomeDialog.tsx`, `api/useRecordIncome.ts`. The tab shows the session chain chip (`useSessionState().chainId ?? ENV.STELLAR_CHAIN_ID`), "Bank interest booked by the Cash reporter is minted into the vault." and a **Book income** button. On an EVM session the button is hidden and the tab reads "Booking bank income is not offered on {chain}: the deployed contracts have no recordIncome." (#2851: `pipeline-contracts@0bbec7b` has no `recordIncome`; yield enters through `mintYield` → `YieldBooked`).
+`routes/-cash-management-income.ts` (`useBankIncome`), `routes/-BankIncomeDialog.tsx`, `api/useRecordIncome.ts`. The tab shows the session chain chip (`useSessionState().chainId ?? ENV.STELLAR_CHAIN_ID`), "Bank interest booked by the Cash reporter is minted into the vault." and a **Book income** button. The button is shown only to a login with the Cash reporter vault (`actionRoles.recordIncome`). EVM sessions use `mintYield` instead of `record_income`, described under **EVM income** below; the field, validation, submit and success rules under **Stellar income** apply to Stellar only.
+
+**EVM income (#3048).** `pipeline-contracts@0bbec7b` has no `recordIncome`, and `repay` neither mints interest nor adds it to `bankCash`: interest reaches LPs only through `Minter.mintYield(uint256 amount)` (`api/useMintYield.ts`), sent directly to the Minter by the Cash reporter vault, like `repay`. `amount` is one total for a period, not tied to a loan.
+
+- Preconditions are read from the chain and re-read every 15 s: `usdc` (slot field 4), `yieldSource` (26), `yieldDestination` (27) through `extsload`, then the source's USDC balance and allowance to the Minter. **Book income** is disabled with "Checking the yield wallets…", "Could not read the yield wallets.", "Yield wallets are not configured." or, when the balance or allowance is zero, "Yield source has {x} USDC, approved {y}.". The dialog shows the last message when the entered amount exceeds either.
+- Dialog: **Amount (USDC)** only, at most 2 decimals; no value date or bank reference, and nothing on chain stops the same income being booked twice (the dialog says so). Submit reasons, in order: the preconditions, wallet not connected, the Cash reporter role for `mintYield`.
+- Success shows the amount from the `YieldBooked` log, the transaction, and the vesting window: yield booked in 30-day epoch `e` vests linearly into sPLUSD during epoch `e + 1`. If the log is missing it shows "Income transaction confirmed".
+- An unrecognised failure may come after the wallet sent the call (for example, the receipt wait timed out), so it does not say "try again": "Could not confirm this booking. Check Transactions before booking again: the same income can be booked twice."
+
+**Stellar income.**
 
 - Dialog fields: Amount (USD, at most 2 decimals), Value date (`type="date"`, default and max today UTC, sent as UTC-midnight Unix seconds), Bank reference.
 - Validation copy, in order: "Enter an amount greater than 0 with at most 2 decimal places.", "Enter the bank's reference for this income.", "Enter the value date.", "The value date cannot be in the future."
@@ -1502,7 +1511,7 @@ and, for `AccessManager.execute`, the `canCall(wallet, target, selector)` refusa
 | Action (Stellar) | Arbitrum One call | Hook |
 |---|---|---|
 | Record deposit / wire in (`record_wire_in`) | `AM.execute(minter, recordWireIn(address,uint256,uint64,bytes32))` | `useRecordWireIn` |
-| Record income (`record_income`) | none in 0bbec7b (no `recordIncome`); stays Stellar only | `useRecordIncome` |
+| Record income (`record_income`) | direct `Minter.mintYield(uint256)` (0bbec7b has no `recordIncome`) | `useMintYield` |
 | Repay / record payment (`repay`) | direct `Minter.repay(uint256,(7×uint256),uint64,bytes32,uint256)` `0x87d2050a` | `useRecordPayment` |
 | Disburse (`disburse`) | `AM.execute(minter, disburse(uint256,uint256,uint64,bytes32))` `0x1d492b02` | `useDisburse` |
 | Draw, close loan, lifecycle, rollover | `AM.execute(registry, …)` ([EVM (#1574)](#evm-1574)) | `useDrawLoan`, `useCloseLoan`, `useUpdateLifecycle`, `useRollover` |

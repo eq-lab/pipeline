@@ -575,12 +575,17 @@ export {
   readEvmWireInRecords,
   readEvmRampRecord,
   readEvmRampRecords,
+  evmMintYieldSelector,
+  readEvmYieldWallets,
+  mintEvmYield,
 } from "./evm/contracts/minter";
 export type {
   EvmMinterCounters,
   EvmRampRecord,
   EvmWireInRecord,
   EvmWireOutRecord,
+  EvmYieldWallets,
+  EvmYieldBooking,
 } from "./evm/contracts/minter";
 
 export {

@@ -781,7 +781,7 @@ function CashManagement() {
                 </span>
               )}
             </div>
-            {mayBookIncome && income.kind !== "evm" && (
+            {mayBookIncome && (
               <button
                 type="button"
                 data-testid="cash-management-income-open"
@@ -800,14 +800,25 @@ function CashManagement() {
               className="font-[family-name:var(--font-body)] text-[14px] leading-[19.6px]"
               style={{ color: POSITIVE_GREEN }}
             >
-              Booked {formatUsdDecimal(income.lastBooked.amount)} income, value
-              date {income.lastBooked.valueDate}. Transaction{" "}
-              <span className="break-all">{income.lastBooked.hash}</span>. It
-              appears in the{" "}
-              <Link to="/audit-log" className="underline">
-                Audit Log
-              </Link>{" "}
-              once indexed.
+              {income.lastBooked.amount
+                ? `Booked ${formatUsdDecimal(income.lastBooked.amount)} income`
+                : "Income transaction confirmed"}
+              {income.lastBooked.valueDate &&
+                `, value date ${income.lastBooked.valueDate}`}
+              . Transaction{" "}
+              <span className="break-all">{income.lastBooked.hash}</span>.
+              {income.lastBooked.vesting ? (
+                ` It vests into sPLUSD from ${income.lastBooked.vesting.from} to ${income.lastBooked.vesting.to}.`
+              ) : (
+                <>
+                  {" "}
+                  It appears in the{" "}
+                  <Link to="/audit-log" className="underline">
+                    Audit Log
+                  </Link>{" "}
+                  once indexed.
+                </>
+              )}
             </p>
           )}
         </div>
