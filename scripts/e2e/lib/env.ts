@@ -85,6 +85,20 @@ export type EvmAddresses = Record<
   string
 >;
 
+/** The trustee app's EVM vaults, one per signing role as in production, with the AccessManager roles that guard the role's calls in the pinned contracts; see docs/e2e.md "EVM trustee journey". */
+export const EVM_VAULTS = {
+  RISK_COUNCIL: ["RISK_COUNCIL_ROLE", "LOAN_REGISTRY_MANAGER_ADMIN_ROLE", "SECURITY_RISK_COUNCIL_ROLE", "MINTER_OPS_ROLE"],
+  TRUSTEE: ["LOAN_REGISTRY_MANAGER_ADMIN_ROLE", "MINTER_OPS_ROLE"],
+  CASH_REPORTER: ["MINT_CALLER_ROLE"],
+  SECURITY_AGENT: ["SECURITY_AGENT_ROLE"],
+  INSPECTION_OPERATOR: ["SECURITY_INSPECTION_OPERATOR_ROLE"],
+} as const;
+export type EvmVault = keyof typeof EVM_VAULTS;
+export const EVM_VAULT_NAMES = Object.keys(EVM_VAULTS) as EvmVault[];
+export const byVault = <T>(of: (vault: EvmVault) => T) => Object.fromEntries(EVM_VAULT_NAMES.map((v) => [v, of(v)])) as Record<EvmVault, T>;
+/** One variable per key: check.ts redacts each value of env.json from the logs. */
+export const vaultKeyVar = (vault: EvmVault) => `E2E_EVM_${vault}_KEY`;
+
 export interface EvmDeployment {
   addresses: EvmAddresses;
   /** Private keys of the relayer (whitelist manager), the verifier and the LP app's e2e test wallet; the capital wallet's and the custodian's (wallet 1) addresses. */
@@ -94,9 +108,7 @@ export interface EvmDeployment {
     capitalWallet: string;
     custodian: string;
     browserLpKey: string;
-    riskCouncilKey: string;
-    /** The trustee app's Fordefi stand-in. */
-    trusteeKey: string;
+    vaultKeys: Record<EvmVault, string>;
   };
   /** The last deploy block: from block 0 the price poller would retry a block without sPLUSD until block 300 exists. */
   pricePollerStartBlock: number;
@@ -383,8 +395,7 @@ function evmEnv(
     VITE_EVM_SECURITY_REGISTRY_ADDRESS: a.PipelineSecurityRegistry,
     VITE_EVM_SECURITY_RECORD_NFT_ADDRESS: a.PipelineSecurityRecordNft,
     VITE_EVM_USDC_ADDRESS: a.USDC,
-    E2E_EVM_TRUSTEE_KEY: k.trusteeKey,
-    E2E_EVM_RISK_COUNCIL_KEY: k.riskCouncilKey,
+    ...Object.fromEntries(EVM_VAULT_NAMES.map((v) => [vaultKeyVar(v), k.vaultKeys[v]])),
     E2E_EVM_MINTER_READER_ADDRESS: a.PipelineMinterReader,
     VITE_E2E_WALLET: "1",
   };

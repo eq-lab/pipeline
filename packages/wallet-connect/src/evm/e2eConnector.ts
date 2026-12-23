@@ -13,6 +13,7 @@ import { privateKeyToAccount } from "viem/accounts";
 
 export const E2E_EVM_WALLET_ID = "pipeline-e2e-evm-wallet";
 export const E2E_EVM_CHAIN_ID = 31337;
+export const E2E_EVM_ACCOUNT_STORAGE_KEY = "pipeline.e2e.evm-account";
 
 export interface E2EEvmWalletEnv {
   DEV?: boolean;
@@ -38,12 +39,14 @@ export function e2eEvmConnector(
     throw new Error(
       "VITE_E2E_WALLET is set but E2E_EVM_WALLET_KEY is not: start the app through scripts/e2e/up.sh",
     );
-  const account = privateKeyToAccount(env.E2E_EVM_WALLET_KEY as Hex);
+  const accounts = env.E2E_EVM_WALLET_KEY.split(",").map((key) =>
+    privateKeyToAccount(key as Hex),
+  );
+  let account = accounts[0]!;
   let connected = false;
   return createConnector((config) => {
     const chain = config.chains.find((c) => c.id === E2E_EVM_CHAIN_ID)!;
     const node = createWalletClient({
-      account,
       chain,
       transport: http(chain.rpcUrls.default.http[0]),
     });
@@ -61,6 +64,7 @@ export function e2eEvmConnector(
           case "eth_sendTransaction": {
             const tx = p[0] as RpcTx;
             return node.sendTransaction({
+              account,
               to: tx.to,
               data: tx.data,
               value: tx.value && hexToBigInt(tx.value),
@@ -76,6 +80,10 @@ export function e2eEvmConnector(
       ...identity,
       type: "e2e",
       async connect() {
+        const chosen = globalThis.localStorage?.getItem(
+          E2E_EVM_ACCOUNT_STORAGE_KEY,
+        );
+        account = accounts.find((a) => a.address === chosen) ?? accounts[0]!;
         connected = true;
         return {
           accounts: [account.address],

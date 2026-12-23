@@ -7,6 +7,7 @@ import { PORTS } from "./env";
 import { anvil } from "./evm-world";
 import { stackDir } from "./stack";
 import { until } from "./stellar-world";
+import { E2E_EVM_ACCOUNT_STORAGE_KEY } from "../../../packages/wallet-connect/src/evm/e2eConnector";
 
 const executeAbi = parseAbi(["function execute(address target, bytes data) payable returns (uint32)"]);
 const APP = `http://localhost:${PORTS.trustee}`;
@@ -20,6 +21,7 @@ export const chrome = (): Promise<Browser> =>
 export interface SignedCall {
   call: string;
   target: Address;
+  vault: Address;
   hash: Hex;
 }
 
@@ -28,7 +30,7 @@ export class TrusteeUi {
     private readonly browser: Browser,
     readonly page: Page,
     private readonly tag: string,
-    private readonly vault: Address,
+    private vault: Address,
   ) {}
 
   static async open(tag: string, session: { email: string; password: string }, vault: Address): Promise<TrusteeUi> {
@@ -52,14 +54,23 @@ export class TrusteeUi {
   fill = (testId: string, value: string) => this.id(testId).fill(value);
   select = (testId: string, value: string) => this.id(testId).selectOption(value);
 
-  /** A full page load, so nothing is served from the app's query cache, and the wallet connected again, since it does not survive one. */
-  async go(path: string): Promise<void> {
+  /** A full page load, so nothing is served from the app's query cache, and the vault connected again, since a connection does not survive one. */
+  async go(path: string, vault: Address): Promise<void> {
     await this.page.goto(`${APP}${path}`);
-    await this.page.getByRole("button", { name: "Account menu" }).click();
-    await this.click("trustee-wallet-connect");
-    await this.page.getByRole("button", { name: "Account menu" }).click();
-    const shown = await this.id("trustee-wallet").getAttribute("title");
-    if (shown?.toLowerCase() !== this.vault.toLowerCase()) throw new Error(`the app connected ${shown}, not the Fordefi stand-in's ${this.vault}`);
+    await this.connect("trustee-wallet-connect", vault);
+  }
+
+  /** What an operator does to act for another role: picks its vault in Fordefi, then Refresh wallet in the app, on the same page. */
+  switchTo = (vault: Address) => this.connect("trustee-wallet-change", vault);
+
+  private async connect(item: string, vault: Address): Promise<void> {
+    this.vault = vault;
+    await this.page.evaluate(([key, value]) => localStorage.setItem(key, value), [E2E_EVM_ACCOUNT_STORAGE_KEY, vault] as const);
+    const menu = this.page.getByRole("button", { name: "Account menu" });
+    await menu.click();
+    await this.click(item);
+    await menu.click();
+    await this.page.locator(`[data-testid="trustee-wallet"][title="${vault}"]`).waitFor();
     await this.page.keyboard.press("Escape");
   }
 
@@ -85,7 +96,7 @@ export class TrusteeUi {
       const { status } = await anvil.waitForTransactionReceipt({ hash: tx.hash });
       if (status !== "success") throw new Error(`${call} reverted in ${tx.hash}`);
       if (!data.startsWith(toFunctionSelector(call))) throw new Error(`expected ${call}, the app sent ${data.slice(0, 10)} to ${target}`);
-      return { call, target, hash: tx.hash };
+      return { call, target, vault: this.vault, hash: tx.hash };
     } catch (e) {
       const shown = await this.page.locator('[role="alert"], [data-testid$="-error"], [data-testid$="-role"]').allInnerTexts();
       await this.page.screenshot({ path: join(stackDir(this.tag), "logs", "trustee-ui.png"), fullPage: true });

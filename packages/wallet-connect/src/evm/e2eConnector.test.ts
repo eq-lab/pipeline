@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   connect,
   createConfig,
+  disconnect,
   http,
   sendTransaction,
   writeContract,
@@ -19,7 +20,11 @@ import {
   toFunctionSelector,
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { E2E_EVM_WALLET_ID, e2eEvmConnector } from "./e2eConnector";
+import {
+  E2E_EVM_ACCOUNT_STORAGE_KEY,
+  E2E_EVM_WALLET_ID,
+  e2eEvmConnector,
+} from "./e2eConnector";
 
 const key = generatePrivateKey();
 const on = { DEV: true, VITE_E2E_WALLET: "1", E2E_EVM_WALLET_KEY: key };
@@ -152,5 +157,35 @@ describe("e2eEvmConnector transactions", () => {
       expect(await recoverTransactionAddress({ serializedTransaction })).toBe(
         address,
       );
+  });
+
+  it("signs with the key chosen in localStorage from the next connect", async () => {
+    const raw = stubNode();
+    const second = generatePrivateKey();
+    const chosen = privateKeyToAccount(second).address;
+    const config = createConfig({
+      chains: [foundry],
+      transports: { [foundry.id]: http() },
+      connectors: [
+        e2eEvmConnector(
+          { ...on, E2E_EVM_WALLET_KEY: `${key},${second}` },
+          31337,
+        )!,
+      ],
+    });
+    const connector = config.connectors[0]!;
+    expect((await connect(config, { connector })).accounts).toEqual([
+      privateKeyToAccount(key).address,
+    ]);
+    await disconnect(config);
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) =>
+        k === E2E_EVM_ACCOUNT_STORAGE_KEY ? chosen : null,
+    });
+    expect((await connect(config, { connector })).accounts).toEqual([chosen]);
+    await sendTransaction(config, { to: chosen, value: 1n, gas: 21_000n });
+    expect(
+      await recoverTransactionAddress({ serializedTransaction: raw[0]! }),
+    ).toBe(chosen);
   });
 });

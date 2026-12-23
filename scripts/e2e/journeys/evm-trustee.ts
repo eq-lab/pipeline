@@ -6,6 +6,7 @@ import { parseAbi, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import type { Journey, Recorded } from "../lib/journey";
 import { anvil, EVM_CHAIN, evmWorld, read, send, views, type EvmWorld } from "../lib/evm-world";
+import { byVault, vaultKeyVar, type EvmVault } from "../lib/env";
 import { FORDEFI } from "../lib/fordefi";
 import { EVM_CHAIN_ID } from "../lib/guard";
 import { http, ok, trusteeSession, until } from "../lib/stellar-world";
@@ -74,7 +75,7 @@ type Inventory = keyof typeof ROWS;
 
 let w: EvmWorld;
 let ui: TrusteeUi;
-let vault: Address;
+let vaults: Record<EvmVault, Address>;
 let token: string;
 let lpId: number;
 let loanId = 0n;
@@ -94,7 +95,7 @@ async function row<I extends Inventory>(recorded: Recorded, inventory: I, name: 
 }
 
 /** What the API recorded for a signed call; the worker turns it `executed` once it finds the transaction on chain. */
-async function record({ call, hash }: SignedCall) {
+async function record({ call, vault, hash }: SignedCall) {
   const { items } = ok(await http("GET", `/v1/trustee-transactions?hash=${hash}&${EVM_CHAIN}`, { token }), "trustee transactions") as { items: { status: string; vault_address: string }[] };
   return { call, hash, records: items.length, status: items[0]?.status ?? null, vault: items[0]?.vault_address?.toLowerCase() === vault.toLowerCase() };
 }
@@ -105,27 +106,42 @@ async function council(prefix: string, confirm = false): Promise<void> {
   if (confirm) await ui.click(`${prefix}-confirm-dialog-confirm`);
 }
 
-/** The Security agent section: picks the action, fills its fields and submits; returns once the page reports the result. */
-async function agent(action: string, fields: Record<string, string>): Promise<void> {
+/** The trustee's vault on another role's action: the page refuses it and names the vault; on the same page the role's own vault is let through. */
+async function switched(recorded: Recorded, notice: string, button: string, to: Address): Promise<void> {
+  const refusal = ui.id(notice).filter({ hasText: "Connected wallet:" });
+  await refusal.waitFor();
+  const seen = { notice: await refusal.innerText(), disabled: await ui.id(button).isDisabled() };
+  await ui.switchTo(to);
+  await refusal.waitFor({ state: "detached" });
+  await ui.page.locator(`[data-testid="${button}"]:enabled`).waitFor();
+  ((recorded["evm.trustee.switched"] ??= {}) as Record<string, unknown>)[button] = seen;
+}
+
+async function fillAgent(action: string, fields: Record<string, string>): Promise<void> {
   await ui.select("agent-action", action);
   for (const [field, value] of Object.entries(fields)) await ui.fill(`agent-${field}`, value);
+}
+
+/** The Security agent section: picks the action, fills its fields and submits; returns once the page reports the result. */
+async function agent(action: string, fields: Record<string, string>): Promise<void> {
+  await fillAgent(action, fields);
   await ui.click("agent-submit");
   await ui.id("agent-result").waitFor();
 }
 
+const goldLot = (lotId: string) => ({
+  "lot-id": lotId,
+  commodity: "Gold",
+  quantity: "1",
+  region: "CH",
+  "control-reference": "E2E CM",
+  "site-hash": hash("site"),
+  "release-condition": hash("condition"),
+  "register-doc-hash": hash("receipt"),
+});
+
 async function register(recorded: Recorded, lotId: string): Promise<string> {
-  await row(recorded, "security", "register", () =>
-    agent("register", {
-      "lot-id": lotId,
-      commodity: "Gold",
-      quantity: "1",
-      region: "CH",
-      "control-reference": "E2E CM",
-      "site-hash": hash("site"),
-      "release-condition": hash("condition"),
-      "register-doc-hash": hash("receipt"),
-    }),
-  );
+  await row(recorded, "security", "register", () => agent("register", goldLot(lotId)));
   const id = /Record #(\d+)/.exec(await ui.id("agent-result").innerText())?.[1];
   if (!id) throw new Error("the app shows no id for the registered record");
   return id;
@@ -153,17 +169,17 @@ const journey: Journey = {
         const { vault: staked } = ids();
         if ((await read<bigint>(staked, "maxDeposit", [w.lp.address], seedAbi)) === 0n) await send(w.lp, w.plusd, seedAbi, "transfer", [staked, units("100", 6)]);
         lpId = ok(await http("GET", "/v1/lps/me", { token: w.lpToken }), "own LP").id;
-        vault = privateKeyToAccount(w.env.E2E_EVM_TRUSTEE_KEY as Hex).address;
+        vaults = byVault((v) => privateKeyToAccount(w.env[vaultKeyVar(v)] as Hex).address);
         const session = await trusteeSession(ctx.tag, undefined, FORDEFI.trustee, FORDEFI.riskCouncil, FORDEFI.cashReporter, FORDEFI.securityAgent, FORDEFI.inspectionOperator);
         token = session.token;
-        ui = await TrusteeUi.open(ctx.tag, session, vault);
+        ui = await TrusteeUi.open(ctx.tag, session, vaults.TRUSTEE);
       },
     },
     {
       name: "wires",
       run: async ({ recorded }) => {
         const { minter, vault: staked } = ids();
-        await ui.go(`/lp-counterparties/${lpId}`);
+        await ui.go(`/lp-counterparties/${lpId}`, vaults.CASH_REPORTER);
         await ui.page.getByRole("button", { name: "Record deposit" }).click();
         await ui.page.locator("#lp-deposit-amount").fill("5000");
         await ui.page.locator("#lp-deposit-reference").fill(ref("wire"));
@@ -173,7 +189,7 @@ const journey: Journey = {
 
         const escrow = () => send<bigint>(role("MintCaller"), minter, abi, "recordWireIn", [minter, units("100", 6), now(), bytes32("escrow")]);
         const [assigned, returned] = [await escrow(), await escrow()];
-        await ui.go("/cash-management?tab=escrow");
+        await ui.go("/cash-management?tab=escrow", vaults.TRUSTEE);
         await ui.click(`escrow-row-${assigned}-assign`);
         await ui.select("escrow-assign-lp", String(lpId));
         await row(recorded, "cash", "assignWireIn", () => ui.click("escrow-assign-confirm"));
@@ -187,7 +203,7 @@ const journey: Journey = {
         await send(w.lp, w.plusd, views, "approve", [minter, 2n * amount]);
         const wireOut = () => send<bigint>(w.lp, minter, seedAbi, "requestWireOut", [amount]);
         const [settled, cancelled] = [await wireOut(), await wireOut()];
-        await ui.go("/cash-management?tab=wireouts");
+        await ui.go("/cash-management?tab=wireouts", vaults.TRUSTEE);
         await ui.click(`wireout-row-${settled}-settle`);
         await ui.fill("wireout-settle-reference", ref("settle"));
         await row(recorded, "cash", "settleWireOut", () => ui.click("wireout-settle-confirm"));
@@ -200,7 +216,7 @@ const journey: Journey = {
       name: "originate",
       run: async ({ tag, recorded }) => {
         const { id } = await submitLoan(tag);
-        await ui.go(`/origination/${id}`);
+        await ui.go(`/origination/${id}`, vaults.RISK_COUNCIL);
         await ui.click("origination-detail-approve");
         await row(recorded, "council", "draw", () => ui.click("approve-mint-confirm"));
         loanId = (await chain<bigint>(ids().reader, "nextLoanId")) - 1n;
@@ -208,7 +224,7 @@ const journey: Journey = {
           const { loans } = ok(await http("GET", `/v1/loan-book?${EVM_CHAIN}`), "loan book") as { loans: { loan_id: string }[] };
           return loans.some((l) => l.loan_id === String(loanId)) || undefined;
         });
-        await ui.go(of("/loans"));
+        await ui.go(of("/loans"), vaults.TRUSTEE);
         await row(recorded, "council", "registerDeal", () => ui.click("register-debt-token-button"));
         await ui.id("register-debt-token").waitFor({ state: "detached" });
         await ui.click("loan-detail-disburse-button");
@@ -225,12 +241,12 @@ const journey: Journey = {
       name: "security",
       run: async ({ recorded }) => {
         const { security } = ids();
-        await ui.go(of("/risk-council/security"));
+        await ui.go(of("/risk-council/security"), vaults.RISK_COUNCIL);
         const terms = { advanceRatio: "70", marginCallRatio: "85", defaultRatio: "120", curePeriod: "7", priceStaleAfter: "0", gracePeriod: "0", defaultRate: "0", originatorFeeRate: "0", attestationInterval: "0", inspectionInterval: "0", tolerance: "0", gradeTolerance: "0" };
         for (const [key, value] of Object.entries(terms)) await ui.fill(`risk-council-security-terms-${key}`, value);
         await ui.select("risk-council-security-terms-paymentTerm", "Lc");
         await row(recorded, "council", "setTerms", () => council("risk-council-security-terms"));
-        await ui.go("/risk-council/inspectors");
+        await ui.go("/risk-council/inspectors", vaults.RISK_COUNCIL);
         // A new company each time: the page refuses a panel that does not change, so the journey could not run twice on one stack.
         const inspector = privateKeyToAccount(generatePrivateKey()).address;
         await ui.fill("risk-council-inspectors-draft", inspector);
@@ -238,7 +254,9 @@ const journey: Journey = {
         await row(recorded, "council", "setInspectors", () => council("risk-council-inspectors"));
 
         await until("the API to serve the loan's terms", async () => (ok(await http("GET", `/v1/loan-book/${loanId}/security?${EVM_CHAIN}`, { token }), "loan security").terms ? true : undefined));
-        await ui.go(of("/loans"));
+        await ui.go(of("/loans"), vaults.TRUSTEE);
+        await fillAgent("register", goldLot("0"));
+        await switched(recorded, "security-agent-no-role", "agent-submit", vaults.SECURITY_AGENT);
         const first = await register(recorded, "0");
         const { record } = await chain<{ record: { lotId: bigint } }>(ids().securityReader, "record", [BigInt(first)]);
         handedOver = await register(recorded, String(record.lotId));
@@ -252,7 +270,7 @@ const journey: Journey = {
         const consented = await register(recorded, "0");
 
         await until("the API to serve the last record", async () => (ok(await http("GET", `/v1/loan-book/${loanId}/security?${EVM_CHAIN}`, { token }), "loan security").records as { record_id: string }[]).some((r) => r.record_id === consented) || undefined);
-        await ui.go(of("/loans"));
+        await ui.go(of("/loans"), vaults.INSPECTION_OPERATOR);
         await ui.page.locator(`[data-record-id="${handedOver}"]`).getByTestId("loan-detail-enter-inspection").click();
         await ui.select("inspection-inspector", inspector);
         await ui.select("inspection-kind", "StockCount");
@@ -263,12 +281,12 @@ const journey: Journey = {
         await row(recorded, "security", "recordInspection", () => ui.click("inspection-confirm"));
 
         await until("the API to serve the flag", async () => (ok(await http("GET", `/v1/loan-book/${loanId}/security?${EVM_CHAIN}`, { token }), "loan security").records as { flagged_by: string | null }[]).some((r) => r.flagged_by !== null) || undefined);
-        await ui.go(of("/risk-council/security"));
+        await ui.go(of("/risk-council/security"), vaults.RISK_COUNCIL);
         const flag = `risk-council-security-flag-${handedOver}`;
         await ui.click(`${flag}-outcome-Accepted`);
         await ui.fill(`${flag}-reason`, "E2E variance explained");
         await row(recorded, "council", "resolveFlag", () => council(flag));
-        await ui.go(of("/risk-council/security"));
+        await ui.go(of("/risk-council/security"), vaults.RISK_COUNCIL);
         await ui.select("risk-council-security-release-record", consented);
         await ui.fill("risk-council-security-release-consent", "E2E lenders' consent");
         await row(recorded, "council", "releaseWithConsent", () => council("risk-council-security-release", true));
@@ -285,27 +303,29 @@ const journey: Journey = {
             return loans.find((l) => l.loan_id === String(loanId))?.onchain_status === expected || undefined;
           });
         await status("Performing");
-        await ui.go(of("/risk-council/reterm"));
+        await ui.go(of("/risk-council/reterm"), vaults.RISK_COUNCIL);
         await ui.fill("risk-council-reterm-rate", "13");
         await ui.fill("risk-council-reterm-maturity-input", inDays(120));
         await row(recorded, "council", "amendEconomics", () => council("risk-council-reterm-amend"));
-        await ui.go(of("/risk-council/reterm"));
+        await ui.go(of("/risk-council/reterm"), vaults.RISK_COUNCIL);
         await ui.fill("risk-council-reterm-delta", "1.5");
         await ui.fill("risk-council-reterm-reason", "E2E adjustment");
         await row(recorded, "council", "adjustInterest", () => council("risk-council-reterm-adjust"));
 
-        await ui.go(of("/loans"));
+        await ui.go(of("/loans"), vaults.TRUSTEE);
         await ui.click("loan-detail-action-Update lifecycle");
         await ui.select("update-lifecycle-status", "WatchList");
         await row(recorded, "cash", "updateLifecycle", () => ui.click("update-lifecycle-submit"));
         const escalate = async () => {
-          await ui.go(of("/risk-council/escalate"));
+          await ui.go(of("/risk-council/escalate"), vaults.RISK_COUNCIL);
           await row(recorded, "council", "setDefault", () => council("risk-council-escalate", true));
           await status("Default");
         };
         await status("WatchList");
+        await ui.go(of("/risk-council/escalate"), vaults.TRUSTEE);
+        await switched(recorded, "risk-council-escalate-role", "risk-council-escalate-button", vaults.RISK_COUNCIL);
         await escalate();
-        await ui.go(of("/risk-council/writedown"));
+        await ui.go(of("/risk-council/writedown"), vaults.RISK_COUNCIL);
         await row(recorded, "council", "cure", () => council("risk-council-writedown-cure"));
         await status("WatchList");
         // The app refuses to send the same call again while the first one is unconfirmed (submit-once).
@@ -313,13 +333,13 @@ const journey: Journey = {
         await until("the API to confirm the first default", async () => (await record(first)).status === "executed" || undefined);
         await escalate();
 
-        await ui.go(of("/loans"));
+        await ui.go(of("/loans"), vaults.SECURITY_AGENT);
         await row(recorded, "security", "startEnforcement", () => agent("start_enforcement", { "record-id": handedOver }));
         await row(recorded, "security", "markEnforced", () => agent("mark_enforced", { "record-id": handedOver, hash: hash("proceeds") }));
 
-        await ui.go(of("/risk-council/writedown"));
+        await ui.go(of("/risk-council/writedown"), vaults.RISK_COUNCIL);
         await row(recorded, "council", "writeDown", () => council("risk-council-writedown-writedown"));
-        await ui.go(of("/risk-council/writedown"));
+        await ui.go(of("/risk-council/writedown"), vaults.RISK_COUNCIL);
         await ui.click("risk-council-writedown-reason-Default");
         await row(recorded, "council", "closeDefaulted", () => council("risk-council-writedown-close"));
         const m = await chain<Record<string, any>>(reader, "mutableLoanData", [loanId]);
@@ -344,9 +364,12 @@ const journey: Journey = {
         const { timestamp } = await anvil.getBlock();
         await send(role("MintCaller"), minter, minterRecoveryAbi, "repay", [id, split, timestamp, bytes32("split"), 0n]);
         await until("the API to show nothing left to collect", async () => Number(ok(await http("GET", `/v1/loan-book/${id}/financials?${EVM_CHAIN}`, { token }), "financials").offtaker_outstanding) === 0 || undefined);
-        await ui.go(of("/loans", id));
+        await ui.go(of("/loans", id), vaults.RISK_COUNCIL);
         await ui.click("loan-detail-open-recovery");
         await row(recorded, "council", "reverseRepay", () => ui.click("repayment-recovery-reverse"));
+        await ui.click("repayment-recovery-close");
+        await ui.switchTo(vaults.CASH_REPORTER);
+        await ui.click("loan-detail-open-recovery");
         await row(recorded, "cash", "repay", () => ui.click("repayment-recovery-record"));
         await ui.id("repayment-recovery-hash").waitFor();
         const outstanding = String((await chain<Record<string, any>>(registry, "loanMoney", [id])).outstanding);
@@ -354,7 +377,7 @@ const journey: Journey = {
           const { loans } = ok(await http("GET", `/v1/loan-book?${EVM_CHAIN}`), "loan book") as { loans: { loan_id: string; senior_outstanding: string }[] };
           return Number(loans.find((l) => l.loan_id === String(id))?.senior_outstanding) === 0 || undefined;
         });
-        await ui.go(`/loans/${id}/record-repayment?chain=${EVM_CHAIN_ID}`);
+        await ui.go(`/loans/${id}/record-repayment?chain=${EVM_CHAIN_ID}`, vaults.TRUSTEE);
         await row(recorded, "cash", "closeLoan", () => ui.click("record-repayment-close-submit"));
         recorded["evm.trustee.repaid"] = { outstanding, status: await statusOf(id) };
       },
@@ -370,7 +393,7 @@ const journey: Journey = {
           const { loans } = ok(await http("GET", `/v1/loan-book?${EVM_CHAIN}`), "loan book") as { loans: { loan_id: string; status: string }[] };
           return loans.find((l) => l.loan_id === String(id))?.status === "Past Due" || undefined;
         });
-        await ui.go(of("/loans", id));
+        await ui.go(of("/loans", id), vaults.RISK_COUNCIL);
         await ui.click("loan-detail-rollover-action");
         await ui.fill("rollover-rate", "14");
         await ui.fill("rollover-maturity", inDays(60));
@@ -382,19 +405,19 @@ const journey: Journey = {
     {
       name: "conversions",
       run: async ({ recorded }) => {
-        await ui.go("/cash-management?tab=onofframp");
+        await ui.go("/cash-management?tab=onofframp", vaults.TRUSTEE);
         await ui.click("conversion-open");
         await ui.click("conversion-direction-BankToUsdc");
         await ui.fill("conversion-open-amount", "20");
         await ui.fill("conversion-open-reference", ref("ramp"));
         await row(recorded, "cash", "openRamp", () => ui.click("conversion-open-confirm"));
         await ui.id("conversion-result").waitFor();
-        await ui.go("/cash-management?tab=onofframp");
+        await ui.go("/cash-management?tab=onofframp", vaults.TRUSTEE);
         await ui.page.locator('[data-testid^="ramp-row-"][data-testid$="-close"]:enabled').first().click();
         await ui.fill("conversion-close-received", "20");
         await ui.fill("conversion-close-reference", ref("ramp-close"));
         await row(recorded, "cash", "closeRamp", () => ui.click("conversion-close-confirm"));
-        await ui.go("/cash-management?tab=onofframp");
+        await ui.go("/cash-management?tab=onofframp", vaults.TRUSTEE);
         await ui.click("expense-open");
         await ui.fill("expense-amount", "5");
         await ui.fill("expense-reference", ref("expense"));
@@ -426,12 +449,16 @@ journey.checks = [
   check("evm.trustee.risk-council", "Every Risk Council action of the Arbitrum One inventory (#2838) goes from the trustee app through the Fordefi stand-in and succeeds on anvil", signedAll("council")),
   check("evm.trustee.security-agent", "Every Security agent and inspection action of the inventory (#2839) goes from the trustee app through the Fordefi stand-in and succeeds on anvil", signedAll("security")),
   check("evm.trustee.cash", "Every cash reporter and trustee cash action of the inventory (#2840) goes from the trustee app through the Fordefi stand-in and succeeds on anvil", signedAll("cash")),
+  check("evm.trustee.vaults", "The trustee's vault is refused the Security agent's and the Risk Council's action in the app, and after a vault switch on the same page the role's own vault is let through", (r) => {
+    const seen = need(r, "evm.trustee.switched") as Record<string, { disabled: boolean }>;
+    return verdict(["agent-submit", "risk-council-escalate-button"].every((button) => seen[button]?.disabled), JSON.stringify(seen));
+  }),
   check("evm.trustee.chain-state", "The contracts end in the state the pages asked for: flag cleared, one loan written down and closed as defaulted, one repaid and closed, one rolled over", (r) => {
     const [d, p, o, s] = ["defaulted", "repaid", "rolled", "security"].map((k) => need(r, `evm.trustee.${k}`));
     const good = d.status === "Closed" && d.reason === "Default" && d.rate === 130_000 && d.outstanding === "0" && d.adjustment === "1500000" && p.outstanding === "0" && p.status === "Closed" && o.rate === 140_000 && !o.matured && s.flaggedBy === "0";
     return verdict(good, JSON.stringify({ d, p, o, s }));
   }),
-  check("evm.trustee.recorded", "The API holds one record per signed call, from the stand-in's vault, and confirms it on chain", (r) => {
+  check("evm.trustee.recorded", "The API holds one record per signed call, from the vault that signed it, and confirms it on chain", (r) => {
     const found = need(r, "evm.trustee.recorded");
     return verdict(Array.isArray(found) && found.every((f) => f.records === 1 && f.vault && f.status === "executed"), JSON.stringify(found));
   }),
