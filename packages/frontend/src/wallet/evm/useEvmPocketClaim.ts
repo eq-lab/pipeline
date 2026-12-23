@@ -1,5 +1,6 @@
 // spec: docs/product-specs/staking.md#default-pockets
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { parseEventLogs } from "viem";
 import {
   usePublicClient,
   useWaitForTransactionReceipt,
@@ -49,7 +50,7 @@ export function useEvmPocketClaim(): UsePocketClaimResult {
 
       void (async () => {
         setIsEstimating(true);
-        const args = [address, BigInt(id)] as const;
+        const args = [BigInt(id)] as const;
         const call = {
           publicClient,
           account: address,
@@ -98,6 +99,16 @@ export function useEvmPocketClaim(): UsePocketClaimResult {
   }, [resetWagmi]);
 
   const hash = wagmiWrite.data;
+  const logs = receipt.data?.logs;
+  const amountRaw = useMemo(() => {
+    if (!logs) return undefined;
+    const [claimed] = parseEventLogs({
+      abi: pocketAbi,
+      eventName: "Claimed",
+      logs,
+    });
+    return claimed ? claimed.args.paid.toString() : undefined;
+  }, [logs]);
   return {
     claim,
     isPending:
@@ -107,7 +118,7 @@ export function useEvmPocketClaim(): UsePocketClaimResult {
     isSuccess: receipt.isSuccess,
     error: (writeError ?? wagmiWrite.error ?? receipt.error) as Error | null,
     loanId,
-    amountRaw: undefined,
+    amountRaw,
     hash,
     reset,
   };

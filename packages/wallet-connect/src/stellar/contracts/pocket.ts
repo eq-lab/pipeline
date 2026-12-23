@@ -26,7 +26,33 @@ export interface PocketHolderRead extends PocketBase {
 }
 
 export interface PocketData {
-  balance: string | null;
+  snapshotLedger: number;
+  supplyAtSnapshot: bigint;
+  held: bigint;
+  reserved: bigint;
+  releasedTotal: bigint;
+  releasedPrincipal: bigint;
+  burnedTotal: bigint;
+  claimedTotal: bigint;
+}
+
+function toBig(raw: unknown, field: string): bigint {
+  if (typeof raw === "bigint") return raw;
+  if (typeof raw === "number" || typeof raw === "string") return BigInt(raw);
+  throw new Error(`readPocket: missing ${field}`);
+}
+
+function decodePocket(raw: Record<string, unknown>): PocketData {
+  return {
+    snapshotLedger: Number(toBig(raw.snapshot_ledger, "snapshot_ledger")),
+    supplyAtSnapshot: toBig(raw.supply_at_snapshot, "supply_at_snapshot"),
+    held: toBig(raw.held, "held"),
+    reserved: toBig(raw.reserved, "reserved"),
+    releasedTotal: toBig(raw.released_total, "released_total"),
+    releasedPrincipal: toBig(raw.released_principal, "released_principal"),
+    burnedTotal: toBig(raw.burned_total, "burned_total"),
+    claimedTotal: toBig(raw.claimed_total, "claimed_total"),
+  };
 }
 
 function requireId(who: string, pocketId: string): void {
@@ -51,11 +77,10 @@ export async function readPocket({
       [loanIdScVal(loanId)],
       { rpcUrl, networkPassphrase },
     )) as Record<string, unknown> | undefined;
-    const balance = data?.balance;
-    return {
-      balance:
-        balance === undefined || balance === null ? null : String(balance),
-    };
+    if (!data || typeof data !== "object") {
+      throw new Error("readPocket: empty PocketData");
+    }
+    return decodePocket(data);
   } catch (err) {
     if (err instanceof Error && POCKET_NOT_FOUND.test(err.message)) return null;
     throw err;

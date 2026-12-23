@@ -11,7 +11,10 @@ const h = vi.hoisted(() => ({
   chain: { pocketId: "CPOCKET" },
 }));
 
-vi.mock("@pipeline/wallet-connect", () => ({
+vi.mock("@pipeline/wallet-connect", async (importOriginal) => ({
+  pocketBalance: (
+    await importOriginal<typeof import("@pipeline/wallet-connect")>()
+  ).pocketBalance,
   readPocket: (...a: unknown[]) => h.readPocket(...a),
   readPocketClaimable: (...a: unknown[]) => h.claimable(...a),
   readPocketClaimed: (...a: unknown[]) => h.claimed(...a),
@@ -38,7 +41,16 @@ beforeEach(() => {
 
 describe("useStellarPocketReads", () => {
   it("reads pocket, claimable and claimed per loan, passing raw values through", async () => {
-    h.readPocket.mockResolvedValue({ balance: "5000000" });
+    h.readPocket.mockResolvedValue({
+      snapshotLedger: 10,
+      supplyAtSnapshot: 100n,
+      held: 0n,
+      reserved: 0n,
+      releasedTotal: 5_000_000n,
+      releasedPrincipal: 0n,
+      burnedTotal: 0n,
+      claimedTotal: 0n,
+    });
     h.claimable.mockResolvedValue("1200000");
     h.claimed.mockResolvedValue("0");
     const { result } = renderHook(
@@ -77,7 +89,16 @@ describe("useStellarPocketReads", () => {
   it("isolates a per-loan failure", async () => {
     h.readPocket.mockImplementation(({ loanId }: { loanId: number }) =>
       loanId === 1
-        ? Promise.resolve({ balance: "1" })
+        ? Promise.resolve({
+            snapshotLedger: 10,
+            supplyAtSnapshot: 100n,
+            held: 1n,
+            reserved: 0n,
+            releasedTotal: 0n,
+            releasedPrincipal: 0n,
+            burnedTotal: 0n,
+            claimedTotal: 0n,
+          })
         : Promise.reject(new Error("rpc down")),
     );
     h.claimable.mockResolvedValue("0");
@@ -94,7 +115,16 @@ describe("useStellarPocketReads", () => {
   });
 
   it("skips holder reads without a holder", async () => {
-    h.readPocket.mockResolvedValue({ balance: "1" });
+    h.readPocket.mockResolvedValue({
+      snapshotLedger: 10,
+      supplyAtSnapshot: 100n,
+      held: 0n,
+      reserved: 0n,
+      releasedTotal: 1n,
+      releasedPrincipal: 0n,
+      burnedTotal: 0n,
+      claimedTotal: 0n,
+    });
     const { result } = renderHook(
       () => useStellarPocketReads(["1"], undefined),
       { wrapper },

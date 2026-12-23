@@ -608,7 +608,9 @@ export type {
   ClaimPocketResult,
   ClaimPocketStage,
 } from "./stellar/contracts/pocket";
-export { pocketAbi } from "./evm/contracts/pocket";
+export { pocketAbi, POCKET_NOT_OPENED } from "./evm/contracts/pocket";
+export { pocketBalance } from "./pocketBalance";
+export type { PocketAmounts } from "./pocketBalance";
 
 // ── Connect-modal (shared single instance) ────────────────────────────────────
 export { ConnectModalProvider } from "./ConnectModalProvider";

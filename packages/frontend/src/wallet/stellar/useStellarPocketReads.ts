@@ -4,6 +4,7 @@ import {
   readPocket,
   readPocketClaimable,
   readPocketClaimed,
+  pocketBalance,
   type PocketData,
 } from "@pipeline/wallet-connect";
 import { networkPassphrase, pocketId, sorobanRpcUrl } from "./chain";
@@ -83,7 +84,7 @@ export function useStellarPocketReads(
     const exists = pocket === undefined ? undefined : pocket !== null;
     out[id] = {
       exists,
-      balanceRaw: pocket?.balance ?? undefined,
+      balanceRaw: pocket ? pocketBalance(pocket).toString() : undefined,
       claimableRaw: exists === false ? undefined : claimables[i]?.data,
       claimedRaw: exists === false ? undefined : claimeds[i]?.data,
       error:

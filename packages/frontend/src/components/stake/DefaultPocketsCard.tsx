@@ -35,7 +35,7 @@ export function DefaultPocketsCard({
         {view.rows.map((row) => (
           <Card
             key={row.loanId}
-            variant="plain"
+            variant="muted"
             padding="none"
             data-testid={`default-pocket-row-${row.loanId}`}
             className="flex flex-col gap-3 px-4 py-4"

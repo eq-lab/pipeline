@@ -263,10 +263,6 @@
     "header": 37,
     "nodeIds": 0
   },
-  "packages/frontend/src/routes/-stake.test.tsx": {
-    "header": 33,
-    "nodeIds": 0
-  },
   "packages/frontend/src/routes/-test.test.tsx": {
     "header": 12,
     "nodeIds": 0
@@ -417,10 +413,6 @@
   },
   "packages/frontend/src/wallet/stellar/StellarWalletProvider.tsx": {
     "header": 17,
-    "nodeIds": 0
-  },
-  "packages/frontend/src/wallet/stellar/chain.ts": {
-    "header": 10,
     "nodeIds": 0
   },
   "packages/frontend/src/wallet/stellar/config.ts": {

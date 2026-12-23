@@ -1,7 +1,11 @@
 // spec: docs/product-specs/staking.md#default-pockets
 import { ContractFunctionRevertedError, type BaseError } from "viem";
 import { useReadContracts } from "wagmi";
-import { pocketAbi } from "@pipeline/wallet-connect";
+import {
+  POCKET_NOT_OPENED,
+  pocketAbi,
+  pocketBalance,
+} from "@pipeline/wallet-connect";
 import { ENV } from "@/lib/env";
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
@@ -26,11 +30,14 @@ function pocketAddress(): `0x${string}` | undefined {
     : undefined;
 }
 
-function isRevert(error: unknown): boolean {
+function isNotOpened(error: unknown): boolean {
   const found = (error as BaseError | undefined)?.walk?.(
     (e) => e instanceof ContractFunctionRevertedError,
   );
-  return found instanceof ContractFunctionRevertedError;
+  return (
+    found instanceof ContractFunctionRevertedError &&
+    found.data?.errorName === POCKET_NOT_OPENED
+  );
 }
 
 type Row = { status: "success" | "failure"; result?: unknown; error?: unknown };
@@ -51,12 +58,12 @@ export function useEvmPocketReads(
       {
         ...base,
         functionName: "claimable" as const,
-        args: [holderArg, loanId] as const,
+        args: [loanId, holderArg] as const,
       },
       {
         ...base,
         functionName: "claimed" as const,
-        args: [holderArg, loanId] as const,
+        args: [loanId, holderArg] as const,
       },
     ];
   });
@@ -87,7 +94,7 @@ export function useEvmPocketReads(
       return;
     }
     if (pocket.status === "failure") {
-      const reverted = isRevert(pocket.error);
+      const reverted = isNotOpened(pocket.error);
       out[id] = {
         exists: reverted ? false : undefined,
         balanceRaw: undefined,
@@ -97,12 +104,17 @@ export function useEvmPocketReads(
       };
       return;
     }
-    const tuple = pocket.result as { balance: bigint };
+    const tuple = pocket.result as {
+      held: bigint;
+      reserved: bigint;
+      releasedTotal: bigint;
+      claimedTotal: bigint;
+    };
     const holderRow = (row: Row | undefined) =>
       row?.status === "success" ? (row.result as bigint).toString() : undefined;
     out[id] = {
       exists: true,
-      balanceRaw: tuple.balance.toString(),
+      balanceRaw: pocketBalance(tuple).toString(),
       claimableRaw: holder ? holderRow(claimable) : undefined,
       claimedRaw: holder ? holderRow(claimed) : undefined,
       error:

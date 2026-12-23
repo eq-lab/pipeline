@@ -1,13 +1,5 @@
-/**
- * Stellar network configuration — the single place where env vars are mapped
- * to Stellar chain constants.
- *
- * Mirrors `evm/chain.ts`: env → chain config, nothing else.
- *
- * The `Networks` enum from `@creit.tech/stellar-wallets-kit` holds the network
- * passphrase strings directly (e.g. `TESTNET = "Test SDF Network ; September 2015"`),
- * so `kitNetwork` doubles as the network passphrase for Horizon/Soroban calls.
- */
+// spec: docs/frontend/wallet-flows.md#stellar-integration
+// Env → Stellar chain constants; mirrors evm/chain.ts.
 import { Networks } from "@creit.tech/stellar-wallets-kit";
 import { ENV } from "@/lib/env";
 

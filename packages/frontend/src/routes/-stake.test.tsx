@@ -1,36 +1,5 @@
-/**
- * Integration tests for the /stake route.
- *
- * All blockchain state is seeded via the `pipeline.mock.wallet.*` localStorage
- * keys — no real wagmi calls are made. The same mock layer used in the
- * dev-server DevTools is exercised here, so the tests stay close to real usage.
- *
- * Scenarios covered:
- *
- * Stake tab:
- *   1. Connected, balance > 0, allowance 0 → Approve enabled; Stake disabled; click Approve triggers approve flow.
- *   2. Allowance ≥ amount → step 1 Done badge shown; Stake enabled; click Stake → success.
- *   3. stake.isSuccess → step 2 Done badge present; Stake button no longer rendered (success pill shown).
- *   4. Quick-amount chips: 25% sets to balance * 25/100; Max sets to full balance.
- *   5. Preview output: with convertToShares rate 0.9596 and 10 PLUSD input, output shows ~9.5960.
- *   6. Exchange-rate row shows "1 PLUSD = 0.9596 sPLUSD" (4 dp truncated).
- *
- * Unstake tab:
- *   7. Switch to Unstake → input label flips to sPLUSD; amount clears.
- *   8. sPLUSD balance > 0 → Unstake enabled; click → Done badge appears.
- *   9. Quick-amount Max uses sPLUSD balance on Unstake tab.
- *  10. Preview output: with convertToAssets rate 1.0421 and 10 sPLUSD input → ~10.4210.
- *  11. Exchange-rate row shows "1 sPLUSD = 1.0421 PLUSD" on Unstake tab.
- *
- * Cross-tab:
- *  12. Tab switch Stake → Unstake clears amount input.
- *  13. After stake success, switch to Unstake → no stale Done badge from Stake side.
- *  14. Switch back to Stake after Unstake → stake step labels render correctly.
- *
- * Edge cases:
- *  15. Disconnected wallet → banner shown; step buttons absent on both tabs.
- *  16. Zero balance → action buttons disabled; no low-balance banner rendered.
- */
+// spec: docs/frontend/dashboard-components.md#stake-route
+// Wallet state is seeded through the pipeline.mock.wallet.* localStorage keys.
 import { useAccount } from "wagmi";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import React from "react";

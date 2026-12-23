@@ -125,9 +125,27 @@ function simulateNative(native: unknown) {
 }
 
 describe("readPocket", () => {
-  it("decodes the balance and reads pocket(loan_id) with a u32", async () => {
-    simulateNative({ balance: 12_500_000n });
-    await expect(readPocket(base)).resolves.toEqual({ balance: "12500000" });
+  it("decodes PocketData and reads pocket(loan_id) with a u32", async () => {
+    simulateNative({
+      snapshot_ledger: 66131289,
+      supply_at_snapshot: 5_000_000n,
+      held: 0n,
+      reserved: 0n,
+      released_total: 1_000_000n,
+      released_principal: 1_000_000n,
+      burned_total: 0n,
+      claimed_total: 0n,
+    });
+    await expect(readPocket(base)).resolves.toEqual({
+      snapshotLedger: 66131289,
+      supplyAtSnapshot: 5_000_000n,
+      held: 0n,
+      reserved: 0n,
+      releasedTotal: 1_000_000n,
+      releasedPrincipal: 1_000_000n,
+      burnedTotal: 0n,
+      claimedTotal: 0n,
+    });
     expect(mockContractCtor).toHaveBeenCalledWith(POCKET_ID);
     expect(mockContractCall).toHaveBeenCalledWith("pocket", {
       t: "u32",
@@ -135,9 +153,9 @@ describe("readPocket", () => {
     });
   });
 
-  it("returns a null balance when the field is absent", async () => {
-    simulateNative({});
-    await expect(readPocket(base)).resolves.toEqual({ balance: null });
+  it("rejects a PocketData missing a field", async () => {
+    simulateNative({ snapshot_ledger: 1 });
+    await expect(readPocket(base)).rejects.toThrow(/supply_at_snapshot/);
   });
 
   it("returns null when the pocket does not exist", async () => {

@@ -17,6 +17,7 @@ import { describe, expect, it } from "vitest";
 import * as dealTokenFactory from "./dealTokenFactory";
 import * as loanRegistry from "./loanRegistry";
 import * as minter from "./minter";
+import * as pocket from "./pocket";
 import * as riskCouncil from "./riskCouncil";
 import * as securityAgent from "./securityAgent";
 import * as securityRegistry from "./securityRegistry";
@@ -105,6 +106,7 @@ const MODULES = {
   dealTokenFactory,
   loanRegistry,
   minter,
+  pocket,
   riskCouncil,
   securityAgent,
   securityRegistry,

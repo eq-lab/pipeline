@@ -2,7 +2,7 @@
 
 Source: https://github.com/eq-lab/pipeline/issues/1758
 
-Branch: `feat/1758-default-pockets` (cut from `epic/1795-lp-ui`; PR #1827 targets `epic/1795-lp-ui`, not `main`).
+Branch: `feat/1758-default-pockets-v2`, cut from `main` on 2026-12-23. Supersedes `feat/1758-default-pockets` / draft PR #1827 (cut from `epic/1795-lp-ui`, which is 204 commits behind `main` and holds unmerged epic work this Issue does not need).
 
 ## Scope
 
@@ -54,6 +54,20 @@ on zero values, and no client-side share is derived.
   full contract ids reach `.env` (only `pocket.ts` in both wallet-connect folders changes).
 - 2026-11-02 — Stellar holder reads (`claimable` / `claimed`) run only after `pocket(loan_id)`
   returns a pocket, to avoid calls for loans without one (two round trips, polled at 30 s).
+- 2026-12-23 — Rebuilt on `main`: the #1827 diff is additive, so it was re-applied onto current
+  `main` (env / docs conflicts resolved by hand); the epic's `Card variant="plain"` is not on `main`,
+  so pocket rows use `variant="muted"`.
+- 2026-12-23 — Contract surface verified (supersedes the 2026-11-02 assumption). EVM
+  `PocketUpgradeable.sol`@0bbec7b and the stage Arbitrum Pocket: `claimable` / `claimed` take
+  `(loanId, holder)`, `claim(loanId)` pays `msg.sender`, `pocket(loanId)` returns the 8-field
+  `PocketData` and reverts `PocketNotOpened` when absent. #1827 had `(holder, loanId)`,
+  `claim(holder, loanId)` and `pocket -> { balance }`, all wrong. Stellar `contracts/pocket`:
+  `(holder, loan_id)` order and `claim(holder, loan_id)` were right, but `PocketData` has no
+  `balance` field (same 8 fields, snake_case). The ABI is added to `vendoredAbiGuard.test.ts`.
+- 2026-12-23 — "Pocket balance" = `held + reserved + (releasedTotal - claimedTotal)`: the PLUSD the
+  Pocket still holds for the loan (matches PLUSD `balanceOf(pocket)` on stage loan 2). Only the
+  `PocketNotOpened` revert drops an EVM row; other reverts surface as a read error.
+- 2026-12-23 — EVM success toast amount comes from the receipt's `Claimed` log (`paid`).
 - 2026-11-02 — The card uses `InlineError` (built-in "View details" dialog) instead of the page's
   `ErrorDetailsDialog`, so it takes no `onError` prop; `stake.tsx` passes only `claimBlocked`.
 
