@@ -766,6 +766,7 @@ fn allow_list_has_the_new_events_and_not_deal_token_transfer() {
         "CashRecorded",
         "MintCorrected",
         "LossAbsorbed",
+        "YieldBooked",
         "CashCorrected",
         "Pledged",
         "HaircutSet",

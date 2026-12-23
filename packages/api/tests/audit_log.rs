@@ -129,7 +129,6 @@ fn yield_minted_formats_both_amounts_as_dollars() {
 #[test]
 fn yield_minted_falls_back_when_amounts_missing() {
     let (action, _) = format_action("YieldMinted", &json!({}), ChainKind::Evm);
-    assert!(AUDIT_EVENT_NAMES.contains(&"YieldBooked"));
     assert_eq!(action, "Coupon minted");
 }
 
