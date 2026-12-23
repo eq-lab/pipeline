@@ -347,7 +347,7 @@ Set up by contract calls, not by clicks: the LP's whitelisting, the vault's refi
 | `stellar.risk.unpause`, `evm.risk.unpause` | each `paused()` is false and every LP call succeeds |
 | `stellar.risk.default-refused`, `evm.risk.default-refused` | the trustee-side and originator keys are rejected on chain by the AccessManager (EVM `AccessManagedUnauthorized`, Stellar `Error(Contract, #1)`; a call that fails for another reason fails the check) and the loan keeps `Performing`; fails if the role sits on the wrong key (`yarn test:e2e-scripts`) |
 | `stellar.risk.default`, `evm.risk.default` | status Default on chain, in the loan book and in the loan detail; the defaulted attention count up by one; `at_risk_wl_and_default_senior` against the outstanding |
-| `stellar.risk.no-yield`, `evm.risk.no-yield` | vault assets, minted yield and cumulative yield unchanged after Default; no active loan in the weighted rate |
+| `stellar.risk.no-yield`, `evm.risk.no-yield` | vault assets, minted yield, cumulative yield and the accrued senior interest unchanged after Default; the accrued interest above zero; no active loan in the weighted rate |
 | `stellar.risk.close`, `evm.risk.close` | after `write_down` and `close_defaulted`: Closed with reason Default on chain, Closed in the API, the defaulted count back |
 
 ## Stellar mainnet profile
