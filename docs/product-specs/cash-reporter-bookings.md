@@ -20,7 +20,7 @@ Wire and repayment details: [deposits.md](./deposits.md#stellar-plusd-mint-leg),
 
 - The app reads `AccessManager.can_call(wallet, minter, fn)` for the connected Stellar wallet. A booking is enabled only when `immediate` is true, which means execution delay 0.
 - It fails closed: disabled while the read is pending ("Checking this wallet's Cash reporter role…"), on a read error ("Could not verify this wallet's Cash reporter role."), and with a delay ("This wallet holds the Cash reporter role with a {h} h delay; the minter accepts only immediate calls."). Being a Trustee never enables a booking.
-- On the configured EVM chain Record Coupon / Record Repayment read `canCall(wallet, minter, repay)` (selector `0x87d2050a`, `MINT_CALLER_ROLE`) on the EVM AccessManager with the same copy (#1574). Mint PLUSD and Bank income have no EVM read and are never enabled on EVM.
+- On the configured EVM chain Record Coupon / Record Repayment read `canCall(wallet, minter, repay)` (selector `0x87d2050a`, `MINT_CALLER_ROLE`) on the EVM AccessManager with the same copy (#1574). Bank income reads `canCall(wallet, minter, mintYield)` the same way (#3048, see [EVM](#evm)).
 
 ## `record_income`
 
@@ -33,7 +33,7 @@ Wire and repayment details: [deposits.md](./deposits.md#stellar-plusd-mint-leg),
 
 ## EVM
 
-Record Coupon / Repayment read `canCall(wallet, minter, repay)` and sign `PipelineMinter.repay` on the configured EVM chain (#1574, [loan-repay-minter.md](./loan-repay-minter.md)). Mint PLUSD (`record_wire_in`, #1501) and Bank income stay disabled with their existing reasons (TD-152).
+Record Coupon / Repayment read `canCall(wallet, minter, repay)` and sign `PipelineMinter.repay` on the configured EVM chain (#1574, [loan-repay-minter.md](./loan-repay-minter.md)). Bank income signs `Minter.mintYield(uint256 amount)` directly (#3048): the amount is one total for a period, with no value date or reference, so the contract does not stop a second booking of the same income. It is disabled until the yield source and destination are set and the source holds and has approved enough USDC. UI flow: [Bank income tab](../frontend/trustee-flows.md#bank-income-tab-1762).
 
 ## Verified on Stellar testnet, 2026-11-09 (simulation, nothing submitted)
 

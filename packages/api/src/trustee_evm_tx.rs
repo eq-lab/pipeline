@@ -96,7 +96,7 @@ fn catalog() -> Vec<(EvmContractKind, &'static str, String)> {
         (Minter, "Close a ramp", "closeRamp(uint256 id,uint256 received,bytes32 refHash)".into()),
         (Minter, "Record an expense", "recordExpense(uint256 delta,uint64 valueDate,bytes32 refHash)".into()),
         (Minter, "Book income", "mintYield(uint256 amount)".into()),
-        (Minter, "Disburse a loan","disburse(uint256 loanId,uint256 amount,uint64 valueDate,bytes32 refHash)".into()),
+        (Minter, "Disburse a loan", "disburse(uint256 loanId,uint256 amount,uint64 valueDate,bytes32 refHash)".into()),
         (Minter, "Record a loan repayment", format!("repay(uint256 loanId,{REPAYMENT} repaymentData,uint64 valueDate,bytes32 refHash,uint256 saleId)")),
         (Minter, "Reverse a loan repayment", "reverseRepay(uint256 loanId,uint256 repaymentId,bytes32 refHash)".into()),
         (SecurityRegistry, "Set security terms", format!("setTerms(uint256 loanId,{TERMS} newTerms)")),

@@ -7,7 +7,7 @@ knowledge that previously lived as inline comments and docblocks — see
 
 Trustee product intent lives in `docs/product-specs/` (see the Trustee panel note in
 [`docs/FRONTEND.md`](../FRONTEND.md#application-structure)); this doc captures the frontend
-_implementation_ architecture.
+*implementation* architecture.
 
 > **Status:** migrated (#997, part of epic
 > [#991](https://github.com/eq-lab/pipeline/issues/991)). Do not delete a source comment until its
@@ -75,7 +75,7 @@ Figma mock:
 
 ### Rendering (unpaginated feed)
 
-`GET /v1/audit-log` returns the **full feed, not paginated**. The page bounds _rendering_ — not the
+`GET /v1/audit-log` returns the **full feed, not paginated**. The page bounds *rendering* — not the
 payload:
 
 - Render the newest `AUDIT_PAGE_SIZE` (50) rows; a "Show older (N more)" control reveals another
@@ -171,13 +171,16 @@ LP-counterparties lookup links to `?tab=escrow`.
 
 ### Bank income tab (#1762)
 
-`routes/-cash-management-income.ts` (`useBankIncome`), `routes/-BankIncomeDialog.tsx`, `api/useRecordIncome.ts`. The tab shows the session chain chip (`useSessionState().chainId ?? ENV.STELLAR_CHAIN_ID`), "Bank interest booked by the Cash reporter is minted into the vault." and a **Book income** button. The button is shown only to a login with the Cash reporter vault (`actionRoles.recordIncome`). EVM sessions use `mintYield` instead of `record_income`, described under **EVM income** below; the field, validation, submit and success rules in this list are the Stellar ones.
+`routes/-cash-management-income.ts` (`useBankIncome`), `routes/-BankIncomeDialog.tsx`, `api/useRecordIncome.ts`. The tab shows the session chain chip (`useSessionState().chainId ?? ENV.STELLAR_CHAIN_ID`), "Bank interest booked by the Cash reporter is minted into the vault." and a **Book income** button. The button is shown only to a login with the Cash reporter vault (`actionRoles.recordIncome`). EVM sessions use `mintYield` instead of `record_income`, described under **EVM income** below; the field, validation, submit and success rules under **Stellar income** apply to Stellar only.
 
 **EVM income (#3048).** `pipeline-contracts@0bbec7b` has no `recordIncome`, and `repay` neither mints interest nor adds it to `bankCash`: interest reaches LPs only through `Minter.mintYield(uint256 amount)` (`api/useMintYield.ts`), sent directly to the Minter by the Cash reporter vault, like `repay`. `amount` is one total for a period, not tied to a loan.
 
 - Preconditions are read from the chain and re-read every 15 s: `usdc` (slot field 4), `yieldSource` (26), `yieldDestination` (27) through `extsload`, then the source's USDC balance and allowance to the Minter. **Book income** is disabled with "Checking the yield wallets…", "Could not read the yield wallets.", "Yield wallets are not configured." or, when the balance or allowance is zero, "Yield source has {x} USDC, approved {y}.". The dialog shows the last message when the entered amount exceeds either.
-- Dialog: **Amount (USDC)** only, at most 2 decimals; no value date or bank reference, and nothing on chain stops the same income being booked twice (the dialog says so). Submit reasons, in order: wallet not connected, the Cash reporter role for `mintYield`, the preconditions.
+- Dialog: **Amount (USDC)** only, at most 2 decimals; no value date or bank reference, and nothing on chain stops the same income being booked twice (the dialog says so). Submit reasons, in order: the preconditions, wallet not connected, the Cash reporter role for `mintYield`.
 - Success shows the amount from the `YieldBooked` log, the transaction, and the vesting window: yield booked in 30-day epoch `e` vests linearly into sPLUSD during epoch `e + 1`. If the log is missing it shows "Income transaction confirmed".
+- An unrecognised failure may come after the wallet sent the call (for example, the receipt wait timed out), so it does not say "try again": "Could not confirm this booking. Check Transactions before booking again: the same income can be booked twice."
+
+**Stellar income.**
 
 - Dialog fields: Amount (USD, at most 2 decimals), Value date (`type="date"`, default and max today UTC, sent as UTC-midnight Unix seconds), Bank reference.
 - Validation copy, in order: "Enter an amount greater than 0 with at most 2 decimal places.", "Enter the bank's reference for this income.", "Enter the value date.", "The value date cannot be in the future."
@@ -664,8 +667,8 @@ one-offs documented):
 - Heading `font-display text-[64px] leading-[64px]`, `rgba(56,55,53,0.3)` (ink-subtle, exact) —
   identical to the Origination h1.
 - Summary card `bg-white`, `LINE_COLOR` border (`rgba(56,55,53,0.18)`), `rounded-[4px]
-px-[21px] py-[19px]`. Label `Inter 12.5px` ink-muted; value `Besley 26px` ink; sub `Inter
-12.5px` ink-muted, `pt-[6px]`.
+  px-[21px] py-[19px]`. Label `Inter 12.5px` ink-muted; value `Besley 26px` ink; sub `Inter
+  12.5px` ink-muted, `pt-[6px]`.
 - Colours: `NEGATIVE_RED` `#b20000` is a documented one-off (**not** `--color-pipeline-negative`
   `#c0392b`) that matches the Figma exactly, same precedent as the Origination pills' alpha
   one-offs; used for the At-risk headline value, an overdue Nearest payment and an open margin call.
@@ -748,15 +751,15 @@ rows are gone:
 
 `statusToChip` maps the raw on-chain status to a display chip + colour band:
 
-| on-chain status                 | chip label          | band         |
-| ------------------------------- | ------------------- | ------------ |
-| `Performing`                    | Active (#1119)      | positive     |
-| `Disbursing`                    | Disbursing          | info (brand) |
-| `Watchlist` / `WatchList`       | Watchlist           | attention    |
-| `Past Due` / `Matured` (legacy) | Matured             | attention    |
-| `Default`                       | Default             | negative     |
-| `Closed`                        | Closed              | neutral      |
-| unknown                         | raw string verbatim | neutral      |
+| on-chain status | chip label | band |
+|---|---|---|
+| `Performing` | Active (#1119) | positive |
+| `Disbursing` | Disbursing | info (brand) |
+| `Watchlist` / `WatchList` | Watchlist | attention |
+| `Past Due` / `Matured` (legacy) | Matured | attention |
+| `Default` | Default | negative |
+| `Closed` | Closed | neutral |
+| unknown | raw string verbatim | neutral |
 
 `Disbursing` (a Performing loan whose outbound disbursement has not reached "Wired") is a
 data-derived divergence that needs movement state not served to this page, so a Performing loan
@@ -971,7 +974,7 @@ the served coverage hints (`CURABLE_NOTE` on `margin_call.open_call_curable === 
    position, new maturity date, consent hash (truncated, full in the tooltip) and recorded date.
    "No extension consents are recorded." when empty.
 3. **Record buyer consent** (`extension-consent-*`). `record_extension_consent(loan_id: u32,
-new_maturity: u64, consent_hash: BytesN<32>)` via `AM.execute`. New maturity is a UTC date after
+   new_maturity: u64, consent_hash: BytesN<32>)` via `AM.execute`. New maturity is a UTC date after
    today, sent as 00:00 UTC of that day in unix seconds; the Buyer consent reference text is hashed
    with `securityReasonHash` (as the Release-with-consent form) and the hash is shown
    (`extension-consent-hash`). A wallet whose `can_call` is not `immediate` sees "This wallet is not
@@ -1027,12 +1030,12 @@ disabled with a note (`loan-detail-inspection-note`) when no wallet is connected
 `paused === true`, when `can_call` for the function is not `immediate`, or when the served panel is
 empty. No copy names a role.
 
-| Case                     | Copy                                                                             |
-| ------------------------ | -------------------------------------------------------------------------------- |
-| `can_call` not immediate | "This wallet is not allowed to enter inspections."                               |
-| No wallet                | "Connect a Stellar wallet to enter an inspection."                               |
-| Paused                   | "The SecurityRegistry is paused. Inspections can't be entered until it resumes." |
-| Empty panel              | "No inspectors are on the panel. The Risk Council sets the panel."               |
+| Case | Copy |
+|---|---|
+| `can_call` not immediate | "This wallet is not allowed to enter inspections." |
+| No wallet | "Connect a Stellar wallet to enter an inspection." |
+| Paused | "The SecurityRegistry is paused. Inspections can't be entered until it resumes." |
+| Empty panel | "No inspectors are on the panel. The Risk Council sets the panel." |
 
 The pause panic code is not mapped: the UI gates on the served `paused`.
 
@@ -1045,17 +1048,17 @@ inspection ([Security page](#risk-council-security-actions)).
 Commodity, Document quantity and Reference grade, verbatim. `NewInspection` fields and encoding
 (an `scMap` with sorted `Symbol` keys):
 
-| Field                   | Test id                       | Input                                                                           | Encoding         |
-| ----------------------- | ----------------------------- | ------------------------------------------------------------------------------- | ---------------- |
-| Inspector               | `inspection-inspector`        | select of the served panel (only entry preselected)                             | `Address`        |
-| Kind                    | `inspection-kind`             | `LoadingTally`, `DraftSurvey`, `SamplingAssay`, `DischargeSurvey`, `StockCount` | `Vec[Symbol]`    |
-| Inspection date (UTC)   | `inspection-date`             | date, not after today (UTC), sent as 00:00 UTC                                  | `u64` seconds    |
-| Quantity found ({unit}) | `inspection-quantity`         | decimal, at most 7 dp; disabled for `SamplingAssay` (sent as `0`)               | `i128` raw x 1e7 |
-| Grade                   | `inspection-grade`            | optional decimal, at most 7 dp; empty is sent as `0` (not measured)             | `i128` raw x 1e7 |
-| Region                  | `inspection-region`           | text, prefilled from the record's served `region`                               | `String`         |
-| Site hash               | `inspection-site-hash`        | 64 hex, prefilled from the record's served `site_hash`, editable                | `BytesN<32>`     |
-| Certificate no          | `inspection-certificate-no`   | text, required                                                                  | `String`         |
-| Certificate hash        | `inspection-certificate-hash` | 64 hex pasted by the operator, lowercased                                       | `BytesN<32>`     |
+| Field | Test id | Input | Encoding |
+|---|---|---|---|
+| Inspector | `inspection-inspector` | select of the served panel (only entry preselected) | `Address` |
+| Kind | `inspection-kind` | `LoadingTally`, `DraftSurvey`, `SamplingAssay`, `DischargeSurvey`, `StockCount` | `Vec[Symbol]` |
+| Inspection date (UTC) | `inspection-date` | date, not after today (UTC), sent as 00:00 UTC | `u64` seconds |
+| Quantity found ({unit}) | `inspection-quantity` | decimal, at most 7 dp; disabled for `SamplingAssay` (sent as `0`) | `i128` raw x 1e7 |
+| Grade | `inspection-grade` | optional decimal, at most 7 dp; empty is sent as `0` (not measured) | `i128` raw x 1e7 |
+| Region | `inspection-region` | text, prefilled from the record's served `region` | `String` |
+| Site hash | `inspection-site-hash` | 64 hex, prefilled from the record's served `site_hash`, editable | `BytesN<32>` |
+| Certificate no | `inspection-certificate-no` | text, required | `String` |
+| Certificate hash | `inspection-certificate-hash` | 64 hex pasted by the operator, lowercased | `BytesN<32>` |
 
 The contract stores `certificate_hash` as a salted sha256 of the certificate as received and
 `site_hash` as a salted sha256 of the vessel IMO or warehouse. No salting convention exists in the
@@ -1072,20 +1075,20 @@ the SecurityRegistry's own code. The message is "{copy} ({Name})". A known code 
 "SecurityRegistry error {Name} (#N)."; an unknown code keeps the generic text with the raw details
 behind "View details"; "You cancelled the transaction" passes through.
 
-| Code | Name                  | Copy                                                                                          |
-| ---- | --------------------- | --------------------------------------------------------------------------------------------- |
-| 1    | NonExistentRecord     | "This record does not exist on-chain."                                                        |
-| 4    | InvalidQuantity       | "The quantity found must be greater than zero."                                               |
-| 12   | WrongRecordStatus     | "This record's status does not allow an inspection."                                          |
-| 14   | NoTerms               | "This loan has no security terms yet. Set them first."                                        |
-| 23   | Unauthorized          | "This wallet is not allowed to enter inspections."                                            |
-| 25   | NonExistentInspection | "This inspection does not exist on-chain."                                                    |
-| 26   | NotGoodsRecord        | "Only goods records are inspected."                                                           |
-| 27   | NotInspector          | "The inspector is not on the inspector panel. The panel may have changed; reload."            |
-| 28   | InvalidInspectionDate | "The inspection date can't be in the future."                                                 |
-| 29   | TooManyInspections    | "A record holds at most 64 inspections."                                                      |
-| 30   | AlreadyApproved       | "This inspection has already been approved."                                                  |
-| 31   | SameOperator          | "The operator who entered an inspection can't approve it. A second operator must approve it." |
+| Code | Name | Copy |
+|---|---|---|
+| 1 | NonExistentRecord | "This record does not exist on-chain." |
+| 4 | InvalidQuantity | "The quantity found must be greater than zero." |
+| 12 | WrongRecordStatus | "This record's status does not allow an inspection." |
+| 14 | NoTerms | "This loan has no security terms yet. Set them first." |
+| 23 | Unauthorized | "This wallet is not allowed to enter inspections." |
+| 25 | NonExistentInspection | "This inspection does not exist on-chain." |
+| 26 | NotGoodsRecord | "Only goods records are inspected." |
+| 27 | NotInspector | "The inspector is not on the inspector panel. The panel may have changed; reload." |
+| 28 | InvalidInspectionDate | "The inspection date can't be in the future." |
+| 29 | TooManyInspections | "A record holds at most 64 inspections." |
+| 30 | AlreadyApproved | "This inspection has already been approved." |
+| 31 | SameOperator | "The operator who entered an inspection can't approve it. A second operator must approve it." |
 
 The full code table 1 to 32 is pinned in `SECURITY_REGISTRY_ERROR_NAMES` from `error.rs`.
 
@@ -1158,7 +1161,7 @@ The page branches on `detail.variant` (derived from the served display status):
   disbursement-complete action (`POST …/disbursement/complete`, #862); the lifecycle shows the
   Disbursing node active.
 - **matured** — no stepper; a rollover card beside Security, the hero shows `<date> —
-passed`, and Roll over is the matured-only fast-path (Figma node `4116:10969`, #866). The served
+  passed`, and Roll over is the matured-only fast-path (Figma node `4116:10969`, #866). The served
   `Past Due` status maps here.
 
 A `Closed` status keeps the performing layout (the lifecycle spine reads it as the completed
@@ -1201,7 +1204,7 @@ every variant today.
   on-chain at rollover, avoiding a fabricated transaction-effect number.
 - **Update lifecycle** (S10, Figma node `4116:14087`, #872, #1893) — collects the target status and
   the metadata URI only, then submits the on-chain `LoanRegistry.update_mutable(loan_id: u32,
-status: LoanStatus, metadata_uri: String)` through the executor via `useUpdateLifecycle` (EVM:
+  status: LoanStatus, metadata_uri: String)` through the executor via `useUpdateLifecycle` (EVM:
   `updateMutable(uint256,uint8,string)` through `AccessManager.execute`, [EVM (#1574)](#evm-1574)). There is
   no CCR or location argument on-chain, so the dialog has no such inputs.
   **Source of truth (#1893, TD-183)** — status and metadata URI come from one on-chain
@@ -1244,16 +1247,16 @@ status: LoanStatus, metadata_uri: String)` through the executor via `useUpdateLi
 
 A "Security agent" section inside the Security actions card (Stellar loans, once the Security records card is ready), signed in the browser by the connected Fordefi vault. One action selector and one submit button:
 
-| Action                                   | `SecurityRegistry` call                                                                        |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Register a record (`lot_id` 0 = new lot) | `register(caller, loan_id, lot_id, record)` → record id                                        |
-| Perfect                                  | `perfect(caller, record_id, evidence_hash)`                                                    |
-| Hand over                                | `handover(caller, from_record_id, to_record_id, evidence_hash)`                                |
-| Confirm                                  | `attest(caller, record_id)`                                                                    |
-| Attach a document                        | `add_doc(caller, record_id, kind, sha256)`                                                     |
-| Release                                  | `release(caller, record_id, reason_hash)`                                                      |
-| Report a mandate breach                  | `report_mandate_breach(caller, loan_id, evidence_hash)`                                        |
-| Enforcement                              | `start_enforcement(caller, record_id)`, then `mark_enforced(caller, record_id, proceeds_hash)` |
+| Action | `SecurityRegistry` call |
+|---|---|
+| Register a record (`lot_id` 0 = new lot) | `register(caller, loan_id, lot_id, record)` → record id |
+| Perfect | `perfect(caller, record_id, evidence_hash)` |
+| Hand over | `handover(caller, from_record_id, to_record_id, evidence_hash)` |
+| Confirm | `attest(caller, record_id)` |
+| Attach a document | `add_doc(caller, record_id, kind, sha256)` |
+| Release | `release(caller, record_id, reason_hash)` |
+| Report a mandate breach | `report_mandate_breach(caller, loan_id, evidence_hash)` |
+| Enforcement | `start_enforcement(caller, record_id)`, then `mark_enforced(caller, record_id, proceeds_hash)` |
 
 - **Direct calls.** The functions take `caller` and check `can_call` themselves, so the section calls `SecurityRegistry` directly (`callSecurityAgent`, same path as `record_inspection`), not through `access_manager.execute`. SECURITY_AGENT has delay 0: no schedule step. Encoders: `encodeSecurityAgentArgs` in `packages/wallet-connect/src/stellar/contracts/securityRegistry.ts`; the e2e Stellar loan journey registers and perfects through the same encoders.
 - **Gating.** `useSecurityRegistryAccess(fn)` reads `can_call` for the selected function and the connected address. Without an immediate grant (or a wallet) the fields and the button are disabled and the section shows the no-role notice with the connected wallet and "Refresh wallet".
@@ -1265,18 +1268,18 @@ A "Security agent" section inside the Security actions card (Stellar loans, once
 
 On a loan of `ENV.EVM_CHAIN_ID` the Security actions card shows only this section, and the Security records card offers Enter inspection ([Security inspections](#security-inspections-1857)); revalue, extension consent and check coverage stay Stellar only. Signing is the connected Arbitrum vault through Fordefi (`useChainWallet`, submit-once `sendEvmContractCall`, #2837).
 
-| Action                  | Stellar                 | Arbitrum One target | Function                                                                                                                         | Selector     |
-| ----------------------- | ----------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| Register a record       | `register`              | SecurityRegistry    | `register(uint256,uint256,(uint8,uint8,uint256,uint256,(uint8,string,string,bytes32,bytes32,(uint8,string),(uint8,bytes32)[])))` | `0x900b983d` |
-| Perfect                 | `perfect`               | SecurityRegistry    | `perfect(uint256,bytes32)`                                                                                                       | `0x4ac32d56` |
-| Hand over               | `handover`              | SecurityRegistry    | `handover(uint256,uint256,bytes32)`                                                                                              | `0x104ac8bd` |
-| Confirm (attest)        | `attest`                | SecurityRegistry    | `attest(uint256)`                                                                                                                | `0x4af6ffc2` |
-| Attach a document       | `add_doc`               | RecordNft           | `addDoc(uint256,uint8,bytes32)`                                                                                                  | `0x11797870` |
-| Release                 | `release`               | SecurityRegistry    | `release(uint256,bytes32)`                                                                                                       | `0xdd20edf9` |
-| Report a mandate breach | `report_mandate_breach` | SecurityRegistry    | `reportMandateBreach(uint256,bytes32)`                                                                                           | `0xa776f9c8` |
-| Start enforcement       | `start_enforcement`     | SecurityRegistry    | `startEnforcement(uint256)`                                                                                                      | `0x816a6ba5` |
-| Mark enforced           | `mark_enforced`         | SecurityRegistry    | `markEnforced(uint256,bytes32)`                                                                                                  | `0xb435cbc2` |
-| Enter inspection        | `record_inspection`     | RecordNft           | `recordInspection(uint256,(address,uint8,uint64,uint256,uint256,bytes32,bytes32,string,string))`                                 | `0x0fed76e2` |
+| Action | Stellar | Arbitrum One target | Function | Selector |
+|---|---|---|---|---|
+| Register a record | `register` | SecurityRegistry | `register(uint256,uint256,(uint8,uint8,uint256,uint256,(uint8,string,string,bytes32,bytes32,(uint8,string),(uint8,bytes32)[])))` | `0x900b983d` |
+| Perfect | `perfect` | SecurityRegistry | `perfect(uint256,bytes32)` | `0x4ac32d56` |
+| Hand over | `handover` | SecurityRegistry | `handover(uint256,uint256,bytes32)` | `0x104ac8bd` |
+| Confirm (attest) | `attest` | SecurityRegistry | `attest(uint256)` | `0x4af6ffc2` |
+| Attach a document | `add_doc` | RecordNft | `addDoc(uint256,uint8,bytes32)` | `0x11797870` |
+| Release | `release` | SecurityRegistry | `release(uint256,bytes32)` | `0xdd20edf9` |
+| Report a mandate breach | `report_mandate_breach` | SecurityRegistry | `reportMandateBreach(uint256,bytes32)` | `0xa776f9c8` |
+| Start enforcement | `start_enforcement` | SecurityRegistry | `startEnforcement(uint256)` | `0x816a6ba5` |
+| Mark enforced | `mark_enforced` | SecurityRegistry | `markEnforced(uint256,bytes32)` | `0xb435cbc2` |
+| Enter inspection | `record_inspection` | RecordNft | `recordInspection(uint256,(address,uint8,uint64,uint256,uint256,bytes32,bytes32,string,string))` | `0x0fed76e2` |
 
 - **Direct call, gated by `canCall`.** Every function is `restricted` on its target, `attest` stores `msg.sender` and `recordInspection` reverts `SecurityRecordNftDirectCallOnly` when the AccessManager relays it, so the vault calls the target itself, never `AccessManager.execute`. Before any signature `callEvmSecurityAgent` reads `canCall(vault, target, selector)` on `ENV.EVM_ACCESS_MANAGER_ADDRESS`: `immediate` sends; `delay > 0` (both roles have delay 0 today, #2883) reads `getSchedule(hashOperation(vault, target, calldata))`: none or expired → `AccessManager.schedule(target, calldata, 0)` and the section shows "Scheduled … Submit the same action with the same inputs from <readyAt>"; not yet ready → refused with the time; ready → the vault calls the target itself, which consumes the schedule (still never `execute`). The section and the Enter inspection button count a delayed role as allowed on EVM (`accessState(access, true)`); otherwise "Connect the vault that holds its role." The section's no-role notice uses the same read (`useSecurityRegistryAccess(fn, enabled, chainId)`). A wallet on another chain is refused by `sendEvmContractCall` (wrong network).
 - **Encoding** (`encodeEvmSecurityAgentCalldata`, `packages/wallet-connect/src/evm/contracts/securityAgent.ts`, signatures checked against the vendored `pipeline-contracts@0bbec7b` by `vendoredAbiGuard.test.ts`). Ids `uint256`; enums `uint8` ordinals in declaration order (`Protection`, `Unit`, `Perfection`, `ControlKind`, `DocKind`, `InspectionKind`, same lists as Stellar); hashes `bytes32` from 64 hex; quantity and grade at 6 decimals (`value = quantity × price / 1e6`), so the register form allows at most 6 decimals on Arbitrum One. The new record id and inspection id come from the `RecordRegistered` / `InspectionRecorded` log of the target.
@@ -1380,7 +1383,7 @@ The loan detail page renders a Documents section on **every** loan, regardless o
   (`SubmissionView.loan_id` matches `LoanBookEntry.loan_id`), reading `documents` off the
   loan-book row the page already fetches is strictly better — one fetch instead of two, no
   cross-endpoint consistency window, correct for loans whose submission row is absent, and
-  sourced from the loan's _live_ indexed metadata rather than the frozen submitted payload.
+  sourced from the loan's *live* indexed metadata rather than the frozen submitted payload.
 - **Placement.** Directly before the Other-actions section, in every §S5 status variant
   (performing, watchlist, disbursing, matured). The section **always renders**; only its
   contents vary — never hidden, never gated on `documents.length`.
@@ -1389,7 +1392,7 @@ The loan detail page renders a Documents section on **every** loan, regardless o
   square, the document name as a dashed-underline link, opening `uri` in a new tab
   (`target="_blank" rel="noopener noreferrer"`). A document with an empty `uri` renders inert
   (`aria-disabled`, no pointer events, no `href`) rather than a dead link. The zero-document
-  empty state reads "No documents provided." The card _chrome_ (26px `CardTitle`) follows the
+  empty state reads "No documents provided." The card *chrome* (26px `CardTitle`) follows the
   loan-detail page's own idiom rather than origination's 28px heading — the one deliberate
   divergence from the "reuse verbatim" rule.
 - **Never-fabricate.** Served order is preserved; no filtering, sorting, deduping, or synthesized
@@ -1460,41 +1463,41 @@ Rollover, Update lifecycle, Close loan, Record coupon / repayment (and recovery 
 
 **Differences from Stellar** (everything not listed is identical):
 
-| #   | Area                        | Stellar                                                                                                                                                                                       | EVM (#1574)                                                                                                                                                                    |
-| --- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | Chain gate                  | none (Stellar always open)                                                                                                                                                                    | `loanActionChainReason`: open on `ENV.EVM_CHAIN_ID`; another non-Stellar id keeps the Stellar-only copy                                                                        |
-| 2   | Lifecycle call              | `executor.execute(registry, "update_mutable" \| "close_loan", args, caller)`; `rollover` is scheduled, then executed by a Risk Council member ([#2713](#risk-council-draw-and-rollover-2713)) | `AccessManager.execute(registry, calldata)`, `value 0`, caller = `msg.sender`                                                                                                  |
-| 3   | Repay call                  | direct `Minter.repay(caller, …)`; the Minter checks `can_call(caller)`                                                                                                                        | direct `PipelineMinter.repay(…)`; `restricted` checks `canCall(msg.sender)`; no `caller` arg (user decision 2026-11-19)                                                        |
-| 4   | Rollover args               | `[u32 id, u32 bps×100, u64 maturity]`                                                                                                                                                         | `(uint256, uint32 bps×100, uint64)`                                                                                                                                            |
-| 5   | Update-mutable args         | `[u32, LoanStatus scvVec([symbol]), String]`                                                                                                                                                  | `(uint256, uint8 ordinal, string)`                                                                                                                                             |
-| 6   | Close-loan args             | `[u32, ClosureReason scvVec([symbol])]`                                                                                                                                                       | `(uint256, uint8)`; `ScheduledMaturity` 1, `EarlyRepayment` 2 (EVM has `Cancelled` at 3)                                                                                       |
-| 7   | Repay args                  | `[Address caller, u32, RepaymentData map (sorted keys, u128), u64, BytesN<32>, u32 sale_id]`                                                                                                  | `(uint256, tuple in struct order 7×uint256, uint64, bytes32, uint256 saleId)`                                                                                                  |
-| 8   | Money units                 | `RepaymentData` 7-dp base units                                                                                                                                                               | 6-dp base units, both served by `/waterfall` at `chainAmountDecimals`, never scaled in the browser                                                                             |
-| 9   | Input validation            | only `encodeRepayArgs` validates                                                                                                                                                              | the repay rules plus `uint256` bounds; lifecycle encoders validate id, `rateBps` 1 to 10 000, maturity, enum names                                                             |
-| 10  | Simulate-failure message    | `"<fn> simulation error: <Soroban error>"`                                                                                                                                                    | a revert before `awaiting-signature` becomes `"<fnEvm>: simulation error: <viem message>"`; same user copy                                                                     |
-| 11  | Stages / button label       | `awaiting-signature` during simulate, then `submitting`, `confirming`                                                                                                                         | no stage during simulate, then `awaiting-signature`, `confirming`; no `submitting` (one EVM call signs and broadcasts)                                                         |
-| 12  | Signing                     | Stellar wallet `signTransaction`, tx source = caller                                                                                                                                          | EVM wallet; wrong network switches to `ENV.EVM_CHAIN_ID` first; mock wallets refused                                                                                           |
-| 13  | Next repayment id           | Soroban `mutable_loan_data(u32).next_repayment_id`                                                                                                                                            | `readEvmNextRepaymentId`                                                                                                                                                       |
-| 14  | `ref_hash`                  | `sha256("pipeline:repay:{registryId}:{loanId}:{next}")`, 64 hex                                                                                                                               | `0x` + `sha256("pipeline:repay:{EIP-55 registry}:{loanId}:{next}")`                                                                                                            |
-| 15  | Repayment id result         | return value, then the `cash_repaid` event                                                                                                                                                    | `CashRepaid` log of the configured Minter in the receipt; `uint256` to `number` if safe, else `null`                                                                           |
-| 16  | Record-page role read       | `can_call(wallet, minter, "repay")` (`CASH_REPORTER`)                                                                                                                                         | `canCall(wallet, minter, 0x87d2050a)` (`MINT_CALLER_ROLE`); same copy                                                                                                          |
-| 17  | Lifecycle role              | `TRUSTEE`, immediate                                                                                                                                                                          | `LOAN_REGISTRY_MANAGER_ADMIN_ROLE`, delay 0 on Hoodi; no pre-read on either chain                                                                                              |
-| 18  | Pause                       | Stellar `repay` has no pause check                                                                                                                                                            | `repay` and the registry functions are `whenNotPaused`; `EnforcedPause` shows in the details                                                                                   |
-| 19  | Update-lifecycle chain read | `readLoanChainState`                                                                                                                                                                          | `readEvmLoanChainState` (ordinals mapped to the same names)                                                                                                                    |
-| 20  | Error decoding              | Soroban codes, no code-specific copy for these                                                                                                                                                | custom-error names in the details, no name-specific copy (Disburse is the exception, row 32)                                                                                   |
-| 21  | Config                      | `VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID`, `VITE_STELLAR_LOAN_REGISTRY_ID`, `VITE_STELLAR_YIELD_MINTER_ID`                                                                                     | `VITE_EVM_ACCESS_MANAGER_ADDRESS`, `VITE_EVM_LOAN_REGISTRY_ADDRESS`, `VITE_EVM_MINTER_ADDRESS`                                                                                 |
-| 22  | Wallet guard (raw)          | "Stellar wallet not connected."                                                                                                                                                               | "EVM wallet not connected." (same mapped copy)                                                                                                                                 |
-| 23  | Disburse call               | `AM.execute(minter, "disburse", [u32, i128, u64, BytesN<32>], caller)` (Minter is `only_owner`)                                                                                               | `AccessManager.execute(minter, disburse(uint256,uint256,uint64,bytes32))`, `value 0`                                                                                           |
-| 24  | Disburse role               | `TRUSTEE` via `can_call(caller, minter, "disburse")`                                                                                                                                          | `MINTER_OPS_ROLE` via `canCall(wallet, minter, 0x1d492b02)`; copy still says "Trustee role"                                                                                    |
-| 25  | Disburse `ref_hash`         | `sha256(reference.trim())`, 64 hex; zero rejected                                                                                                                                             | `0x` + the same digest; zero rejected                                                                                                                                          |
-| 26  | Disburse amount units       | 7 dp                                                                                                                                                                                          | 6 dp via `chainAmountDecimals`; "up to 6 decimals"                                                                                                                             |
-| 27  | Disburse loan read          | Soroban `mutable_loan_data` + `immutable_loan_data`                                                                                                                                           | `mutableLoanData` + `immutableLoanData` (ordinal to name)                                                                                                                      |
-| 28  | Deal read                   | `readDeal`; `useDeal`                                                                                                                                                                         | `readEvmDeal`; a separate `useEvmDeal` with its own `["evm-deal-token", …]` cache, used by Disburse, Register debt token and the Debt token row (through `useLoanDeal`, #1892) |
-| 29  | DEBT trustline step         | `owner_of` + SAC `authorized(holder)`                                                                                                                                                         | skipped (`trustline: null`)                                                                                                                                                    |
-| 30  | Bank cash / ref-seen reads  | `readMinterPoolState` / `readRefHashSeen`                                                                                                                                                     | `readEvmMinterBankCash` / `readEvmRefHashSeen`: legacy views, `extsload` fallback on a `150631a` Minter                                                                        |
-| 31  | Paused read                 | `readMinterPaused`                                                                                                                                                                            | `paused()` view on the Minter                                                                                                                                                  |
-| 32  | Disburse errors             | Soroban codes (`1000`, `7`, `8`, `6`/`25`, `13`, `3`/`2`, `21`)                                                                                                                               | the same copy keyed by custom-error name, plus `DealTokenFactoryNotRegistered`                                                                                                 |
-| 33  | Disburse config             | the four `VITE_STELLAR_*` ids                                                                                                                                                                 | `VITE_EVM_MINTER_ADDRESS`, `VITE_EVM_ACCESS_MANAGER_ADDRESS`, `VITE_EVM_LOAN_REGISTRY_ADDRESS`, new `VITE_EVM_DEAL_TOKEN_FACTORY_ADDRESS`                                      |
+| # | Area | Stellar | EVM (#1574) |
+|---|---|---|---|
+| 1 | Chain gate | none (Stellar always open) | `loanActionChainReason`: open on `ENV.EVM_CHAIN_ID`; another non-Stellar id keeps the Stellar-only copy |
+| 2 | Lifecycle call | `executor.execute(registry, "update_mutable" \| "close_loan", args, caller)`; `rollover` is scheduled, then executed by a Risk Council member ([#2713](#risk-council-draw-and-rollover-2713)) | `AccessManager.execute(registry, calldata)`, `value 0`, caller = `msg.sender` |
+| 3 | Repay call | direct `Minter.repay(caller, …)`; the Minter checks `can_call(caller)` | direct `PipelineMinter.repay(…)`; `restricted` checks `canCall(msg.sender)`; no `caller` arg (user decision 2026-11-19) |
+| 4 | Rollover args | `[u32 id, u32 bps×100, u64 maturity]` | `(uint256, uint32 bps×100, uint64)` |
+| 5 | Update-mutable args | `[u32, LoanStatus scvVec([symbol]), String]` | `(uint256, uint8 ordinal, string)` |
+| 6 | Close-loan args | `[u32, ClosureReason scvVec([symbol])]` | `(uint256, uint8)`; `ScheduledMaturity` 1, `EarlyRepayment` 2 (EVM has `Cancelled` at 3) |
+| 7 | Repay args | `[Address caller, u32, RepaymentData map (sorted keys, u128), u64, BytesN<32>, u32 sale_id]` | `(uint256, tuple in struct order 7×uint256, uint64, bytes32, uint256 saleId)` |
+| 8 | Money units | `RepaymentData` 7-dp base units | 6-dp base units, both served by `/waterfall` at `chainAmountDecimals`, never scaled in the browser |
+| 9 | Input validation | only `encodeRepayArgs` validates | the repay rules plus `uint256` bounds; lifecycle encoders validate id, `rateBps` 1 to 10 000, maturity, enum names |
+| 10 | Simulate-failure message | `"<fn> simulation error: <Soroban error>"` | a revert before `awaiting-signature` becomes `"<fnEvm>: simulation error: <viem message>"`; same user copy |
+| 11 | Stages / button label | `awaiting-signature` during simulate, then `submitting`, `confirming` | no stage during simulate, then `awaiting-signature`, `confirming`; no `submitting` (one EVM call signs and broadcasts) |
+| 12 | Signing | Stellar wallet `signTransaction`, tx source = caller | EVM wallet; wrong network switches to `ENV.EVM_CHAIN_ID` first; mock wallets refused |
+| 13 | Next repayment id | Soroban `mutable_loan_data(u32).next_repayment_id` | `readEvmNextRepaymentId` |
+| 14 | `ref_hash` | `sha256("pipeline:repay:{registryId}:{loanId}:{next}")`, 64 hex | `0x` + `sha256("pipeline:repay:{EIP-55 registry}:{loanId}:{next}")` |
+| 15 | Repayment id result | return value, then the `cash_repaid` event | `CashRepaid` log of the configured Minter in the receipt; `uint256` to `number` if safe, else `null` |
+| 16 | Record-page role read | `can_call(wallet, minter, "repay")` (`CASH_REPORTER`) | `canCall(wallet, minter, 0x87d2050a)` (`MINT_CALLER_ROLE`); same copy |
+| 17 | Lifecycle role | `TRUSTEE`, immediate | `LOAN_REGISTRY_MANAGER_ADMIN_ROLE`, delay 0 on Hoodi; no pre-read on either chain |
+| 18 | Pause | Stellar `repay` has no pause check | `repay` and the registry functions are `whenNotPaused`; `EnforcedPause` shows in the details |
+| 19 | Update-lifecycle chain read | `readLoanChainState` | `readEvmLoanChainState` (ordinals mapped to the same names) |
+| 20 | Error decoding | Soroban codes, no code-specific copy for these | custom-error names in the details, no name-specific copy (Disburse is the exception, row 32) |
+| 21 | Config | `VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID`, `VITE_STELLAR_LOAN_REGISTRY_ID`, `VITE_STELLAR_YIELD_MINTER_ID` | `VITE_EVM_ACCESS_MANAGER_ADDRESS`, `VITE_EVM_LOAN_REGISTRY_ADDRESS`, `VITE_EVM_MINTER_ADDRESS` |
+| 22 | Wallet guard (raw) | "Stellar wallet not connected." | "EVM wallet not connected." (same mapped copy) |
+| 23 | Disburse call | `AM.execute(minter, "disburse", [u32, i128, u64, BytesN<32>], caller)` (Minter is `only_owner`) | `AccessManager.execute(minter, disburse(uint256,uint256,uint64,bytes32))`, `value 0` |
+| 24 | Disburse role | `TRUSTEE` via `can_call(caller, minter, "disburse")` | `MINTER_OPS_ROLE` via `canCall(wallet, minter, 0x1d492b02)`; copy still says "Trustee role" |
+| 25 | Disburse `ref_hash` | `sha256(reference.trim())`, 64 hex; zero rejected | `0x` + the same digest; zero rejected |
+| 26 | Disburse amount units | 7 dp | 6 dp via `chainAmountDecimals`; "up to 6 decimals" |
+| 27 | Disburse loan read | Soroban `mutable_loan_data` + `immutable_loan_data` | `mutableLoanData` + `immutableLoanData` (ordinal to name) |
+| 28 | Deal read | `readDeal`; `useDeal` | `readEvmDeal`; a separate `useEvmDeal` with its own `["evm-deal-token", …]` cache, used by Disburse, Register debt token and the Debt token row (through `useLoanDeal`, #1892) |
+| 29 | DEBT trustline step | `owner_of` + SAC `authorized(holder)` | skipped (`trustline: null`) |
+| 30 | Bank cash / ref-seen reads | `readMinterPoolState` / `readRefHashSeen` | `readEvmMinterBankCash` / `readEvmRefHashSeen`: legacy views, `extsload` fallback on a `150631a` Minter |
+| 31 | Paused read | `readMinterPaused` | `paused()` view on the Minter |
+| 32 | Disburse errors | Soroban codes (`1000`, `7`, `8`, `6`/`25`, `13`, `3`/`2`, `21`) | the same copy keyed by custom-error name, plus `DealTokenFactoryNotRegistered` |
+| 33 | Disburse config | the four `VITE_STELLAR_*` ids | `VITE_EVM_MINTER_ADDRESS`, `VITE_EVM_ACCESS_MANAGER_ADDRESS`, `VITE_EVM_LOAN_REGISTRY_ADDRESS`, new `VITE_EVM_DEAL_TOKEN_FACTORY_ADDRESS` |
 
 Not in the app: booking EVM bank cash (#1501), scheduling a lifecycle write.
 
@@ -1505,19 +1508,19 @@ vendored; `vendoredAbiGuard.test.ts` checks every bound signature). Every write 
 connected Fordefi vault through `sendEvmContractCall` (#2837): wrong-chain refusal, submit-once,
 and, for `AccessManager.execute`, the `canCall(wallet, target, selector)` refusal before any prompt.
 
-| Action (Stellar)                            | Arbitrum One call                                                                                                             | Hook                                                               |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Record deposit / wire in (`record_wire_in`) | `AM.execute(minter, recordWireIn(address,uint256,uint64,bytes32))`                                                            | `useRecordWireIn`                                                  |
-| Record income (`record_income`)             | direct `Minter.mintYield(uint256)` (0bbec7b has no `recordIncome`)                                                            | `useMintYield`                                                     |
-| Repay / record payment (`repay`)            | direct `Minter.repay(uint256,(7×uint256),uint64,bytes32,uint256)` `0x87d2050a`                                                | `useRecordPayment`                                                 |
-| Disburse (`disburse`)                       | `AM.execute(minter, disburse(uint256,uint256,uint64,bytes32))` `0x1d492b02`                                                   | `useDisburse`                                                      |
-| Draw, close loan, lifecycle, rollover       | `AM.execute(registry, …)` ([EVM (#1574)](#evm-1574))                                                                          | `useDrawLoan`, `useCloseLoan`, `useUpdateLifecycle`, `useRollover` |
-| Deal token                                  | DealTokenFactory ([EVM (#1892)](#evm-1892))                                                                                   | `useDealToken`                                                     |
-| Settle wire out (`settle_wire_out`)         | `AM.execute(minter, settleWireOut(uint256,uint256,uint64,bytes32))`                                                           | `useSettleWireOut`                                                 |
-| Cancel wire out (`cancel_wire_out`)         | `AM.execute(minter, cancelWireOut(uint256))`                                                                                  | `useCancelWireOut`                                                 |
-| Assign / return escrowed wire               | `AM.execute(minter, assignWireIn(uint256,address))` / `returnWireIn(uint256,bytes32)`                                         | `useAssignWireIn` / `useReturnWireIn`                              |
-| Open / close ramp                           | `AM.execute(minter, openRamp(uint8,uint256,bytes32))` (`UsdcToBank` 0, `BankToUsdc` 1) / `closeRamp(uint256,uint256,bytes32)` | `useOpenRamp` / `useCloseRamp` (`-conversions.ts`)                 |
-| Expense / bank charge (`record_expense`)    | `AM.execute(minter, recordExpense(uint256,uint64,bytes32))`                                                                   | `useRecordExpense` (`-conversions.ts`)                             |
+| Action (Stellar) | Arbitrum One call | Hook |
+|---|---|---|
+| Record deposit / wire in (`record_wire_in`) | `AM.execute(minter, recordWireIn(address,uint256,uint64,bytes32))` | `useRecordWireIn` |
+| Record income (`record_income`) | direct `Minter.mintYield(uint256)` (0bbec7b has no `recordIncome`) | `useMintYield` |
+| Repay / record payment (`repay`) | direct `Minter.repay(uint256,(7×uint256),uint64,bytes32,uint256)` `0x87d2050a` | `useRecordPayment` |
+| Disburse (`disburse`) | `AM.execute(minter, disburse(uint256,uint256,uint64,bytes32))` `0x1d492b02` | `useDisburse` |
+| Draw, close loan, lifecycle, rollover | `AM.execute(registry, …)` ([EVM (#1574)](#evm-1574)) | `useDrawLoan`, `useCloseLoan`, `useUpdateLifecycle`, `useRollover` |
+| Deal token | DealTokenFactory ([EVM (#1892)](#evm-1892)) | `useDealToken` |
+| Settle wire out (`settle_wire_out`) | `AM.execute(minter, settleWireOut(uint256,uint256,uint64,bytes32))` | `useSettleWireOut` |
+| Cancel wire out (`cancel_wire_out`) | `AM.execute(minter, cancelWireOut(uint256))` | `useCancelWireOut` |
+| Assign / return escrowed wire | `AM.execute(minter, assignWireIn(uint256,address))` / `returnWireIn(uint256,bytes32)` | `useAssignWireIn` / `useReturnWireIn` |
+| Open / close ramp | `AM.execute(minter, openRamp(uint8,uint256,bytes32))` (`UsdcToBank` 0, `BankToUsdc` 1) / `closeRamp(uint256,uint256,bytes32)` | `useOpenRamp` / `useCloseRamp` (`-conversions.ts`) |
+| Expense / bank charge (`record_expense`) | `AM.execute(minter, recordExpense(uint256,uint64,bytes32))` | `useRecordExpense` (`-conversions.ts`) |
 
 - `executeEvmMinterCash({ accessManager, minter, caller, chainId, call })` (wallet-connect) encodes
   the call (ids, positive 6-dp raw amounts, positive value date, non-zero `0x` ref hash, ramp
@@ -1783,15 +1786,15 @@ View/logic split per [`docs/FRONTEND.md` rule 2](../FRONTEND.md#code-structure-r
 
 ### Column mapping
 
-| #   | Header                       | Source                                                                                                                         | Rendering                                                                                                                  |
-| --- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Legal Entity Name            | `legal_name`                                                                                                                   | verbatim; non-empty-string guard → `—`                                                                                     |
-| 2   | Jurisdiction                 | `country` (nullable)                                                                                                           | **verbatim**, no code→name mapping; `null`/empty → `—`                                                                     |
-| 3   | First Registration Date      | `created_at` (ISO-8601 UTC)                                                                                                    | `formatIsoDateUtc` → `"18 Jun 2026"`                                                                                       |
-| 4   | Account Status               | `kyb_status`                                                                                                                   | chip, mapping below                                                                                                        |
-| 5   | Blockchain Address Available | `stellar_address`, `address_linked_at`, `stellar_signer_address`, `evm_address`, `evm_address_linked_at`, `evm_signer_address` | `linkedAddressesLabel`: `No`, `Stellar`, `EVM` or `Stellar + EVM`; `(unproven)` after a chain whose signer is null (#1826) |
-| 6   | Bank Info Available          | _(none)_                                                                                                                       | always `—` until #1275 lands — **never** `No`                                                                              |
-| 7   | _(unlabeled)_                | —                                                                                                                              | 34px trailing `›` chevron, `aria-hidden`, Loan Book precedent                                                              |
+| # | Header | Source | Rendering |
+|---|---|---|---|
+| 1 | Legal Entity Name | `legal_name` | verbatim; non-empty-string guard → `—` |
+| 2 | Jurisdiction | `country` (nullable) | **verbatim**, no code→name mapping; `null`/empty → `—` |
+| 3 | First Registration Date | `created_at` (ISO-8601 UTC) | `formatIsoDateUtc` → `"18 Jun 2026"` |
+| 4 | Account Status | `kyb_status` | chip, mapping below |
+| 5 | Blockchain Address Available | `stellar_address`, `address_linked_at`, `stellar_signer_address`, `evm_address`, `evm_address_linked_at`, `evm_signer_address` | `linkedAddressesLabel`: `No`, `Stellar`, `EVM` or `Stellar + EVM`; `(unproven)` after a chain whose signer is null (#1826) |
+| 6 | Bank Info Available | *(none)* | always `—` until #1275 lands — **never** `No` |
+| 7 | *(unlabeled)* | — | 34px trailing `›` chevron, `aria-hidden`, Loan Book precedent |
 
 Rows are consumed in served order — `lp_repo::list()` is `ORDER BY created_at DESC, id DESC`. No
 client-side sort, no search, no pagination, no ledger column (`GET /v1/lps/{id}/bank-deposits` is the detail page's — see
@@ -1799,15 +1802,15 @@ client-side sort, no search, no pagination, no ledger column (`GET /v1/lps/{id}/
 
 ### Account Status mapping
 
-| served `kyb_status` | chip label               | band      |
-| ------------------- | ------------------------ | --------- |
-| `NotStarted`        | New                      | neutral   |
-| `InProgress`        | KYB Pending              | attention |
-| `UnderReview`       | KYB Pending              | info      |
-| `Passed`            | Approved                 | positive  |
-| `Failed`            | **Rejected**             | negative  |
-| `ChangesRequested`  | Changes requested        | attention |
-| anything else       | the raw string, verbatim | neutral   |
+| served `kyb_status` | chip label | band |
+|---|---|---|
+| `NotStarted` | New | neutral |
+| `InProgress` | KYB Pending | attention |
+| `UnderReview` | KYB Pending | info |
+| `Passed` | Approved | positive |
+| `Failed` | **Rejected** | negative |
+| `ChangesRequested` | Changes requested | attention |
+| anything else | the raw string, verbatim | neutral |
 
 `Failed → "Rejected"` is a proposed resolution for the epic's open question 1 (not yet
 human-confirmed): the requirements enumerate the happy path (New / KYB Pending / Approved) and are
@@ -1933,7 +1936,7 @@ The page is assembled from the [shared detail primitives](#shared-detail-primiti
   the `LINE_COLOR` border the borderless shared variant lacks. Row-level actions are `BandButton`s —
   32px tall, the `chipStyle(band)` colours (band-coloured text and border over a light band fill),
   never a solid primary: the account verdicts read as positive / attention / negative at a glance,
-  and the document verdicts carry their `CheckIcon` / `CrossIcon`. `BandButton` is for _verdicts_
+  and the document verdicts carry their `CheckIcon` / `CrossIcon`. `BandButton` is for *verdicts*
   only — Mint PLUSD is a plain action, so it is the shared `Button` at `size="compact"` (32px
   brand primary), the same height as a `BandButton` but unmistakably a button (#1453 design
   feedback — the 40px bordered secondary was too heavy for a table row, and a band-coloured one
@@ -1965,7 +1968,7 @@ relink at any time. `-settlementAddresses.ts` holds the pure presenters over the
 
 - **Presence.** An address is linked when it is a non-empty string. The mint receiver additionally
   requires its `*_linked_at` to be non-null (see [LP bank deposits](#lp-bank-deposits)).
-- **Unproven.** A null `*_signer_address` marks the address _Unproven_: it was linked before signed
+- **Unproven.** A null `*_signer_address` marks the address *Unproven*: it was linked before signed
   linking existed. The list suffixes `(unproven)`; the profile shows an attention `StatusChip`
   (`lp-settlement-{stellar|evm}-unproven`) instead of a signer.
 - **Profile rows.** One `KeyValueRow` per linked address, Stellar first, labelled
@@ -2000,22 +2003,22 @@ wire-out row and the settle dialog.
 look. Consumed by `loans.$id.tsx`, `lp-counterparties.$id.tsx`, `-LpBankDepositsSection.tsx`,
 `-LpReviewDialog.tsx` and `lp-counterparties.index.tsx` (colour tokens only).
 
-| file                  | exports                                                                                                                                                                                                                                                                        |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `detailTokens.ts`     | `StatusBand`; `LINE_COLOR`, `INK`, `INK_MUTED`, `BRAND`, `POSITIVE_GREEN`, `ATTENTION_AMBER`, `NEGATIVE_RED`; `CARD_CLASS`, `cardStyle()`, `chipStyle(band)`; `DETAIL_SECONDARY_BUTTON_CLASS`, `detailSecondaryButtonStyle()`; `DETAIL_INPUT_CLASS` (dialog text input, #1887) |
-| `StatusChip.tsx`      | `StatusChip` — 4px radius, 1px border, 12px body, band-coloured, `data-band` for tests                                                                                                                                                                                         |
-| `DetailCard.tsx`      | `DetailCard` (card shell; renders a named `<section>` when given `ariaLabel`/`ariaLabelledBy`, a bare `<div>` otherwise) and `CardTitle` (26px display `h2`, optional `id`)                                                                                                    |
-| `KeyValueRow.tsx`     | `KeyValueRow` — 15px muted label / 16px right-aligned value, `LINE_COLOR` divider unless `isLast`; `layout="stacked"` (#2952, Transactions modal only) puts the label above a full-width left-aligned value, the default `inline` keeps the side-by-side row                   |
-| `DetailHero.tsx`      | `DetailHero` — back link → 44px `h1` → chip + meta row; `backTo`, `backLabel`, `title`, `status`, `meta`, `statusTestId`, `metaTestId`                                                                                                                                         |
-| `AddressChip.tsx`     | `AddressChip` — click-to-reveal/copy chip for a `G…` / `C…` / `0x…` key (settlement addresses and signers, documents' reviewer); `shortAddress(value)`, `copyAddress(value)`                                                                                                   |
-| `AddressText.tsx`     | `AddressText` — copy-to-toast plain-text key for table cells (no border, no inline reveal)                                                                                                                                                                                     |
-| `BandButton.tsx`      | `BandButton` (32px text button, optional leading `icon`) and `BandIconButton` (32×32 icon button), both painted with `chipStyle(band)` and carrying `data-band` for tests                                                                                                      |
-| `DetailIcons.tsx`     | `RefreshIcon`, `DownloadIcon` (path data from `packages/ui/src/assets/icons/arrow-clock.svg` / `arrow-down-circle.svg`, repainted `currentColor`), `CheckIcon`, `CrossIcon`, `CopyIcon` (inline 16px stroked glyphs)                                                           |
-| `BankAccountRows.tsx` | `BankAccountRows` — the seven settlement-bank-account `KeyValueRow`s with copy buttons ([Settlement bank account](#settlement-bank-account)); `details`, `testIdPrefix`                                                                                                        |
+| file | exports |
+|---|---|
+| `detailTokens.ts` | `StatusBand`; `LINE_COLOR`, `INK`, `INK_MUTED`, `BRAND`, `POSITIVE_GREEN`, `ATTENTION_AMBER`, `NEGATIVE_RED`; `CARD_CLASS`, `cardStyle()`, `chipStyle(band)`; `DETAIL_SECONDARY_BUTTON_CLASS`, `detailSecondaryButtonStyle()`; `DETAIL_INPUT_CLASS` (dialog text input, #1887) |
+| `StatusChip.tsx` | `StatusChip` — 4px radius, 1px border, 12px body, band-coloured, `data-band` for tests |
+| `DetailCard.tsx` | `DetailCard` (card shell; renders a named `<section>` when given `ariaLabel`/`ariaLabelledBy`, a bare `<div>` otherwise) and `CardTitle` (26px display `h2`, optional `id`) |
+| `KeyValueRow.tsx` | `KeyValueRow` — 15px muted label / 16px right-aligned value, `LINE_COLOR` divider unless `isLast`; `layout="stacked"` (#2952, Transactions modal only) puts the label above a full-width left-aligned value, the default `inline` keeps the side-by-side row |
+| `DetailHero.tsx` | `DetailHero` — back link → 44px `h1` → chip + meta row; `backTo`, `backLabel`, `title`, `status`, `meta`, `statusTestId`, `metaTestId` |
+| `AddressChip.tsx` | `AddressChip` — click-to-reveal/copy chip for a `G…` / `C…` / `0x…` key (settlement addresses and signers, documents' reviewer); `shortAddress(value)`, `copyAddress(value)` |
+| `AddressText.tsx` | `AddressText` — copy-to-toast plain-text key for table cells (no border, no inline reveal) |
+| `BandButton.tsx` | `BandButton` (32px text button, optional leading `icon`) and `BandIconButton` (32×32 icon button), both painted with `chipStyle(band)` and carrying `data-band` for tests |
+| `DetailIcons.tsx` | `RefreshIcon`, `DownloadIcon` (path data from `packages/ui/src/assets/icons/arrow-clock.svg` / `arrow-down-circle.svg`, repainted `currentColor`), `CheckIcon`, `CrossIcon`, `CopyIcon` (inline 16px stroked glyphs) |
+| `BankAccountRows.tsx` | `BankAccountRows` — the seven settlement-bank-account `KeyValueRow`s with copy buttons ([Settlement bank account](#settlement-bank-account)); `details`, `testIdPrefix` |
 
 **`RefreshIcon` carries no clock hands (#1453).** `arrow-clock.svg` ships two paths — the circular
-arrow and a pair of clock hands inside it. Keeping both made the control read as _activity_ or
-_history_, not _refresh_. Only the circular-arrow path is kept; the hands path was dropped, so the
+arrow and a pair of clock hands inside it. Keeping both made the control read as *activity* or
+*history*, not *refresh*. Only the circular-arrow path is kept; the hands path was dropped, so the
 glyph says "fetch this again" and nothing else. The viewBox is unchanged, so the arrow keeps its
 original proportions.
 
@@ -2062,13 +2065,13 @@ whatever width it wanted and Amount was squeezed against the reference. The tabl
 `table-fixed` over a `<colgroup>` with a fixed share per column, so the five columns read evenly
 at the card width and keep those proportions as the card grows:
 
-| column         | width | cell                                                                                                                                                                                                                                                                                                                        |
-| -------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Received       | 22%   | `occurred_at` via `formatIsoDateTimeUtc` → `5 Oct 2026, 15:41 UTC`, `whitespace-nowrap`                                                                                                                                                                                                                                     |
-| Amount         | 16%   | right-aligned `tabular-nums`, `formatUsdDecimal` (exact, `$1,234,567.89`)                                                                                                                                                                                                                                                   |
-| Bank reference | 26%   | `payment_reference`, `break-all`, `ref_hash` as its `title`; under it the attribution chip (#1887): `Matched by reference` (info, `lp-deposit-matched`) with `{payment_details} · issued {issued_at}` (`lp-deposit-matched-ref`) when `matched_reference` is served, else `Attributed by hand` (neutral, `lp-deposit-hand`) |
-| Recorded by    | 18%   | `recorded_by` as an [`AddressText`](#shared-detail-primitives)                                                                                                                                                                                                                                                              |
-| PLUSD          | 18%   | the status cell below                                                                                                                                                                                                                                                                                                       |
+| column | width | cell |
+|---|---|---|
+| Received | 22% | `occurred_at` via `formatIsoDateTimeUtc` → `5 Oct 2026, 15:41 UTC`, `whitespace-nowrap` |
+| Amount | 16% | right-aligned `tabular-nums`, `formatUsdDecimal` (exact, `$1,234,567.89`) |
+| Bank reference | 26% | `payment_reference`, `break-all`, `ref_hash` as its `title`; under it the attribution chip (#1887): `Matched by reference` (info, `lp-deposit-matched`) with `{payment_details} · issued {issued_at}` (`lp-deposit-matched-ref`) when `matched_reference` is served, else `Attributed by hand` (neutral, `lp-deposit-hand`) |
+| Recorded by | 18% | `recorded_by` as an [`AddressText`](#shared-detail-primitives) |
+| PLUSD | 18% | the status cell below |
 
 `min-w-[820px]` holds those shares legible before `overflow-x-auto` takes over.
 
@@ -2185,7 +2188,7 @@ column is `whitespace-nowrap`, so 9-digit amounts do not wrap at the 16% share.
   through `AccessManager.execute`.
 - **States** — idle (`Mint PLUSD`) → `Awaiting signature…` → `Submitting…` → `Confirming…`
   as the button's own label while in flight, then the `Pending` chip over `Waiting for the
-indexer` until the served `is_minted` flips. The pending set is in-memory only, bounded to ~2 min, and only
+  indexer` until the served `is_minted` flips. The pending set is in-memory only, bounded to ~2 min, and only
   raises the deposits poll to 5 s; it is never persisted and never substitutes for the served
   flag. Each id's window is anchored to its own mint time (the set stores a deadline per id), so
   a later mint never restarts an earlier id's window, and unmounting clears every armed window. Disabled reasons, rendered as the button's `title` and an `aria-describedby` hint, in
@@ -2207,8 +2210,8 @@ wrapper), and empty ("No registered LP counterparties.") states mirror the Loan 
 including `data-testid`s prefixed `lp-counterparties-`.
 
 **403 pre-check (tech debt, see `docs/exec-plans/tech-debt-tracker.md`):** the shared
-`toUserError`'s `matchApiStatus` maps every `403` to _"You are not authorized to review
-submissions."_ — copy hardcoded for the Origination review flow. `useLpCounterpartiesTable` checks
+`toUserError`'s `matchApiStatus` maps every `403` to *"You are not authorized to review
+submissions."* — copy hardcoded for the Origination review flow. `useLpCounterpartiesTable` checks
 `error instanceof ApiError && error.status === 403` **before** calling `toUserError` and returns
 page-specific copy ("Your trustee account is not authorized to view LP counterparties.") instead.
 
@@ -2583,26 +2586,26 @@ review-only path, the draw-inputs gate and the `mapMintError` table are identica
 differences:
 
 - `useDrawLoan().mutateAsync({ args, chainId })` picks the arm with `pickChainWallet(chainId,
-useStellarWallet(), useEvmWallet())`; a missing chain id takes the Stellar arm. The EVM arm
+  useStellarWallet(), useEvmWallet())`; a missing chain id takes the Stellar arm. The EVM arm
   checks, before any RPC call and in order, `drawChainReason(chainId)` (thrown as the error),
   `VITE_EVM_LOAN_REGISTRY_ADDRESS` / `VITE_EVM_ACCESS_MANAGER_ADDRESS` ("On-chain minting is not
   configured for this environment.") and the EVM wallet ("EVM wallet not connected."). The
   signing chain is `ENV.EVM_CHAIN_ID`; there is no `canCall` pre-read, so a missing role surfaces
   as a failed simulate with the decoded error name in the details.
 - Call: `drawEvmLoan` (`evm/contracts/loanRegistry.ts`) sends `AccessManager.execute(registry,
-drawLoan calldata)` with `value 0` through `sendEvmContractCall` (switch chain, simulate, gas
+  drawLoan calldata)` with `value 0` through `sendEvmContractCall` (switch chain, simulate, gas
   estimate, sign, receipt), as every immediate EVM call. The ABI holds the AccessManager and
   `LoanRegistry*` / `EnforcedPause` errors, so reverts decode by name.
 - Encoding: `drawLoan(string metadataURI, (bytes32 borrowerRef, uint256 originalFacilitySize,
-uint256 originalSeniorTranche, uint256 originalEquityTranche, uint256 originalOfftakerPrice,
-uint32 seniorInterestRate, uint64 originationDate, uint64 originalMaturityDate) economics)
-returns (uint256 loanId)` (selector `0x675ebc7d`, `pipeline-contracts@150631a`). The served
+  uint256 originalSeniorTranche, uint256 originalEquityTranche, uint256 originalOfftakerPrice,
+  uint32 seniorInterestRate, uint64 originationDate, uint64 originalMaturityDate) economics)
+  returns (uint256 loanId)` (selector `0x675ebc7d`, `pipeline-contracts@150631a`). The served
   values are encoded verbatim: `borrowerRef` = `0x` + the 64 hex, amounts and dates as `BigInt`,
   the rate as a number. Invalid input throws `drawEvmLoan: invalid draw_loan input <field>` before
   any RPC call.
 - Simulate wrap: `sendEvmContractCall` simulates and estimates gas before the wallet prompt. A
   contract revert before the `awaiting-signature` stage is rethrown as `drawEvmLoan: simulation
-error: <original message>`, so the existing copy "Could not verify the loan on-chain. No
+  error: <original message>`, so the existing copy "Could not verify the loan on-chain. No
   signature was requested — safe to retry." applies and the decoded error (e.g.
   `LoanRegistryInvalidTranches`, `AccessManagerUnauthorizedCall`, `EnforcedPause`) is in the
   details. Other failures (chain switch rejection, RPC failure, receipt revert) propagate unchanged.
@@ -2698,26 +2701,26 @@ An EVM loan on `ENV.EVM_CHAIN_ID` uses the same component, mount points, test id
 
 **Differences from Stellar** (everything not listed is identical):
 
-| #   | Area                | Stellar (#1766)                                                                          | EVM (#1892)                                                                                                                                                                         |
-| --- | ------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Chain gate          | `stellarOnlyActionReason`                                                                | `loanActionChainReason`: open on `ENV.EVM_CHAIN_ID`; another non-Stellar id keeps the Stellar-only copy                                                                             |
-| 2   | Call                | `AM.execute(factory, "register_deal", [u32], caller)` / `AM.schedule(…)` via `relay`     | `AccessManager.execute(factory, registerDeal(uint256))`, `value 0` / `schedule(factory, data, 0)`; caller = `msg.sender`                                                            |
-| 3   | Selector / encoding | symbol `register_deal`, `u32` arg                                                        | `0x19da0d36`, `uint256` arg; ids that are not safe non-negative integers are refused before any RPC call                                                                            |
-| 4   | Role / access read  | `TRUSTEE`, `can_call(caller, factory, "register_deal")`                                  | `LOAN_REGISTRY_MANAGER_ADMIN_ROLE`, `canCall(wallet, factory, 0x19da0d36)`; copy still says "Trustee role"                                                                          |
-| 5   | Schedule lookup     | `readOperationSchedule`                                                                  | `readEvmOperationSchedule` (operation id over calldata)                                                                                                                             |
-| 6   | Deal read           | `readDeal` via `useDeal`, `["deal-token", …]`, `Error(Contract, #4)` is `null`           | `readEvmDeal` via `useEvmDeal`, `["evm-deal-token", …]`, `DealTokenFactoryNotRegistered` is `null`; consumers use `useLoanDeal`                                                     |
-| 7   | Debt address shown  | Soroban `C…` verbatim                                                                    | EIP-55 `0x…` verbatim                                                                                                                                                               |
-| 8   | Error mapping       | Soroban codes `#1`/`#2`/`#3`/`#5` (execute), AM `#6`-`#9`                                | error names: `LoanRegistryNonExistentLoanId` is the `#1` copy, `DealTokenFactoryAlreadyRegistered` the `#3` copy (execute only); AM names map to `#6`-`#9`; no `#2` / `#5` analogue |
-| 9   | Issuer precondition | the DEBT issuer must `set_admin(factory)` first (`#5`)                                   | none: `registerDeal` deploys the `DealToken`                                                                                                                                        |
-| 10  | DEBT trustline      | not part of registration (Disburse step 5; ops `just new-deal <id>`)                     | none anywhere                                                                                                                                                                       |
-| 11  | Simulate failure    | `"<mode> simulation error: <Soroban error>"`                                             | `"registerEvmDeal: simulation error: <viem message>"`; same user copy                                                                                                               |
-| 12  | Stages              | `awaiting-signature` during simulate, then `submitting`, `confirming`                    | no stage during simulate, then `awaiting-signature`, `confirming`                                                                                                                   |
-| 13  | Signing             | Stellar wallet `signTransaction`                                                         | EVM wallet; a wrong network switches to `ENV.EVM_CHAIN_ID`; mock wallets refused                                                                                                    |
-| 14  | Wallet guard (raw)  | "Stellar wallet not connected."                                                          | "EVM wallet not connected." (same mapped copy)                                                                                                                                      |
-| 15  | Config              | `VITE_STELLAR_DEAL_TOKEN_FACTORY_ID`, `VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID`           | `VITE_EVM_DEAL_TOKEN_FACTORY_ADDRESS`, `VITE_EVM_ACCESS_MANAGER_ADDRESS`                                                                                                            |
-| 16  | Invalidation        | `deal-token`, `register-deal-access`, `audit-log`                                        | the same plus `evm-deal-token` (both arms invalidate all four)                                                                                                                      |
-| 17  | Access key          | `["register-deal-access", address, loanId]`                                              | `["register-deal-access", chainId, address, loanId]` (both arms)                                                                                                                    |
-| 18  | Indexed event       | `deal_registered` map `{debt}` or legacy `{cargo, debt}`, told apart by map keys (#1788) | `DealRegistered(uint256,address)` or legacy `(…,address)`, told apart per log by topic0 (#1892, BUG-39); same row (`cargo: null`), same audit-log text                              |
+| # | Area | Stellar (#1766) | EVM (#1892) |
+|---|---|---|---|
+| 1 | Chain gate | `stellarOnlyActionReason` | `loanActionChainReason`: open on `ENV.EVM_CHAIN_ID`; another non-Stellar id keeps the Stellar-only copy |
+| 2 | Call | `AM.execute(factory, "register_deal", [u32], caller)` / `AM.schedule(…)` via `relay` | `AccessManager.execute(factory, registerDeal(uint256))`, `value 0` / `schedule(factory, data, 0)`; caller = `msg.sender` |
+| 3 | Selector / encoding | symbol `register_deal`, `u32` arg | `0x19da0d36`, `uint256` arg; ids that are not safe non-negative integers are refused before any RPC call |
+| 4 | Role / access read | `TRUSTEE`, `can_call(caller, factory, "register_deal")` | `LOAN_REGISTRY_MANAGER_ADMIN_ROLE`, `canCall(wallet, factory, 0x19da0d36)`; copy still says "Trustee role" |
+| 5 | Schedule lookup | `readOperationSchedule` | `readEvmOperationSchedule` (operation id over calldata) |
+| 6 | Deal read | `readDeal` via `useDeal`, `["deal-token", …]`, `Error(Contract, #4)` is `null` | `readEvmDeal` via `useEvmDeal`, `["evm-deal-token", …]`, `DealTokenFactoryNotRegistered` is `null`; consumers use `useLoanDeal` |
+| 7 | Debt address shown | Soroban `C…` verbatim | EIP-55 `0x…` verbatim |
+| 8 | Error mapping | Soroban codes `#1`/`#2`/`#3`/`#5` (execute), AM `#6`-`#9` | error names: `LoanRegistryNonExistentLoanId` is the `#1` copy, `DealTokenFactoryAlreadyRegistered` the `#3` copy (execute only); AM names map to `#6`-`#9`; no `#2` / `#5` analogue |
+| 9 | Issuer precondition | the DEBT issuer must `set_admin(factory)` first (`#5`) | none: `registerDeal` deploys the `DealToken` |
+| 10 | DEBT trustline | not part of registration (Disburse step 5; ops `just new-deal <id>`) | none anywhere |
+| 11 | Simulate failure | `"<mode> simulation error: <Soroban error>"` | `"registerEvmDeal: simulation error: <viem message>"`; same user copy |
+| 12 | Stages | `awaiting-signature` during simulate, then `submitting`, `confirming` | no stage during simulate, then `awaiting-signature`, `confirming` |
+| 13 | Signing | Stellar wallet `signTransaction` | EVM wallet; a wrong network switches to `ENV.EVM_CHAIN_ID`; mock wallets refused |
+| 14 | Wallet guard (raw) | "Stellar wallet not connected." | "EVM wallet not connected." (same mapped copy) |
+| 15 | Config | `VITE_STELLAR_DEAL_TOKEN_FACTORY_ID`, `VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID` | `VITE_EVM_DEAL_TOKEN_FACTORY_ADDRESS`, `VITE_EVM_ACCESS_MANAGER_ADDRESS` |
+| 16 | Invalidation | `deal-token`, `register-deal-access`, `audit-log` | the same plus `evm-deal-token` (both arms invalidate all four) |
+| 17 | Access key | `["register-deal-access", address, loanId]` | `["register-deal-access", chainId, address, loanId]` (both arms) |
+| 18 | Indexed event | `deal_registered` map `{debt}` or legacy `{cargo, debt}`, told apart by map keys (#1788) | `DealRegistered(uint256,address)` or legacy `(…,address)`, told apart per log by topic0 (#1892, BUG-39); same row (`cargo: null`), same audit-log text |
 
 ### Review error copy
 
@@ -2771,7 +2774,7 @@ and `execute` after `readyAt` ([Arbitrum One Risk Council inventory](#arbitrum-o
 - **Client.** `relayCouncilLoan({ mode, call, accessManagerId, registryId, caller, … })`
   (`wallet-connect/src/stellar/contracts/loanRegistry.ts`) sends the AccessManager's `schedule`
   (`when` 0) or `execute` for `call` = `{ fn: "draw_loan", args }` or `{ fn: "rollover", loanId,
-newRateBps, newMaturity }`, encoded by `encodeCouncilLoanArgs` (the same encoders as before).
+  newRateBps, newMaturity }`, encoded by `encodeCouncilLoanArgs` (the same encoders as before).
   An executed draw returns the loan id from the transaction's return value (`null` for a
   schedule). `readCouncilLoanSchedule` finds a schedule by the operation hash of the same call
   (`hash_operation`, `get_schedule`); `readyAt` 0 means none.
@@ -2822,14 +2825,14 @@ A Risk Council wallet calls the AccessManager (AM). When `can_call` returns `imm
 
 LoanRegistry functions, all `RISK_COUNCIL` through the AM (`target = ENV.STELLAR_LOAN_REGISTRY_ID`, AM = `ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID`; guardian role `GUARDIAN`):
 
-| Page               | Function          | Arguments                                                                                      |
-| ------------------ | ----------------- | ---------------------------------------------------------------------------------------------- |
-| Escalate           | `set_default`     | `loan_id: u32`                                                                                 |
-| Default resolution | `cure`            | `loan_id: u32`                                                                                 |
-| Default resolution | `write_down`      | `loan_id: u32`, `amount: u128` (7-decimal SAC base units)                                      |
+| Page | Function | Arguments |
+|---|---|---|
+| Escalate | `set_default` | `loan_id: u32` |
+| Default resolution | `cure` | `loan_id: u32` |
+| Default resolution | `write_down` | `loan_id: u32`, `amount: u128` (7-decimal SAC base units) |
 | Default resolution | `close_defaulted` | `loan_id: u32`, `reason: ClosureReason` (`Default` or `OtherWriteDown`, `scvVec([scvSymbol])`) |
-| Amend economics    | `amend_economics` | `loan_id: u32`, `new_rate: u32` (bps × 100, as `rollover`), `new_maturity_timestamp: u64`      |
-| Amend economics    | `adjust_interest` | `loan_id: u32`, `delta: i128` (negative = waiver), `reason_hash: BytesN<32>`                   |
+| Amend economics | `amend_economics` | `loan_id: u32`, `new_rate: u32` (bps × 100, as `rollover`), `new_maturity_timestamp: u64` |
+| Amend economics | `adjust_interest` | `loan_id: u32`, `delta: i128` (negative = waiver), `reason_hash: BytesN<32>` |
 
 Reads: `loan_money(loan_id)` (`accrued_interest, carved_out, disbursed, outstanding, repaid, written_down`) and `mutable_loan_data(loan_id)` (`status, closure_reason, current_rate, current_maturity_timestamp, interest_adjustment, written_down, carved_out, …`). The AM id of a scheduled operation is `hash_operation(caller, target, fn, args)`, so it covers the caller; `get_schedule(id)` is `0` when nothing is scheduled.
 
@@ -2881,14 +2884,14 @@ The hub and the three per-loan pages run the same model on `ENV.EVM_CHAIN_ID` (#
 
 The one chain gate for the Risk Council is `riskCouncilChainReason(chainId)`: `null` for Stellar and for `ENV.EVM_CHAIN_ID`, otherwise `stellarOnlyActionReason(chainId)`; it delegates to `loanActionChainReason`, so there is one predicate. It replaces the #1942 per-function and per-`target_kind` gates. So an EVM chain id other than the configured one keeps the old behaviour: read-only pages with the Stellar-only reason, and on the hub only the header and the reason line. `stellarOnlyActionReason` stays for every non-Risk-Council caller; recovery step 2 uses `loanActionChainReason` (#1574). The hooks pick the arm by chain (`isStellarTarget`). The logical calls stay chain-neutral (`RiskCouncilCall`, snake_case `fn`, `ReverseRepayCall`); the Solidity names come from `EVM_RISK_COUNCIL_FUNCTION_NAMES` and the selectors from the ABI (`evmRiskCouncilSelector`, never hard-coded).
 
-| Function (`PipelineLoanRegistry`, `restricted`, `whenNotPaused`) | Selector     | Logical call      | Notes                                                                                                                |
-| ---------------------------------------------------------------- | ------------ | ----------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `setDefault(uint256)`                                            | `0xe0da6b66` | `set_default`     |                                                                                                                      |
-| `cure(uint256)`                                                  | `0xb7e5262a` | `cure`            |                                                                                                                      |
-| `amendEconomics(uint256,uint32,uint64)`                          | `0x00b14774` | `amend_economics` | `newRate = rateBps * 100` (the `ONE = 1e6` scale, as Stellar), `uint64` maturity                                     |
-| `adjustInterest(uint256,int256,bytes32)`                         | `0x6d10dec4` | `adjust_interest` | signed delta in 6 dp, non-zero, within `int256`; `bytes32` hash sent as `0x` + the 64 hex of `riskCouncilReasonHash` |
-| `writeDown(uint256,uint256)`                                     | `0x5bd45aa1` | `write_down`      | amount in 6 dp                                                                                                       |
-| `closeDefaulted(uint256,uint8)`                                  | `0x7892936e` | `close_defaulted` | `ClosureReason` ordinal: `Default` is 4, `OtherWriteDown` is 5                                                       |
+| Function (`PipelineLoanRegistry`, `restricted`, `whenNotPaused`) | Selector | Logical call | Notes |
+|---|---|---|---|
+| `setDefault(uint256)` | `0xe0da6b66` | `set_default` | |
+| `cure(uint256)` | `0xb7e5262a` | `cure` | |
+| `amendEconomics(uint256,uint32,uint64)` | `0x00b14774` | `amend_economics` | `newRate = rateBps * 100` (the `ONE = 1e6` scale, as Stellar), `uint64` maturity |
+| `adjustInterest(uint256,int256,bytes32)` | `0x6d10dec4` | `adjust_interest` | signed delta in 6 dp, non-zero, within `int256`; `bytes32` hash sent as `0x` + the 64 hex of `riskCouncilReasonHash` |
+| `writeDown(uint256,uint256)` | `0x5bd45aa1` | `write_down` | amount in 6 dp |
+| `closeDefaulted(uint256,uint8)` | `0x7892936e` | `close_defaulted` | `ClosureReason` ordinal: `Default` is 4, `OtherWriteDown` is 5 |
 
 The target is `ENV.EVM_LOAN_REGISTRY_ADDRESS` and the AccessManager `ENV.EVM_ACCESS_MANAGER_ADDRESS`; a missing address gives "On-chain Risk Council actions are not configured for this environment." The encoder (`encodeEvmRiskCouncilCalldata`) applies the Stellar encoder's validation rules: a safe non-negative id, `rateBps` an integer from 1 to 10 000, `maturity` above 0, `delta` and `amount` decimal strings, the hash `/^[0-9a-f]{64}$/`, and only `Default` or `OtherWriteDown` as closure reasons. Enums are `uint8` ordinals: `LoanStatus` is `Approved, Performing, WatchList, Default, Closed`, `ClosureReason` is `None, ScheduledMaturity, EarlyRepayment, Cancelled, Default, OtherWriteDown`; the EVM enum has `Cancelled` at 3, the Stellar one does not. Selectors, ordinals and the Minter storage slot are pinned in the wallet-connect tests against `forge inspect` output of the 150631a build.
 
@@ -2900,22 +2903,22 @@ The target is `ENV.EVM_LOAN_REGISTRY_ADDRESS` and the AccessManager `ENV.EVM_ACC
 
 **Differences from Stellar** (#1761, #1924, #1711 versus #1943):
 
-| #   | Area                                         | Stellar                                                                                                                         | EVM                                                                                                                                                                                                                                                                                                                                                                         |
-| --- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Chain gate                                   | none (Stellar is the only chain)                                                                                                | `riskCouncilChainReason(chainId)`: open on `ENV.EVM_CHAIN_ID`, another EVM chain id keeps the Stellar-only copy                                                                                                                                                                                                                                                             |
-| 2   | LoanRegistry args                            | `u32` id, `u32` rate, `u64` maturity, `i128` delta, `u128` amount, `BytesN<32>` hash, `ClosureReason` as `scvVec([scvSymbol])`  | `uint256` id, `uint32` rate (same bps × 100), `uint64` maturity, `int256` delta, `uint256` amount, `bytes32` hash (`0x` + hex), `ClosureReason` ordinal 4 / 5                                                                                                                                                                                                               |
-| 3   | Amount input units                           | 7 dp                                                                                                                            | 6 dp via `chainAmountDecimals(chainId)` in write-down and adjust-interest                                                                                                                                                                                                                                                                                                   |
-| 4   | Chain-state reads                            | `simulateRead` `mutable_loan_data` / `loan_money`, enum tags                                                                    | `readContract` `mutableLoanData` / `loanMoney`, ordinals mapped to the same names; `closureReason` can read `Cancelled`                                                                                                                                                                                                                                                     |
-| 5   | Pending `args` decode (LoanRegistry, Minter) | `[u32, …]`, `amend_economics` rate number, maturity string, `close_defaulted` `["Default"]`, `reverse_repay` `[u32, u32, hash]` | ids and `repaymentId` decimal strings within `u32`, rate number, maturity / amount / delta decimal strings, `closeDefaulted` ordinal 4 / 5, hashes lowercase hex without `0x`                                                                                                                                                                                               |
-| 6   | Recovery candidates                          | registry views `repayment_data`, `is_repayment_reversed`, `mutable_loan_data.next_repayment_id`                                 | `mutableLoanData.nextRepaymentId` plus `PaymentRecorded` / `PaymentUnrecorded` / `CashRepaid` logs scanned from `VITE_EVM_START_BLOCK` in 50 000-block chunks (TD-190)                                                                                                                                                                                                      |
-| 7   | Reversal effects                             | Minter view `repayment(...)`                                                                                                    | `CashRepaid` log plus the Minter `Repayment` record via the legacy `repayment(...)` view, or `extsload` where it is absent (`carvedOut`, `released` shown as the Pocket-unrelease principal)                                                                                                                                                                                |
-| 8   | Reverse `refHash`                            | `sha256("pipeline:reverse_repay:{minterId}:{loan}:{repayment}")`, 64 hex                                                        | the same preimage with the EIP-55 Minter address, sent as `0x` + 64 hex                                                                                                                                                                                                                                                                                                     |
-| 9   | Recovery role                                | `RISK_COUNCIL` through the AM (`reverse_repay`)                                                                                 | `MINTER_OPS_ROLE` on Hoodi (shared with other Minter operations, accepted as deployed); the UI follows `canCall`, copy unchanged                                                                                                                                                                                                                                            |
-| 10  | Recovery step 2                              | `useRecordPayment` (Stellar `repay`)                                                                                            | `useRecordPayment` EVM arm (#1574, [EVM (#1574)](#evm-1574))                                                                                                                                                                                                                                                                                                                |
-| 11  | Error copy                                   | Soroban codes per target kind                                                                                                   | custom-error names: `evmCouncilErrorCopy(details, kind)`, `evmRecoveryErrorCopy`                                                                                                                                                                                                                                                                                            |
-| 12  | Config                                       | `VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID`, `VITE_STELLAR_LOAN_REGISTRY_ID`, `VITE_STELLAR_YIELD_MINTER_ID`                       | `VITE_EVM_ACCESS_MANAGER_ADDRESS`, `VITE_EVM_LOAN_REGISTRY_ADDRESS`, `VITE_EVM_MINTER_ADDRESS`, `VITE_EVM_START_BLOCK` (`.env.example`, `docker/trustee/entrypoint.sh`)                                                                                                                                                                                                     |
-| 13  | Live data                                    | Stage chain 99000001 has Risk Council schedules                                                                                 | none on Hoodi: every role delay is 0, so no schedules occur; a Trustee wallet holding `LOAN_REGISTRY_MANAGER_ADMIN_ROLE` gets `execute-now` for the Risk Council functions (the same role gates the Trustee LoanRegistry functions there, accepted as deployed). Minter reads that need `extsload` fall back as in #1574                                                    |
-| 14  | Risk Council delay                           | separate role with a 24 h execution delay: schedule, wait, Execute                                                              | set by the deployment; 0 on Hoodi, so the action runs at once through `AccessManager.execute` and no AccessManager operation is ever scheduled. The hook already takes both paths (execute now, or schedule then Execute when the role has a delay); pending operations show only when the deployment has a delayed role (#1939, #1941). An accepted, documented difference |
+| # | Area | Stellar | EVM |
+|---|---|---|---|
+| 1 | Chain gate | none (Stellar is the only chain) | `riskCouncilChainReason(chainId)`: open on `ENV.EVM_CHAIN_ID`, another EVM chain id keeps the Stellar-only copy |
+| 2 | LoanRegistry args | `u32` id, `u32` rate, `u64` maturity, `i128` delta, `u128` amount, `BytesN<32>` hash, `ClosureReason` as `scvVec([scvSymbol])` | `uint256` id, `uint32` rate (same bps × 100), `uint64` maturity, `int256` delta, `uint256` amount, `bytes32` hash (`0x` + hex), `ClosureReason` ordinal 4 / 5 |
+| 3 | Amount input units | 7 dp | 6 dp via `chainAmountDecimals(chainId)` in write-down and adjust-interest |
+| 4 | Chain-state reads | `simulateRead` `mutable_loan_data` / `loan_money`, enum tags | `readContract` `mutableLoanData` / `loanMoney`, ordinals mapped to the same names; `closureReason` can read `Cancelled` |
+| 5 | Pending `args` decode (LoanRegistry, Minter) | `[u32, …]`, `amend_economics` rate number, maturity string, `close_defaulted` `["Default"]`, `reverse_repay` `[u32, u32, hash]` | ids and `repaymentId` decimal strings within `u32`, rate number, maturity / amount / delta decimal strings, `closeDefaulted` ordinal 4 / 5, hashes lowercase hex without `0x` |
+| 6 | Recovery candidates | registry views `repayment_data`, `is_repayment_reversed`, `mutable_loan_data.next_repayment_id` | `mutableLoanData.nextRepaymentId` plus `PaymentRecorded` / `PaymentUnrecorded` / `CashRepaid` logs scanned from `VITE_EVM_START_BLOCK` in 50 000-block chunks (TD-190) |
+| 7 | Reversal effects | Minter view `repayment(...)` | `CashRepaid` log plus the Minter `Repayment` record via the legacy `repayment(...)` view, or `extsload` where it is absent (`carvedOut`, `released` shown as the Pocket-unrelease principal) |
+| 8 | Reverse `refHash` | `sha256("pipeline:reverse_repay:{minterId}:{loan}:{repayment}")`, 64 hex | the same preimage with the EIP-55 Minter address, sent as `0x` + 64 hex |
+| 9 | Recovery role | `RISK_COUNCIL` through the AM (`reverse_repay`) | `MINTER_OPS_ROLE` on Hoodi (shared with other Minter operations, accepted as deployed); the UI follows `canCall`, copy unchanged |
+| 10 | Recovery step 2 | `useRecordPayment` (Stellar `repay`) | `useRecordPayment` EVM arm (#1574, [EVM (#1574)](#evm-1574)) |
+| 11 | Error copy | Soroban codes per target kind | custom-error names: `evmCouncilErrorCopy(details, kind)`, `evmRecoveryErrorCopy` |
+| 12 | Config | `VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID`, `VITE_STELLAR_LOAN_REGISTRY_ID`, `VITE_STELLAR_YIELD_MINTER_ID` | `VITE_EVM_ACCESS_MANAGER_ADDRESS`, `VITE_EVM_LOAN_REGISTRY_ADDRESS`, `VITE_EVM_MINTER_ADDRESS`, `VITE_EVM_START_BLOCK` (`.env.example`, `docker/trustee/entrypoint.sh`) |
+| 13 | Live data | Stage chain 99000001 has Risk Council schedules | none on Hoodi: every role delay is 0, so no schedules occur; a Trustee wallet holding `LOAN_REGISTRY_MANAGER_ADMIN_ROLE` gets `execute-now` for the Risk Council functions (the same role gates the Trustee LoanRegistry functions there, accepted as deployed). Minter reads that need `extsload` fall back as in #1574 |
+| 14 | Risk Council delay | separate role with a 24 h execution delay: schedule, wait, Execute | set by the deployment; 0 on Hoodi, so the action runs at once through `AccessManager.execute` and no AccessManager operation is ever scheduled. The hook already takes both paths (execute now, or schedule then Execute when the role has a delay); pending operations show only when the deployment has a delayed role (#1939, #1941). An accepted, documented difference |
 
 Live data: QA runs in #1945 on the stage env. Not in this issue: `default_breach` (TD-189). Rollover, Update lifecycle, Record coupon / repayment, Close loan and Disburse on EVM are [#1574](#evm-1574).
 
@@ -2923,22 +2926,22 @@ Live data: QA runs in #1945 on the stage env. Not in this issue: `default_breach
 
 Every Risk Council action of the Stellar pages on Arbitrum One (`pipeline-contracts@0bbec7b`, signatures checked against the vendored sources by `vendoredAbiGuard.test.ts`). Each goes through the Arbitrum AccessManager (`EVM_ACCESS_MANAGER_ADDRESS`), signed by the connected Risk Council vault through Fordefi (submit-once `sendEvmContractCall`, #2837): `canCall(vault, target, selector)`; `immediate` runs one `execute(target, calldata)`; a delay runs `schedule(target, calldata, 0)`, then `execute` once `readyAt` has passed (Execute disabled before, schedule again after `readyAt + 604800`); `delay` 0 without `immediate` is refused before any signature (`refuseWithoutRole`). A wallet on another chain is refused before any read. A pending schedule blocks a second one: the form's button becomes Execute while `getSchedule` is non-zero, and the AccessManager reverts `AccessManagerAlreadyScheduled` (`schedule:9` copy).
 
-| Page                            | Action (Stellar fn)                           | Target (`ENV`)                                     | Function                                                                          | Selector     |
-| ------------------------------- | --------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------- | ------------ |
-| Origination detail              | Approve & draw (`draw_loan`)                  | LoanRegistry (`EVM_LOAN_REGISTRY_ADDRESS`)         | `drawLoan(string,(bytes32,uint256,uint256,uint256,uint256,uint32,uint64,uint64))` | `0x675ebc7d` |
-| Loan detail, Matured            | Roll over (`rollover`)                        | LoanRegistry                                       | `rollover(uint256,uint32,uint64)`                                                 | `0x0971a074` |
-| Escalate                        | Declare default (`set_default`)               | LoanRegistry                                       | `setDefault(uint256)`                                                             | `0xe0da6b66` |
-| Amend economics                 | Amend (`amend_economics`)                     | LoanRegistry                                       | `amendEconomics(uint256,uint32,uint64)`                                           | `0x00b14774` |
-| Amend economics                 | Adjust interest (`adjust_interest`)           | LoanRegistry                                       | `adjustInterest(uint256,int256,bytes32)`                                          | `0x6d10dec4` |
-| Default resolution              | Write down (`write_down`)                     | LoanRegistry                                       | `writeDown(uint256,uint256)`                                                      | `0x5bd45aa1` |
-| Default resolution              | Close defaulted (`close_defaulted`)           | LoanRegistry                                       | `closeDefaulted(uint256,uint8)`                                                   | `0x7892936e` |
-| Default resolution              | Cure (`cure`)                                 | LoanRegistry                                       | `cure(uint256)`                                                                   | `0xb7e5262a` |
-| Security                        | Set terms (`set_terms`)                       | SecurityRegistry (`EVM_SECURITY_REGISTRY_ADDRESS`) | `setTerms(uint256,Terms)` (15 fields)                                             | `0x45f225f5` |
-| Security                        | Resolve flag (`resolve_flag`)                 | SecurityRegistry                                   | `resolveFlag(uint256,uint256,uint8,bytes32)`                                      | `0xa74e813c` |
-| Security                        | Release with consent (`release_with_consent`) | SecurityRegistry                                   | `releaseWithConsent(uint256,bytes32)`                                             | `0x115f901f` |
-| Inspector panel                 | Set inspectors (`set_inspectors`)             | RecordNft (`EVM_SECURITY_RECORD_NFT_ADDRESS`)      | `setInspectors(address[])`                                                        | `0xa84489a4` |
-| Loan detail, Repayment recovery | Reverse repayment (`reverse_repay`)           | Minter (`EVM_MINTER_ADDRESS`)                      | `reverseRepay(uint256,uint256,bytes32)`                                           | `0x0cff7536` |
-| Origination detail              | Register debt token (`register_deal`)         | DealTokenFactory                                   | `registerDeal(uint256)`                                                           | `0x19da0d36` |
+| Page | Action (Stellar fn) | Target (`ENV`) | Function | Selector |
+|---|---|---|---|---|
+| Origination detail | Approve & draw (`draw_loan`) | LoanRegistry (`EVM_LOAN_REGISTRY_ADDRESS`) | `drawLoan(string,(bytes32,uint256,uint256,uint256,uint256,uint32,uint64,uint64))` | `0x675ebc7d` |
+| Loan detail, Matured | Roll over (`rollover`) | LoanRegistry | `rollover(uint256,uint32,uint64)` | `0x0971a074` |
+| Escalate | Declare default (`set_default`) | LoanRegistry | `setDefault(uint256)` | `0xe0da6b66` |
+| Amend economics | Amend (`amend_economics`) | LoanRegistry | `amendEconomics(uint256,uint32,uint64)` | `0x00b14774` |
+| Amend economics | Adjust interest (`adjust_interest`) | LoanRegistry | `adjustInterest(uint256,int256,bytes32)` | `0x6d10dec4` |
+| Default resolution | Write down (`write_down`) | LoanRegistry | `writeDown(uint256,uint256)` | `0x5bd45aa1` |
+| Default resolution | Close defaulted (`close_defaulted`) | LoanRegistry | `closeDefaulted(uint256,uint8)` | `0x7892936e` |
+| Default resolution | Cure (`cure`) | LoanRegistry | `cure(uint256)` | `0xb7e5262a` |
+| Security | Set terms (`set_terms`) | SecurityRegistry (`EVM_SECURITY_REGISTRY_ADDRESS`) | `setTerms(uint256,Terms)` (15 fields) | `0x45f225f5` |
+| Security | Resolve flag (`resolve_flag`) | SecurityRegistry | `resolveFlag(uint256,uint256,uint8,bytes32)` | `0xa74e813c` |
+| Security | Release with consent (`release_with_consent`) | SecurityRegistry | `releaseWithConsent(uint256,bytes32)` | `0x115f901f` |
+| Inspector panel | Set inspectors (`set_inspectors`) | RecordNft (`EVM_SECURITY_RECORD_NFT_ADDRESS`) | `setInspectors(address[])` | `0xa84489a4` |
+| Loan detail, Repayment recovery | Reverse repayment (`reverse_repay`) | Minter (`EVM_MINTER_ADDRESS`) | `reverseRepay(uint256,uint256,bytes32)` | `0x0cff7536` |
+| Origination detail | Register debt token (`register_deal`) | DealTokenFactory | `registerDeal(uint256)` | `0x19da0d36` |
 
 Hooks: draw and rollover `useCouncilLoan` with `useDrawLoan` / `useRollover` (`drawEvmLoan` / `rolloverEvmLoan` take `mode`; a scheduled draw returns no loan id); the per-loan pages `useRiskCouncilAccess` / `useRiskCouncilRelay` and `usePendingOperationExecute`; reversal `useRepaymentRecovery`; debt token `useDealToken`. Tests (mocked EVM provider, no anvil; the Fordefi stand-in run is the [EVM trustee journey](../e2e.md#evm-trustee-journey), #2876): `wallet-connect/src/evm/contracts/riskCouncilActions.test.ts` and `trusteeActions.test.ts` pin, per row, the selector of the calldata, `canCall` before any signature, schedule then execute of the same calldata, the no-role refusal and the wrong-chain refusal; `trustee/src/api/-useCouncilLoan.test.tsx` covers the Arbitrum reads and the expiry fallback.
 
@@ -2957,12 +2960,12 @@ The same model as [Risk Council actions](#risk-council-actions): `can_call` then
 
 The `resolve_flag` row is the current contract (4 arguments): `inspection_id` is the flagging inspection (the served `records[].flagged_by`), and the call fails with `FlagChanged` if a later breach took the flag over before it executes. The Security page passes it on Stellar (`FlaggedRecordRow.inspectionId`, `buildResolveFlagCall`; a flagged row whose `flagged_by` is not a number cannot be resolved from the page), and `encodeSecurityRegistryArgs` refuses a `resolve_flag` without it (#2712). EVM `resolveFlag(uint256, uint8, bytes32)` is unchanged and its call carries no `inspectionId`. The pending decoder (`decodeSecurityCall`) reads the 4-argument shape and keeps the older 3-argument one, so schedules made before the change still render.
 
-| Page            | Function               | Arguments                                                                                 |
-| --------------- | ---------------------- | ----------------------------------------------------------------------------------------- |
-| Security        | `set_terms`            | `loan_id: u32`, `terms: Terms`                                                            |
-| Security        | `resolve_flag`         | `record_id: u32`, `inspection_id: u32`, `outcome: FlagOutcome`, `reason_hash: BytesN<32>` |
-| Security        | `release_with_consent` | `record_id: u32`, `consent_hash: BytesN<32>`                                              |
-| Inspector panel | `set_inspectors`       | `inspectors: Vec<Address>`                                                                |
+| Page | Function | Arguments |
+|---|---|---|
+| Security | `set_terms` | `loan_id: u32`, `terms: Terms` |
+| Security | `resolve_flag` | `record_id: u32`, `inspection_id: u32`, `outcome: FlagOutcome`, `reason_hash: BytesN<32>` |
+| Security | `release_with_consent` | `record_id: u32`, `consent_hash: BytesN<32>` |
+| Inspector panel | `set_inspectors` | `inspectors: Vec<Address>` |
 
 ### Encoding
 
@@ -3005,12 +3008,12 @@ The hub lists the four functions' loan-scoped rows from the API like every other
 
 The security page and the inspector panel run the same model on EVM, one-to-one with Stellar: `canCall`, then one `AccessManager.execute`, or `schedule`, wait, `execute`. The routes, page layout, test ids, cards, copy, `accessAction` model, session bridge and its dedup by `operation_id`, ownership and link rules, invalidation keys and timings, and the release confirm dialog are the same. The hooks pick the arm by chain: `isStellarTarget(chainId)` is Stellar, otherwise the EVM arm. The chain gate is `riskCouncilChainReason(chainId)`: `null` for Stellar and for `ENV.EVM_CHAIN_ID`, otherwise `stellarOnlyActionReason` (#1943 replaced the #1942 per-function `riskCouncilBlockedReason` and per-`target_kind` `pendingRowBlockedReason`, so the LoanRegistry functions and rows are open on EVM too). `stellarOnlyActionReason` stays for every non-Risk-Council caller.
 
-| Function                                                                               | Target (`ENV`)                                     | Logical call           |
-| -------------------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------- |
-| `setTerms(uint256, Terms)`: `0x45f225f5` (the 15-field `Terms`, deployed at `0bbec7b`) | SecurityRegistry (`EVM_SECURITY_REGISTRY_ADDRESS`) | `set_terms`            |
-| `resolveFlag(uint256, uint8, bytes32)`                                                 | SecurityRegistry                                   | `resolve_flag`         |
-| `releaseWithConsent(uint256, bytes32)`                                                 | SecurityRegistry                                   | `release_with_consent` |
-| `setInspectors(address[])`                                                             | RecordNft (`EVM_SECURITY_RECORD_NFT_ADDRESS`)      | `set_inspectors`       |
+| Function | Target (`ENV`) | Logical call |
+|---|---|---|
+| `setTerms(uint256, Terms)`: `0x45f225f5` (the 15-field `Terms`, deployed at `0bbec7b`) | SecurityRegistry (`EVM_SECURITY_REGISTRY_ADDRESS`) | `set_terms` |
+| `resolveFlag(uint256, uint8, bytes32)` | SecurityRegistry | `resolve_flag` |
+| `releaseWithConsent(uint256, bytes32)` | SecurityRegistry | `release_with_consent` |
+| `setInspectors(address[])` | RecordNft (`EVM_SECURITY_RECORD_NFT_ADDRESS`) | `set_inspectors` |
 
 The AccessManager is `EVM_ACCESS_MANAGER_ADDRESS`. Nothing is read from `authority()` or `recordNft()`; a missing address gives "On-chain SecurityRegistry actions are not configured for this environment." The logical calls stay chain-neutral (`SecurityRegistryCall`, snake_case `fn`), so `CouncilCall`, `councilTarget`, `riskCouncilCallKey`, the session store and the labels are reused. `SecurityTermsInput` gains the optional `defaultRatioBps` and `originatorFeeRate`: the Stellar encoder throws when either is present, the EVM encoder throws when either is missing. EVM has one `setTerms` shape (#2862: the Hoodi `f92d719` 12-field `setTerms` `0x36b14cd2` and its `termsShape` parameter are removed). Solidity names come from `EVM_SECURITY_FUNCTION_NAMES`, selectors from the ABI (`evmSecuritySelector`, never hard-coded).
 
@@ -3032,30 +3035,30 @@ The AccessManager is `EVM_ACCESS_MANAGER_ADDRESS`. Nothing is read from `authori
 
 **Differences from Stellar.**
 
-| #   | Area                     | Stellar (#1858, #1923)                                                                                  | EVM (#1942)                                                                                                                                                                                                   | Reason                                                                                    |
-| --- | ------------------------ | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| 1   | Write client             | `relay`: Soroban envelope, simulate and assemble, wallet kit `signTransaction`, `sendTransaction`, poll | `sendEvmContractCall`: `simulateContract`, `estimateContractGas` (+20 %, capped), `writeContract({ chainId })`, receipt must be `success`                                                                     | Different transaction models                                                              |
-| 2   | Stages                   | `awaiting-signature`, `submitting`, `confirming`                                                        | `awaiting-signature`, `confirming`; no `submitting`                                                                                                                                                           | One `eth_sendTransaction` signs and broadcasts                                            |
-| 3   | Wrong network            | none                                                                                                    | `switchChain(ENV.EVM_CHAIN_ID)` first; `chainId` also passed as backstop                                                                                                                                      | EVM wallets can be on any chain                                                           |
-| 4   | `can_call` input         | `fn: Symbol`                                                                                            | `bytes4` selector from the ABI                                                                                                                                                                                | OpenZeppelin keys roles by selector                                                       |
-| 5   | Operation id             | `hash_operation(caller, target, fn, args)`, sha256 of XDR                                               | `hashOperation(caller, target, data)`, keccak of `abi.encode`; compared as `0x` + the served 64 hex                                                                                                           | Different preimage, same stored form                                                      |
-| 6   | Calls                    | `schedule(target, fn, args, 0, caller)`, `execute(target, fn, args, caller)`                            | `schedule(target, data, 0)`, `execute(target, data)` (value 0); caller is `msg.sender`                                                                                                                        | OpenZeppelin takes the calldata                                                           |
-| 7   | Native args              | `args_xdr`, decoded and re-wrapped                                                                      | `calldata` sent verbatim; the bridge stores `calldata`                                                                                                                                                        | Calldata is the exact `execute` argument                                                  |
-| 8   | `function`               | snake_case                                                                                              | camelCase, mapped to canonical; unknown or `0x<selector>` passes through                                                                                                                                      | Each chain stores its native name                                                         |
-| 9   | `args` display           | XDR shapes                                                                                              | ABI shapes: `uint256` ids and `uint64` decimal strings, `uint32` numbers, enums as ordinals, tuple keyed by camelCase names, hashes as hex without `0x`                                                       | Type systems                                                                              |
-| 10  | `Terms`                  | 12-key map, `margin_call_at = 0`                                                                        | 15-field tuple, `marginCallAt = defaultBreachAt = 0` (`150631a`); 12-field on `f92d719` (row 22)                                                                                                              | #55 added three fields                                                                    |
-| 11  | Terms form               | 10 fields                                                                                               | 12 fields, second ratio rule (`150631a`); 10 fields on `f92d719` (row 22)                                                                                                                                     | `defaultRatioBps`, `originatorFeeRate` only exist on EVM                                  |
-| 12  | Ids and enums            | `u32`, `scvVec([scvSymbol])`                                                                            | `uint256`, `uint8` ordinals                                                                                                                                                                                   | ABI types                                                                                 |
-| 13  | Inspectors               | `set_inspectors` and `inspectors()` on the SecurityRegistry, Strkey, exact match                        | on the RecordNft, `0x` EIP-55, case-insensitive                                                                                                                                                               | Address format; `EnumerableSet`                                                           |
-| 14  | Contract errors          | `Error(Contract, #N)`, copy per target kind                                                             | custom-error names, one name-keyed map                                                                                                                                                                        | Soroban codes vs Solidity errors                                                          |
-| 15  | Address comparison       | exact Strkey                                                                                            | case-insensitive (`sameChainAddress`)                                                                                                                                                                         | Hex is case-insensitive                                                                   |
-| 16  | Config                   | `VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID`, `VITE_STELLAR_SECURITY_REGISTRY_ID`                           | `VITE_EVM_ACCESS_MANAGER_ADDRESS`, `VITE_EVM_SECURITY_REGISTRY_ADDRESS`, `VITE_EVM_SECURITY_RECORD_NFT_ADDRESS` (`.env.example`, `docker/trustee/entrypoint.sh`); the loan's chain must be `ENV.EVM_CHAIN_ID` | Separate contracts                                                                        |
-| 17  | Wallet                   | `useStellarWallet` (`signTransaction`)                                                                  | `useEvmWallet` address; signing inside the wallet-connect client; the mock wallet cannot sign                                                                                                                 | Different stacks                                                                          |
-| 18  | Amounts                  | 7 dp                                                                                                    | 6 dp served strings; these pages convert none                                                                                                                                                                 | PLUSD has 6 decimals                                                                      |
-| 19  | `default_breach`         | not served                                                                                              | served, not shown (TD-189)                                                                                                                                                                                    | EVM-only concept                                                                          |
-| 20  | Risk Council delay       | 24 h execution delay                                                                                    | deployment-set; 0 on Hoodi, so `execute` runs at once and nothing is scheduled                                                                                                                                | Accepted difference; both paths handled                                                   |
-| 21  | Contract build           | read from the registry's contract spec (`terms15` or `terms12`)                                         | one build: `0bbec7b` (Arbitrum One), 15-field `Terms` (#2862 removed the Hoodi `f92d719` 12-field shape and its bytecode probe)                                                                               | The deployed EVM contracts have one `setTerms` shape                                      |
-| 23  | Pending `set_terms` args | 12-key snake_case map                                                                                   | 15 camelCase keys (`150631a`) or 12 (`f92d719`: no `defaultRatioBps`, `originatorFeeRate`, `defaultBreachAt`); a 12-key row renders the Stellar rows                                                          | The worker decodes both selectors (#2070); Execute sends the served `calldata` either way |
+| # | Area | Stellar (#1858, #1923) | EVM (#1942) | Reason |
+|---|---|---|---|---|
+| 1 | Write client | `relay`: Soroban envelope, simulate and assemble, wallet kit `signTransaction`, `sendTransaction`, poll | `sendEvmContractCall`: `simulateContract`, `estimateContractGas` (+20 %, capped), `writeContract({ chainId })`, receipt must be `success` | Different transaction models |
+| 2 | Stages | `awaiting-signature`, `submitting`, `confirming` | `awaiting-signature`, `confirming`; no `submitting` | One `eth_sendTransaction` signs and broadcasts |
+| 3 | Wrong network | none | `switchChain(ENV.EVM_CHAIN_ID)` first; `chainId` also passed as backstop | EVM wallets can be on any chain |
+| 4 | `can_call` input | `fn: Symbol` | `bytes4` selector from the ABI | OpenZeppelin keys roles by selector |
+| 5 | Operation id | `hash_operation(caller, target, fn, args)`, sha256 of XDR | `hashOperation(caller, target, data)`, keccak of `abi.encode`; compared as `0x` + the served 64 hex | Different preimage, same stored form |
+| 6 | Calls | `schedule(target, fn, args, 0, caller)`, `execute(target, fn, args, caller)` | `schedule(target, data, 0)`, `execute(target, data)` (value 0); caller is `msg.sender` | OpenZeppelin takes the calldata |
+| 7 | Native args | `args_xdr`, decoded and re-wrapped | `calldata` sent verbatim; the bridge stores `calldata` | Calldata is the exact `execute` argument |
+| 8 | `function` | snake_case | camelCase, mapped to canonical; unknown or `0x<selector>` passes through | Each chain stores its native name |
+| 9 | `args` display | XDR shapes | ABI shapes: `uint256` ids and `uint64` decimal strings, `uint32` numbers, enums as ordinals, tuple keyed by camelCase names, hashes as hex without `0x` | Type systems |
+| 10 | `Terms` | 12-key map, `margin_call_at = 0` | 15-field tuple, `marginCallAt = defaultBreachAt = 0` (`150631a`); 12-field on `f92d719` (row 22) | #55 added three fields |
+| 11 | Terms form | 10 fields | 12 fields, second ratio rule (`150631a`); 10 fields on `f92d719` (row 22) | `defaultRatioBps`, `originatorFeeRate` only exist on EVM |
+| 12 | Ids and enums | `u32`, `scvVec([scvSymbol])` | `uint256`, `uint8` ordinals | ABI types |
+| 13 | Inspectors | `set_inspectors` and `inspectors()` on the SecurityRegistry, Strkey, exact match | on the RecordNft, `0x` EIP-55, case-insensitive | Address format; `EnumerableSet` |
+| 14 | Contract errors | `Error(Contract, #N)`, copy per target kind | custom-error names, one name-keyed map | Soroban codes vs Solidity errors |
+| 15 | Address comparison | exact Strkey | case-insensitive (`sameChainAddress`) | Hex is case-insensitive |
+| 16 | Config | `VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID`, `VITE_STELLAR_SECURITY_REGISTRY_ID` | `VITE_EVM_ACCESS_MANAGER_ADDRESS`, `VITE_EVM_SECURITY_REGISTRY_ADDRESS`, `VITE_EVM_SECURITY_RECORD_NFT_ADDRESS` (`.env.example`, `docker/trustee/entrypoint.sh`); the loan's chain must be `ENV.EVM_CHAIN_ID` | Separate contracts |
+| 17 | Wallet | `useStellarWallet` (`signTransaction`) | `useEvmWallet` address; signing inside the wallet-connect client; the mock wallet cannot sign | Different stacks |
+| 18 | Amounts | 7 dp | 6 dp served strings; these pages convert none | PLUSD has 6 decimals |
+| 19 | `default_breach` | not served | served, not shown (TD-189) | EVM-only concept |
+| 20 | Risk Council delay | 24 h execution delay | deployment-set; 0 on Hoodi, so `execute` runs at once and nothing is scheduled | Accepted difference; both paths handled |
+| 21 | Contract build | read from the registry's contract spec (`terms15` or `terms12`) | one build: `0bbec7b` (Arbitrum One), 15-field `Terms` (#2862 removed the Hoodi `f92d719` 12-field shape and its bytecode probe) | The deployed EVM contracts have one `setTerms` shape |
+| 23 | Pending `set_terms` args | 12-key snake_case map | 15 camelCase keys (`150631a`) or 12 (`f92d719`: no `defaultRatioBps`, `originatorFeeRate`, `defaultBreachAt`); a 12-key row renders the Stellar rows | The worker decodes both selectors (#2070); Execute sends the served `calldata` either way |
 
 ## Risk Council pending operations
 
@@ -3065,13 +3068,13 @@ The Risk Council hub and five per-loan surfaces list scheduled operations and le
 
 Each surface lists all of the loan's operations. A row whose function the surface owns gets Execute. A row owned by another surface shows the state line and a link to that surface instead, and never executes: no wallet, gate or target check runs for it. A function with no owner shows the state line only. A row is owned only when its served `target_kind` also matches the owner's contract.
 
-| Surface                                   | Owns                                                | Target (`ENV`)                                                                      |
-| ----------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `/risk-council/escalate/$id`              | `set_default`                                       | LoanRegistry (`STELLAR_LOAN_REGISTRY_ID` / `EVM_LOAN_REGISTRY_ADDRESS`)             |
-| `/risk-council/reterm/$id`                | `amend_economics`, `adjust_interest`                | LoanRegistry                                                                        |
-| `/risk-council/writedown/$id`             | `write_down`, `close_defaulted`, `cure`             | LoanRegistry                                                                        |
-| `/risk-council/security/$id`              | `set_terms`, `resolve_flag`, `release_with_consent` | SecurityRegistry (`STELLAR_SECURITY_REGISTRY_ID` / `EVM_SECURITY_REGISTRY_ADDRESS`) |
-| Repayment recovery dialog on `/loans/$id` | `reverse_repay`                                     | Minter (`STELLAR_YIELD_MINTER_ID` / `EVM_MINTER_ADDRESS`)                           |
+| Surface | Owns | Target (`ENV`) |
+|---|---|---|
+| `/risk-council/escalate/$id` | `set_default` | LoanRegistry (`STELLAR_LOAN_REGISTRY_ID` / `EVM_LOAN_REGISTRY_ADDRESS`) |
+| `/risk-council/reterm/$id` | `amend_economics`, `adjust_interest` | LoanRegistry |
+| `/risk-council/writedown/$id` | `write_down`, `close_defaulted`, `cure` | LoanRegistry |
+| `/risk-council/security/$id` | `set_terms`, `resolve_flag`, `release_with_consent` | SecurityRegistry (`STELLAR_SECURITY_REGISTRY_ID` / `EVM_SECURITY_REGISTRY_ADDRESS`) |
+| Repayment recovery dialog on `/loans/$id` | `reverse_repay` | Minter (`STELLAR_YIELD_MINTER_ID` / `EVM_MINTER_ADDRESS`) |
 
 Link labels: "Open Escalate to Default", "Open Amend economics", "Open Default resolution", "Open Security", "Open loan · Repayment recovery". The AccessManager is `ENV.STELLAR_LOAN_REGISTRY_EXECUTOR_ID` for every Stellar contract and `ENV.EVM_ACCESS_MANAGER_ADDRESS` on EVM. The hub lists the rows without Execute ([Risk Council actions](#risk-council-actions), Hub). A deployment without the field renders the empty card.
 
@@ -3088,7 +3091,7 @@ The card "Scheduled operations" always renders; with no rows it reads "No schedu
   - `reverse_repay` `[loan_id, repayment_id, ref_hash]`: "Repayment" `#N` and "Reference hash";
   - `set_default` and `cure` `[loan_id]`: no argument rows;
   - `set_terms`, `resolve_flag` and `release_with_consent`: the ratios and tolerances in %, durations as d / h / s (`formatServedDuration`), default rate in %, payment term label, outcome and hashes as before (`margin_call_at = "0"`).
-    A shape that does not decode shows the raw `args` JSON under "Arguments" and Execute stays allowed: the on-chain pre-check guarantees the executed bytes are the scheduled ones.
+  A shape that does not decode shows the raw `args` JSON under "Arguments" and Execute stays allowed: the on-chain pre-check guarantees the executed bytes are the scheduled ones.
 - **EVM rows (#1942).** A served row with `calldata` has `args_xdr: null`. `function` is the Solidity camelCase name, mapped to the canonical name by `canonicalPendingFunction` with the table in [access-manager-events.md](../references/access-manager-events.md#function-names-per-chain) (`EVM_PENDING_FUNCTIONS`; an unknown name or `0x<selector>` passes through raw), so owners, labels and links are the Stellar ones. `args` decodes with `decodeEvmSecurityCall`, strictly, for `set_terms`, `resolve_flag` and `release_with_consent`: ids are decimal strings within `u32`, the `Terms` tuple has exactly the 15 camelCase keys (`150631a`) or the 12 of `f92d719` (#2082) with `u32` numbers and `u64` decimal strings, `paymentTerm` is an ordinal 0 to 3, the outcome an ordinal 0 to 2, hashes are 64 lowercase hex without `0x`, and `marginCallAt` (and `defaultBreachAt` when present) is `"0"`. Anything else is `null` and shows the raw JSON with Execute still allowed. The pending rows of a 15-key `set_terms` add "Default ratio" and "Originator fee rate".
 - **EVM LoanRegistry and Minter rows (#1943).** They decode with `decodeEvmLoanRegistryCall` and `decodeEvmReverseRepayCall`, strictly, and the owners, labels and links are the Stellar ones: ids and `repaymentId` are decimal strings within `u32`; `amendEconomics` is `[id, rate, "maturity"]` with `rate` an integer number that is a multiple of 100 from 100 to 1 000 000 and `maturity` a positive decimal string within safe integers; `adjustInterest` is `[id, "delta", hash]` with a signed decimal string; `writeDown` is `[id, "amount"]`; `closeDefaulted` is `[id, 4 | 5]`, shown as `Default` or `Other write-down`; `reverseRepay` is `[id, "repaymentId", hash]`; hashes are 64 lowercase hex without `0x`. Anything else is `null` and shows the raw JSON with Execute still allowed (the label of a raw `reverseRepay` row still reads the repayment number from a decimal-string id when the row has `calldata`). Amounts show at 6 dp.
 - "Scheduled by": short address, plus "· this wallet" when it is the connected wallet of the loan's chain (Stellar exact match, EVM case-insensitive).
@@ -3300,7 +3303,7 @@ uppercase `text-[12px] leading-[16.8px] tracking-[0.96px]` ink-muted; row `bg-[r
 min-h-[72px] px-[17px] py-[15px]`; icon circle 36px brand bg wrapping the sidebar's
 `OriginationIcon` lightbulb glyph (reused rather than redrawing the Figma SVG asset — both are the
 lightbulb glyph); Review/Open button brand bg, white text, `rounded-[4px] h-[40px] px-[16px]`
-(human review follow-up: an earlier cut wrongly copied the Origination _table_'s disabled Review
+(human review follow-up: an earlier cut wrongly copied the Origination *table*'s disabled Review
 button shape, a different Figma component — corrected).
 
 ## Session & auth
@@ -3348,14 +3351,14 @@ reaches the React root and unmounts the whole tree. **#1749** removed the URL la
 (`routes/sign-in.tsx`, `authGate.ts`, `useAuthRedirect.ts`, the root `beforeLoad`): with no
 navigation on auth changes there is nothing to overlap. The router upgrade (>= 1.170) is TD-158.
 
-| Scenario                                            | URL                                                                                  | Content                                               |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------- |
-| Visit `/` signed out                                | `/` (unchanged)                                                                      | overlay                                               |
-| Deep-link `/loans` signed out                       | `/loans` (unchanged)                                                                 | overlay; after sign-in the loans page on the same URL |
-| Sign in                                             | unchanged                                                                            | page for the current URL                              |
-| Sign out click (sidebar Account menu) from any page | `/` (one `replace` navigation from the click, no history entry added)                | overlay                                               |
-| Token expiry mid-session                            | unchanged                                                                            | overlay                                               |
-| Old `/sign-in` bookmark or any unknown path         | `/` via root `notFoundComponent` (signed out: overlay first, redirect after sign-in) | overlay, then dashboard                               |
+| Scenario | URL | Content |
+|---|---|---|
+| Visit `/` signed out | `/` (unchanged) | overlay |
+| Deep-link `/loans` signed out | `/loans` (unchanged) | overlay; after sign-in the loans page on the same URL |
+| Sign in | unchanged | page for the current URL |
+| Sign out click (sidebar Account menu) from any page | `/` (one `replace` navigation from the click, no history entry added) | overlay |
+| Token expiry mid-session | unchanged | overlay |
+| Old `/sign-in` bookmark or any unknown path | `/` via root `notFoundComponent` (signed out: overlay first, redirect after sign-in) | overlay, then dashboard |
 
 ### Sign-in flow (#791, hardened #793/#794/#795)
 
@@ -3373,7 +3376,7 @@ dropped).
      reconnect as a no-op, so a watch effect alone would miss this case, #794); not yet connected
      → the watch effect runs it once EVM connects.
    - **Stellar:** there is **no** immediate run from ambient state (#1106): the kit persists the
-     last wallet, so the hydrated address may belong to a _different_ wallet than the row the
+     last wallet, so the hydrated address may belong to a *different* wallet than the row the
      user just clicked — signing it produced Hana's "Incorrect wallet" rejection for a
      Freighter-addressed challenge. Every Soroban row click re-fetches via
      `useStellarConnectors().connectWallet`, which **clears the shared store address before
@@ -3381,23 +3384,23 @@ dropped).
      and even a same-address re-pick produces a store transition (undefined → address) that
      fires the watch effect. Sign-in therefore always uses the freshly fetched address of the
      wallet actually picked.
-     A wallet on the _other_ chain never triggers sign-in. Dismissing the modal with no pick resets
-     to `unauthenticated` (#793 — no stuck "Connecting…"). An `orchestrating` ref makes the
-     challenge/verify orchestration single-flight.
-     The trustee mounts `ConnectModalProvider` with **`signMessageOnly`** (#1112): the Soroban tab
-     offers only wallets whose kit module implements `signMessage` — Freighter, xBull, LOBSTR
-     (Albedo/Rabet cannot sign messages and would dead-end after the challenge; they stay available
-     in the LP app, which only needs `signTransaction`). Belt-and-braces, `runSignIn` also
-     distinguishes the kit's unsupported-wallet rejection (`code: -3`) from a genuine user decline:
-     unsupported surfaces an explanatory `unauthorized` error ("This wallet cannot sign
-     authentication messages…"), while a true decline stays silent per spec.
-     **Fordefi (#2604).** The trustee sets `extraWallets: ["fordefi"]` in `setWalletConnectConfig`
-     (the LP app does not), which adds a Fordefi row on both tabs: Stellar via kit module id
-     `fordefi` (first in the list), EVM via the wagmi connector for the extension's EIP-6963
-     provider (id = its rdns, `FORDEFI_EVM_RDNS`), separate from `injected` so MetaMask and Fordefi
-     coexist. A missing extension opens fordefi.com. Sign-in and signing are unchanged; a Fordefi
-     refusal of a message signature surfaces as is. Manual follow-up: needs the Fordefi extension,
-     a testnet vault, and the AccessManager role on that vault's address.
+   A wallet on the *other* chain never triggers sign-in. Dismissing the modal with no pick resets
+   to `unauthenticated` (#793 — no stuck "Connecting…"). An `orchestrating` ref makes the
+   challenge/verify orchestration single-flight.
+   The trustee mounts `ConnectModalProvider` with **`signMessageOnly`** (#1112): the Soroban tab
+   offers only wallets whose kit module implements `signMessage` — Freighter, xBull, LOBSTR
+   (Albedo/Rabet cannot sign messages and would dead-end after the challenge; they stay available
+   in the LP app, which only needs `signTransaction`). Belt-and-braces, `runSignIn` also
+   distinguishes the kit's unsupported-wallet rejection (`code: -3`) from a genuine user decline:
+   unsupported surfaces an explanatory `unauthorized` error ("This wallet cannot sign
+   authentication messages…"), while a true decline stays silent per spec.
+   **Fordefi (#2604).** The trustee sets `extraWallets: ["fordefi"]` in `setWalletConnectConfig`
+   (the LP app does not), which adds a Fordefi row on both tabs: Stellar via kit module id
+   `fordefi` (first in the list), EVM via the wagmi connector for the extension's EIP-6963
+   provider (id = its rdns, `FORDEFI_EVM_RDNS`), separate from `injected` so MetaMask and Fordefi
+   coexist. A missing extension opens fordefi.com. Sign-in and signing are unchanged; a Fordefi
+   refusal of a message signature surfaces as is. Manual follow-up: needs the Fordefi extension,
+   a testnet vault, and the AccessManager role on that vault's address.
 2. `GET /v1/auth/challenge?address=&chain_id=` — `401` = address not on the server allow-list →
    `unauthorized` + explanatory error (authorization is entirely server-side); a `400` whose
    message starts with `unknown chain_id` (the Trustee's configured chain is not in the API's
@@ -3430,7 +3433,7 @@ There is no wallet prompt at sign-in.
    sign-in attempts", anything else "Could not reach the sign-in service".
 2. `403 email_not_verified` (signed up, never entered the emailed code) returns
    `"verify-email"`: the card asks for the code the signup mail carried and `verifyEmail(email,
-code)` posts `POST /v1/auth/verify-otp`, which issues the token the same way (`401` "The code
+   code)` posts `POST /v1/auth/verify-otp`, which issues the token the same way (`401` "The code
    is wrong or has expired."). There is no resend in this app: `resend-otp` needs a captcha the
    trustee app does not load. New accounts are created in the LP app's signup.
 3. **Roles.** While authenticated the provider reads `GET /v1/auth/me` at once and every 60 s;
@@ -3505,7 +3508,7 @@ sidebar wallet entry shows the active network's wallet.
   "Wrong network: the connected wallet 0x… is on chain N. Switch it to Arbitrum One (42161) …"
   (no automatic `switchChain`). For an `AccessManager.execute` / `schedule` call
   (`setEvmAccessManager(ENV.EVM_ACCESS_MANAGER_ADDRESS)` at bootstrap), `canCall(wallet, target,
-selector)` is read first; `(false, 0)` is refused with "The connected wallet 0x… cannot call this
+  selector)` is read first; `(false, 0)` is refused with "The connected wallet 0x… cannot call this
   action on 0x…". Roles are the same on both networks (#2836); the dashboard holds no vault address.
 - **Role lines** keep reading `canCall` on the Arbitrum AccessManager (`readEvmCanCall`), with the
   delay from the contract.
@@ -3631,15 +3634,15 @@ buttons follow the table; the API enforces the same roles
 ([policy table](../product-specs/api-authorization-fordefi-roles.md#policy-table)) and
 AccessManager stays the last word on chain.
 
-| Section                 | Who sees it                                                            | Buttons                                                                                                                                                                                                                                                       |
-| ----------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Overview                | everyone but an originator-only session                                | —                                                                                                                                                                                                                                                             |
-| Origination             | everyone                                                               | Approve, Reject, Request changes: `risk_council`; Submit a loan: `originator` (#2821)                                                                                                                                                                         |
-| Risk Council            | `risk_council`                                                         | —                                                                                                                                                                                                                                                             |
-| Cash Management         | `cash_reporter`, `trustee`                                             | each role its own (bank deposit: `cash_reporter`, `trustee`)                                                                                                                                                                                                  |
-| LP Counterparties / KYB | `cash_reporter`, `trustee` (#2803: Record deposit sits on the LP page) | KYB and document decisions: `trustee`; Record deposit: `cash_reporter`, `trustee`                                                                                                                                                                             |
-| Loans                   | everyone but an originator-only session                                | disburse and revalue `trustee`; repayment and coupon `cash_reporter`; close loan: repayment `cash_reporter`, close `trustee`; security actions `security_agent`, consent `trustee`, enter inspection `inspection_operator`; terms and escalate `risk_council` |
-| Audit Log               | everyone but an originator-only session                                | —                                                                                                                                                                                                                                                             |
+| Section | Who sees it | Buttons |
+|---|---|---|
+| Overview | everyone but an originator-only session | — |
+| Origination | everyone | Approve, Reject, Request changes: `risk_council`; Submit a loan: `originator` (#2821) |
+| Risk Council | `risk_council` | — |
+| Cash Management | `cash_reporter`, `trustee` | each role its own (bank deposit: `cash_reporter`, `trustee`) |
+| LP Counterparties / KYB | `cash_reporter`, `trustee` (#2803: Record deposit sits on the LP page) | KYB and document decisions: `trustee`; Record deposit: `cash_reporter`, `trustee` |
+| Loans | everyone but an originator-only session | disburse and revalue `trustee`; repayment and coupon `cash_reporter`; close loan: repayment `cash_reporter`, close `trustee`; security actions `security_agent`, consent `trustee`, enter inspection `inspection_operator`; terms and escalate `risk_council` |
+| Audit Log | everyone but an originator-only session | — |
 
 `TrusteeNavItem.roles` (`lib/nav.ts`) is the any-of list per section; `navItemsFor(roles)` filters
 the sidebar. The buttons ask one table, `ACTION_ROLES` in `lib/actionRoles.ts`, through

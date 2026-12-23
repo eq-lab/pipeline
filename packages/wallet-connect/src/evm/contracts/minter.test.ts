@@ -88,6 +88,8 @@ import {
   readEvmReverseRepaySchedule,
   repayEvmLoan,
   scheduleEvmReverseRepay,
+  evmMintYieldSelector,
+  mintEvmYield,
 } from "./minter";
 import { evmLoanRegistryRiskCouncilAbi } from "./riskCouncil";
 
@@ -986,6 +988,71 @@ describe("repayEvmLoan", () => {
     );
     await expect(repayEvmLoan({ ...input, caller: "x" })).rejects.toThrow(
       "repayEvmLoan: invalid caller x",
+    );
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+});
+
+describe("mintEvmYield", () => {
+  const input = {
+    minter: W_MINTER,
+    caller: W_CALLER,
+    chainId: 560048,
+    amountRaw: "36000000",
+  };
+  const yieldLog = (address: string, epoch: bigint, amount: bigint) => ({
+    address,
+    topics: [
+      toEventSelector("YieldBooked(uint256,uint256)"),
+      toHex(epoch, { size: 32 }),
+    ],
+    data: toHex(amount, { size: 32 }),
+  });
+  const sent = (...logs: ReturnType<typeof yieldLog>[]) =>
+    mockSend.mockResolvedValue({
+      hash: HASH,
+      receipt: { status: "success", logs },
+    });
+
+  beforeEach(() => {
+    mockSend.mockReset();
+  });
+
+  it("calls Minter.mintYield directly and reads the Minter's YieldBooked log", async () => {
+    sent(yieldLog(W_AM, 1n, 5n), yieldLog(W_MINTER, 693n, 36_000_000n));
+    await expect(mintEvmYield(input)).resolves.toEqual({
+      hash: HASH,
+      booked: { epoch: 693, amount: "36000000" },
+    });
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockSend.mock.calls[0]![0]).toMatchObject({
+      address: W_MINTER,
+      functionName: "mintYield",
+      args: [36_000_000n],
+      account: W_CALLER,
+      chainId: 560048,
+    });
+    expect(evmMintYieldSelector()).toBe(
+      toFunctionSelector("mintYield(uint256)"),
+    );
+  });
+
+  it("keeps the hash when the receipt has no YieldBooked log", async () => {
+    sent();
+    await expect(mintEvmYield(input)).resolves.toEqual({
+      hash: HASH,
+      booked: null,
+    });
+  });
+
+  it.each([
+    ["amount 0", { amountRaw: "0" }],
+    ["amount 1.5", { amountRaw: "1.5" }],
+    ["an empty minter", { minter: "" }],
+    ["a bad caller", { caller: "x" }],
+  ])("rejects %s before any send", async (_n, patch) => {
+    await expect(mintEvmYield({ ...input, ...patch })).rejects.toThrow(
+      /^mintEvmYield: /,
     );
     expect(mockSend).not.toHaveBeenCalled();
   });

@@ -24,11 +24,16 @@ import {
 import { parseUsdCentsInput } from "@/utils/formatUsd";
 import { toUserError, type UserFacingError } from "@/utils/userError";
 
-export function incomeError(error: Error | null): UserFacingError | null {
+export function incomeError(
+  error: Error | null,
+  evm = false,
+): UserFacingError | null {
   if (!error) return null;
   const mapped = toUserError(
     error,
-    "Could not book this income. Please try again.",
+    evm
+      ? "Could not confirm this booking. Check Transactions before booking again: the same income can be booked twice."
+      : "Could not book this income. Please try again.",
   );
   if (/RefHashSeen/i.test(mapped.details)) {
     return {
@@ -235,7 +240,7 @@ export function useBankIncome() {
     submitReason,
     busy,
     stage: evm ? mint.stage : record.stage,
-    error: incomeError(evm ? mint.error : record.error),
+    error: incomeError(evm ? mint.error : record.error, evm),
     lastBooked,
     submit,
   };
