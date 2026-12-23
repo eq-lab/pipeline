@@ -1,7 +1,7 @@
 // The EVM risk journey's recovery of a defaulted loan: repay in Default in the trustee app (#3031), the LP's pocket claim (#3045) and the APY after the loss (#3047); see docs/e2e.md "Risk Council".
 
 import type { Page } from "playwright-core";
-import { parseAbi, type Address, type Hex } from "viem";
+import { parseAbi, toHex, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import type { Check, JourneyContext } from "../lib/journey";
 import { byVault, PORTS, vaultKeyVar } from "../lib/env";
@@ -13,12 +13,14 @@ import { chrome, TrusteeUi } from "../lib/trustee-ui";
 import { E2E_EVM_ACCOUNT_STORAGE_KEY } from "../../../packages/wallet-connect/src/evm/e2eConnector";
 import { pocketAbi } from "../../../packages/wallet-connect/src/evm/contracts/pocket";
 import { stakedPlusdAbi } from "../../../packages/frontend/src/wallet/evm/abis/stakedPlusd";
+import { depositManagerAbi } from "../../../packages/frontend/src/wallet/evm/abis/depositManager";
 import { chain, CLOSURE, ids, role, STATUS, trusteeTokenOf } from "./evm-loan";
+import { voucher } from "./evm-lp";
 import { check, need, units, verdict } from "./stellar-lp";
 
 const abi = parseAbi(["function allow(address user)", "function setDefault(uint256 loanId)", "function closeDefaulted(uint256 loanId, uint8 reason)"]);
 /** More than the loan's senior tranche (800), so the carve-out leaves the vault a positive share price. */
-const HOLDER_STAKE = units("900", 6);
+const HOLDER_STAKE = units("1000", 6); // also the pinned contracts' minimum deposit
 const REPAY = "repay(uint256,(uint256,uint256,uint256,uint256,uint256,uint256,uint256),uint64,bytes32,uint256)";
 
 type Entry = Record<string, any>;
@@ -35,6 +37,11 @@ export async function recoverDefaulted(ctx: JourneyContext, w: EvmWorld, council
   await send(role("WhitelistManager"), w.whitelist, abi, "allow", [holder.address]);
   const shares = await read<bigint>(w.vault, "balanceOf", [me]);
   const redeemed = shares > 0n ? await send<bigint>(w.lp, w.vault, stakedPlusdAbi, "redeem", [shares, me, me]) : 0n;
+  // Fresh PLUSD for the holder: the LP's own is what the trustee journey refills the vault with.
+  await anvil.request({ method: "anvil_dealERC20", params: [me, w.usdc, toHex((await read<bigint>(w.usdc, "balanceOf", [me])) + HOLDER_STAKE)] } as never);
+  await send(w.lp, w.usdc, views, "approve", [w.dm, HOLDER_STAKE]);
+  const depositId = await send<bigint>(w.lp, w.dm, depositManagerAbi, "requestDeposit", [HOLDER_STAKE]);
+  await send(w.lp, w.dm, depositManagerAbi, "claimDeposit", [depositId, (await voucher("deposits", depositId)).signature]);
   await send(w.lp, w.plusd, views, "transfer", [holder.address, HOLDER_STAKE]);
   await send(holder, w.plusd, views, "approve", [w.vault, HOLDER_STAKE]);
   await send(holder, w.vault, stakedPlusdAbi, "deposit", [HOLDER_STAKE, holder.address]);
@@ -54,7 +61,9 @@ export async function recoverDefaulted(ctx: JourneyContext, w: EvmWorld, council
   const financials = () => get(`/v1/loan-book/${loanId}/financials?${EVM_CHAIN}`);
   await until("the API to show the loan defaulted", async () => (await financials()).onchain_status === "Default" || undefined);
   const outstanding = (await chain<Entry>(ids().registry, "loanMoney", [loanId])).outstanding as bigint;
-  const max = BigInt((await get(`/v1/loan-book/${loanId}/waterfall?${EVM_CHAIN}&amount=0`)).default_max_amount);
+  const cap = async () => BigInt((await get(`/v1/loan-book/${loanId}/waterfall?${EVM_CHAIN}&amount=0`)).default_max_amount);
+  // Interest accrues through Default, so the page's prefill lies between a cap read before it and one read after.
+  const max = await cap();
 
   const vaults = byVault((v) => privateKeyToAccount(w.env[vaultKeyVar(v)] as Hex).address);
   const ui = await TrusteeUi.open(ctx.tag, await trusteeSession(ctx.tag, undefined, FORDEFI.trustee, FORDEFI.cashReporter), vaults.CASH_REPORTER);
@@ -66,7 +75,8 @@ export async function recoverDefaulted(ctx: JourneyContext, w: EvmWorld, council
     await submit.waitFor();
     const editable = await amount.isEnabled();
     const prefill = await amount.inputValue();
-    await amount.fill((Number(max + units("1", 6)) / 1e6).toFixed(6));
+    const maxAfter = await cap();
+    await amount.fill((Number(maxAfter + units("1", 6)) / 1e6).toFixed(6));
     const refusal = ui.id("record-repayment-waterfall-error");
     await refusal.waitFor();
     const refused = { message: await refusal.innerText(), submitDisabled: await ui.id("record-repayment-submit").isDisabled() };
@@ -77,7 +87,7 @@ export async function recoverDefaulted(ctx: JourneyContext, w: EvmWorld, council
     await anvil.request({ method: "evm_mine" } as never);
     await ui.signed(REPAY, () => ui.click("record-repayment-submit"));
     const after = (await chain<Entry>(ids().registry, "loanMoney", [loanId])).outstanding as bigint;
-    ctx.recorded["evm.risk.defaultRepay"] = { editable, prefill: units(prefill.replace(/,/g, ""), 6).toString(), max: max.toString(), outstanding: outstanding.toString(), outstandingAfter: after.toString(), refused };
+    ctx.recorded["evm.risk.defaultRepay"] = { editable, prefill: units(prefill.replace(/,/g, ""), 6).toString(), max: [max.toString(), maxAfter.toString()], outstanding: outstanding.toString(), outstandingAfter: after.toString(), refused };
   } finally {
     await ui.close();
   }
@@ -154,7 +164,7 @@ export const recoveryChecks: Check[] = [
   check("evm.risk.default-repay", "A defaulted loan is repaid from the trustee app: the Record repayment entry is shown, the amount is editable and capped at default_max_amount, a larger one is refused, and closeDefaulted then closes the loan (#3031)", (r) => {
     const d = need(r, "evm.risk.defaultRepay");
     const good =
-      d.editable && d.prefill === d.max && BigInt(d.max) >= BigInt(d.outstanding) && d.outstandingAfter === "0" && /in Default/.test(d.refused.message) && d.refused.submitDisabled && d.closed?.join() === "Closed,Default";
+      d.editable && BigInt(d.prefill) >= BigInt(d.max[0]) && BigInt(d.prefill) <= BigInt(d.max[1]) && BigInt(d.prefill) > BigInt(d.outstanding) &&d.outstandingAfter === "0" && /in Default/.test(d.refused.message) && d.refused.submitDisabled && d.closed?.join() === "Closed,Default";
     return verdict(good, JSON.stringify(d));
   }),
   check("evm.risk.default-pocket", "After a repayment in Default the LP app lists the pocket; Claim pays the snapshot holder, after which nothing is claimable; a non-holder sees 0 and a disabled button (#1758)", (r) => {
