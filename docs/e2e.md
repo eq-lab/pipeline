@@ -95,13 +95,14 @@ npx tsx scripts/e2e/check.ts --tag <tag> [--json] [--optional <id>] [--require <
 
 ## Stellar LP journey
 
-`scripts/e2e/journeys/stellar-lp.ts` (`--journeys lp`): world → `request_deposit` of 100 USDC → KYC → deposit voucher (`GET /v1/deposits/{id}/voucher`) and `claim_request` → stake 60 PLUSD (`deposit` on sPLUSD) → `redeem` a third of the shares → the custodian moves its USDC out, `request_withdrawal` of all the LP's PLUSD and a claim, which must fail → the custodian funds the queue back and the claim succeeds → reconcile → known bugs. Contract function names are those of the pinned contracts ref.
+`scripts/e2e/journeys/stellar-lp.ts` (`--journeys lp`): world → email sign-ins of the inspection operator, Cash reporter and security agent (the inspection operator then tries a submission review and a KYB decision on unknown ids) → `request_deposit` of 100 USDC → KYC → deposit voucher (`GET /v1/deposits/{id}/voucher`) and `claim_request` → stake 60 PLUSD (`deposit` on sPLUSD) → `redeem` a third of the shares → the custodian moves its USDC out, `request_withdrawal` of all the LP's PLUSD and a claim, which must fail → the custodian funds the queue back and the claim succeeds → reconcile → known bugs. Contract function names are those of the pinned contracts ref.
 
 | Check | What it compares |
 |-------|------------------|
 | `stellar.lp.onboarding` | email + OTP signup, wallet linked by challenge, Sumsub statuses green, LP authorized on PLUSD |
 | `stellar.lp.operators` | `/v1/auth/challenge` and `/v1/auth/verify` are `404`; the trustee, invited from the Fordefi stand-in, sets its first password in the trustee flow and its email sign-in gets the role (`trusteeSession` in `lib/stellar-world.ts`) |
 | `stellar.lp.trustee-onboarding` | an address unknown to Fordefi gets `202` and no passcode from `/v1/auth/trustee/code` and `401` from `/v1/auth/trustee/password`; a second invited trustee removed from the stand-in's group loses `trustee` in `/v1/auth/me` within 30 s (sync every 5 s) |
+| `stellar.lp.operator-roles` | `/v1/auth/me` has `staff` and `inspection_operator` without `trustee` or `risk_council` for the inspection operator, `staff` and `cash_reporter` for the Cash reporter, `staff` and `security_agent` for the security agent; the inspection operator gets `403 role_required` with `["risk_council"]` from `POST /v1/loan-book/submissions/{id}/review` and with `["trustee"]` from `POST /v1/lps/{id}/kyb` |
 | `stellar.lp.deposit-voucher` | the deposit moved the USDC; the voucher's amount and user; deadline in the future and within 24 h |
 | `stellar.lp.deposit-claim` | PLUSD minted equals the deposit; the request is claimed on chain |
 | `stellar.lp.stake` | shares minted, PLUSD spent, sPLUSD balance |

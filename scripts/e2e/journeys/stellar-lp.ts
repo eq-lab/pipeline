@@ -2,8 +2,9 @@
 
 import type { Check, Journey, Recorded } from "../lib/journey";
 import { addr, bytes, classic, contractError, i128, invoke, pay, read, u128, u64 } from "../lib/stellar";
-import { API, CHAIN, http, ok, ONE, passKyc, until, voucherReply, world, type World } from "../lib/stellar-world";
+import { API, CHAIN, http, ok, ONE, passKyc, trusteeEmail, trusteeSession, until, voucherReply, world, type World } from "../lib/stellar-world";
 import { PORTS } from "../lib/env";
+import { FORDEFI } from "../lib/fordefi";
 
 const DEPOSIT = 100n * ONE;
 const STAKE = 60n * ONE;
@@ -52,6 +53,25 @@ const journey: Journey = {
   name: "lp",
   steps: [
     { name: "world", run: async ({ tag, recorded }) => void (w = await world(tag, recorded)) },
+    {
+      name: "operator roles",
+      run: async ({ tag, recorded }) => {
+        const signIn = async (kind: string, vault: { group: string }) => {
+          const { token } = await trusteeSession(tag, trusteeEmail(kind), vault);
+          return { token, roles: ok(await http("GET", "/v1/auth/me", { token }), `${kind} me`).roles as string[] };
+        };
+        const inspector = await signIn("inspector", FORDEFI.inspectionOperator);
+        // Unknown ids: the role check comes first, and a session let through changes nothing.
+        const post = (path: string, decision: string) => http("POST", path, { token: inspector.token, body: { decision, reason: "e2e" } });
+        recorded["operators.roles"] = {
+          inspector: inspector.roles,
+          cashReporter: (await signIn("cash-reporter", FORDEFI.cashReporter)).roles,
+          securityAgent: (await signIn("security-agent", FORDEFI.securityAgent)).roles,
+          review: await post("/v1/loan-book/submissions/9000000000000/review", "Rejected"),
+          kyb: await post("/v1/lps/9000000000000/kyb", "Failed"),
+        };
+      },
+    },
     {
       name: "deposit request",
       run: async ({ recorded }) => {
@@ -231,7 +251,22 @@ journey.checks = [
       JSON.stringify(t),
     );
   }),
-  check("stellar.lp.deposit-voucher", "Deposit request → the API serves a voucher for it with a deadline within 24 h", (r) => {
+  check("stellar.lp.operator-roles", "The inspection operator, Cash reporter and security agent sign in with their vault's role; the inspection operator is refused the submission review and KYB with 403 role_required", (r) => {
+    const o = need(r, "operators.roles");
+    const has = (roles: string[], role: string) => roles.includes("staff") && roles.includes(role);
+    const refused = (reply: Rec, role: string) => reply.status === 403 && reply.body?.error === "role_required" && JSON.stringify(reply.body.roles) === JSON.stringify([role]);
+    return verdict(
+      has(o.inspector, "inspection_operator") &&
+        !o.inspector.includes("trustee") &&
+        !o.inspector.includes("risk_council") &&
+        has(o.cashReporter, "cash_reporter") &&
+        has(o.securityAgent, "security_agent") &&
+        refused(o.review, "risk_council") &&
+        refused(o.kyb, "trustee"),
+      JSON.stringify(o),
+    );
+  }),
+  check("stellar.lp.deposit-voucher","Deposit request → the API serves a voucher for it with a deadline within 24 h", (r) => {
     const d = need(r, "lp.deposit");
     const v = d.voucher ?? {};
     const left = Number(v.deadline) - v.servedAt;
