@@ -107,41 +107,37 @@ async function council(prefix: string, confirm = false): Promise<void> {
 }
 
 /** The trustee's vault on another role's action: the page refuses it and names the vault; on the same page the role's own vault is let through. */
-async function switched(recorded: Recorded, notice: string, button: string, to: Address): Promise<void> {
+async function switched(recorded: Recorded, notice: string, control: string, to: Address): Promise<void> {
   const refusal = ui.id(notice).filter({ hasText: "Connected wallet:" });
   await refusal.waitFor();
-  const seen = { notice: await refusal.innerText(), disabled: await ui.id(button).isDisabled() };
+  const seen = { notice: await refusal.innerText(), disabled: await ui.id(control).isDisabled() };
   await ui.switchTo(to);
   await refusal.waitFor({ state: "detached" });
-  await ui.page.locator(`[data-testid="${button}"]:enabled`).waitFor();
-  ((recorded["evm.trustee.switched"] ??= {}) as Record<string, unknown>)[button] = seen;
-}
-
-async function fillAgent(action: string, fields: Record<string, string>): Promise<void> {
-  await ui.select("agent-action", action);
-  for (const [field, value] of Object.entries(fields)) await ui.fill(`agent-${field}`, value);
+  await ui.page.locator(`[data-testid="${control}"]:enabled`).waitFor();
+  ((recorded["evm.trustee.switched"] ??= {}) as Record<string, unknown>)[control] = seen;
 }
 
 /** The Security agent section: picks the action, fills its fields and submits; returns once the page reports the result. */
 async function agent(action: string, fields: Record<string, string>): Promise<void> {
-  await fillAgent(action, fields);
+  await ui.select("agent-action", action);
+  for (const [field, value] of Object.entries(fields)) await ui.fill(`agent-${field}`, value);
   await ui.click("agent-submit");
   await ui.id("agent-result").waitFor();
 }
 
-const goldLot = (lotId: string) => ({
-  "lot-id": lotId,
-  commodity: "Gold",
-  quantity: "1",
-  region: "CH",
-  "control-reference": "E2E CM",
-  "site-hash": hash("site"),
-  "release-condition": hash("condition"),
-  "register-doc-hash": hash("receipt"),
-});
-
 async function register(recorded: Recorded, lotId: string): Promise<string> {
-  await row(recorded, "security", "register", () => agent("register", goldLot(lotId)));
+  await row(recorded, "security", "register", () =>
+    agent("register", {
+      "lot-id": lotId,
+      commodity: "Gold",
+      quantity: "1",
+      region: "CH",
+      "control-reference": "E2E CM",
+      "site-hash": hash("site"),
+      "release-condition": hash("condition"),
+      "register-doc-hash": hash("receipt"),
+    }),
+  );
   const id = /Record #(\d+)/.exec(await ui.id("agent-result").innerText())?.[1];
   if (!id) throw new Error("the app shows no id for the registered record");
   return id;
@@ -255,8 +251,7 @@ const journey: Journey = {
 
         await until("the API to serve the loan's terms", async () => (ok(await http("GET", `/v1/loan-book/${loanId}/security?${EVM_CHAIN}`, { token }), "loan security").terms ? true : undefined));
         await ui.go(of("/loans"), vaults.TRUSTEE);
-        await fillAgent("register", goldLot("0"));
-        await switched(recorded, "security-agent-no-role", "agent-submit", vaults.SECURITY_AGENT);
+        await switched(recorded, "security-agent-no-role", "agent-lot-id", vaults.SECURITY_AGENT);
         const first = await register(recorded, "0");
         const { record } = await chain<{ record: { lotId: bigint } }>(ids().securityReader, "record", [BigInt(first)]);
         handedOver = await register(recorded, String(record.lotId));
@@ -451,7 +446,7 @@ journey.checks = [
   check("evm.trustee.cash", "Every cash reporter and trustee cash action of the inventory (#2840) goes from the trustee app through the Fordefi stand-in and succeeds on anvil", signedAll("cash")),
   check("evm.trustee.vaults", "The trustee's vault is refused the Security agent's and the Risk Council's action in the app, and after a vault switch on the same page the role's own vault is let through", (r) => {
     const seen = need(r, "evm.trustee.switched") as Record<string, { disabled: boolean }>;
-    return verdict(["agent-submit", "risk-council-escalate-button"].every((button) => seen[button]?.disabled), JSON.stringify(seen));
+    return verdict(["agent-lot-id", "risk-council-escalate-button"].every((control) => seen[control]?.disabled), JSON.stringify(seen));
   }),
   check("evm.trustee.chain-state", "The contracts end in the state the pages asked for: flag cleared, one loan written down and closed as defaulted, one repaid and closed, one rolled over", (r) => {
     const [d, p, o, s] = ["defaulted", "repaid", "rolled", "security"].map((k) => need(r, `evm.trustee.${k}`));

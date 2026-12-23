@@ -307,7 +307,7 @@ Set up by contract calls, not by clicks: the LP's whitelisting, the vault's refi
 | Check | What it compares |
 |-------|------------------|
 | `evm.trustee.risk-council`, `evm.trustee.security-agent`, `evm.trustee.cash` | every row of the inventory was signed by the stand-in with the row's function and succeeded |
-| `evm.trustee.vaults` | with the trustee's vault connected, the Security agent's submit and the Risk Council's declare default are disabled and the page names the vault; after the switch the button is enabled |
+| `evm.trustee.vaults` | with the trustee's vault connected, the Security agent's form and the Risk Council's declare default are disabled and the page names the vault; after the switch they are enabled |
 | `evm.trustee.chain-state` | the flag is cleared; the first loan is `Closed` for `Default` with the amended rate and adjustment and nothing outstanding; the second is repaid and `Closed`; the third has the new rate and a future maturity |
 | `evm.trustee.recorded` | `/v1/trustee-transactions` holds one record per signed call, from the vault that signed it, `executed` |
 
