@@ -13,8 +13,8 @@ import { http, ok, trusteeSession, until } from "../lib/stellar-world";
 import { TrusteeUi, type SignedCall } from "../lib/trustee-ui";
 import { minterRecoveryAbi } from "../../../packages/wallet-connect/src/evm/contracts/minter";
 import { stakedPlusdAbi } from "../../../packages/frontend/src/wallet/evm/abis/stakedPlusd";
-import loan, { abi, chain, CLOSURE, ids, role, STATUS, submitLoan } from "./evm-loan";
-import { check, need, units, verdict } from "./stellar-lp";
+import loan, { abi, chain, CLOSURE, events, ids, role, STATUS, submitLoan } from "./evm-loan";
+import { check, need, same, units, verdict } from "./stellar-lp";
 
 const ORIGINATE = ["submit and approve", "draw", "deal tokens", "wire in and disburse"];
 const OFFTAKER_PRICE = units("1100", 6);
@@ -378,6 +378,30 @@ const journey: Journey = {
       },
     },
     {
+      name: "repay with interest and close",
+      run: async (ctx) => {
+        const id = await originate(ctx);
+        const query = `${EVM_CHAIN}&amount=${OFFTAKER_PRICE}`;
+        await until("interest to accrue", async () => BigInt(ok(await http("GET", `/v1/loan-book/${id}/waterfall?${query}`, { token }), "waterfall").senior_coupon_net) > 0n || undefined);
+        const page = `/loans/${id}/record-repayment?chain=${EVM_CHAIN_ID}`;
+        const financials = async () => ok(await http("GET", `/v1/loan-book/${id}/financials?${EVM_CHAIN}`, { token }), "financials");
+        await ui.go(page, vaults.CASH_REPORTER);
+        await ui.page.locator('[data-testid="record-repayment-submit"]:enabled').waitFor();
+        // The app simulates the call in anvil's latest block, still the disbursement's: without a new block the registry has accrued nothing and refuses the interest.
+        await anvil.request({ method: "evm_mine" } as never);
+        await ui.signed(ROWS.cash.repay, () => ui.click("record-repayment-submit"));
+        await until("the API to show the loan repaid", async () => Number((await financials()).offtaker_outstanding) === 0 || undefined);
+        await ui.go(page, vaults.TRUSTEE);
+        await ui.signed(ROWS.cash.closeLoan, () => ui.click("record-repayment-close-submit"));
+        const api = await until("the API to show the loan closed", async () => {
+          const f = await financials();
+          return f.onchain_status === "Closed" ? f : undefined;
+        });
+        const [paid] = await events(ids().registry, "PaymentRecorded", { loanId: id });
+        ctx.recorded["evm.trustee.interest"] = { interest: String(paid.repayment.seniorInterest), status: await statusOf(id), api: { interest: api.interest, status: api.onchain_status } };
+      },
+    },
+    {
       name: "rollover",
       run: async (ctx) => {
         const { registry, reader } = ids();
@@ -453,7 +477,11 @@ journey.checks = [
     const good = d.status === "Closed" && d.reason === "Default" && d.rate === 130_000 && d.outstanding === "0" && d.adjustment === "1500000" && p.outstanding === "0" && p.status === "Closed" && o.rate === 140_000 && !o.matured && s.flaggedBy === "0";
     return verdict(good, JSON.stringify({ d, p, o, s }));
   }),
-  check("evm.trustee.recorded", "The API holds one record per signed call, from the vault that signed it, and confirms it on chain", (r) => {
+  check("evm.trustee.interest-closed", "A loan repaid in full with interest on the Record repayment page is closed there: the recorded interest is above 0 and the loan is Closed on chain and in the API", (r) => {
+    const i = need(r, "evm.trustee.interest");
+    return verdict(BigInt(i.interest) > 0n && same("interest", i.api.interest, i.interest).ok && i.status === "Closed" && i.api.status === "Closed", JSON.stringify(i));
+  }),
+  check("evm.trustee.recorded","The API holds one record per signed call, from the vault that signed it, and confirms it on chain", (r) => {
     const found = need(r, "evm.trustee.recorded");
     return verdict(Array.isArray(found) && found.every((f) => f.records === 1 && f.vault && f.status === "executed"), JSON.stringify(found));
   }),
