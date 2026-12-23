@@ -258,6 +258,7 @@ Formats an APY decimal fraction string as a percentage string.
 formatApy("0.0842"); // → "8.42%"
 formatApy(null); // → "—"
 formatApy(undefined); // → "—"
+formatApy("-5.39"); // → "—"
 ```
 
 ### `useLoanBook({ chainId })`

@@ -16,6 +16,8 @@ Time-weighted return of the wallet's share-price exposure, `shared::time_weighte
 
 Linear (simple-interest) annualisation: `(p_latest / p_oldest − 1) × 365 / days`, where `p_oldest` is the oldest price inside the `apy_days` window and `days` the span between it and the latest price. `null` when that span is under **7 days** (a short bump no longer annualises to a huge figure). The year length is #1630's.
 
+**Default losses (#3046).** The served `apy` is the share-price figure above and may be negative. A carve-out lowers the share price; the later write-down burn (from the Pocket) and a release or claim of recovered funds do not move it. The LP app never presents a negative `apy` as a rate: the `/stake` headline, the home stake card and the home "Current APY" cell show "—", and `/stake` adds a tooltip saying the share price fell because of a loan default. A loss that leaves the windowed figure positive is not flagged.
+
 ## Per-loan minted_yield
 
 `/v1/loan-book/{id}/financials` `minted_yield` = legacy `YieldMinted` `s_plusd_amount + treasury_amount` (missing key counts as 0) + Minter `CashRepaid.interest_minted` + the `PaymentRecorded` fee leg, net of reversals. This is consistent with `not_minted_yield = interest + fees + OET − minted_yield`; a legacy 100 + 33 repayment of 100 interest and 33 fees leaves `not_minted_yield = 0`.
