@@ -17,13 +17,6 @@ Bugs discovered during development that are not yet fixed. Log here, don't fix i
 
 ## Open
 
-### BUG-44: On EVM a loan repaid with interest cannot be closed in the trustee app
-- **Date:** 2026-12-22
-- **Location:** `packages/trustee/src/routes/-record-repayment.ts` (`nothingToMint`), `not_minted_yield` of `GET /v1/loan-book/{id}/financials`. Found while building the EVM trustee journey (#2876).
-- **Symptom:** The Close loan checklist needs `not_minted_yield` at 0. On anvil, a `repay` with 0.0001 USD of senior interest left `minted_yield` 0 and `not_minted_yield` 0.0001, so the checklist stays unmet.
-- **Root cause:** On `pipeline-contracts@0bbec7b` `repay` mints no interest, and `mintYield(amount)` carries no loan id, so the API has nothing to credit to the loan.
-- **Workaround:** None in the app; `closeLoan` called directly on the registry is not blocked by this figure.
-
 ### BUG-28: The trustee wire-in error mapping treats Minter code 13 as a missing trustline, but the source has 13 = `NonExistentRepayment` and 15 = `ReceiverNotAuthorized`
 - **Date:** 2026-10-27
 - **Location:** `packages/trustee/src/routes/-useLpBankDeposits.ts` (`mintError`). Found while planning #1712.
@@ -71,6 +64,14 @@ Bugs discovered during development that are not yet fixed. Log here, don't fix i
 - **Workaround:** None needed while unconsumed. Fix before wiring `GroupedRequest` to any endpoint.
 
 ## Resolved
+
+### BUG-44: On EVM a loan repaid with interest cannot be closed in the trustee app [FIXED 2026-12-23 / #3049]
+- **Date:** 2026-12-22
+- **Location:** `packages/trustee/src/routes/-record-repayment.ts` (`nothingToMint`), `not_minted_yield` of `GET /v1/loan-book/{id}/financials`. Found while building the EVM trustee journey (#2876).
+- **Symptom:** The Close loan checklist needs `not_minted_yield` at 0. On anvil, a `repay` with 0.0001 USD of senior interest left `minted_yield` 0 and `not_minted_yield` 0.0001, so the checklist stays unmet.
+- **Root cause:** On `pipeline-contracts@0bbec7b` `repay` mints no interest, and `mintYield(amount)` carries no loan id, so the API has nothing to credit to the loan.
+- **Workaround:** None in the app; `closeLoan` called directly on the registry is not blocked by this figure.
+- **Resolved:** #3049 serves an EVM loan's recorded interest, fees and OET as its `minted_yield`, so `not_minted_yield` is always 0 on EVM ([yield-apy-semantics.md](../product-specs/yield-apy-semantics.md)). Covered by an API unit test; not yet replayed in the EVM trustee journey.
 
 ### BUG-43: `CompanyDocsModal.test.tsx` — "saves changed profile fields and submits existing documents without uploading files" is timing-flaky [FIXED 2026-12-07 / #2547]
 - **Tracked:** #2547, seen in the full gate for #1990 (gate log 2026-12-07T19-03-22-93495).

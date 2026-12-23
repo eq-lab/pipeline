@@ -89,6 +89,7 @@ pub const AUDIT_EVENT_NAMES: &[&str] = &[
     "CashCorrected",
     "MintCorrected",
     "LossAbsorbed",
+    "YieldBooked",
     "Pledged",
     "HaircutSet",
     "FloorSet",
@@ -583,7 +584,7 @@ fn render(
             )
         }
 
-        // Historical rows only (no longer indexed); yield now arrives as `CashRepaid`.
+        // Historical rows only (no longer indexed).
         "YieldMinted" => {
             let vault = param_amount(params, "s_plusd_amount", chain_kind);
             let treasury = param_amount(params, "treasury_amount", chain_kind);
@@ -803,6 +804,8 @@ fn render(
             "delta",
             &["entry_id", "original_id"],
         ),
+
+        "YieldBooked" => with_amount("Yield booked", params, chain_kind, "amount", &["epoch"]),
 
         "MintCorrected" => with_amount("Mint corrected", params, chain_kind, "amount", &[]),
 

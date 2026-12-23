@@ -287,7 +287,7 @@ Steps: wires (record, assign, return, settle, cancel) → draw, register the deb
 
 Play it once per stack, alone on a fresh stack or in a full run: its rolled-over loan stays active, and LP, loan and risk journeys replayed after it on the same stack had chain-wide checks red (`evm.reconcile.financial-position`, `evm.reconcile.tvl`, `evm.loan-book.summary`, `evm.risk.no-yield`) that are green on a fresh one. In a full run the risk journey's write-down has emptied the sPLUSD vault under the LP's shares, and the contract refuses every stake while the vault is impaired (`StakedPipelineUSDVaultImpaired`), so the journey's LP first sends the vault 100 PLUSD.
 
-Set up by contract calls, not by clicks: the LP's whitelisting, the vault's refill, the escrowed wires, the LP's wire-out requests, the origination of the second and third loans, the mis-split repayment to reverse, and the short maturity that makes the third loan past due. The mis-split repayment is dated at the latest block, before interest accrues: a loan repaid with interest cannot be closed in the app on EVM (BUG-44). `record_income` has no EVM function.
+Set up by contract calls, not by clicks: the LP's whitelisting, the vault's refill, the escrowed wires, the LP's wire-out requests, the origination of the second and third loans, the mis-split repayment to reverse, and the short maturity that makes the third loan past due. The mis-split repayment is dated at the latest block, before interest accrues, so the journey does not cover closing a loan repaid with interest (BUG-44, fixed by #3049). `record_income` has no EVM function.
 
 | Check | What it compares |
 |-------|------------------|

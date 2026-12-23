@@ -1394,12 +1394,11 @@ impl ContractLogsRepo {
         Ok(normalise_plusd_ledger(parse_chain_type(chain_id)?, rows))
     }
 
-    /// All `YieldMinted` events for a chain with `block_timestamp <= to_unix`,
-    /// ordered by `block_timestamp`.
+    /// Vault yield mints (EVM `YieldBooked`, legacy `YieldMinted`) for a chain with
+    /// `block_timestamp <= to_unix`, ordered by `block_timestamp`.
     ///
     /// Used by the Dashboard yield-history and summary endpoints to compute the
-    /// cumulative net PLUSD minted to the sPLUSD vault. `s_plusd_amount` is
-    /// sourced from `params->>'s_plusd_amount'`.
+    /// cumulative net PLUSD minted for the sPLUSD vault.
     pub async fn list_yield_mints<'e, E>(
         &self,
         executor: E,
@@ -1412,13 +1411,14 @@ impl ContractLogsRepo {
         let rows = sqlx::query_as::<_, YieldMintRow>(
             "SELECT
                  block_timestamp,
-                 -- COALESCE guards a malformed row missing `s_plusd_amount`:
+                 -- COALESCE guards a malformed row missing its amount:
                  -- a NULL would otherwise fail-decode the whole query and 500
                  -- the summary + yield-history endpoints.
-                 COALESCE((params->>'s_plusd_amount')::numeric, 0) AS s_plusd_amount
+                 COALESCE((params->>'s_plusd_amount')::numeric, (params->>'amount')::numeric, 0)
+                     AS s_plusd_amount
              FROM contract_logs
              WHERE chain_id = $1
-               AND event_name = 'YieldMinted'
+               AND event_name IN ('YieldMinted', 'YieldBooked')
                AND block_timestamp <= $2
              ORDER BY block_timestamp",
         )

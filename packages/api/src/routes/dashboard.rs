@@ -34,7 +34,7 @@
 //! | `outstanding_in_loans` | `financial_position::compute_financial_position` → `assets.deployed.secured_loans_outstanding` |
 //! | `loan_book_yield` | `loan_book::compute_loan_book` → `summary.avg_yield` |
 //! | `current_apy_net_to_splusd` | effective-haircut net rate: `gross_book_rate × (Σ senior_interest / Σ (senior_interest + mgmt_fee + perf_fee))` |
-//! | `cumulative_yield_total` | LP yield: legacy Σ `YieldMinted.s_plusd_amount` + Minter `CashRepaid.interest_minted` of non-carved-out loans (no `LoanDefaulted` at or before the repayment), net of `CashRepaymentReversed`; fees excluded |
+//! | `cumulative_yield_total` | LP yield, see `docs/product-specs/yield-apy-semantics.md` |
 //!
 //! ## Conventions
 //!
@@ -105,9 +105,10 @@ pub struct DashboardSummaryResponse {
     /// Outstanding-senior-weighted gross current senior interest rate (decimal-fraction string, e.g.
     /// `"0.109000"` = 10.9 %). `null` when there are no active loans or nothing is outstanding.
     pub loan_book_yield: Option<String>,
-    /// Cumulative LP yield since inception: legacy `YieldMinted.s_plusd_amount` plus
-    /// `CashRepaid.interest_minted` of loans not carved out at the repayment, net of
-    /// `CashRepaymentReversed`; fees excluded. Not equal to Σ LoanBook `minted_yield`.
+    /// Cumulative LP yield since inception: legacy `YieldMinted.s_plusd_amount` plus, on EVM,
+    /// `YieldBooked.amount`, or, on Stellar, `CashRepaid.interest_minted` of loans not carved
+    /// out at the repayment, net of `CashRepaymentReversed`; fees excluded. Not equal to
+    /// Σ LoanBook `minted_yield`.
     /// USDC (6-decimal string).
     pub cumulative_yield_total: String,
 }
@@ -385,9 +386,8 @@ async fn read_chain(
     })
 }
 
-/// One chain's cumulative LP-yield step events: legacy `YieldMinted.s_plusd_amount` plus
-/// `CashRepaid.interest_minted` of non-carved-out loans (netted against reversals), all base-6;
-/// carved-out interest too on a Stellar chain with a pocket key.
+/// One chain's cumulative LP-yield step events in base-6 (see `chain_yield_deltas`); a Stellar
+/// chain with a pocket key counts carved-out interest too.
 async fn read_chain_yield(
     state: &AppState,
     chain_id: i64,
@@ -423,8 +423,9 @@ async fn read_chain_yield(
 
 // ── Compute ──────────────────────────────────────────────────────────────────
 
-/// One chain's cumulative LP-yield step events in base-6 USDC: the legacy `YieldMinted`
-/// vault leg (already normalised by the repo) plus `CashRepaid.interest_minted`. Fees are
+/// One chain's cumulative LP-yield step events in base-6 USDC: `YieldBooked` and the legacy
+/// `YieldMinted` vault leg (already normalised by the repo) plus, on Stellar only,
+/// `CashRepaid.interest_minted`. Fees are
 /// excluded, and so are repayments with a `LoanDefaulted` at or before them (carved-out
 /// interest is minted to the Pocket). Per loan, the running raw interest (`+` at the mint,
 /// `-` at its `CashRepaymentReversed`) is normalised with `normalize_usdc_amount(kind, …)`
@@ -453,6 +454,11 @@ fn yield_deltas(
     legacy: &[YieldMintRow],
     repayments: &[RepaymentMintRow],
 ) -> Vec<YieldMintRow> {
+    // EVM yield is `YieldBooked`, already in `legacy`; `repay` mints none.
+    let repayments = match kind {
+        ChainKind::Evm => &[],
+        ChainKind::Stellar => repayments,
+    };
     let mut by_loan: BTreeMap<String, Vec<(i64, BigDecimal)>> = BTreeMap::new();
     for r in repayments {
         if r.reversed_at.is_some_and(|rev| rev <= r.block_timestamp) {
@@ -644,8 +650,8 @@ pub fn compute_tvl_series(flows: &[PlusdDeltaRow], from: i64, to: i64, step: i64
 }
 
 /// Pure computation: no DB calls. Walks the sample grid and emits the running
-/// cumulative net yield minted (Σ of the yield step events — historical `YieldMinted`
-/// plus netted `CashRepaid` mints, see `chain_yield_deltas`) at each grid point.
+/// cumulative net yield minted (Σ of the yield step events, see `chain_yield_deltas`) at each
+/// grid point.
 ///
 /// Grid: same as `compute_tvl_series`. Events with `block_timestamp > t` are
 /// excluded from the running sum at `t`. Empty `mints` → `[]`.
@@ -692,7 +698,7 @@ fn empty_tvl_history() -> TvlHistoryResponse {
     }
 }
 
-/// `YieldHistoryResponse` for a chain with no `YieldMinted` events yet.
+/// `YieldHistoryResponse` for a chain with no yield events yet.
 fn empty_yield_history() -> YieldHistoryResponse {
     let zero = base6_to_decimal_string(&BigDecimal::from(0));
     YieldHistoryResponse {

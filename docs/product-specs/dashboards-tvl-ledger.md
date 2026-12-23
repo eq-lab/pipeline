@@ -42,4 +42,4 @@ Same grid, `MAX_SAMPLES` cap and time-weighted `max` / `min` / `average` as befo
 
 ## Known gaps
 
-The Pocket contract is not indexed. Its `Burned` equals `LoanWrittenDown.burned` and its `Unreleased` interest burn is derived from the reversed `CashRepaid`. An asset-admin mint or burn of Stellar PLUSD outside the Minter, DepositManager and WithdrawalQueue is not visible. Events before the indexer start block are missing.
+EVM `YieldBooked` (PLUSD minted by `Minter.mintYield`) has no ledger row, so EVM TVL is short by the booked yield (#3021). The Pocket contract is not indexed. Its `Burned` equals `LoanWrittenDown.burned` and its `Unreleased` interest burn is derived from the reversed `CashRepaid`. An asset-admin mint or burn of Stellar PLUSD outside the Minter, DepositManager and WithdrawalQueue is not visible. Events before the indexer start block are missing.

@@ -681,7 +681,6 @@ pub fn parse_cash_repaid(log: &Log) -> Option<ContractLog> {
                 "repayment_id": decoded.repaymentId.to_string(),
                 "sale_id": decoded.saleId.to_string(),
                 "cash": decoded.cash.to_string(),
-                // shortcut: 0bbec7b books yield via YieldBooked (stored as its own row); the API yield totals do not sum YieldBooked yet, upgrade when the dashboard yield spec counts it.
                 "interest_minted": "0",
                 "fees": decoded.fees.to_string(),
                 "value_date": decoded.valueDate.to_string(),

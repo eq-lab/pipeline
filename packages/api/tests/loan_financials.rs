@@ -7,7 +7,7 @@
 
 use bigdecimal::BigDecimal;
 
-use pipeline_api::routes::loan_financials::build_response;
+use pipeline_api::routes::loan_financials::{build_response, recorded_gross};
 use shared::contract_logs_repo::{EconomicsEventRow, LoanSnapshotRow};
 use shared::loan_snapshot::{LoanSnapshot, RepaymentSnapshot};
 
@@ -118,6 +118,17 @@ fn derives_realized_figures_and_outstanding() {
     // No events → epoch 1 at the origination rate (1_200 bps).
     assert_eq!(resp.epoch.number, 1);
     assert_eq!(resp.epoch.current_apy_bps, 1_200);
+}
+
+#[test]
+fn evm_minted_yield_is_the_recorded_gross_so_nothing_is_left_to_mint() {
+    let mut repayment = repayment(36, 3, 2, 100);
+    repayment.oet_alloc = BigDecimal::from(1);
+    let snap = snapshot("Performing", 100, 0, 100, repayment);
+    let minted = recorded_gross(&snap);
+    assert_eq!(minted, BigDecimal::from(42));
+    let resp = build_response(&row(snap), &minted, &[], true, 0);
+    assert_eq!(resp.not_minted_yield, "0.000000");
 }
 
 #[test]
