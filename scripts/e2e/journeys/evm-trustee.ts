@@ -481,7 +481,7 @@ journey.checks = [
     const i = need(r, "evm.trustee.interest");
     return verdict(BigInt(i.interest) > 0n && same("interest", i.api.interest, i.interest).ok && i.status === "Closed" && i.api.status === "Closed", JSON.stringify(i));
   }),
-  check("evm.trustee.recorded","The API holds one record per signed call, from the vault that signed it, and confirms it on chain", (r) => {
+  check("evm.trustee.recorded", "The API holds one record per signed call, from the vault that signed it, and confirms it on chain", (r) => {
     const found = need(r, "evm.trustee.recorded");
     return verdict(Array.isArray(found) && found.every((f) => f.records === 1 && f.vault && f.status === "executed"), JSON.stringify(found));
   }),
