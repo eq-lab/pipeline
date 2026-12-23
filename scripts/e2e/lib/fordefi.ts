@@ -24,6 +24,9 @@ export const FORDEFI = {
   stellar: { vaultId: "e2e00000-0000-4000-8000-000099000001", chain: "stellar_e2e_standalone", vault: Keypair.fromRawEd25519Seed(seed("stellar-vault")) },
   evmFlaggedWallet: privateKeyToAccount(`0x${seed("evm-flagged").toString("hex")}`).address,
   stellarFlaggedWallet: Keypair.fromRawEd25519Seed(seed("stellar-flagged")),
+  /** The ramp account of the backend's custody/ramp lists: an address only, no journey funds it. */
+  evmRampWallet: privateKeyToAccount(`0x${seed("evm-ramp").toString("hex")}`).address,
+  stellarRampWallet: Keypair.fromRawEd25519Seed(seed("stellar-ramp")),
   /** Scripted failures by the transfer amount in base units, on either chain. */
   failures: { policyBlocked: 1_001_000_000n, serverError: 1_002_000_000n, aborted: 1_003_000_000n },
   /** The trustee role: a vault in a vault group permitted to the user group `pipeline-trustee` (FORDEFI_ROLES `trustee`). */

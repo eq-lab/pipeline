@@ -317,6 +317,11 @@ function stellarEnv(
       [`CHAIN_${ID}_DEPOSIT_ROUTING_CLEAN_WALLET`]: k.withdrawalCustodian,
       [`CHAIN_${ID}_DEPOSIT_ROUTING_FLAGGED_WALLET`]:
         FORDEFI.stellarFlaggedWallet.publicKey(),
+      // Each backend ignores its custody list without a ramp list; stellar-mainnet has no ramp account to name.
+      [`CHAIN_${ID}_API_STELLAR_RAMP_ADDRESSES`]:
+        FORDEFI.stellarRampWallet.publicKey(),
+      JOB_INDEXER_STELLAR_CUSTODY_ADDRESSES: k.withdrawalCustodian,
+      JOB_INDEXER_STELLAR_RAMP_ADDRESSES: FORDEFI.stellarRampWallet.publicKey(),
     }),
     ...(cleanWallet && {
       [`CHAIN_${ID}_API_STELLAR_CUSTODY_ADDRESSES`]: cleanWallet,
@@ -361,6 +366,11 @@ function evmEnv(
     [`${E}_API_SECURITY_REGISTRY_ADDRESS`]: a.PipelineSecurityRegistry,
     [`${E}_API_SECURITY_RECORD_NFT_ADDRESS`]: a.PipelineSecurityRecordNft,
     [`${E}_API_CUSTODY_ADDRESSES`]: k.custodian,
+    [`${E}_API_RAMP_ADDRESSES`]: FORDEFI.evmRampWallet,
+    // The worker tracks no transfers without the asset address.
+    [`JOB_INDEXER_EVM_${EVM_CHAIN_ID}_ASSET_ADDRESS`]: a.USDC,
+    [`JOB_INDEXER_EVM_${EVM_CHAIN_ID}_CUSTODY_ADDRESSES`]: k.custodian,
+    [`JOB_INDEXER_EVM_${EVM_CHAIN_ID}_RAMP_ADDRESSES`]: FORDEFI.evmRampWallet,
     [`${C}_FORDEFI_VAULT_ID`]: FORDEFI.evm.vaultId,
     [`${C}_FORDEFI_VAULT_ADDRESS`]: FORDEFI.evm.vault,
     [`${C}_FORDEFI_CHAIN`]: FORDEFI.evm.chain,
