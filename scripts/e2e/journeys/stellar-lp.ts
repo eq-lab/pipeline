@@ -31,9 +31,9 @@ export function units(s: string, places: number): bigint {
 /** Stellar raw (7 decimals) in the API's 6-decimal USD unit, truncated the way the API normalizes. */
 const usd6 = (raw: bigint) => raw / 10n;
 
-export async function voucher(kind: "deposits" | "withdrawals", id: bigint) {
+export async function voucher(kind: "deposits" | "withdrawals", id: bigint, wallet = me()) {
   return until(`the ${kind} voucher of request ${id}`, async () => {
-    const r = await http("GET", `/v1/${kind}/${id}/voucher?wallet=${me()}&${CHAIN}`);
+    const r = await http("GET", `/v1/${kind}/${id}/voucher?wallet=${wallet}&${CHAIN}`);
     return voucherReply(r, `${kind} voucher`) as { amount: string; user: string; signature: string; deadline: string } | undefined;
   });
 }

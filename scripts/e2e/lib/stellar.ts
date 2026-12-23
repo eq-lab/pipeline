@@ -11,6 +11,7 @@ import {
   Operation,
   rpc,
   scValToNative,
+  type Transaction,
   TransactionBuilder,
   type xdr,
 } from "@stellar/stellar-sdk";
@@ -96,9 +97,13 @@ export async function submit(signer: Keypair, op: xdr.Operation, fn: string): Pr
   const tx = new TransactionBuilder(account, { fee: HARNESS_FEE, networkPassphrase: net.passphrase }).addOperation(op).setTimeout(60).build();
   const sim = await soroban.simulateTransaction(tx);
   if (rpc.Api.isSimulationError(sim)) throw new Error(`${fn}: simulation failed: ${sim.error}`);
-  const prepared = rpc.assembleTransaction(tx, sim).build();
-  prepared.sign(signer);
-  const sent = await soroban.sendTransaction(prepared);
+  return send(signer, rpc.assembleTransaction(tx, sim).build(), fn);
+}
+
+export async function send(signer: Keypair, assembled: Transaction | string, fn: string): Promise<unknown> {
+  const tx = typeof assembled === "string" ? (TransactionBuilder.fromXDR(assembled, net.passphrase) as Transaction) : assembled;
+  tx.sign(signer);
+  const sent = await soroban.sendTransaction(tx);
   if (sent.status === "ERROR") throw new Error(`${fn}: send failed: ${sent.errorResult?.result().switch().name}`);
   const done = await soroban.pollTransaction(sent.hash, { attempts: 60, sleepStrategy: () => 500 });
   if (done.status !== "SUCCESS") throw new Error(`${fn}: transaction ${sent.hash} ${done.status}`);

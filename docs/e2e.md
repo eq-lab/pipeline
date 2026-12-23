@@ -11,7 +11,7 @@ Two chains, Stellar and EVM; `--chains stellar,evm` picks them (default both). I
 - Docker via colima, with docker compose (`brew install colima docker docker-compose && colima start`).
 - Stellar CLI 30 (`brew install stellar-cli`), `just`, `jq`, `python3` and `curl` (the contracts deploy, `deployments/lib.sh`, uses `python3` for `strkey_to_pubkey` and `curl` for `latest_ledger`; on macOS `python3` comes with Xcode CLT: `xcode-select --install`); `up.sh --prepare` stops at once if `python3 --version` or `curl --version` fails.
 - Rust with the wasm target (`rustup target add wasm32v1-none`).
-- Node and yarn (`yarn install` in the checkout), Google Chrome for the EVM trustee journey.
+- Node and yarn (`yarn install` in the checkout), Google Chrome for the EVM trustee and Stellar request race journeys.
 - Read access to `eq-lab/pipeline-stellar-contracts` over HTTPS (`gh auth setup-git`).
 - For EVM: Foundry 1.9 (`foundryup`; `forge` on the host), read access to `eq-lab/pipeline-contracts` and its submodules over HTTPS, and npm registry access (the OpenZeppelin upgrades plugin runs `npx @openzeppelin/upgrades-core` during the deploy).
 
@@ -203,6 +203,20 @@ The stack grants the `trustee` `SECURITY_AGENT` (`register`, `perfect`) and the 
 | `<chain>.routing.clear` | the voucher answers 425 `kyt_pending` while the row is not `completed` and never 200 before; the row is `completed` to `clean` with a hash; wallet 1 gains the amount, the vault nets 0, wallet 2 is unchanged |
 | `<chain>.routing.flagged` | the row is `completed` to `flagged`; voucher 403; wallet 2 gains the amount, wallet 1 is unchanged, the vault nets 0 |
 | `<chain>.routing.failure` | the row is `failed` or `unknown`; an `ERROR` routing alert names the request; no voucher; the amount stays on the vault, wallet 1 is unchanged |
+
+## Stellar request race journey
+
+`scripts/e2e/journeys/stellar-race.ts` (`--chains stellar --journeys race`; in a full run after the Stellar routing journey): a request keeps its place when others land between its simulation and its submit (#2345, #2357). Request ids come from a counter, so the storage keys simulated for one id are wrong once another request lands; the LP app's builders add spare keys for the next three ids (`widenRequestFootprint`).
+
+1. **Two accounts.** A and B are fresh, funded with 200 USDC, passed through KYC, each with 40 PLUSD from a claimed deposit.
+2. **Deposit races**, k = 1, 2, 3. A's transaction is built by `buildRequestDeposit`, B then lands k `request_deposit` calls, and only then is A's transaction signed and sent, once, with no rebuild.
+3. **Withdrawal races**, the same with `buildRequestWithdrawal` and `request_withdrawal`.
+
+The builders run in the LP app itself: headless Chrome opens the stack's LP app and imports the contract modules from its `vite dev` server, so they use the app's own env and dependencies (a production build does not serve them). The page only returns the unsigned XDR; signing, the competing requests and the submit are the harness's. The import is passed to the page as a string, because `tsx` would rewrite it inside a function.
+
+| Check | What it compares |
+|-------|------------------|
+| `stellar.race.deposit`, `stellar.race.withdrawal` | for each k, A's only submit succeeded and its request id is the simulated id plus k, so exactly k competitors did land in between |
 
 ## EVM world
 

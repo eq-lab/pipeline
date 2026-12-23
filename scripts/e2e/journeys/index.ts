@@ -11,7 +11,8 @@ import stellarAml from "./stellar-aml";
 import stellarLoan from "./stellar-loan";
 import stellarLp from "./stellar-lp";
 import stellarMainnet from "./stellar-mainnet";
+import stellarRace from "./stellar-race";
 import stellarRisk from "./stellar-risk";
 import stellarRouting from "./stellar-routing";
 
-export const journeys: Journey[] = [stellarLp, stellarLoan, stellarRisk, stellarAml, stellarRouting, evmLp, evmLoan, evmRisk, evmTrustee, evmRouting, evmAml, stellarMainnet];
+export const journeys: Journey[] = [stellarLp, stellarLoan, stellarRisk, stellarAml, stellarRouting, stellarRace, evmLp, evmLoan, evmRisk, evmTrustee, evmRouting, evmAml, stellarMainnet];

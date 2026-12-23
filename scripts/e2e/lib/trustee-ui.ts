@@ -12,6 +12,11 @@ const executeAbi = parseAbi(["function execute(address target, bytes data) payab
 const APP = `http://localhost:${PORTS.trustee}`;
 const TIMEOUT_MS = 20_000;
 
+export const chrome = (): Promise<Browser> =>
+  chromium.launch({ channel: "chrome" }).catch((e: unknown) => {
+    throw new Error(`the browser journeys need Google Chrome: ${String(e).split("\n")[0]}`);
+  });
+
 export interface SignedCall {
   call: string;
   target: Address;
@@ -27,9 +32,7 @@ export class TrusteeUi {
   ) {}
 
   static async open(tag: string, session: { email: string; password: string }, vault: Address): Promise<TrusteeUi> {
-    const browser = await chromium.launch({ channel: "chrome" }).catch((e: unknown) => {
-      throw new Error(`the trustee journey needs Google Chrome: ${String(e).split("\n")[0]}`);
-    });
+    const browser = await chrome();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1200 } });
     page.setDefaultTimeout(TIMEOUT_MS);
     page.on("dialog", (d) => void d.accept());
