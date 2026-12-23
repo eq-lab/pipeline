@@ -105,6 +105,7 @@ describe("stellar-mainnet guard", () => {
     assert.equal(env.CHAIN_99000002_STELLAR_NETWORK_PASSPHRASE, MAINNET_PASSPHRASE);
     assert.equal(env.INTERCEPTA_BASE_URL, "https://api.web3antivirus.io/api/public");
     assert.equal(env.E2E_WALLET_SECRET, undefined);
+    assert.deepEqual([env.VITE_STELLAR_CLEAN_WALLET_ID, apiEnv(env, c).CHAIN_99000002_API_STELLAR_CUSTODY_ADDRESSES], [owner.E2E_MAINNET_ROUTING_CLEAN_WALLET, owner.E2E_MAINNET_ROUTING_CLEAN_WALLET]);
   });
 
   it("still refuses any other host, a remote database, and the local guard refuses mainnet altogether", () => {

@@ -87,7 +87,7 @@ export function loadMainnetConfig(env: NodeJS.ProcessEnv = process.env): Mainnet
   return {
     network,
     addresses,
-    accounts: { ...pub, verifierSecret: secrets.verifierSecret, relayerSecret: secrets.relayerSecret, browserLpSecret: "" },
+    accounts: { ...pub, verifierSecret: secrets.verifierSecret, relayerSecret: secrets.relayerSecret, browserLpSecret: "", cleanWallet: clean },
     lp: Keypair.fromSecret(secrets.lpSecret),
     intercepta,
     fordefi,

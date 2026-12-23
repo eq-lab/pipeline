@@ -51,6 +51,8 @@ export interface Accounts {
   browserLpSecret: string;
   /** The mock USDC's issuer on the local network; set, it configures deposit routing through the Fordefi stand-in. */
   usdcIssuer?: string;
+  /** Wallet 1 on the stellar-mainnet profile; the local stack's is the withdrawal custodian. */
+  cleanWallet?: string;
 }
 
 export interface StellarDeployment {
@@ -248,6 +250,8 @@ function stellarEnv(
       `startLedger must be a positive ledger, got ${startLedger}`,
     );
   const S = `CHAIN_${ID}_STELLAR`;
+  const cleanWallet =
+    k.cleanWallet ?? (k.usdcIssuer && k.withdrawalCustodian);
   return {
     JOB_INDEXER_STELLAR_ASSET_ID: a.usdc,
     [`CHAIN_${ID}_TYPE`]: "stellar",
@@ -313,8 +317,10 @@ function stellarEnv(
       [`CHAIN_${ID}_DEPOSIT_ROUTING_CLEAN_WALLET`]: k.withdrawalCustodian,
       [`CHAIN_${ID}_DEPOSIT_ROUTING_FLAGGED_WALLET`]:
         FORDEFI.stellarFlaggedWallet.publicKey(),
-      [`CHAIN_${ID}_API_STELLAR_CUSTODY_ADDRESSES`]: k.withdrawalCustodian,
-      VITE_STELLAR_CLEAN_WALLET_ID: k.withdrawalCustodian,
+    }),
+    ...(cleanWallet && {
+      [`CHAIN_${ID}_API_STELLAR_CUSTODY_ADDRESSES`]: cleanWallet,
+      VITE_STELLAR_CLEAN_WALLET_ID: cleanWallet,
     }),
   };
 }
