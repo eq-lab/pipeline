@@ -12,6 +12,7 @@ import { u32 } from "../../../packages/wallet-connect/src/stellar/contracts/scva
 import loan, { chain, execute, ids } from "./stellar-loan";
 import lp, { claimArgs, voucher } from "./stellar-lp";
 import { rejection, riskApi, riskChecks } from "./risk-checks";
+import { recoverDefaulted, recoveryChecks } from "./stellar-default";
 
 const DEPOSIT = 20n * ONE;
 const STAKE = 8n * ONE;
@@ -100,6 +101,14 @@ const journey: Journey = {
         // The pinned justfile maps `pause` to PAUSER and leaves `unpause` to ADMIN, which the deployer holds.
         await setPaused(w.deployer, "unpause");
         recorded["risk.unpause"] = { by: w.deployer.publicKey(), paused: await pausedFlags(), errors: await attempt() };
+      },
+    },
+    {
+      name: "recover a defaulted loan",
+      run: async (ctx) => {
+        const scratch: Record<string, Entry> = {};
+        for (const s of loan.steps.filter((x) => ORIGINATE.includes(x.name))) await s.run({ ...ctx, recorded: scratch });
+        await recoverDefaulted(ctx, w, council, scratch["loan.draw"].loanId);
       },
     },
     {
@@ -197,6 +206,7 @@ const journey: Journey = {
   ],
   checks: [
     ...riskChecks("stellar"),
+    ...recoveryChecks,
     check("stellar.risk.stale-record", "A not_on_chain record of the vault whose sequence number is already consumed raises no pending warning, and the next transaction goes through (#3041)", (r) => {
       const d = need(r, "risk.staleRecord");
       return verdict(d.stillPending && d.whileLive !== null && d.afterConsumed === null, JSON.stringify(d));

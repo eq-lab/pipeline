@@ -10,7 +10,7 @@ import { FORDEFI } from "../lib/fordefi";
 import { EVM_CHAIN_ID } from "../lib/guard";
 import { http, ok, psql, trusteeSession, until } from "../lib/stellar-world";
 import { chrome, TrusteeUi } from "../lib/trustee-ui";
-import { E2E_EVM_ACCOUNT_STORAGE_KEY } from "../../../packages/wallet-connect/src/evm/e2eConnector";
+import { E2E_EVM_ACCOUNT_STORAGE_KEY, E2E_EVM_WALLET_ID } from "../../../packages/wallet-connect/src/evm/e2eConnector";
 import { pocketAbi } from "../../../packages/wallet-connect/src/evm/contracts/pocket";
 import { stakedPlusdAbi } from "../../../packages/frontend/src/wallet/evm/abis/stakedPlusd";
 import { depositManagerAbi } from "../../../packages/frontend/src/wallet/evm/abis/depositManager";
@@ -34,7 +34,8 @@ export async function recoverDefaulted(ctx: JourneyContext, w: EvmWorld, council
   const me = w.lp.address;
   const loanId = await originate();
 
-  await send(role("WhitelistManager"), w.whitelist, abi, "allow", [holder.address]);
+  // The registry refuses an address it already allows: a replay on the same stack.
+  if (!(await read<boolean>(w.whitelist, "isAllowed", [holder.address]))) await send(role("WhitelistManager"), w.whitelist, abi, "allow", [holder.address]);
   const shares = await read<bigint>(w.vault, "balanceOf", [me]);
   const redeemed = shares > 0n ? await send<bigint>(w.lp, w.vault, stakedPlusdAbi, "redeem", [shares, me, me]) : 0n;
   // Fresh PLUSD for the holder: the LP's own is what the trustee journey refills the vault with.
@@ -48,7 +49,7 @@ export async function recoverDefaulted(ctx: JourneyContext, w: EvmWorld, council
 
   // /v1/stats annualises nothing under 7 days of share prices; a copy of today's price 8 days back gives it the span.
   await until("the price poller to sample the share price", async () => psql(ctx.tag, `SELECT 1 FROM share_prices WHERE chain_id = ${EVM_CHAIN_ID} LIMIT 1;`) || undefined);
-  psql(ctx.tag, `INSERT INTO share_prices (chain_id, vault_address, block_number, block_timestamp, price) SELECT chain_id, vault_address, 0, now() - interval '8 days', price FROM share_prices WHERE chain_id = ${EVM_CHAIN_ID} ORDER BY block_number DESC LIMIT 1;`);
+  psql(ctx.tag, `INSERT INTO share_prices (chain_id, vault_address, block_number, block_timestamp, price) SELECT chain_id, vault_address, 0, now() - interval '8 days', price FROM share_prices WHERE chain_id = ${EVM_CHAIN_ID} ORDER BY block_number DESC LIMIT 1 ON CONFLICT DO NOTHING;`);
 
   await send(council, ids().registry, abi, "setDefault", [loanId]);
   // The LP stakes again after the pocket's snapshot, so the later journeys find its shares.
@@ -111,9 +112,12 @@ export async function recoverDefaulted(ctx: JourneyContext, w: EvmWorld, council
         },
         [E2E_EVM_ACCOUNT_STORAGE_KEY, account],
       );
+      // A returning LP: the app restores the remembered wallet on load. Without one it opens on Stellar, which an EVM-only stack does not serve, and offers no Connect.
+      await page.addInitScript(
+        (id) => localStorage.setItem("wagmi.store", JSON.stringify({ state: { connections: { __type: "Map", value: [["e2e", { connector: { id } }]] }, current: null }, version: 2 })),
+        E2E_EVM_WALLET_ID,
+      );
       await page.goto(`http://localhost:${PORTS.lp}/stake`);
-      await page.getByTestId("stake-connect-button").click();
-      await page.getByText("E2E test wallet").click();
       return page;
     };
     const card = async (page: Page) => {
@@ -129,8 +133,9 @@ export async function recoverDefaulted(ctx: JourneyContext, w: EvmWorld, council
     };
 
     const page = await open(holder.address);
-    const headline = await page.getByTestId("stake-header").innerText();
+    // The tooltip shows once the stats are in; until then the headline is a dash whatever the rate.
     await page.getByTestId("stake-apy-loss-info").waitFor();
+    const headline = await page.getByTestId("stake-header").innerText();
     ctx.recorded["evm.risk.apy"] = { served: apy, headline };
     const before = await card(page);
     const balanceBefore = await read<bigint>(w.plusd, "balanceOf", [holder.address]);
@@ -164,7 +169,7 @@ export const recoveryChecks: Check[] = [
   check("evm.risk.default-repay", "A defaulted loan is repaid from the trustee app: the Record repayment entry is shown, the amount is editable and capped at default_max_amount, a larger one is refused, and closeDefaulted then closes the loan (#3031)", (r) => {
     const d = need(r, "evm.risk.defaultRepay");
     const good =
-      d.editable && BigInt(d.prefill) >= BigInt(d.max[0]) && BigInt(d.prefill) <= BigInt(d.max[1]) && BigInt(d.prefill) > BigInt(d.outstanding) &&d.outstandingAfter === "0" && /in Default/.test(d.refused.message) && d.refused.submitDisabled && d.closed?.join() === "Closed,Default";
+      d.editable && BigInt(d.prefill) >= BigInt(d.max[0]) && BigInt(d.prefill) <= BigInt(d.max[1]) && BigInt(d.prefill) > BigInt(d.outstanding) && d.outstandingAfter === "0" && /in Default/.test(d.refused.message) && d.refused.submitDisabled && d.closed?.join() === "Closed,Default";
     return verdict(good, JSON.stringify(d));
   }),
   check("evm.risk.default-pocket", "After a repayment in Default the LP app lists the pocket; Claim pays the snapshot holder, after which nothing is claimable; a non-holder sees 0 and a disabled button (#1758)", (r) => {

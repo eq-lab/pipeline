@@ -321,6 +321,7 @@ function stellarEnv(
     VITE_STELLAR_LOAN_REGISTRY_EXECUTOR_ID: a.access_manager,
     VITE_STELLAR_SECURITY_REGISTRY_ID: a.collateral_registry,
     VITE_STELLAR_YIELD_MINTER_ID: a.minter,
+    VITE_STELLAR_POCKET_ID: a.pocket,
     VITE_STELLAR_DEAL_TOKEN_FACTORY_ID: a.deal_token_factory,
     VITE_STELLAR_CAPITAL_WALLET_ID: k.capitalWallet,
     ...(k.usdcIssuer && {
