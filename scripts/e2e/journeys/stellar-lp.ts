@@ -266,7 +266,7 @@ journey.checks = [
       JSON.stringify(o),
     );
   }),
-  check("stellar.lp.deposit-voucher","Deposit request → the API serves a voucher for it with a deadline within 24 h", (r) => {
+  check("stellar.lp.deposit-voucher", "Deposit request → the API serves a voucher for it with a deadline within 24 h", (r) => {
     const d = need(r, "lp.deposit");
     const v = d.voucher ?? {};
     const left = Number(v.deadline) - v.servedAt;
