@@ -930,8 +930,10 @@ same connector under the same guards with the Fordefi extension's id
 (`FORDEFI_EVM_RDNS`) through `registerEvmE2EConnector`, so **Connect wallet**
 reaches it by the direct Fordefi path of `ConnectModalProvider`
 (`wallets: "fordefi-only"`), as in production. Its `E2E_EVM_WALLET_KEY` (in
-`.env.e2e-trustee`) is a key of its own that holds every AccessManager role the
-console signs with (`TRUSTEE_APP_ROLES` in `scripts/e2e/stack.ts`).
+`.env.e2e-trustee`) is a comma-separated list, one key per signing role
+(`EVM_VAULTS` in `scripts/e2e/lib/env.ts`). `connect()` takes the key whose
+address is in `localStorage` under `pipeline.e2e.evm-account`, else the first, so
+a new address plus **Refresh wallet** switches vaults.
 
 **Operations Console, Stellar.** `packages/trustee/src/lib/e2eWallet.ts` also
 loads the same Stellar module under the same guards (a dynamic `import()`
