@@ -566,7 +566,8 @@ export async function up(tag: string, reclaim: boolean, chains: readonly Chain[]
   const state = {
     tag,
     chains,
-    ...(mainnet && { network: "mainnet" }),
+    // The path only, never the values: check.ts redacts the logs from this file. A relative one is relative to the repo root (up.sh cds there).
+    ...(mainnet && { network: "mainnet", mainnetEnvFile: process.env.E2E_MAINNET_ENV_FILE && resolve(process.env.E2E_MAINNET_ENV_FILE) }),
     contracts: { ...(stellar && { stellar: STELLAR_CONTRACTS.ref }), ...(evm && { evm: EVM_CONTRACTS_SOURCE.ref }) },
     durations: { up: Math.round((Date.now() - t0) / 1000) },
     startedAt: new Date(t0).toISOString(),

@@ -12,6 +12,7 @@ export interface StackState {
   tag?: string;
   chains?: Chain[];
   network?: Network;
+  mainnetEnvFile?: string;
   contracts?: { stellar?: string; evm?: string };
   durations?: { up?: number };
   startedAt?: string;

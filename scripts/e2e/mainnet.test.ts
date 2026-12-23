@@ -205,7 +205,8 @@ describe("stellar-mainnet selection", { timeout: 30_000 }, () => {
   };
 
   it("plays only mainnet journeys on a mainnet stack and never them on a local one", async () => {
-    stack("main", { tag: "main", network: "mainnet" });
+    writeFileSync(join(home, "mainnet.env"), Object.entries(owner).map(([k, v]) => `${k}=${v}`).join("\n"));
+    stack("main", { tag: "main", network: "mainnet", mainnetEnvFile: join(home, "mainnet.env") });
     stack("loc", { tag: "loc" });
     const all = [journey("lp"), journey("mainnet", "mainnet")];
     assert.equal(await run(["--tag", "main"], all), 0);
