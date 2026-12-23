@@ -26,6 +26,7 @@ const ACCOUNT_VARS = {
   capitalWallet: "E2E_MAINNET_CAPITAL_WALLET",
 } as const;
 const SECRET_VARS = { verifierSecret: "E2E_MAINNET_VERIFIER_SECRET", relayerSecret: "E2E_MAINNET_RELAYER_SECRET", lpSecret: "E2E_MAINNET_LP_SECRET" } as const;
+export const MAINNET_SECRET_NAMES = [...Object.values(SECRET_VARS), "INTERCEPTA_API_KEY", "FORDEFI_API_USER_TOKEN", "FORDEFI_API_SIGNING_KEY"];
 export const INTERCEPTA_URL = "https://api.web3antivirus.io/api/public";
 const DEFAULT_AMOUNT = "1";
 const ONE_XLM = 10_000_000n;

@@ -300,6 +300,23 @@ describe("run.ts and check.ts on disk", { timeout: 30_000 }, () => {
     }
   });
 
+  it("a mainnet stack redacts from the recorded env file, and fails without a readable one", async () => {
+    const key = "e2e-vendor-key-only-in-file";
+    const file = join(dir(), "mainnet.env");
+    writeFileSync(join(dir(), "state.json"), JSON.stringify({ tag, network: "mainnet", mainnetEnvFile: file }));
+    writeFileSync(file, `INTERCEPTA_API_KEY=${key}\n`);
+    writeFileSync(join(dir(), "logs", "api.log"), `DEBUG X-API-KEY ${key}\n`);
+    const mainnet: Journey = { ...fakeJourney(100), network: "mainnet" };
+    assert.equal(await run(["--tag", tag], [mainnet]), 0);
+    assert.equal(check(["--tag", tag], [mainnet], checksPath), 0);
+    assert.ok(!readFileSync(join(dir(), "logs", "api.log"), "utf8").includes(key), `${key} leaked into api.log`);
+    rmSync(file);
+    assert.equal(check(["--tag", tag], [mainnet], checksPath), 2);
+    writeFileSync(join(dir(), "state.json"), JSON.stringify({ tag, network: "mainnet" }));
+    assert.equal(check(["--tag", tag], [mainnet], checksPath), 2);
+    assert.equal(JSON.parse(readResult()).ok, false);
+  });
+
   it("redacts secret values from the environment", () => {
     assert.equal(redact("token abcdefgh in url", ["abcdefgh"]), "token *** in url");
   });
