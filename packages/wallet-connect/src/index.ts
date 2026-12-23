@@ -594,6 +594,22 @@ export type { ScanEvmLogsParams } from "./evm/contracts/logs";
 export { getErc20Balance } from "./evm/erc20Balance";
 export type { GetErc20BalanceParams, Erc20Balance } from "./evm/erc20Balance";
 
+export {
+  readPocket,
+  readPocketClaimable,
+  readPocketClaimed,
+  buildClaimEnvelope,
+  claimPocket,
+} from "./stellar/contracts/pocket";
+export type {
+  PocketData,
+  PocketHolderRead,
+  ClaimPocketParams,
+  ClaimPocketResult,
+  ClaimPocketStage,
+} from "./stellar/contracts/pocket";
+export { pocketAbi } from "./evm/contracts/pocket";
+
 // ── Connect-modal (shared single instance) ────────────────────────────────────
 export { ConnectModalProvider } from "./ConnectModalProvider";
 export { useConnectModal } from "./ConnectModalContext";

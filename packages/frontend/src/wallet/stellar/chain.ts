@@ -105,3 +105,5 @@ export const usdcId: string = ENV.STELLAR_USDC_ID;
  * logs an error). An empty value is not short-circuited: the read fails (#2524).
  */
 export const usdcCustodyId: string = ENV.STELLAR_CLEAN_WALLET_ID;
+
+export const pocketId: string = ENV.STELLAR_POCKET_ID;

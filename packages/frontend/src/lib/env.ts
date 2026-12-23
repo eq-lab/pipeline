@@ -79,6 +79,11 @@ export const ENV = Object.freeze({
     "0x0000000000000000000000000000000000000000",
   ) as `0x${string}`,
 
+  EVM_POCKET_ADDRESS: readString(
+    "VITE_EVM_POCKET_ADDRESS",
+    "0x0000000000000000000000000000000000000000",
+  ) as `0x${string}`,
+
   /**
    * Reown Cloud / WalletConnect v2 project id.
    * Defaults to a placeholder; the AppKit modal will construct successfully
@@ -186,6 +191,8 @@ export const ENV = Object.freeze({
    * `undefined` (row shows `—`).
    */
   STELLAR_USDC_ID: readString("VITE_STELLAR_USDC_ID", ""),
+
+  STELLAR_POCKET_ID: readString("VITE_STELLAR_POCKET_ID", ""),
 
   /**
    * G-address of wallet 1 (clean funds, the only backing). Argument to
