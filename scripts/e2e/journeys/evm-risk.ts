@@ -64,8 +64,11 @@ async function yieldFigures() {
     mintedYield: (await api.financials()).minted_yield,
     weightedRate: (await api.book()).weighted_rate,
     cumulativeYield: await api.cumulativeYield(),
+    accrued: await api.accrued(),
   };
 }
+
+const clockPastChain = () => until("the clock to pass the latest anvil block", async () => Number((await anvil.getBlock()).timestamp) * 1000 < Date.now() || undefined);
 
 const journey: Journey = {
   chain: "evm",
@@ -145,6 +148,7 @@ const journey: Journey = {
           chain: { status, outstanding6: money.outstanding.toString() },
           api: { book: entry.onchain_status, detail: [detail.status, detail.onchain_status], attention: [before, await api.defaulted()], atRiskSenior: (await api.book()).at_risk_wl_and_default_senior },
         };
+        await clockPastChain();
         const first = await yieldFigures();
         await sleep(15_000);
         recorded["evm.risk.noYield"] = { after: first, later: await yieldFigures() };
