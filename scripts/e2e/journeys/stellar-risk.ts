@@ -2,13 +2,17 @@
 
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Journey } from "../lib/journey";
-import { addr, friendbot, i128, invoke, Keypair, read, stackKey } from "../lib/stellar";
-import { CHAIN, ONE, until, world, type World } from "../lib/stellar-world";
+import { addr, assemble, Contract, friendbot, i128, invoke, Keypair, read, send, stackKey } from "../lib/stellar";
+import { CHAIN, http, ok, ONE, until, world, type World } from "../lib/stellar-world";
+import { STANDALONE_PASSPHRASE, STELLAR_CHAIN_ID } from "../lib/guard";
+import { recordThenSign, type PendingRecord, type TxRecorder } from "../../../packages/wallet-connect/src/stellar/recordThenSign";
+import { check, need, verdict } from "./stellar-lp";
 import { encodeRiskCouncilArgs } from "../../../packages/wallet-connect/src/stellar/contracts/riskCouncil";
 import { u32 } from "../../../packages/wallet-connect/src/stellar/contracts/scval";
 import loan, { chain, execute, ids } from "./stellar-loan";
 import lp, { claimArgs, voucher } from "./stellar-lp";
 import { rejection, riskApi, riskChecks } from "./risk-checks";
+import { recoverDefaulted, recoveryChecks } from "./stellar-default";
 
 const DEPOSIT = 20n * ONE;
 const STAKE = 8n * ONE;
@@ -21,6 +25,7 @@ type Entry = Record<string, any>;
 let w: World;
 let council: Keypair;
 let loanId = 0;
+let debtSac = "";
 let pending: { id: bigint; voucher: Awaited<ReturnType<typeof voucher>> };
 const me = () => w.lp.publicKey();
 const api = riskApi(CHAIN,() => w.trusteeToken, () => loanId);
@@ -99,11 +104,52 @@ const journey: Journey = {
       },
     },
     {
+      name: "recover a defaulted loan",
+      run: async (ctx) => {
+        const scratch: Record<string, Entry> = {};
+        for (const s of loan.steps.filter((x) => ORIGINATE.includes(x.name))) await s.run({ ...ctx, recorded: scratch });
+        await recoverDefaulted(ctx, w, council, scratch["loan.draw"].loanId);
+      },
+    },
+    {
       name: "second loan",
       run: async (ctx) => {
         const scratch: Record<string, Entry> = {};
         for (const s of loan.steps.filter((x) => ORIGINATE.includes(x.name))) await s.run({ ...ctx, recorded: scratch });
         loanId = scratch["loan.draw"].loanId;
+        debtSac = (scratch["loan.debtToken"] as { sac: string }).sac;
+      },
+    },
+    {
+      // A recorded transaction that never reached the chain, its sequence number since taken by another: the trustee app's signing path must not warn about it (#3041).
+      name: "stale trustee record",
+      run: async ({ tag, recorded }) => {
+        const trustee = stackKey(tag, "trustee");
+        const vault = trustee.publicKey();
+        const build = (fn: string) => assemble(vault, new Contract(ids().registry).call(fn, u32(loanId)), fn);
+        const token = () => ({ token: w.trusteeToken });
+        const list = async () => (ok(await http("GET", `/v1/trustee-transactions?status=not_on_chain&chain_id=${STELLAR_CHAIN_ID}&limit=200`, token()), "pending records") as { items: PendingRecord[] }).items;
+        const record = async (xdr: string) => (ok(await http("POST", "/v1/trustee-transactions", { ...token(), body: { chain_id: Number(STELLAR_CHAIN_ID), xdr } }), "record") as { hash: string }).hash;
+        /** Signs through the app's `recordThenSign`, declining any warning; the warning it raised, or null once the transaction went through. */
+        const act = async (fn: string) => {
+          let warning: string | null = null;
+          const recorder: TxRecorder = { record, pendingRecords: list, reportSignedHash: async () => undefined, confirm: (message) => ((warning = message), false) };
+          const sign = recordThenSign(async (xdr) => ({ signedTxXdr: xdr }) as never, recorder);
+          try {
+            const { signedTxXdr } = await sign((await build(fn)).toXDR(), { networkPassphrase: STANDALONE_PASSPHRASE });
+            await send(trustee, signedTxXdr, fn);
+          } catch (e) {
+            if (warning === null) throw e;
+          }
+          return warning as string | null;
+        };
+        const stale = (await build("loan_money")).toXDR();
+        const hash = await record(stale);
+        // While its sequence number is still free the record must raise the warning, or the check below proves nothing.
+        const whileLive = await act("mutable_loan_data");
+        await invoke(trustee, ids().registry, "loan_money", [u32(loanId)]);
+        const stillPending = (await list()).some((p) => p.hash === hash);
+        recorded["risk.staleRecord"] = { stillPending, whileLive, afterConsumed: await act("mutable_loan_data") };
       },
     },
     {
@@ -152,12 +198,20 @@ const journey: Journey = {
         const detail = await api.financials();
         recorded["risk.close"] = {
           chain: { status: m.status[0], reason: m.closure_reason[0], writtenDown: m.written_down.toString(), outstanding: outstanding.toString() },
+          debtSupply: (await chain<bigint>(debtSac, "balance", [addr(w.capital.publicKey())])).toString(),
           api: { detail: [detail.status, detail.onchain_status], defaulted, defaultedBefore: (recorded["risk.default"] as Entry).api.attention[0] },
         };
       },
     },
   ],
-  checks: riskChecks("stellar"),
+  checks: [
+    ...riskChecks("stellar"),
+    ...recoveryChecks,
+    check("stellar.risk.stale-record", "A not_on_chain record of the vault whose sequence number is already consumed raises no pending warning, and the next transaction goes through (#3041)", (r) => {
+      const d = need(r, "risk.staleRecord");
+      return verdict(d.stillPending && d.whileLive !== null && d.afterConsumed === null, JSON.stringify(d));
+    }),
+  ],
 };
 
 export default journey;

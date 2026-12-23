@@ -77,5 +77,10 @@ export function riskChecks(chain: "stellar" | "evm"): Check[] {
         c.api.defaulted === c.api.defaultedBefore;
       return verdict(agree, JSON.stringify(c));
     }),
+    // Expected to fail: write_down does not sync the DEBT token on either chain.
+    check(id("written-down-debt"), "After write-down and close_defaulted the loan's DEBT supply is 0", (r) => {
+      const c = need(r, key("close"));
+      return verdict(c.debtSupply === "0", `DEBT supply ${c.debtSupply} after writing ${c.chain.writtenDown} down`);
+    }),
   ];
 }

@@ -1,5 +1,7 @@
 {
   "stellar.loan-book.ltv-range": { "issue": 765 },
   "evm.lp.voucher-deadline": { "issue": 1798 },
-  "evm.loan-book.ltv-range": { "issue": 765 }
+  "evm.loan-book.ltv-range": { "issue": 765 },
+  "stellar.risk.written-down-debt": { "issue": "pending", "finding": "write_down does not sync the DEBT token: its supply stays at the written-down amount after close_defaulted" },
+  "evm.risk.written-down-debt": { "issue": "pending", "finding": "writeDown does not call syncDebt: the DEBT supply stays at the written-down amount after closeDefaulted" }
 }

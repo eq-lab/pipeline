@@ -360,6 +360,7 @@ async function deployEvmContracts(tag: string, contracts: string, mnemonic: stri
       capitalWallet: at("LoanRegistry__CapitalWallet").address,
       custodian: at("Custodian").address,
       browserLpKey,
+      bystanderKey: generatePrivateKey(),
       vaultKeys,
     },
     pricePollerStartBlock,
@@ -530,7 +531,8 @@ export async function up(tag: string, reclaim: boolean, chains: readonly Chain[]
     ...(stellar ? [["E2E_WALLET_SECRET", stackKey(tag, "trustee").secret()]] : []),
     ...(evm ? [["E2E_EVM_WALLET_KEY", EVM_VAULT_NAMES.map((v) => env[vaultKeyVar(v)]).join(",")]] : []),
   ];
-  const envFiles = { frontend: [...vite, ...wallet], trustee: [...vite, ...operator] };
+  const lpWallet = wallet.map(([k, v]) => [k, k === "E2E_EVM_WALLET_KEY" ? `${v},${env.E2E_EVM_BYSTANDER_KEY}` : v]);
+  const envFiles = { frontend: [...vite, ...lpWallet], trustee: [...vite, ...operator] };
   for (const [app, vars] of Object.entries(envFiles)) fs.writeFileSync(join(dir, `.env.e2e-${app}`), vars.map(([k, v]) => `${k}=${v}`).join("\n") + "\n", { mode: 0o600 });
   fs.mkdirSync(join(dir, "ipfs"), { recursive: true });
 
