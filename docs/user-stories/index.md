@@ -395,6 +395,7 @@ fidelity is verified by the QA agent's Figma comparison, not by story execution.
 | [#1859 Trustee: price marks, extension consent and check coverage (SecurityRegistry revalue / record_extension_consent / check_coverage)](https://github.com/eq-lab/pipeline/issues/1859) | [1859-trustee-security-marks.md](./epic-1795/1859-trustee-security-marks.md) | Initial |
 | [#1857 Trustee: inspections — enter, variances and flags (SecurityRegistry)](https://github.com/eq-lab/pipeline/issues/1857) | [1857-trustee-security-inspections.md](./epic-1795/1857-trustee-security-inspections.md) | Initial |
 | [#1892 Trustee: EVM arm of debt-token registration (PipelineDealTokenFactory.registerDeal after drawLoan)](https://github.com/eq-lab/pipeline/issues/1892) | [1892-trustee-evm-register-deal.md](./epic-1795/1892-trustee-evm-register-deal.md) | Initial |
+| [#1758 LP: default pockets — show each defaulted loan's pocket share and claimable recoveries, and claim them](https://github.com/eq-lab/pipeline/issues/1758) | [1758-default-pockets.md](./epic-1795/1758-default-pockets.md) | Initial |
 
 ---
 

@@ -41,18 +41,21 @@ describe("wallet-signed Stellar transactions (#2607)", () => {
       new StakedPlusdClient(CONTRACT).buildWithdraw(USER, 1n, USER, a),
   };
 
-  it.each(Object.entries(builders))("%s expires >= 300 s out", async (_n, build) => {
-    let built: Transaction | undefined;
-    vi.spyOn(
-      SorobanRpc.Server.prototype,
-      "simulateTransaction",
-    ).mockImplementation(async (tx) => {
-      built = tx as Transaction;
-      return { error: "stop" } as SorobanRpc.Api.SimulateTransactionResponse;
-    });
-    await expect(build(new Account(USER, "1"))).rejects.toThrow();
-    const now = Math.floor(Date.now() / 1000);
-    const maxTime = Number(built?.timeBounds?.maxTime);
-    expect(maxTime - now).toBeGreaterThanOrEqual(299);
-  });
+  it.each(Object.entries(builders))(
+    "%s expires >= 300 s out",
+    async (_n, build) => {
+      let built: Transaction | undefined;
+      vi.spyOn(
+        SorobanRpc.Server.prototype,
+        "simulateTransaction",
+      ).mockImplementation(async (tx) => {
+        built = tx as Transaction;
+        return { error: "stop" } as SorobanRpc.Api.SimulateTransactionResponse;
+      });
+      await expect(build(new Account(USER, "1"))).rejects.toThrow();
+      const now = Math.floor(Date.now() / 1000);
+      const maxTime = Number(built?.timeBounds?.maxTime);
+      expect(maxTime - now).toBeGreaterThanOrEqual(299);
+    },
+  );
 });

@@ -41,7 +41,10 @@ describe("frontend entrypoint wallet-1 check", { timeout: 30_000 }, () => {
   // does not exist here; only the absence of the wallet-1 error is asserted.
   it.each<[string, Record<string, string>]>([
     ["no chain served", {}],
-    ["EVM DepositManager at the zero address", { VITE_DEPOSIT_MANAGER_ADDRESS: ZERO }],
+    [
+      "EVM DepositManager at the zero address",
+      { VITE_DEPOSIT_MANAGER_ADDRESS: ZERO },
+    ],
     [
       "both chains served with wallet 1 set",
       {

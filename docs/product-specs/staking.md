@@ -68,6 +68,38 @@ On the way out, the chain re-engages: `redeem` delivers PLUSD, and PLUSD's trans
 
 ---
 
+## Default pockets
+
+Sources: `user-docs/risks/default-management.md` (Recovery mechanics), `lenders/dashboard.md`. Issue #1758, epic #1795. When a loan defaults its outstanding moves out of the vault into a per-loan Pocket held for the sPLUSD holders at that moment; recovered proceeds are released there and each holder claims a share, repeatedly, as more is recovered. The LP app shows the pockets on `/stake` and lets the holder claim.
+
+**Data sources.** Candidate loans: `GET /v1/loan-book?chain_id=<active>` rows with `status` `Default` or `Closed` (the response carries no closure reason, so Closed-by-maturity loans are dropped by the pocket read, not by status). Per candidate, three on-chain reads on the active chain (`useActiveChain()`, Stellar when no wallet is connected): `pocket`, `claimable`, `claimed`; the write is `claim`, signed by the connected wallet. Loan ids are `u32` on Stellar and `uint256` on EVM.
+
+**Contract surface (verified 2026-12-23 against the stage deployments).**
+
+| | EVM `PipelinePocket` (pipeline-contracts@0bbec7b `src/pocket/PocketUpgradeable.sol`, vendored in `packages/shared/vendor/pipeline-contracts`) | Stellar Pocket (pipeline-stellar-contracts `contracts/pocket`) |
+|---|---|---|
+| Pocket | `pocket(uint256 loanId) -> PocketData` | `pocket(loan_id: u32) -> PocketData` |
+| Claimable | `claimable(uint256 loanId, address holder) -> uint256` | `claimable(holder: Address, loan_id: u32) -> i128` |
+| Claimed | `claimed(uint256 loanId, address holder) -> uint256` | `claimed(holder: Address, loan_id: u32) -> i128` |
+| Claim | `claim(uint256 loanId) -> uint256 paid`, pays `msg.sender`, emits `Claimed(loanId, holder, paid)` | `claim(holder: Address, loan_id: u32) -> i128`, `holder.require_auth()` |
+| No pocket | revert `PocketNotOpened(uint256)` (`snapshotBlock == 0`); `claimable` reverts too | `Error(Contract, #2)` (`NoPocket`) |
+
+`PocketData` has the same fields on both chains (`snapshotBlock` / `snapshot_ledger`, `supplyAtSnapshot`, `held`, `reserved`, `releasedTotal`, `releasedPrincipal`, `burnedTotal`, `claimedTotal`): `held` still backs the loan's outstanding, `reserved` is repaid principal not yet released (younger defaults may still need it), `releasedTotal` is everything released to the snapshot holders (principal and recovery interest), `burnedTotal` is what write-downs and `cover` burned, `claimedTotal` what `claim` paid out. Only the EVM pocket reverts on the claimable read of a missing pocket; the Stellar card reads `claimable` / `claimed` only after `pocket` returned one.
+
+**Pocket balance** is the PLUSD the Pocket still holds for the loan: `held + reserved + (releasedTotal − claimedTotal)` (`pocketBalance` in `packages/wallet-connect/src/pocketBalance.ts`). It equals the Pocket's PLUSD `balanceOf` when one pocket is open (stage Arbitrum loan 2: `releasedTotal` 1 000 000, `claimedTotal` 0, `balanceOf` 1 000 000). A burned pocket shows `0.00` (stage Arbitrum loan 1: `burnedTotal` 1 000 000, everything else 0). It is a sum of contract fields, not a share: what the wallet can take is always the contract's `claimable`.
+
+**Rows (decision 2026-11-02, option a).** The Pocket exposes no per-holder share read, so the card lists every pocket that exists on the active chain, with the connected wallet's `claimable` and `claimed`; zeros show as `0.00`, rows are never hidden on zero, and no share or pro-rata is computed in the client. A loan whose `pocket(loan_id)` read fails with the not-found result is dropped; a pending or failed read keeps the row with "—".
+
+**Visibility.** The "Default pockets" card renders below the stake / steps cards only when a wallet is connected on the active chain, the Pocket is configured for it, and at least one pocket row exists. It is absent when the chain is not served.
+
+**Row.** "Loan #<id> · <borrower>", the commodity, then "Pocket balance", "Claimable", "Claimed", and a Claim button. Amounts are the raw on-chain values formatted with PLUSD decimals (7 on Stellar, the token's on EVM); "—" for any unavailable value.
+
+**Claim.** Enabled only when `claimable` is known and greater than zero, no claim is in flight and (Stellar) the account does not need XLM funding. One claim at a time. On success: toast "Claimed <amount> PLUSD" (the returned amount on Stellar, the `Claimed` event's `paid` on EVM, else the pre-claim `claimable` read), then the pocket reads and the PLUSD balance refetch. A failure shows the mapped line with "View details" under the list and a danger toast.
+
+**Config.** `VITE_STELLAR_POCKET_ID` and `VITE_EVM_POCKET_ADDRESS` (`.env.example`, `docker/frontend/entrypoint.sh`, `lib/env.ts`); empty or the zero address hides the card on that chain.
+
+---
+
 ## API Contract
 
 ### sPLUSD (ERC-4626)

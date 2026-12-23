@@ -703,3 +703,18 @@ everything else falls back to JSON, then `String`. All withdrawal-queue mutation
 through it. As of #1034 `toError` lives in `packages/frontend/src/utils/userError.ts` and is the
 first stage of `toUserError`, the mapping layer that turns normalized errors into user-facing copy
 — see [`error-handling.md`](./error-handling.md).
+
+## Default pockets (#1758)
+
+Default-pockets card on `/stake`; behaviour and the verified contract surface in [`staking.md`](../product-specs/staking.md#default-pockets).
+
+| Hook                                          | Role                                                                                                                                                                                                                                                 |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `useStellarPocketReads` (`wallet/stellar`)    | Per loan id `useQueries`: `pocket(loan_id)` first (`null` on `Error(Contract, #2)`), then `claimable(holder, loan_id)` / `claimed(holder, loan_id)` only when the pocket exists; keys `["pocket", "stellar", pocketId, loanId, field, holder?]`, 30 s polling, no retry |
+| `useEvmPocketReads` (`wallet/evm`)            | One `useReadContracts` batch, three calls per loan: `pocket(loanId)`, `claimable(loanId, holder)`, `claimed(loanId, holder)`; a `PocketNotOpened` revert on `pocket` means no pocket, any other failure is a per-loan `error`                          |
+| `usePocketReads(kind, loanIds, holder)`       | Facade enabling only the active kind and only when `isPocketConfigured(kind)`; returns `Record<loanId, { exists?, balanceRaw?, claimableRaw?, claimedRaw?, error? }>`; `balanceRaw` is `pocketBalance(PocketData)`, the others are raw contract values |
+| `useStellarPocketClaim` / `useEvmPocketClaim` | Stellar `claim(holder, loan_id)` via `claimPocket`; EVM `claim(loanId)` from the connected account (simulate, estimate, `writeContract`). Result `{ claim, isPending, isSuccess, error, loanId, amountRaw, hash, reset }`, in-flight guard; `amountRaw` is the Stellar return value or the EVM `Claimed` log's `paid` |
+| `usePocketClaim(kind)`                        | Picks the active kind; on success invalidates `["pocket"]`, `["stellarSacToken"]`, `["readContract"]`, `["readContracts"]`                                                                                                                           |
+| `isPocketConfigured(kind)`                    | False for an empty Stellar id or an empty / zero EVM address                                                                                                                                                                                         |
+
+Contract bindings: `readPocket`, `readPocketClaimable`, `readPocketClaimed`, `claimPocket` (`wallet-connect/src/stellar/contracts/pocket.ts`), `pocketAbi` (`evm/contracts/pocket.ts`, covered by `vendoredAbiGuard.test.ts`) and `pocketBalance` (`pocketBalance.ts`).

@@ -191,9 +191,9 @@ describe("toUserError — HTTP / API failure", () => {
         "The transaction was rejected by the contract.",
       );
     }
-    expect(
-      toClaimUserError(new Error("execution reverted")).message,
-    ).toBe("The transaction was rejected by the contract.");
+    expect(toClaimUserError(new Error("execution reverted")).message).toBe(
+      "The transaction was rejected by the contract.",
+    );
   });
 
   it("Forbidden / Unauthorized → the not-authorized copy", () => {

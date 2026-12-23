@@ -219,6 +219,11 @@ Supported runtime keys:
 | `VITE_WITHDRAWAL_QUEUE_ADDRESS` | `0x0000000000000000000000000000000000000000` | `0x369033D21a4A62f837D4eeF9F65407Ae00357e75` |
 | `VITE_STAKED_PLUSD_ADDRESS`     | `0x0000000000000000000000000000000000000000` | `0x87CD1002bdB9401423cb50A860314FC8f11440Cd` |
 | `VITE_WALLETCONNECT_PROJECT_ID` | `replace-me`                                 | set per environment                          |
+| `VITE_EVM_POCKET_ADDRESS`       | `0x0000000000000000000000000000000000000000` | `0x94879aa6A2AC3125b5D62118c954A306C31c0261` (Arbitrum One 42161) |
+| `VITE_STELLAR_POCKET_ID`        | empty (unconfigured)                         | `CBPE5TMHQH6GYVVX24QWAPJGQ3OC6HU2VO2L4ZGR333DA4BKXXCE6MNZ` (99000002) |
+
+`VITE_EVM_POCKET_ADDRESS` and `VITE_STELLAR_POCKET_ID` (#1758) are the Pocket targets of the
+default-pockets card on `/stake`; a zero / empty value hides the card on that chain.
 
 Local container verification:
 

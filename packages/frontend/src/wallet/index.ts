@@ -254,3 +254,8 @@ export type {
   NetworkIdentity,
   NetworkLink,
 } from "./networkSwitcher";
+export { isPocketConfigured } from "./pocketConfig";
+export { usePocketReads } from "./usePocketReads";
+export type { PocketRead } from "./usePocketReads";
+export { usePocketClaim } from "./usePocketClaim";
+export type { UsePocketClaimResult } from "./stellar/useStellarPocketClaim";
