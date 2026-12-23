@@ -1,6 +1,7 @@
 // spec: docs/frontend/trustee-flows.md#cash-reporter-bookings
 import {
   evmMinterCashSelector,
+  evmMintYieldSelector,
   evmRepaySelector,
   type CanCall,
 } from "@pipeline/wallet-connect";
@@ -18,6 +19,7 @@ export const EVM_CASH_REPORTER_SELECTORS: Partial<
   Record<CashReporterFn, () => `0x${string}`>
 > = {
   repay: () => evmRepaySelector(),
+  record_income: () => evmMintYieldSelector(),
   record_wire_in: () => evmMinterCashSelector("recordWireIn"),
 };
 

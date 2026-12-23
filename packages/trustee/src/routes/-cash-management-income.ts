@@ -3,11 +3,24 @@ import { useState } from "react";
 import { useStellarWallet } from "@/api/stellarWallet";
 import { useCashReporterAccess } from "@/api/useCashReporterAccess";
 import { useRecordIncome, type RecordIncomeStage } from "@/api/useRecordIncome";
+import { useMintYield } from "@/api/useMintYield";
 import { ENV } from "@/lib/env";
 import { useSessionState } from "@/auth/sessionStore";
-import { targetChainLabel } from "@/lib/targetChains";
+import {
+  chainAmountDecimals,
+  loanActionChainReason,
+  targetChainLabel,
+} from "@/lib/targetChains";
 import { chainKindOf } from "./-settlementAddresses";
-import { dateInputToValueDate, todayDateInput } from "@/utils/formatDate";
+import {
+  dateInputToValueDate,
+  formatEpochDate,
+  todayDateInput,
+} from "@/utils/formatDate";
+import {
+  sacBaseUnitsToUsdDecimal,
+  usdInputToSacBaseUnits,
+} from "@/utils/stellarSacUnits";
 import { parseUsdCentsInput } from "@/utils/formatUsd";
 import { toUserError, type UserFacingError } from "@/utils/userError";
 
@@ -60,10 +73,37 @@ export function incomeValidationError(input: {
   return null;
 }
 
+export function yieldBlockedReason(
+  wallets: { configured: boolean; balance: string; allowance: string },
+  amountRaw: string | null,
+  decimals: number,
+): string | null {
+  if (!wallets.configured) return "Yield wallets are not configured.";
+  const needed = BigInt(amountRaw ?? "1");
+  if (
+    BigInt(wallets.balance) >= needed &&
+    BigInt(wallets.allowance) >= needed
+  ) {
+    return null;
+  }
+  const usdc = (raw: string) =>
+    sacBaseUnitsToUsdDecimal(raw, decimals)!.replace(/\.?0+$/, "");
+  return `Yield source has ${usdc(wallets.balance)} USDC, approved ${usdc(wallets.allowance)}.`;
+}
+
+const YIELD_EPOCH_SECONDS = 30 * 24 * 60 * 60;
+
+export function yieldVestingWindow(epoch: number) {
+  const date = (e: number) =>
+    formatEpochDate(new Date(e * YIELD_EPOCH_SECONDS * 1000).toISOString());
+  return { from: date(epoch + 1), to: date(epoch + 2) };
+}
+
 export interface BookedIncome {
   hash: string;
-  amount: string;
-  valueDate: string;
+  amount: string | null;
+  valueDate: string | null;
+  vesting: { from: string; to: string } | null;
 }
 
 export function useBankIncome() {
@@ -71,8 +111,12 @@ export function useBankIncome() {
   const kind = chainKindOf(chainId);
   const chainLabel = targetChainLabel(chainId);
   const wallet = useStellarWallet();
-  const role = useCashReporterAccess("record_income", kind === "stellar");
+  const evm = kind === "evm";
+  const decimals = chainAmountDecimals(chainId);
+  const role = useCashReporterAccess("record_income", true, chainId);
   const record = useRecordIncome();
+  const mint = useMintYield(chainId, evm);
+  const busy = record.isPending || mint.isPending;
 
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("");
@@ -81,30 +125,50 @@ export function useBankIncome() {
   const [touched, setTouched] = useState(false);
   const [lastBooked, setLastBooked] = useState<BookedIncome | null>(null);
 
-  const openReason =
-    kind === "evm"
-      ? `Booking bank income is not offered on ${chainLabel}: the deployed contracts have no recordIncome.`
-      : null;
+  const evmOpenReason = () => {
+    const chainReason = loanActionChainReason(chainId);
+    if (chainReason) return chainReason;
+    if (!ENV.EVM_MINTER_ADDRESS) {
+      return "On-chain bank income booking is not configured for this environment.";
+    }
+    if (mint.wallets.isError) return "Could not read the yield wallets.";
+    if (!mint.wallets.data) return "Checking the yield wallets…";
+    return yieldBlockedReason(mint.wallets.data, null, decimals);
+  };
+  const openReason = evm ? evmOpenReason() : null;
 
-  const submitReason =
-    openReason ??
-    (!wallet.isConnected || !wallet.address
+  const amountRaw = usdInputToSacBaseUnits(
+    parseUsdCentsInput(amount),
+    decimals,
+  );
+  const stellarSubmitReason = () =>
+    !wallet.isConnected || !wallet.address
       ? "Connect your trustee wallet to book bank income."
       : !ENV.STELLAR_YIELD_MINTER_ID
         ? "On-chain bank income booking is not configured for this environment."
-        : role.reason);
+        : role.reason;
+  const evmSubmitReason = () => {
+    if (!mint.connected) {
+      return "Connect your trustee wallet to book bank income.";
+    }
+    if (role.reason || !mint.wallets.data) return role.reason;
+    return yieldBlockedReason(mint.wallets.data, amountRaw, decimals);
+  };
+  const submitReason =
+    openReason ?? (evm ? evmSubmitReason() : stellarSubmitReason());
 
   const today = todayDateInput();
   const validationError = incomeValidationError({
     amount,
     valueDateInput,
-    reference,
+    reference: evm ? "-" : reference,
     today,
   });
 
   function openDialog() {
     if (openReason !== null) return;
     record.reset();
+    mint.reset();
     setAmount("");
     setReference("");
     setValueDateInput(todayDateInput());
@@ -113,7 +177,7 @@ export function useBankIncome() {
   }
 
   function close() {
-    if (record.isPending) return;
+    if (busy) return;
     setOpen(false);
   }
 
@@ -124,12 +188,29 @@ export function useBankIncome() {
       return;
     }
     try {
-      const { hash } = await record.mutateAsync({
-        amount: normalized,
-        valueDate: dateInputToValueDate(valueDateInput),
-        reference,
-      });
-      setLastBooked({ hash, amount: normalized, valueDate: valueDateInput });
+      if (evm) {
+        const { hash, booked } = await mint.mutateAsync(amountRaw!);
+        setLastBooked({
+          hash,
+          amount: booked
+            ? sacBaseUnitsToUsdDecimal(booked.amount, decimals)
+            : null,
+          valueDate: null,
+          vesting: booked ? yieldVestingWindow(booked.epoch) : null,
+        });
+      } else {
+        const { hash } = await record.mutateAsync({
+          amount: normalized,
+          valueDate: dateInputToValueDate(valueDateInput),
+          reference,
+        });
+        setLastBooked({
+          hash,
+          amount: normalized,
+          valueDate: valueDateInput,
+          vesting: null,
+        });
+      }
       setOpen(false);
     } catch {
       return;
@@ -152,9 +233,9 @@ export function useBankIncome() {
     validationError: touched ? validationError : null,
     openReason,
     submitReason,
-    busy: record.isPending,
-    stage: record.stage,
-    error: incomeError(record.error),
+    busy,
+    stage: evm ? mint.stage : record.stage,
+    error: incomeError(evm ? mint.error : record.error),
     lastBooked,
     submit,
   };

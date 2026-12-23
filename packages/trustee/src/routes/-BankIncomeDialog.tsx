@@ -25,6 +25,7 @@ export function BankIncomeDialog({ income }: { income: BankIncomeView }) {
   if (!open) return null;
 
   const blocked = income.submitReason !== null;
+  const evm = income.kind === "evm";
 
   return (
     <div
@@ -51,17 +52,18 @@ export function BankIncomeDialog({ income }: { income: BankIncomeView }) {
           id="cash-management-income-title"
           className="font-display text-[26px] leading-[36px]"
         >
-          Book bank income
+          {evm ? "Book income" : "Book bank income"}
         </h2>
         <p className="text-pipeline-ink-muted text-sm">
-          Books interest earned on the bank account on {income.chainLabel} and
-          mints it into the vault. The bank reference can be used once.
+          {evm
+            ? `Books the total interest received for a period on ${income.chainLabel}: USDC moves from the yield source and PLUSD vests into the sPLUSD vault. The contract takes the amount only (no value date or bank reference), so nothing on chain stops the same income being booked twice.`
+            : `Books interest earned on the bank account on ${income.chainLabel} and mints it into the vault. The bank reference can be used once.`}
         </p>
         <label
           className="flex flex-col gap-2 text-sm"
           htmlFor="cash-management-income-amount"
         >
-          Amount (USD)
+          {evm ? "Amount (USDC)" : "Amount (USD)"}
           <input
             id="cash-management-income-amount"
             data-testid="cash-management-income-amount"
@@ -74,37 +76,43 @@ export function BankIncomeDialog({ income }: { income: BankIncomeView }) {
             className={INPUT_CLASS}
           />
         </label>
-        <label
-          className="flex flex-col gap-2 text-sm"
-          htmlFor="cash-management-income-date"
-        >
-          Value date
-          <input
-            id="cash-management-income-date"
-            data-testid="cash-management-income-date"
-            type="date"
-            max={income.maxValueDate}
-            value={income.valueDateInput}
-            onChange={(event) => income.setValueDateInput(event.target.value)}
-            disabled={busy}
-            className={INPUT_CLASS}
-          />
-        </label>
-        <label
-          className="flex flex-col gap-2 text-sm"
-          htmlFor="cash-management-income-reference"
-        >
-          Bank reference
-          <input
-            id="cash-management-income-reference"
-            data-testid="cash-management-income-reference"
-            autoComplete="off"
-            value={income.reference}
-            onChange={(event) => income.setReference(event.target.value)}
-            disabled={busy}
-            className={INPUT_CLASS}
-          />
-        </label>
+        {!evm && (
+          <>
+            <label
+              className="flex flex-col gap-2 text-sm"
+              htmlFor="cash-management-income-date"
+            >
+              Value date
+              <input
+                id="cash-management-income-date"
+                data-testid="cash-management-income-date"
+                type="date"
+                max={income.maxValueDate}
+                value={income.valueDateInput}
+                onChange={(event) =>
+                  income.setValueDateInput(event.target.value)
+                }
+                disabled={busy}
+                className={INPUT_CLASS}
+              />
+            </label>
+            <label
+              className="flex flex-col gap-2 text-sm"
+              htmlFor="cash-management-income-reference"
+            >
+              Bank reference
+              <input
+                id="cash-management-income-reference"
+                data-testid="cash-management-income-reference"
+                autoComplete="off"
+                value={income.reference}
+                onChange={(event) => income.setReference(event.target.value)}
+                disabled={busy}
+                className={INPUT_CLASS}
+              />
+            </label>
+          </>
+        )}
         {income.validationError && (
           <p
             role="alert"

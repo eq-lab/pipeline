@@ -5,6 +5,7 @@ import {
   ContractFunctionZeroDataError,
   encodeAbiParameters,
   encodeFunctionData,
+  erc20Abi,
   getAddress,
   isAddress,
   keccak256,
@@ -1305,4 +1306,115 @@ export async function readEvmRefHashSeen({
     ),
   );
   return BigInt(await readMinterWord(address, slot)) !== 0n;
+}
+
+export const minterYieldAbi = [
+  fn("mintYield", [U256("amount")] as const),
+  {
+    type: "event",
+    name: "YieldBooked",
+    inputs: [
+      { name: "epoch", type: "uint256", indexed: true },
+      { name: "amount", type: "uint256", indexed: false },
+    ],
+    anonymous: false,
+  },
+] as const;
+
+export const MINTER_USDC_FIELD = 4n;
+export const MINTER_YIELD_SOURCE_FIELD = 26n;
+export const MINTER_YIELD_DESTINATION_FIELD = 27n;
+
+export function evmMintYieldSelector(): Hex {
+  return toFunctionSelector(minterYieldAbi[0]);
+}
+
+export interface EvmYieldWallets {
+  configured: boolean;
+  balance: string;
+  allowance: string;
+}
+
+export async function readEvmYieldWallets({
+  minter,
+}: {
+  minter: string;
+}): Promise<EvmYieldWallets> {
+  const address = requireAddress("readEvmYieldWallets", "minter", minter);
+  const readAddress = async (field: bigint) => {
+    const word = await readMinterWord(address, minterSlot(field));
+    return getAddress(`0x${word.slice(-40)}`);
+  };
+  const [usdc, source, destination] = await Promise.all([
+    readAddress(MINTER_USDC_FIELD),
+    readAddress(MINTER_YIELD_SOURCE_FIELD),
+    readAddress(MINTER_YIELD_DESTINATION_FIELD),
+  ]);
+  if (BigInt(source) === 0n || BigInt(destination) === 0n) {
+    return { configured: false, balance: "0", allowance: "0" };
+  }
+  const [balance, allowance] = await Promise.all([
+    readEvmContract<bigint>({
+      abi: erc20Abi,
+      address: usdc,
+      functionName: "balanceOf",
+      args: [source],
+    }),
+    readEvmContract<bigint>({
+      abi: erc20Abi,
+      address: usdc,
+      functionName: "allowance",
+      args: [source, address],
+    }),
+  ]);
+  return {
+    configured: true,
+    balance: balance.toString(),
+    allowance: allowance.toString(),
+  };
+}
+
+export interface EvmYieldBooking {
+  hash: Hex;
+  booked: { epoch: number; amount: string } | null;
+}
+
+export async function mintEvmYield({
+  minter,
+  caller,
+  chainId,
+  amountRaw,
+  onStageChange,
+}: {
+  minter: string;
+  caller: string;
+  chainId: number;
+  amountRaw: string;
+  onStageChange?: (stage: RepayStage) => void;
+}): Promise<EvmYieldBooking> {
+  const who = "mintEvmYield";
+  const minterAddress = requireAddress(who, "minter", minter);
+  requireAddress(who, "caller", caller);
+  const amount = uintField(who, "amountRaw", amountRaw);
+  if (amount === 0n) failField(who, "amountRaw", amountRaw);
+  const { hash, receipt } = await sendEvmContractCallChecked(who, {
+    abi: [...minterYieldAbi, ...evmRepayErrorAbi],
+    address: minterAddress,
+    functionName: "mintYield",
+    args: [amount],
+    account: caller,
+    chainId,
+    onStageChange,
+  });
+  const log = parseEventLogs({
+    abi: minterYieldAbi,
+    eventName: "YieldBooked",
+    logs: receipt.logs,
+  }).find((l) => l.address.toLowerCase() === minterAddress.toLowerCase());
+  return {
+    hash,
+    booked: log
+      ? { epoch: Number(log.args.epoch), amount: log.args.amount.toString() }
+      : null,
+  };
 }

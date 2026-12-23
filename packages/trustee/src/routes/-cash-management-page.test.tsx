@@ -13,7 +13,10 @@ import { render, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { RampEventsResponse } from "@/api/useRampEvents";
 
-vi.mock("@/auth/useCanAct", () => ({ useCanAct: () => true }));
+const mayAct = vi.hoisted(() => ({ value: true }));
+vi.mock("@/auth/useCanAct", () => ({ useCanAct: () => mayAct.value }));
+const mint = vi.hoisted(() => ({ hook: vi.fn(), mutateAsync: vi.fn() }));
+vi.mock("@/api/useMintYield", () => ({ useMintYield: mint.hook }));
 vi.mock("@/components/CapitalAllocationCard", () => ({
   CapitalAllocationCard: () => <div data-testid="capital-allocation-stub" />,
 }));
@@ -48,7 +51,13 @@ vi.mock("@/api/useCashReporterAccess", () => ({
 }));
 vi.mock("@/lib/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/env")>();
-  return { ENV: { ...actual.ENV, STELLAR_YIELD_MINTER_ID: "CMINTER" } };
+  return {
+    ENV: {
+      ...actual.ENV,
+      STELLAR_YIELD_MINTER_ID: "CMINTER",
+      EVM_MINTER_ADDRESS: "0xminter",
+    },
+  };
 });
 
 import { useRampEvents } from "@/api/useRampEvents";
@@ -58,6 +67,7 @@ import { useSessionState } from "@/auth/sessionStore";
 import { useStellarWallet } from "@pipeline/wallet-connect";
 import { useRecordIncome } from "@/api/useRecordIncome";
 import { useCashReporterAccess } from "@/api/useCashReporterAccess";
+import { ENV } from "@/lib/env";
 import { Route } from "./cash-management";
 
 const mockUseRampEvents = vi.mocked(useRampEvents);
@@ -159,6 +169,15 @@ beforeEach(() => {
   incomeAsync.mockReset();
   incomeAsync.mockResolvedValue({ hash: "income-tx-hash" });
   incomeHook();
+  mint.mutateAsync.mockReset();
+  mint.hook.mockReturnValue({
+    connected: false,
+    wallets: { data: undefined, isError: false },
+    isPending: false,
+    error: null,
+    stage: null,
+    reset: vi.fn(),
+  });
   mockUseRole.mockReturnValue({
     reason: null,
   } as unknown as ReturnType<typeof useCashReporterAccess>);
@@ -509,22 +528,71 @@ describe("Cash Management route — Bank income tab", () => {
     expect(screen.getByTestId("cash-management-income-open")).toBeEnabled();
   });
 
-  it("hides Book income on an EVM session (no recordIncome at 0bbec7b)", () => {
+  function evmSession(wallets: {
+    configured: boolean;
+    balance: string;
+    allowance: string;
+  }) {
     mockSession.mockReturnValue({
       status: "authenticated",
       address: "0xabc",
-      chainId: 560048,
+      chainId: ENV.EVM_CHAIN_ID,
       error: undefined,
     });
+    mint.hook.mockReturnValue({
+      connected: true,
+      wallets: { data: wallets, isError: false },
+      mutateAsync: mint.mutateAsync,
+      isPending: false,
+      error: null,
+      stage: null,
+      reset: vi.fn(),
+    });
+  }
+
+  it("disables Book income on EVM while the yield wallets are unset", () => {
+    evmSession({ configured: false, balance: "0", allowance: "0" });
+    renderRoute();
+    fireEvent.click(screen.getByTestId("cash-management-tab-income"));
+    expect(screen.getByTestId("cash-management-income-open")).toBeDisabled();
+    expect(
+      screen.getByTestId("cash-management-income-open-reason"),
+    ).toHaveTextContent("Yield wallets are not configured.");
+  });
+
+  it("books EVM income by amount only and shows the YieldBooked amount", async () => {
+    evmSession({
+      configured: true,
+      balance: "100000000",
+      allowance: "50000000",
+    });
+    mint.mutateAsync.mockResolvedValue({
+      hash: "0xhash",
+      booked: { epoch: 690, amount: "36000000" },
+    });
+    renderRoute();
+    const user = await openDialog();
+    expect(screen.queryByTestId("cash-management-income-reference")).toBeNull();
+    await user.type(screen.getByTestId("cash-management-income-amount"), "60");
+    expect(
+      screen.getByTestId("cash-management-income-blocked"),
+    ).toHaveTextContent("Yield source has 100 USDC, approved 50.");
+    await user.clear(screen.getByTestId("cash-management-income-amount"));
+    await user.type(screen.getByTestId("cash-management-income-amount"), "36");
+    await user.click(screen.getByTestId("cash-management-income-submit"));
+    expect(mint.mutateAsync).toHaveBeenCalledWith("36000000");
+    expect(
+      await screen.findByTestId("cash-management-income-success"),
+    ).toHaveTextContent("Booked $36.00 income");
+  });
+
+  it("hides Book income from a login without the cash reporter vault", () => {
+    mayAct.value = false;
+    evmSession({ configured: true, balance: "1", allowance: "1" });
     renderRoute();
     fireEvent.click(screen.getByTestId("cash-management-tab-income"));
     expect(screen.queryByTestId("cash-management-income-open")).toBeNull();
-    expect(
-      screen.getByTestId("cash-management-income-open-reason"),
-    ).toHaveTextContent(
-      "Booking bank income is not offered on Hoodi: the deployed contracts have no recordIncome.",
-    );
-    expect(mockUseRole).toHaveBeenCalledWith("record_income", false);
+    mayAct.value = true;
   });
 
   it("shows the validation messages and refuses a future value date", async () => {

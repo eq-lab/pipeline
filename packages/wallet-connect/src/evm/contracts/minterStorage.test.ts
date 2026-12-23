@@ -31,6 +31,7 @@ import {
   readEvmWireInRecords,
   readEvmWireOutRecord,
   readEvmWireOutRecords,
+  readEvmYieldWallets,
 } from "./minter";
 
 const MINTER = "0x00000000000000000000000000000000000000cc";
@@ -72,6 +73,39 @@ function put(slot: Hex, value: bigint) {
 describe("EVM Minter storage reads (0bbec7b MinterStorage)", () => {
   it("derives mapping slots as keccak256(id, MinterStorageLocation + field)", () => {
     expect(evmMinterMappingSlot(16n, 4)).toBe(entry(16n, 4));
+  });
+
+  it("reports unset yield custodians from fields 26-27", async () => {
+    put(field(26n), 1n);
+    await expect(readEvmYieldWallets({ minter: MINTER })).resolves.toEqual({
+      configured: false,
+      balance: "0",
+      allowance: "0",
+    });
+  });
+
+  it("reads the yield source's USDC balance and allowance to the Minter", async () => {
+    put(field(4n), 0xaan);
+    put(field(26n), 0xbbn);
+    put(field(27n), 0xccn);
+    wagmi.readContract.mockImplementation(
+      async (
+        _cfg: unknown,
+        req: { functionName: string; args: [Hex]; address: string },
+      ) => {
+        if (req.functionName === "extsload") {
+          return storage.get(req.args[0].toLowerCase()) ?? word(0n);
+        }
+        expect(BigInt(req.address)).toBe(0xaan);
+        expect(BigInt(req.args[0])).toBe(0xbbn);
+        return req.functionName === "balanceOf" ? 7n : 5n;
+      },
+    );
+    await expect(readEvmYieldWallets({ minter: MINTER })).resolves.toEqual({
+      configured: true,
+      balance: "7",
+      allowance: "5",
+    });
   });
 
   it("reads the wire-in, wire-out and ramp counters from fields 11-13", async () => {
