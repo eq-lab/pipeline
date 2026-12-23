@@ -135,7 +135,7 @@ async function fordefiMember(email: string, groups: string[]): Promise<void> {
   if (!members.ok) throw new Error(`Fordefi stand-in members: HTTP ${members.status} ${await members.text()}`);
 }
 
-const trusteeEmail = (kind: string) => `${kind}-${Date.now()}-${randomBytes(4).toString("hex")}@example.com`;
+export const trusteeEmail = (kind: string) => `${kind}-${Date.now()}-${randomBytes(4).toString("hex")}@example.com`;
 
 /** A trustee session as the dashboard signs in, never touching the LP signup: the Fordefi stand-in puts a fresh email in `pipeline-trustee`, the role sync invites it, "First sign-in" (`/v1/auth/trustee/code` + `/v1/auth/trustee/password`) sets the password, then `POST /v1/auth/login`. */
 export async function trusteeSession(tag: string, email = trusteeEmail("trustee"), ...vaults: { group: string }[]): Promise<{ email: string; password: string; token: string }> {
