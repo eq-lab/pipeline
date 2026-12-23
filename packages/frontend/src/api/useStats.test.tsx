@@ -133,6 +133,10 @@ describe("formatApy", () => {
   it("returns em-dash for non-numeric string", () => {
     expect(formatApy("not-a-number")).toBe("—");
   });
+
+  it("returns em-dash for a negative rate from a default loss", () => {
+    expect(formatApy("-5.394303")).toBe("—");
+  });
 });
 
 // ── useStats hook tests ───────────────────────────────────────────────────────

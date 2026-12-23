@@ -14,6 +14,7 @@ import {
   InlineError,
 } from "@pipeline/ui";
 import { useWalletView, useConnectModal, useWalletPresence } from "@/wallet";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { XlmFundingBanner } from "@/components/XlmFundingBanner";
 import { useChainNotice } from "@/components/useChainNotice";
 import { useToast } from "@/lib/toast";
@@ -265,10 +266,21 @@ function Stake() {
         ) : (
           <>
             {/* Section header */}
-            <StakeHeader
-              data-testid="stake-header"
-              title={`Earn ${formatApy(statsData?.vaults[0]?.apy)} p.a.`}
-            />
+            <div className="flex flex-col items-center">
+              <StakeHeader
+                data-testid="stake-header"
+                title={`Earn ${formatApy(statsData?.vaults[0]?.apy)} p.a.`}
+              />
+              {Number(statsData?.vaults[0]?.apy) < 0 && (
+                <div className="relative flex w-full justify-center">
+                  <InfoTooltip
+                    label="Why is there no rate?"
+                    text="The sPLUSD share price fell recently, for example because of a loan default, so no annual rate is shown."
+                    data-testid="stake-apy-loss-info"
+                  />
+                </div>
+              )}
+            </div>
 
             {/* Combined conversion card: tab switcher + input + output/rates */}
             <Card

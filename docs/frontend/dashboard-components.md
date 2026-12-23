@@ -246,7 +246,7 @@ one at y=77 (`6701:97690`) is `hidden`.
 | Element  | Figma node   | Style                                                                                     |
 | -------- | ------------ | ----------------------------------------------------------------------------------------- |
 | Eyebrow  | `6701:97680` | "Stake PLUSD", Body 16/22, primary ink; no gap to the title block.                         |
-| Title    | `6701:97685` | `Earn <apy> p.a.`, Heading 20 (20/28) Besley; the APY is served verbatim by `useStats`, `—` when absent, and the `" p.a."` suffix is kept either way. |
+| Title    | `6701:97685` | `Earn <apy> p.a.`, Heading 20 (20/28) Besley; the APY is served verbatim by `useStats`, `—` when absent or negative (#3046), and the `" p.a."` suffix is kept either way. |
 | Subtitle | `6701:97688` | "From senior loan coupons and T-bills", Caption 12/16, ink-muted; 4px below the title.     |
 | Button   | `6701:97693` | Single "Stake" `primary-blue` `size="m"` — 40px tall, 4px radius, 75px wide at this label. |
 
@@ -1949,6 +1949,8 @@ See also [`wallet-flows.md` § Request state model](./wallet-flows.md#request-st
 **Chain-served gate (#1605):** same rule as `/deposit` — an unserved EVM chain renders `ChainNotServedNotice` instead of the stake/unstake flow.
 
 Chain-aware stake/unstake page driving two flows via the `useStakeFlow` adapter, which selects between the EVM and Stellar/Soroban stacks based on `useWalletView().kind`.
+
+**Headline APY (#3046):** `Earn <apy> p.a.` from `/v1/stats`. A negative `apy` reads `Earn — p.a.` with an `InfoTooltip` (`stake-apy-loss-info`) under the heading saying the share price fell, with a loan default as an example cause; see [`yield-apy-semantics.md`](../product-specs/yield-apy-semantics.md#v1stats-apy).
 
 **Step sequences per chain/tab:**
 

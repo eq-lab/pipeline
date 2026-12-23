@@ -68,6 +68,14 @@ On the way out, the chain re-engages: `redeem` delivers PLUSD, and PLUSD's trans
 
 ---
 
+## Headline APY
+
+Issue #3046. The `/stake` headline reads `Earn <apy> p.a.`, where `<apy>` is the active chain's `/v1/stats` `apy`: the share-price return over the window, annualised linearly ([yield-apy-semantics.md](./yield-apy-semantics.md#v1stats-apy)). A fall in the share price is never shown as a rate to earn: when `apy` is negative the headline reads `Earn — p.a.` with an info tooltip saying the share price fell recently, for example because of a loan default. When `apy` is absent (under 7 days of price history) it reads `Earn — p.a.` without the tooltip.
+
+A default lowers the share price once, at the carve-out into the Pocket. The write-down burn, the release of recovered funds and the holder's claim do not change it, so a recovered loss stays out of the APY and shows only in [Default pockets](#default-pockets).
+
+---
+
 ## Default pockets
 
 Sources: `user-docs/risks/default-management.md` (Recovery mechanics), `lenders/dashboard.md`. Issue #1758, epic #1795. When a loan defaults its outstanding moves out of the vault into a per-loan Pocket held for the sPLUSD holders at that moment; recovered proceeds are released there and each holder claims a share, repeatedly, as more is recovered. The LP app shows the pockets on `/stake` and lets the holder claim.

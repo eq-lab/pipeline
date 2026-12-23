@@ -76,12 +76,13 @@ export function useStats({ chainId }: { chainId: number }): UseStatsResult {
  *
  * - `"0.0842"` → `"8.42%"`
  * - `null | undefined` → `"—"` (em-dash fallback for missing data)
+ * - negative → `"—"` (a share-price loss is never shown as a rate to earn)
  *
  * @param apy  APY as a decimal fraction string (e.g. "0.0842"), or null/undefined.
  */
 export function formatApy(apy: string | null | undefined): string {
   if (apy == null) return "—";
   const num = parseFloat(apy);
-  if (!Number.isFinite(num)) return "—";
+  if (!Number.isFinite(num) || num < 0) return "—";
   return `${(num * 100).toFixed(2)}%`;
 }
