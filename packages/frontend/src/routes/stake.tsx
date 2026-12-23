@@ -266,17 +266,19 @@ function Stake() {
         ) : (
           <>
             {/* Section header */}
-            <div className="relative flex flex-col items-center">
+            <div className="flex flex-col items-center">
               <StakeHeader
                 data-testid="stake-header"
                 title={`Earn ${formatApy(statsData?.vaults[0]?.apy)} p.a.`}
               />
               {Number(statsData?.vaults[0]?.apy) < 0 && (
-                <InfoTooltip
-                  label="Why is there no rate?"
-                  text="The sPLUSD share price fell recently because of a loan default, so no annual rate is shown."
-                  data-testid="stake-apy-loss-info"
-                />
+                <div className="relative flex w-full justify-center">
+                  <InfoTooltip
+                    label="Why is there no rate?"
+                    text="The sPLUSD share price fell recently because of a loan default, so no annual rate is shown."
+                    data-testid="stake-apy-loss-info"
+                  />
+                </div>
               )}
             </div>
 
