@@ -18,6 +18,7 @@ export const riskApi = (query: string, token: () => string, loanId: () => bigint
     entry: async () => ((await get("/v1/loan-book")).loans as Entry[]).find((l) => l.loan_id === String(loanId())),
     defaulted: async () => (await get("/v1/attention-counts", true)).loans.defaulted as number,
     financials: () => get(`/v1/loan-book/${loanId()}/financials`, true),
+    accrued: async () => ((await get("/v1/stats/yield")) as unknown as Entry[]).at(-1)?.accrued as string | undefined,
     book: async () => (await get("/v1/loan-book")).summary as Entry,
     cumulativeYield: async () => (await get("/v1/dashboard/summary")).cumulative_yield_total as string,
   };
@@ -62,9 +63,9 @@ export function riskChecks(chain: "stellar" | "evm"): Check[] {
         units(String(d.api.atRiskSenior), 6) === BigInt(d.chain.outstanding6);
       return verdict(agree, JSON.stringify(d));
     }),
-    check(id("no-yield"), "No yield accrues to the LPs after Default: vault assets, minted yield and cumulative yield stay flat and the weighted rate has no active loan", (r) => {
+    check(id("no-yield"), "No yield accrues to the LPs after Default: vault assets, minted yield, cumulative yield and the accrued senior interest stay flat and the weighted rate has no active loan", (r) => {
       const { after, later } = need(r, key("noYield"));
-      return verdict(sameJson(after, later) && after.weightedRate === null, JSON.stringify({ after, later }));
+      return verdict(sameJson(after, later) && after.weightedRate === null && Number(after.accrued) > 0, JSON.stringify({ after, later }));
     }),
     check(id("close"), "The risk council writes the defaulted loan down and closes it with the Default reason: chain and API show Closed and the defaulted count drops it", (r) => {
       const c = need(r, key("close"));

@@ -64,6 +64,7 @@ async function yieldFigures() {
     mintedYield: (await api.financials()).minted_yield,
     weightedRate: (await api.book()).weighted_rate,
     cumulativeYield: await api.cumulativeYield(),
+    accrued: await api.accrued(),
   };
 }
 
