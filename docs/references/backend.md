@@ -357,7 +357,13 @@ the poller and stored with the EVM event names; see
 
 #### Minted yield
 
-`GET /v1/loan-book/{loan_id}/financials` serves `minted_yield` as the sum of three parts,
+On EVM (`0bbec7b`) `repay` mints no interest: yield is booked by `Minter.mintYield`, indexed as
+`YieldBooked` (`epoch`, `amount`). The dashboard cumulative yield sums `YieldBooked.amount` (plus
+legacy `YieldMinted`) and ignores EVM `CashRepaid`; `/financials.minted_yield` is the loan's
+recorded `senior_interest + mgmt_fee + perf_fee + oet_alloc`, so `not_minted_yield` is 0
+(`yield-apy-semantics.md`). The rest of this section is the Stellar rule.
+
+On Stellar, `GET /v1/loan-book/{loan_id}/financials` serves `minted_yield` as the sum of three parts,
 summed raw and then normalised once to 6 decimals per chain kind (Stellar 7-dp amounts divide
 by 10, rounding down):
 

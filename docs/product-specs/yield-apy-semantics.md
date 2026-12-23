@@ -1,6 +1,6 @@
 # Yield and APY Semantics — Product Spec
 
-Fixes the definitions of every APY / yield figure served by `/v1/pnl`, `/v1/stats`, the LoanBook financials and the Protocol Dashboard (#1634). Contract facts: Minter `repay` mints `interest` into the vault for a non-carved-out loan (raises the share price, LP yield) and into the Pocket for a carved-out (defaulted) loan (no share-price effect); fees (`mgmt + perf + oet`) are staked for the treasury (no share-price effect). Legacy `YieldMinted` carried `s_plusd_amount` (vault) and `treasury_amount` (fees).
+Fixes the definitions of every APY / yield figure served by `/v1/pnl`, `/v1/stats`, the LoanBook financials and the Protocol Dashboard (#1634). Contract facts, Stellar: Minter `repay` mints `interest` into the vault for a non-carved-out loan (raises the share price, LP yield) and into the Pocket for a carved-out (defaulted) loan (no share-price effect). EVM (contracts `0bbec7b`): `repay` mints no interest and its `CashRepaid` has no `interest_minted`; interest reaches LPs only through `Minter.mintYield(amount)`, which mints PLUSD, emits `YieldBooked(epoch, amount)` and vests it into the vault. It has no reversal, and `amount` is per period, not per loan. On both, fees (`mgmt + perf + oet`) are staked for the treasury (no share-price effect). Legacy `YieldMinted` carried `s_plusd_amount` (vault) and `treasury_amount` (fees).
 
 **EVM at `pipeline-contracts@0bbec7b`:** interest does not arrive through `repay`, which mints none. It arrives only through `Minter.mintYield(amount)`, booked by the Cash reporter as one total per period (`YieldBooked`, #3048). The indexer and the yield totals below do not count `YieldBooked` yet.
 
@@ -22,20 +22,23 @@ Linear (simple-interest) annualisation: `(p_latest / p_oldest − 1) × 365 / da
 
 ## Per-loan minted_yield
 
-`/v1/loan-book/{id}/financials` `minted_yield` = legacy `YieldMinted` `s_plusd_amount + treasury_amount` (missing key counts as 0) + Minter `CashRepaid.interest_minted` + the `PaymentRecorded` fee leg, net of reversals. This is consistent with `not_minted_yield = interest + fees + OET − minted_yield`; a legacy 100 + 33 repayment of 100 interest and 33 fees leaves `not_minted_yield = 0`.
+**EVM.** Booked yield cannot be attributed to a loan, so `minted_yield` is what the registry has recorded for it: `senior_interest + mgmt_fee + perf_fee + oet_alloc` of the loan snapshot's cumulative repayment (net of `PaymentUnrecorded`). `not_minted_yield` is therefore always `"0.000000"`. Booked yield appears only in the chain totals below and in the audit log.
+
+**Stellar.** `/v1/loan-book/{id}/financials` `minted_yield` = legacy `YieldMinted` `s_plusd_amount + treasury_amount` (missing key counts as 0) + Minter `CashRepaid.interest_minted` + the `PaymentRecorded` fee leg, net of reversals. This is consistent with `not_minted_yield = interest + fees + OET − minted_yield`; a legacy 100 + 33 repayment of 100 interest and 33 fees leaves `not_minted_yield = 0`.
 
 ## Dashboard cumulative yield
 
 `cumulative_yield_total` and `/v1/dashboard/yield-history` are **LP yield only**:
 
 - legacy `YieldMinted.s_plusd_amount`;
-- plus `CashRepaid.interest_minted` of repayments whose loan has no registry `LoanDefaulted` ordered before the repayment by `(block_number, log_index)` (a default in the same block but after the repayment does not carve it out; the contract never resets the carve-out flag, even after a cure). Carved-out interest is minted to the Pocket (claimable by snapshot holders) and is excluded from LP yield, except on a Stellar chain with `CHAIN_<id>_STELLAR_API_POCKET_ADDRESS` set (below);
+- on EVM, plus `YieldBooked.amount`, counted at booking (not as it vests, `YieldReleased` is not indexed). `CashRepaid.interest_minted` is not a source on EVM, and the rules below about it are Stellar only;
+- on Stellar, plus `CashRepaid.interest_minted` of repayments whose loan has no registry `LoanDefaulted` ordered before the repayment by `(block_number, log_index)` (a default in the same block but after the repayment does not carve it out; the contract never resets the carve-out flag, even after a cure). Carved-out interest is minted to the Pocket (claimable by snapshot holders) and is excluded from LP yield, except on a Stellar chain with `CHAIN_<id>_STELLAR_API_POCKET_ADDRESS` set (below);
 - net of `CashRepaymentReversed`, normalised per loan by chain kind as before;
 - fees (`PaymentRecorded` fee leg, legacy `treasury_amount`) excluded.
 
-It therefore intentionally no longer equals Σ LoanBook `minted_yield`: the 100 + 33 example is 100 here and 133 per loan, and a carved-out repayment's interest counts in `minted_yield` but not here.
+It therefore intentionally no longer equals Σ LoanBook `minted_yield`: on Stellar the 100 + 33 example is 100 here and 133 per loan, and a carved-out repayment's interest counts in `minted_yield` but not here; on EVM the two come from different events.
 
-**Stellar with the pocket key (#1789).** When `kind == Stellar` and the chain has `CHAIN_<id>_STELLAR_API_POCKET_ADDRESS`, recovered interest also counts: the `CashRepaid.interest_minted` of carved-out repayments (equal to `PocketReleased.interest`) is booked at release, that is at the `CashRepaid` timestamp, and netted at its `CashRepaymentReversed` (equal to `PocketUnreleased`). Recovered principal is not yield. EVM chains, and Stellar chains without the key, keep the definition above unchanged. `cumulative_yield_total` keeps its 6-decimal formatting, so the empty state is still `"0.000000"`.
+**Stellar with the pocket key (#1789).** When `kind == Stellar` and the chain has `CHAIN_<id>_STELLAR_API_POCKET_ADDRESS`, recovered interest also counts: the `CashRepaid.interest_minted` of carved-out repayments (equal to `PocketReleased.interest`) is booked at release, that is at the `CashRepaid` timestamp, and netted at its `CashRepaymentReversed` (equal to `PocketUnreleased`). Recovered principal is not yield. The key changes nothing on EVM chains or on Stellar chains without it. `cumulative_yield_total` keeps its 6-decimal formatting, so the empty state is still `"0.000000"`.
 
 ## /v1/pnl pocket_recovered
 

@@ -20,7 +20,6 @@ use shared::contract_logs_repo::{
 use shared::kyc_repo::KycRepo;
 use shared::loan_snapshot::{LoanSnapshot, RepaymentSnapshot};
 use shared::minted_yield::loan_minted_yield;
-use shared::minted_yield::net_repayment_minted_raw;
 use shared::position_repo::PositionRepo;
 use tower::ServiceExt;
 use utoipa::OpenApi;
@@ -331,8 +330,8 @@ async fn dashboard_unconfigured_chain_id_is_200_zeroed_without_db() {
 fn repayment_mints_normalise_per_chain_decimals_before_summing() {
     let evm = chain_yield_deltas(
         ChainKind::Evm,
-        &[],
-        &[cash_repaid(1, 2_000_000, Some(1_000_000), None)],
+        &[legacy_mint(1, 2)],
+        &[cash_repaid(1, 9_000_000, Some(1_000_000), None)],
     );
     let stellar = chain_yield_deltas(
         ChainKind::Stellar,
@@ -348,10 +347,10 @@ fn repayment_mints_normalise_per_chain_decimals_before_summing() {
 fn cumulative_yield_is_legacy_plus_cash_repaid_net_of_reversal() {
     let legacy = vec![legacy_mint(1, 5)];
     let repaid = vec![
-        cash_repaid(2, 8_000_000, Some(2_000_000), Some(4)),
-        cash_repaid(3, 1_000_000, None, None),
+        cash_repaid(2, 80_000_000, Some(20_000_000), Some(4)),
+        cash_repaid(3, 10_000_000, None, None),
     ];
-    let deltas = chain_yield_deltas(ChainKind::Evm, &legacy, &repaid);
+    let deltas = chain_yield_deltas(ChainKind::Stellar, &legacy, &repaid);
 
     let before_reversal = compute_summary(&[], &[], &[], &deltas, 3 * DAY);
     assert_eq!(before_reversal.cumulative_yield_total, "14.000000");
@@ -382,8 +381,8 @@ fn cumulative_yield_is_legacy_plus_cash_repaid_net_of_reversal() {
 #[test]
 fn yield_deltas_match_shared_net_interest_arithmetic() {
     let repaid = vec![
-        cash_repaid(2, 8_000_000, Some(2_000_000), Some(4)),
-        cash_repaid(3, 1_000_000, None, None),
+        cash_repaid(2, 80_000_000, Some(20_000_000), Some(4)),
+        cash_repaid(3, 10_000_000, None, None),
     ];
     let interest_only: Vec<RepaymentMintRow> = repaid
         .iter()
@@ -394,8 +393,13 @@ fn yield_deltas_match_shared_net_interest_arithmetic() {
         .collect();
     for as_of_day in [1, 2, 3, 4, 5] {
         let as_of = as_of_day * DAY;
-        let expected = net_repayment_minted_raw(&interest_only, as_of);
-        let deltas = chain_yield_deltas(ChainKind::Evm, &[], &repaid);
+        let expected = loan_minted_yield(
+            ChainKind::Stellar,
+            &BigDecimal::from(0),
+            &interest_only,
+            as_of,
+        );
+        let deltas = chain_yield_deltas(ChainKind::Stellar, &[], &repaid);
         let got: BigDecimal = deltas
             .iter()
             .filter(|d| d.block_timestamp <= as_of)
@@ -452,18 +456,18 @@ fn stellar_dashboard_yield_equals_sum_of_per_loan_interest_only_minted_yield() {
 #[test]
 fn cumulative_yield_excludes_fees_and_carved_out_interest_unlike_loan_book() {
     let day = |d: i64| d * DAY;
-    let live = cash_repaid(2, 100_000_000, Some(33_000_000), None);
+    let live = cash_repaid(2, 1_000_000_000, Some(330_000_000), None);
     let carved = RepaymentMintRow {
         repayment_id: BigDecimal::from(1),
         block_timestamp: day(5),
         carved_out: true,
-        ..cash_repaid(5, 40_000_000, Some(10_000_000), None)
+        ..cash_repaid(5, 400_000_000, Some(100_000_000), None)
     };
     let rows = [live, carved];
-    let deltas = chain_yield_deltas(ChainKind::Evm, &[], &rows);
+    let deltas = chain_yield_deltas(ChainKind::Stellar, &[], &rows);
     let summary = compute_summary(&[], &[], &[], &deltas, 6 * DAY);
     assert_eq!(summary.cumulative_yield_total, "100.000000");
-    let loan_book = loan_minted_yield(ChainKind::Evm, &BigDecimal::from(0), &rows, 6 * DAY);
+    let loan_book = loan_minted_yield(ChainKind::Stellar, &BigDecimal::from(0), &rows, 6 * DAY);
     assert_eq!(loan_book, BigDecimal::from(183_000_000));
 }
 
@@ -471,11 +475,11 @@ fn cumulative_yield_excludes_fees_and_carved_out_interest_unlike_loan_book() {
 fn only_a_default_ordered_before_the_repayment_carves_it_out() {
     let carved = RepaymentMintRow {
         carved_out: true,
-        ..cash_repaid(2, 5_000_000, None, None)
+        ..cash_repaid(2, 50_000_000, None, None)
     };
-    let not_carved = cash_repaid(2, 7_000_000, None, None);
-    assert!(chain_yield_deltas(ChainKind::Evm, &[], &[carved]).is_empty());
-    let deltas = chain_yield_deltas(ChainKind::Evm, &[], &[not_carved]);
+    let not_carved = cash_repaid(2, 70_000_000, None, None);
+    assert!(chain_yield_deltas(ChainKind::Stellar, &[], &[carved]).is_empty());
+    let deltas = chain_yield_deltas(ChainKind::Stellar, &[], &[not_carved]);
     assert_eq!(deltas.len(), 1);
     assert_eq!(deltas[0].s_plusd_amount, BigDecimal::from(7_000_000));
 }
@@ -497,7 +501,7 @@ fn same_timestamp_up_then_down_does_not_register_a_transient_extreme() {
 #[test]
 fn reversal_at_or_before_the_mint_leaves_the_row_out() {
     let deltas = chain_yield_deltas(
-        ChainKind::Evm,
+        ChainKind::Stellar,
         &[],
         &[cash_repaid(3, 5_000_000, None, Some(3))],
     );
@@ -1505,18 +1509,10 @@ fn expected(pairs: &[(i64, i64)]) -> Vec<(i64, BigDecimal)> {
 }
 
 #[test]
-fn evm_default_path_ignores_carved_out_rows_pinned() {
+fn evm_yield_ignores_cash_repaid_pinned() {
     let (legacy, repaid) = mixed_yield_fixture();
     let deltas = chain_yield_deltas(ChainKind::Evm, &legacy, &repaid);
-    assert_eq!(
-        delta_vector(&deltas),
-        expected(&[
-            (1, 5_000_000),
-            (2, 100_000_000),
-            (4, 7_000_000),
-            (6, -7_000_000)
-        ])
-    );
+    assert_eq!(delta_vector(&deltas), expected(&[(1, 5_000_000)]));
 }
 
 #[test]

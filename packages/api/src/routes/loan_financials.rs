@@ -10,9 +10,9 @@
 //!   `senior_interest` and `mgmt_fee + perf_fee`, matching the "realized gross"
 //!   set used by `routes::dashboard`. They exclude `oet_alloc` and
 //!   `equity_distributed`; `not_minted_yield` still counts `oet_alloc` (below).
-//! - `minted_yield` = legacy `YieldMinted` (via `yield_mint_outbox`) + Minter
+//! - `minted_yield`: on Stellar, legacy `YieldMinted` (via `yield_mint_outbox`) + Minter
 //!   `CashRepaid` interest and fee PLUSD net of `CashRepaymentReversed` (see
-//!   `shared::minted_yield`).
+//!   `shared::minted_yield`); on EVM, the recorded interest, fees and OET.
 //! - `not_minted_yield` = `(interest + fees + oet_alloc) − minted_yield`, clamped at 0 —
 //!   `minted_yield` already includes the `oet_alloc` fee leg, so both sides count it.
 //! - `offtaker_outstanding` = `original_offtaker_price − repayment.offtaker_received`.
@@ -27,6 +27,7 @@ use bigdecimal::BigDecimal;
 use serde::Serialize;
 use utoipa::{OpenApi, ToSchema};
 
+use shared::chains::ChainKind;
 use shared::contract_logs_repo::{EconomicsEventRow, LoanSnapshotRow};
 use shared::loan_economics::{build_epochs, ppm_to_bps_floor};
 use shared::loan_snapshot::LoanSnapshot;
@@ -72,11 +73,12 @@ pub struct LoanFinancialsResponse {
     /// Realized fees to date (cumulative `mgmt_fee + perf_fee`).
     pub fees: String,
 
-    /// Yield minted for this loan: legacy `YieldMinted` plus Minter `CashRepaid`
-    /// interest and fee PLUSD, net of reversed repayments.
+    /// Yield minted for this loan. Stellar: legacy `YieldMinted` plus Minter `CashRepaid`
+    /// interest and fee PLUSD, net of reversed repayments. EVM: recorded interest, fees and OET
+    /// (`mintYield` books yield per period, not per loan).
     pub minted_yield: String,
     /// Realized interest + fees + OET not yet minted: `(interest + fees + oet_alloc) − minted_yield`,
-    /// clamped at 0.
+    /// clamped at 0. Always 0 on EVM.
     pub not_minted_yield: String,
 
     /// Offtaker amount still owed: `offtaker − repayment.offtaker_received`.
@@ -173,27 +175,27 @@ async fn get_loan_financials(
             ApiError::NotFound(format!("loan {loan_id} not indexed on chain {chain_id}"))
         })?;
 
-    let (legacy_minted, repayment_mints) = tokio::try_join!(
-        state.contract_logs_repo.legacy_yield_minted_raw_for_loan(
-            &state.pool,
-            chain_id,
-            &loan_id,
-            registry
-        ),
-        state.contract_logs_repo.list_repayment_mints(
-            &state.pool,
-            chain_id,
-            Some(&loan_id),
-            now,
-            registry
-        ),
-    )?;
-    let minted_yield = shared::minted_yield::loan_minted_yield(
-        shared::chains::parse_chain_type(chain_id)?,
-        &legacy_minted,
-        &repayment_mints,
-        now,
-    );
+    let minted_yield = match shared::chains::parse_chain_type(chain_id)? {
+        ChainKind::Evm => recorded_gross(&row.snapshot),
+        kind @ ChainKind::Stellar => {
+            let (legacy_minted, repayment_mints) = tokio::try_join!(
+                state.contract_logs_repo.legacy_yield_minted_raw_for_loan(
+                    &state.pool,
+                    chain_id,
+                    &loan_id,
+                    registry
+                ),
+                state.contract_logs_repo.list_repayment_mints(
+                    &state.pool,
+                    chain_id,
+                    Some(&loan_id),
+                    now,
+                    registry
+                ),
+            )?;
+            shared::minted_yield::loan_minted_yield(kind, &legacy_minted, &repayment_mints, now)
+        }
+    };
 
     let economics_events = state
         .contract_logs_repo
@@ -216,6 +218,12 @@ async fn get_loan_financials(
 }
 
 // ── Assembly (pure) ────────────────────────────────────────────────────────────
+
+/// Recorded interest, fees and OET: an EVM loan's `minted_yield`, as `mintYield` is not per loan.
+pub fn recorded_gross(s: &LoanSnapshot) -> BigDecimal {
+    let r = &s.repayment;
+    &r.senior_interest + &r.mgmt_fee + &r.perf_fee + &r.oet_alloc
+}
 
 /// Assemble the response from the loan snapshot, the loan's minted-yield total,
 /// and its chronologically-ordered economics events. Pure and unit-testable: no
@@ -242,8 +250,7 @@ pub fn build_response(
     // Realized interest + fees + OET not yet minted (`minted_yield` includes the OET
     // leg). Clamp at 0: the two sides come from different on-chain sources, so a
     // transient over-count must not surface a negative figure.
-    let realized_gross = interest + &fees + &s.repayment.oet_alloc;
-    let not_minted = (&realized_gross - minted_yield).max(BigDecimal::from(0));
+    let not_minted = (recorded_gross(s) - minted_yield).max(BigDecimal::from(0));
 
     let offtaker_outstanding = &s.original_offtaker_price - &s.repayment.offtaker_received;
 
