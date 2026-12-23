@@ -68,7 +68,11 @@ export const REPRESENTATIVE_AMOUNT = 10_000_000_000n;
  * balance fails the token transfer and the row would render "—".
  */
 export function feeSimulationAmount(balance: bigint | undefined): bigint {
-  if (balance !== undefined && balance > 0n && balance < REPRESENTATIVE_AMOUNT) {
+  if (
+    balance !== undefined &&
+    balance > 0n &&
+    balance < REPRESENTATIVE_AMOUNT
+  ) {
     return balance;
   }
   return REPRESENTATIVE_AMOUNT;
