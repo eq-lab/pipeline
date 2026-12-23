@@ -63,6 +63,7 @@ export function DefaultPocketsCard({
               variant="primary-dark"
               size="compact"
               data-testid={`default-pocket-claim-${row.loanId}`}
+              className="disabled:opacity-[0.32]"
               disabled={!row.canClaim}
               onClick={row.claim}
             >
