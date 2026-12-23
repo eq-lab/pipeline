@@ -62,7 +62,7 @@ class Refused extends Error {}
 
 export function voucherReply(r: Reply, what: string): any {
   if (r.status === 404 || r.status === 425) return undefined;
-  if (r.status === 403) throw new Refused(`${what}: refused, HTTP 403 ${JSON.stringify(r.body)}`);
+  if (r.status >= 400 && r.status < 500) throw new Refused(`${what}: refused, HTTP ${r.status} ${JSON.stringify(r.body)}`);
   return ok(r, what);
 }
 
