@@ -16,13 +16,41 @@ function cssVar(name: string): string | undefined {
   return val || undefined;
 }
 
+/* eslint-disable no-restricted-syntax */
+export const E2E_EVM_WALLET_ID: string | undefined =
+  import.meta.env.DEV &&
+  import.meta.env.VITE_E2E_WALLET &&
+  evmChain.id === 31337
+    ? "pipeline-e2e-evm-wallet"
+    : undefined;
+
+const e2eConnector =
+  import.meta.env.DEV && E2E_EVM_WALLET_ID
+    ? (await import("@pipeline/wallet-connect/e2e-evm-wallet")).e2eEvmConnector(
+        import.meta.env,
+        evmChain.id,
+      )
+    : undefined;
+/* eslint-enable no-restricted-syntax */
+
+// shortcut: createConfig resets wagmi's stored connections, so a reload before WagmiProvider reconnects drops the wallet; persist a flag in the connector if that ever matters.
+const e2eWasConnected =
+  e2eConnector &&
+  localStorage.getItem("wagmi.store")?.includes(`"${E2E_EVM_WALLET_ID}"`);
+
 export const wagmiAdapter = new WagmiAdapter({
   networks: [evmChain],
   projectId,
   transports: {
     [evmChain.id]: http(ENV.EVM_RPC_URL),
   },
+  connectors: e2eConnector && [e2eConnector],
 });
+
+if (e2eWasConnected)
+  await wagmiAdapter.wagmiConfig.connectors
+    .find((c) => c.id === E2E_EVM_WALLET_ID)
+    ?.connect();
 
 createAppKit({
   adapters: [wagmiAdapter],
@@ -53,21 +81,3 @@ createAppKit({
  * The wagmi `Config` object consumed by `WagmiProvider` in `WalletProvider`.
  */
 export const wagmiConfig = wagmiAdapter.wagmiConfig;
-
-/* eslint-disable no-restricted-syntax */
-export const E2E_EVM_WALLET_ID: string | undefined =
-  import.meta.env.DEV &&
-  import.meta.env.VITE_E2E_WALLET &&
-  evmChain.id === 31337
-    ? "pipeline-e2e-evm-wallet"
-    : undefined;
-
-if (import.meta.env.DEV && E2E_EVM_WALLET_ID)
-  void import("@pipeline/wallet-connect/e2e-evm-wallet").then(
-    ({ e2eEvmConnector }) => {
-      const e2e = e2eEvmConnector(import.meta.env, evmChain.id);
-      const { connectors } = wagmiConfig._internal;
-      if (e2e) connectors.setState((x) => [...x, connectors.setup(e2e)]);
-    },
-  );
-/* eslint-enable no-restricted-syntax */

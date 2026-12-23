@@ -919,8 +919,10 @@ is `31337`. Its key is `E2E_EVM_WALLET_KEY` (fresh per stack, funded with ETH
 and USDC by `up.sh`), exposed the same way as `E2E_WALLET_SECRET`. It is reached
 through the existing connect flow, not auto-connected, so the terms gate stays
 in the walk: the Connect modal's EVM tab lists an **E2E test wallet** row first
-(`useEvmConnectors().e2eWalletId`). It does not reconnect after a full page
-load.
+(`useEvmConnectors().e2eWalletId`). Once connected, it is restored after a full
+page load until it is disconnected: `evm/config.ts` loads the connector before
+`WagmiProvider` mounts, and authorizes it when wagmi's persisted state lists it
+as connected.
 
 **Operations Console, EVM.** `loadE2EFordefiEvm`
 (`packages/trustee/src/lib/e2eWallet.ts`, called by `main.tsx`) registers the
