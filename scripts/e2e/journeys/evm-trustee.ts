@@ -451,7 +451,8 @@ const journey: Journey = {
         const amount = units("25", 6);
         const dashboard = async () => units(String(ok(await http("GET", `/v1/dashboard/summary?${EVM_CHAIN}`), "dashboard").cumulative_yield_total), 6);
         const open = "cash-management-income-open";
-        await ui.go("/cash-management", vaults.CASH_REPORTER);
+        const tab = "/cash-management?tab=income";
+        await ui.go(tab, vaults.CASH_REPORTER);
         await ui.page.getByText("Yield wallets are not configured.").waitFor();
         const unset = { disabled: await ui.id(open).isDisabled() };
         const admin = role("AccessManagerOwner");
@@ -463,7 +464,7 @@ const journey: Journey = {
         const others: Record<string, number> = {};
         for (const [who, operator, vault] of [["trustee", FORDEFI.trustee, vaults.TRUSTEE], ["riskCouncil", FORDEFI.riskCouncil, vaults.RISK_COUNCIL]] as const) {
           const other = await TrusteeUi.open(ctx.tag, await trusteeSession(ctx.tag, undefined, operator), vault);
-          await other.go("/cash-management", vault);
+          await other.go(tab, vault);
           await other.id("cash-management-income-chain").waitFor();
           others[who] = await other.id(open).count();
           await other.close();
@@ -471,7 +472,7 @@ const journey: Journey = {
 
         const before = await dashboard();
         const from = await anvil.getBlockNumber({ cacheTime: 0 });
-        await ui.go("/cash-management", vaults.CASH_REPORTER);
+        await ui.go(tab, vaults.CASH_REPORTER);
         await ui.click(open);
         await ui.fill("cash-management-income-amount", "25");
         const signed = await ui.signed("mintYield(uint256)", () => ui.click("cash-management-income-submit"));
