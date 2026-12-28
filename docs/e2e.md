@@ -12,7 +12,7 @@ Two chains, Stellar and EVM; `--chains stellar,evm` picks them (default both). I
 - Stellar CLI 30 (`brew install stellar-cli`), `just`, `jq`, `python3` and `curl` (the contracts deploy, `deployments/lib.sh`, uses `python3` for `strkey_to_pubkey` and `curl` for `latest_ledger`; on macOS `python3` comes with Xcode CLT: `xcode-select --install`); `up.sh --prepare` stops at once if `python3 --version` or `curl --version` fails.
 - Rust with the wasm target (`rustup target add wasm32v1-none`).
 - Node.js and Yarn (`yarn install` in the checkout), Google Chrome for the EVM trustee and Stellar request race journeys.
-- Read access to `eq-lab/pipeline-stellar-contracts` over HTTPS (`gh auth setup-git`).
+- Read access to the `eq-lab/pipeline-stellar-contracts` repository over HTTPS (`gh auth setup-git`).
 - For EVM: Foundry 1.9 (`foundryup`; `forge` on the host), read access to `eq-lab/pipeline-contracts` and its submodules over HTTPS, and npm registry access (the OpenZeppelin upgrades plugin runs `npx @openzeppelin/upgrades-core` during the deploy).
 
 ### Usage
