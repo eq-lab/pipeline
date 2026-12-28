@@ -65,7 +65,7 @@ line, whichever section it lands in.
 ### TD-202: Stellar screening can still be switched off
 
 - **Date:** 2026-12-01
-- **Location:** `shared::screening` (the `off` provider), `stellar_allow_candidates_sql` / `stellar_disallow_candidates_sql`, the API's Stellar voucher gate — Issues #2322, #2363, #2522.
+- **Location:** `shared::screening` (the `off` provider), `allow_candidates_sql` / `disallow_candidates_sql`, the API's Stellar voucher gate — Issues #2322, #2363, #2522.
 - **Gap:** Since #2522 `intercepta` is the Stellar default and the relayer refuses `off` on every chain (deposit routing needs screening), but the `off` provider still parses and the on/off SQL variants and the startup warning from #2263 remain.
 - **Impact:** dead code only: no served chain can run with screening `off`. The API still reads an `off` key for its gates, but the relayer for that chain does not start.
 - **Suggested fix:** remove the `off` provider and the `kyt_gate` / `stellar_screened` branches (#2380).
@@ -2548,7 +2548,7 @@ line, whichever section it lands in.
 - **Resolved:** `stellar_disallow_candidates_sql` adds, whatever the Elliptic flag, every `on_chain_allowed` profile whose address is in `lp_settlement_address_history` but is not the current `stellar_address` of a KYB `Passed` LP with `address_linked_at` set (#2287) and is not covered by the depositor branch of the allow gate. The TD-31 revoke path deauthorises it. KYT-failed settlement addresses take the TD-31 path. Limit: an address replaced before the history table existed (#1831), if any, has no history row and is not found. The original entry follows.
 
 - **Date:** 2026-11-12
-- **Location:** `packages/worker/src/relayer/stellar/whitelist.rs`, `packages/shared/src/kyc_repo.rs` (`stellar_allow_candidates_sql`) — Issue #1889.
+- **Location:** `packages/worker/src/relayer/stellar/whitelist.rs`, `packages/shared/src/kyc_repo.rs` (`allow_candidates_sql`) — Issue #1889.
 - **Gap:** The relayer authorises the linked Stellar settlement address of every KYB `Passed` LP, but the Stellar disallow pass is DB-only. A relink (allowed any time, no Trustee approval; for a `C…` or a separate signer the signature does not prove control, TD-162) or a later KYT failure leaves the old address authorised on-chain.
 - **Impact:** Each relink can leave one more PLUSD-authorised address. With Elliptic off, nothing screens them beyond KYB `Passed`.
 - **Suggested fix:** Add an on-chain `set_authorized(addr, false)` path for relinked and KYT-failed addresses.

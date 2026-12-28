@@ -249,6 +249,14 @@ The builders run in the LP app itself: headless Chrome opens the stack's LP app 
 
 EVM amounts have 6 decimals, as the API's USD strings. `/v1/requests` shows the claim before the queue's events and the PLUSD burn are indexed, so the reconcile waits up to 30 s for the queue and TVL to show it, then records what the API serves. The reconcile is chain-wide, so the journey may run again on the same stack.
 
+## EVM KYB LP journey
+
+`scripts/e2e/journeys/evm-lp-kyb.ts` (`--chains evm --journeys lp-kyb`; in a full run after the EVM LP journey): the EVM LP path without Sumsub (#3084). A second fresh LP links its EVM address by challenge, calls `requestDeposit`, and gets `kyb_status = 'Passed'` in the database; the journey waits until the relayer has allowed it on the `WhitelistRegistry`, then takes the deposit voucher and calls `claimDeposit`.
+
+| Check | What it compares |
+|-------|------------------|
+| `evm.lp-kyb.deposit-claim` | no profile of the wallet has a green Sumsub status; PLUSD minted equals the deposit; the request is claimed on chain |
+
 ## EVM loan journey
 
 `scripts/e2e/journeys/evm-loan.ts` (`--chains evm --journeys loan`; in a full run after the EVM LP journey), the Stellar loan journey on anvil. Contract calls go straight to the pinned contracts (AccessManager-`restricted`, no relay), each from the unlocked anvil account holding the role (`EVM_ROLES` in `scripts/e2e/stack.ts`): loan registry manager for `drawLoan`, `registerDeal` and `closeLoan`; mint caller (the Cash reporter) for `recordWireIn` and `repay`, the latter with the LP app's minter ABI (`packages/wallet-connect/src/evm/contracts/minter.ts`); minter ops for `disburse`; security risk council, agent and valuer for the security registry. The API's originator, Risk Council and trustee are email sign-ins in the Fordefi stand-in's groups (`trusteeSession`); there is no wallet login.

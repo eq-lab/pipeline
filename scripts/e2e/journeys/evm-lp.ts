@@ -26,9 +26,9 @@ interface Voucher {
   signature: `0x${string}`;
   deadline?: string | null;
 }
-export async function voucher(kind: "deposits" | "withdrawals", id: bigint): Promise<Voucher> {
+export async function voucher(kind: "deposits" | "withdrawals", id: bigint, holder: Address = me()): Promise<Voucher> {
   return until(`the ${kind} voucher of request ${id}`, async () => {
-    const r = await http("GET", `/v1/${kind}/${id}/voucher?wallet=${me()}&${EVM_CHAIN}`);
+    const r = await http("GET", `/v1/${kind}/${id}/voucher?wallet=${holder}&${EVM_CHAIN}`);
     return voucherReply(r, `${kind} voucher`) as Voucher | undefined;
   });
 }
