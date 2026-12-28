@@ -783,8 +783,9 @@ Yield mint intents in the outbox carry the full `(YieldAttestation, bridgeSig, c
 one (`docs/exec-plans/active/evm-relayer-v5.md`). Each tick:
 
 - **Phases 0–2.** The KYC phases (profiles, Sumsub, AML/KYT) run unchanged. KYC and EVM
-  screening are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED`, the allow query always requires Sumsub green plus a clear profile
-  and deposit, and the relayer refuses to run without the settings of its configured provider
+  screening are always on (#2322): there is no `JOB_RELAYER_SUMSUB_ENABLED`, the allow query always requires a clear profile and either Sumsub green
+  plus a clear deposit or the linked EVM address of a KYB `Passed` LP
+  ([#3084](../design-docs/multi-chain-kyc-sharding.md#linked-settlement-addresses-issue-1889)), and the relayer refuses to run without the settings of its configured provider
   (`INTERCEPTA_API_KEY` for EVM AML and KYT). The e2e
   stack points `INTERCEPTA_BASE_URL` at a local stand-in.
 - **Phase 3 — whitelist.**
@@ -794,7 +795,8 @@ one (`docs/exec-plans/active/evm-relayer-v5.md`). Each tick:
   - Skips any address `isAllowed` already reports.
   - Marks a profile allowed only once a receipt with `status = 1` arrives within 120 s.
   - Signs with the configured chain id rather than the one the RPC reports.
-  - Signs `WhitelistRegistry.disallow(addr)` for KYT-failed profiles that
+  - Signs `WhitelistRegistry.disallow(addr)` for KYT-failed profiles, and for once-linked ones that
+    neither a KYB `Passed` LP's current link nor the deposit path admits (#3084), that
     `isAllowed` still reports, within the same batch size and receipt wait, and marks a profile
     disallowed only once access is confirmed gone (shared with Soroban in `relayer/revoke.rs`).
 - **Phase 5 — wire-in matching.** The same phase as on Soroban (below), run when the indexer's

@@ -452,7 +452,6 @@ pub fn disallow_candidates_sql(kind: ChainKind, kyt_gate: bool) -> String {
     } else {
         "FALSE"
     };
-    // An EVM link admits the wallet on every EVM chain, so its history counts on every one too.
     let history = match kind {
         ChainKind::Evm => "h.chain_kind = 'evm'",
         ChainKind::Stellar => {

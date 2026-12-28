@@ -353,6 +353,17 @@ async fn link_evm(pool: &PgPool, (lp, account): (i64, Uuid), chain: i64, address
     .unwrap();
 }
 
+async fn unlink_evm(pool: &PgPool, (lp, _): (i64, Uuid)) {
+    sqlx::query(
+        "UPDATE lps SET evm_address = NULL, evm_signer_address = NULL, \
+         evm_address_linked_at = NULL WHERE id = $1",
+    )
+    .bind(lp)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 async fn set_kyb(pool: &PgPool, (lp, _): (i64, Uuid), status: &str) {
     sqlx::query("UPDATE lps SET kyb_status = $2 WHERE id = $1")
         .bind(lp)
@@ -402,6 +413,13 @@ async fn evm_linked_wallet_of_a_passed_lp_is_allowed_until_relink_or_kyb_change(
     set_kyb(p, holder, "UnderReview").await;
     assert!(disallow(c).await.contains(&wallet));
     set_kyb(p, holder, "Passed").await;
+    assert!(!disallow(c).await.contains(&wallet));
+
+    unlink_evm(p, holder).await;
+    for chain_id in [c, c + 1] {
+        assert!(disallow(chain_id).await.contains(&wallet));
+    }
+    link_evm(p, holder, c, &wallet).await;
     assert!(!disallow(c).await.contains(&wallet));
 
     link_evm(p, holder, c, &evm_address()).await;
