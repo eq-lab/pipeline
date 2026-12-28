@@ -1,9 +1,9 @@
 // spec: docs/RELIABILITY.md § DB-backed integration tests; docs/design-docs/multi-chain-kyc-sharding.md
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
+use shared::chains::ChainKind;
 use shared::kyc_repo::{
-    stellar_disallow_candidates_sql, KycRepo, KytTransferResult, ScreeningRecord,
-    WhitelistCandidate,
+    disallow_candidates_sql, KycRepo, KytTransferResult, ScreeningRecord, WhitelistCandidate,
 };
 use shared::kyt::Verdict;
 use sqlx::PgPool;
@@ -298,11 +298,12 @@ async fn stellar_disallow_takes_a_legacy_history_row_without_chain_id() {
         .unwrap();
     }
     for screening in [false, true] {
-        let got: Vec<String> = sqlx::query_scalar(&stellar_disallow_candidates_sql(screening))
-            .bind(c)
-            .fetch_all(&mut *tx)
-            .await
-            .unwrap();
+        let got: Vec<String> =
+            sqlx::query_scalar(&disallow_candidates_sql(ChainKind::Stellar, screening))
+                .bind(c)
+                .fetch_all(&mut *tx)
+                .await
+                .unwrap();
         assert_eq!(got, vec![old.clone()], "screening={screening}");
     }
     tx.rollback().await.unwrap();
@@ -330,6 +331,122 @@ async fn evm_allow_candidates_require_sumsub_green_and_clear_kyt_and_match_the_d
 
     let got = wallets(repo.fetch_profiles_to_allow(c).await.unwrap());
     assert_eq!(got, vec![green]);
+}
+
+fn evm_address() -> String {
+    format!("{}00000000", evm())
+}
+
+async fn link_evm(pool: &PgPool, (lp, account): (i64, Uuid), chain: i64, address: &str) {
+    sqlx::query(
+        "WITH linked AS (UPDATE lps SET evm_address = $2, evm_signer_address = $2, \
+         evm_address_linked_at = NOW() WHERE id = $1) \
+         INSERT INTO lp_settlement_address_history (lp_id, chain_kind, chain_id, address, signer_address, linked_by_account_id) \
+         VALUES ($1, 'evm', $3, $2, $2, $4)",
+    )
+    .bind(lp)
+    .bind(address)
+    .bind(chain)
+    .bind(account)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn unlink_evm(pool: &PgPool, (lp, _): (i64, Uuid)) {
+    sqlx::query(
+        "UPDATE lps SET evm_address = NULL, evm_signer_address = NULL, \
+         evm_address_linked_at = NULL WHERE id = $1",
+    )
+    .bind(lp)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn set_kyb(pool: &PgPool, (lp, _): (i64, Uuid), status: &str) {
+    sqlx::query("UPDATE lps SET kyb_status = $2 WHERE id = $1")
+        .bind(lp)
+        .bind(status)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn evm_linked_wallet_of_a_passed_lp_is_allowed_until_relink_or_kyb_change() {
+    let Some(pool) = pool().await else { return };
+    let repo = KycRepo::new(pool.clone());
+    let (p, c) = (&pool, chain());
+    let holder = lp(p, &stellar(), "Passed", false).await;
+    let wallet = evm_address();
+    link_evm(p, holder, c, &wallet).await;
+    let review = lp(p, &stellar(), "UnderReview", false).await;
+    let unreviewed = evm_address();
+    link_evm(p, review, c, &unreviewed).await;
+
+    for chain_id in [c, c, c + 1] {
+        repo.populate_profiles_from_linked_settlement_addresses_evm(chain_id)
+            .await
+            .unwrap();
+    }
+    assert!(repo.get_lp_profile(c, &unreviewed).await.unwrap().is_none());
+    let allow = |chain_id| {
+        let repo = &repo;
+        async move { wallets(repo.fetch_profiles_to_allow(chain_id).await.unwrap()) }
+    };
+    let disallow = |chain_id| {
+        let repo = &repo;
+        async move { wallets(repo.fetch_profiles_to_disallow(chain_id).await.unwrap()) }
+    };
+    assert!(!allow(c).await.contains(&wallet), "unscreened");
+
+    for chain_id in [c, c + 1] {
+        repo.set_kyt_address_screening(chain_id, &wallet, 0.1, &json!({}), Utc::now(), false)
+            .await
+            .unwrap();
+        assert!(allow(chain_id).await.contains(&wallet));
+        repo.set_on_chain_allowed(chain_id, &wallet).await.unwrap();
+        assert!(!disallow(chain_id).await.contains(&wallet));
+    }
+
+    set_kyb(p, holder, "UnderReview").await;
+    assert!(disallow(c).await.contains(&wallet));
+    set_kyb(p, holder, "Passed").await;
+    assert!(!disallow(c).await.contains(&wallet));
+
+    unlink_evm(p, holder).await;
+    for chain_id in [c, c + 1] {
+        assert!(disallow(chain_id).await.contains(&wallet));
+    }
+    link_evm(p, holder, c, &wallet).await;
+    assert!(!disallow(c).await.contains(&wallet));
+
+    link_evm(p, holder, c, &evm_address()).await;
+    for chain_id in [c, c + 1] {
+        assert!(disallow(chain_id).await.contains(&wallet));
+        repo.set_disallowed(chain_id, &wallet).await.unwrap();
+        assert!(!allow(chain_id).await.contains(&wallet));
+    }
+}
+
+#[tokio::test]
+async fn evm_relinked_wallet_keeps_access_while_the_sumsub_path_still_admits_it() {
+    let Some(pool) = pool().await else { return };
+    let repo = KycRepo::new(pool.clone());
+    let (p, c) = (&pool, chain());
+    let holder = lp(p, &stellar(), "Passed", false).await;
+    let green = profile(p, c, evm_address(), Some(1), true, true).await;
+    deposit(p, c, &format!("0x{}", green[2..].to_uppercase()), Some(1)).await;
+    let red = profile(p, c, evm_address(), Some(1), false, true).await;
+    deposit(p, c, &red, Some(1)).await;
+    let current = evm_address();
+    for wallet in [&green, &red, &current] {
+        link_evm(p, holder, c, wallet).await;
+    }
+
+    let got = wallets(repo.fetch_profiles_to_disallow(c).await.unwrap());
+    assert_eq!(got, vec![red]);
 }
 
 #[tokio::test]

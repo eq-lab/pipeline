@@ -93,6 +93,23 @@ pub(crate) async fn run_evm_relayer_inner(
             _ => {}
         }
 
+        match kyc_repo
+            .populate_profiles_from_linked_settlement_addresses_evm(chain_id)
+            .await
+        {
+            Ok(n) if n > 0 => {
+                tracing::info!(
+                    chain_id,
+                    count = n,
+                    "created new profiles from linked EVM settlement addresses"
+                );
+            }
+            Err(e) => {
+                tracing::error!(error = %e, "phase 0b: failed to populate linked profiles");
+            }
+            _ => {}
+        }
+
         phase_check_sumsub().await;
 
         if let Some((aml, kyt)) = screening.as_ref() {

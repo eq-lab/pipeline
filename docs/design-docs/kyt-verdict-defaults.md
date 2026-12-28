@@ -8,7 +8,7 @@ At the time of the decision, AML address screening was due to move to Intercepta
 
 ## Context
 
-Epic [#2256](https://github.com/eq-lab/pipeline/issues/2256) (PR #2266) merged the two KYT implementations without changing behavior. It left the verdict defaults to the owner. Since #2264 a profile with `lp_profiles.kyt_status = 2` loses on-chain access: EVM `WhitelistRegistry.disallow`, Stellar `set_authorized(false)`. `KYT_FAILED_DISALLOW_CANDIDATES_SQL` selects every profile with status 2, whatever its `on_chain_allowed` flag. The verdict defaults therefore decide who loses access.
+Epic [#2256](https://github.com/eq-lab/pipeline/issues/2256) (PR #2266) merged the two KYT implementations without changing behavior. It left the verdict defaults to the owner. Since #2264 a profile with `lp_profiles.kyt_status = 2` loses on-chain access: EVM `WhitelistRegistry.disallow`, Stellar `set_authorized(false)`. `disallow_candidates_sql` selects every profile with status 2 (on Stellar only with screening on), whatever its `on_chain_allowed` flag. The verdict defaults therefore decide who loses access.
 
 Where the verdict is computed:
 

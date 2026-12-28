@@ -84,7 +84,8 @@ export interface EvmWorld {
   capital: Address;
 }
 
-async function setupEvmWorld(tag: string, recorded: Recorded): Promise<EvmWorld> {
+/** A world with a fresh LP of its own, recorded under `<prefix>.accounts` and `<prefix>.lp`. */
+export async function setupEvmWorld(tag: string, recorded: Recorded, prefix = "evm.world"): Promise<EvmWorld> {
   const env = readJson<Record<string, string>>(join(stackDir(tag), "env.json"));
   const C = `CHAIN_${EVM_CHAIN_ID}`;
   if (!env?.[`${C}_DM_ADDRESS`]) throw new Error(`no EVM chain in ${stackDir(tag)}/env.json: bring the stack up with --chains evm`);
@@ -93,8 +94,8 @@ async function setupEvmWorld(tag: string, recorded: Recorded): Promise<EvmWorld>
   const lp = privateKeyToAccount(generatePrivateKey());
   await anvil.request({ method: "anvil_setBalance", params: [lp.address, toHex(LP_ETH)] } as never);
   await anvil.request({ method: "anvil_dealERC20", params: [lp.address, usdc, toHex(LP_USDC)] } as never);
-  recorded["evm.world.accounts"] = { lp: lp.address, usdc: LP_USDC.toString() };
-  const lpToken = await signupLp(tag, { chainId: EVM_CHAIN_ID, address: lp.address, sign: (message) => lp.signMessage({ message }) }, recorded, "evm.world.lp");
+  recorded[`${prefix}.accounts`] = { lp: lp.address, usdc: LP_USDC.toString() };
+  const lpToken = await signupLp(tag, { chainId: EVM_CHAIN_ID, address: lp.address, sign: (message) => lp.signMessage({ message }) }, recorded, `${prefix}.lp`);
   return {
     env,
     lp,

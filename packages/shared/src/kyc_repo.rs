@@ -399,20 +399,12 @@ pub const INSERT_SCREENING_SQL: &str = "INSERT INTO screenings
                  WHERE chain_id = $3 AND subject = $4 AND check_kind = $1 AND provider = $2
                  ORDER BY id DESC LIMIT 1), FALSE)";
 
-pub const EVM_ALLOW_CANDIDATES_SQL: &str = "SELECT p.wallet_address FROM lp_profiles p
-             WHERE p.chain_id = $1
-               AND p.on_chain_allowed = FALSE
-               AND p.sumsub_kyc_status = 2
-               AND p.sumsub_review_status = 2
-               AND p.sumsub_aml_status = 2
-               AND p.kyt_status = 1
-               AND EXISTS (
-                   SELECT 1 FROM contract_logs c
-                   WHERE c.chain_id = $1
-                     AND c.event_name = 'DepositRequested'
-                     AND LOWER(c.params->>'user') = p.wallet_address
-                     AND c.kyt_status = 1
-               )";
+pub const POPULATE_PROFILES_FROM_LINKED_EVM_SQL: &str =
+    "INSERT INTO lp_profiles (chain_id, wallet_address)
+     SELECT $1, l.evm_address FROM lps l
+     WHERE l.kyb_status = 'Passed' AND l.evm_address IS NOT NULL
+       AND l.evm_address_linked_at IS NOT NULL
+     ON CONFLICT (chain_id, wallet_address) DO NOTHING";
 
 pub const POPULATE_PROFILES_FROM_LINKED_STELLAR_SQL: &str =
     "INSERT INTO lp_profiles (chain_id, wallet_address)
@@ -421,7 +413,11 @@ pub const POPULATE_PROFILES_FROM_LINKED_STELLAR_SQL: &str =
        AND l.address_linked_at IS NOT NULL
      ON CONFLICT (chain_id, wallet_address) DO NOTHING";
 
-fn stellar_depositor_branch(kyt_gate: bool) -> String {
+fn depositor_branch(kind: ChainKind, kyt_gate: bool) -> String {
+    let depositor = match kind {
+        ChainKind::Evm => "LOWER(c.params->>'user')",
+        ChainKind::Stellar => "c.params->>'user'",
+    };
     let deposit_kyt = if kyt_gate {
         " AND c.kyt_status = 1"
     } else {
@@ -432,21 +428,38 @@ fn stellar_depositor_branch(kyt_gate: bool) -> String {
                 SELECT 1 FROM contract_logs c
                 WHERE c.chain_id = $1
                   AND c.event_name = 'DepositRequested'
-                  AND c.params->>'user' = p.wallet_address{deposit_kyt}
+                  AND {depositor} = p.wallet_address{deposit_kyt}
               ) AND p.sumsub_kyc_status = 2 AND p.sumsub_review_status = 2 AND p.sumsub_aml_status = 2)"
     )
 }
 
-pub const KYT_FAILED_DISALLOW_CANDIDATES_SQL: &str =
-    "SELECT wallet_address FROM lp_profiles WHERE chain_id = $1 AND kyt_status = 2";
+fn linked_lp(kind: ChainKind) -> String {
+    let (address, linked_at) = match kind {
+        ChainKind::Evm => ("evm_address", "evm_address_linked_at"),
+        ChainKind::Stellar => ("stellar_address", "address_linked_at"),
+    };
+    format!(
+        "SELECT 1 FROM lps l
+                  WHERE l.{address} = p.wallet_address
+                    AND l.kyb_status = 'Passed'
+                    AND l.{linked_at} IS NOT NULL"
+    )
+}
 
-pub fn stellar_disallow_candidates_sql(kyt_gate: bool) -> String {
+pub fn disallow_candidates_sql(kind: ChainKind, kyt_gate: bool) -> String {
     let kyt_failed = if kyt_gate {
         "p.kyt_status = 2"
     } else {
         "FALSE"
     };
-    let depositor = stellar_depositor_branch(kyt_gate);
+    let history = match kind {
+        ChainKind::Evm => "h.chain_kind = 'evm'",
+        ChainKind::Stellar => {
+            "h.chain_kind = 'stellar' AND (h.chain_id IS NULL OR h.chain_id = $1)"
+        }
+    };
+    let linked = linked_lp(kind);
+    let depositor = depositor_branch(kind, kyt_gate);
     format!(
         "SELECT p.wallet_address FROM lp_profiles p
          WHERE p.chain_id = $1
@@ -454,27 +467,24 @@ pub fn stellar_disallow_candidates_sql(kyt_gate: bool) -> String {
              OR (p.on_chain_allowed = TRUE
                AND EXISTS (
                   SELECT 1 FROM lp_settlement_address_history h
-                  WHERE h.chain_kind = 'stellar'
+                  WHERE {history}
                     AND h.address = p.wallet_address
-                    AND (h.chain_id IS NULL OR h.chain_id = $1)
                )
                AND NOT EXISTS (
-                  SELECT 1 FROM lps l
-                  WHERE l.stellar_address = p.wallet_address
-                    AND l.kyb_status = 'Passed'
-                    AND l.address_linked_at IS NOT NULL
+                  {linked}
                )
                AND NOT {depositor}))"
     )
 }
 
-pub fn stellar_allow_candidates_sql(kyt_gate: bool) -> String {
+pub fn allow_candidates_sql(kind: ChainKind, kyt_gate: bool) -> String {
     let profile_kyt = if kyt_gate {
         " AND p.kyt_status = 1"
     } else {
         ""
     };
-    let depositor = stellar_depositor_branch(kyt_gate);
+    let linked = linked_lp(kind);
+    let depositor = depositor_branch(kind, kyt_gate);
     format!(
         "SELECT p.wallet_address FROM lp_profiles p
          WHERE p.chain_id = $1
@@ -482,10 +492,7 @@ pub fn stellar_allow_candidates_sql(kyt_gate: bool) -> String {
            AND (
              {depositor}
              OR EXISTS (
-                SELECT 1 FROM lps l
-                WHERE l.stellar_address = p.wallet_address
-                  AND l.kyb_status = 'Passed'
-                  AND l.address_linked_at IS NOT NULL
+                {linked}
              )
            )"
     )
@@ -669,11 +676,8 @@ impl KycRepo {
         &self,
         chain_id: i64,
     ) -> anyhow::Result<Vec<WhitelistCandidate>> {
-        let rows = sqlx::query_as::<_, WhitelistCandidate>(EVM_ALLOW_CANDIDATES_SQL)
-            .bind(chain_id)
-            .fetch_all(&self.pool)
-            .await?;
-        Ok(rows)
+        self.whitelist_candidates(&allow_candidates_sql(ChainKind::Evm, true), chain_id)
+            .await
     }
 
     pub async fn fetch_profiles_to_allow_stellar(
@@ -681,23 +685,16 @@ impl KycRepo {
         chain_id: i64,
         kyt_gate: bool,
     ) -> anyhow::Result<Vec<WhitelistCandidate>> {
-        let sql = stellar_allow_candidates_sql(kyt_gate);
-        let rows = sqlx::query_as::<_, WhitelistCandidate>(&sql)
-            .bind(chain_id)
-            .fetch_all(&self.pool)
-            .await?;
-        Ok(rows)
+        let sql = allow_candidates_sql(ChainKind::Stellar, kyt_gate);
+        self.whitelist_candidates(&sql, chain_id).await
     }
 
     pub async fn fetch_profiles_to_disallow(
         &self,
         chain_id: i64,
     ) -> anyhow::Result<Vec<WhitelistCandidate>> {
-        let rows = sqlx::query_as::<_, WhitelistCandidate>(KYT_FAILED_DISALLOW_CANDIDATES_SQL)
-            .bind(chain_id)
-            .fetch_all(&self.pool)
-            .await?;
-        Ok(rows)
+        self.whitelist_candidates(&disallow_candidates_sql(ChainKind::Evm, true), chain_id)
+            .await
     }
 
     pub async fn fetch_profiles_to_disallow_stellar(
@@ -705,8 +702,16 @@ impl KycRepo {
         chain_id: i64,
         kyt_gate: bool,
     ) -> anyhow::Result<Vec<WhitelistCandidate>> {
-        let sql = stellar_disallow_candidates_sql(kyt_gate);
-        let rows = sqlx::query_as::<_, WhitelistCandidate>(&sql)
+        let sql = disallow_candidates_sql(ChainKind::Stellar, kyt_gate);
+        self.whitelist_candidates(&sql, chain_id).await
+    }
+
+    async fn whitelist_candidates(
+        &self,
+        sql: &str,
+        chain_id: i64,
+    ) -> anyhow::Result<Vec<WhitelistCandidate>> {
+        let rows = sqlx::query_as::<_, WhitelistCandidate>(sql)
             .bind(chain_id)
             .fetch_all(&self.pool)
             .await?;
@@ -804,6 +809,17 @@ impl KycRepo {
         chain_id: i64,
     ) -> anyhow::Result<u64> {
         let result = sqlx::query(POPULATE_PROFILES_FROM_LINKED_STELLAR_SQL)
+            .bind(chain_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(result.rows_affected())
+    }
+
+    pub async fn populate_profiles_from_linked_settlement_addresses_evm(
+        &self,
+        chain_id: i64,
+    ) -> anyhow::Result<u64> {
+        let result = sqlx::query(POPULATE_PROFILES_FROM_LINKED_EVM_SQL)
             .bind(chain_id)
             .execute(&self.pool)
             .await?;
