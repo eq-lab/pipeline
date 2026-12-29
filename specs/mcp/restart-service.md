@@ -166,5 +166,6 @@ then:
     - { method: GET, path: "/api/v1/namespaces/pipeline-test/pods?labelSelector=app%3Dweb" }
     - { method: GET, path: /api/v1/namespaces/pipeline-test/configmaps/web }
     - { method: GET, path: /api/v1/namespaces/pipeline-test/events }
+    - { method: GET, path: "/api/v1/namespaces/pipeline-test/pods/web-1/log?container=web&sinceSeconds=60&tailLines=10&timestamps=true&previous=false" }
     - { method: DELETE, path: /api/v1/namespaces/pipeline-test/pods/web-1 }
 ```

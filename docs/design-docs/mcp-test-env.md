@@ -30,7 +30,7 @@ All tools clamp inputs to the limits below; a clamped result carries `truncated:
 
 | Tool | Input | Output | Limits |
 |---|---|---|---|
-| `logs` | `service`, `since` (duration, e.g. `15m`), `grep?`, `limit?` | `{lines: [{ts, line}], truncated}` | `since` ≤ 24 h, `limit` ≤ 500 (default 100), line ≤ 2 KB |
+| `logs` | `service`, `since` (duration, e.g. `15m`), `grep?`, `limit?`, `previous?` | `{lines: [{ts, line}], truncated}` | `since` ≤ 24 h, `limit` ≤ 500 (default 100), line ≤ 2 KB |
 | `errors` | `service`, `since` | `{count, groups: [{message, count, lastTs}]}` | `since` ≤ 24 h, ≤ 50 groups; a `logs` query for error level, grouped by normalised message |
 | `schema` | none | `{tables: [{name, columns: [{name, type, nullable}]}]}` | `public` schema only |
 | `query` | `sql` | `{columns, rows, truncated}` | one statement only, read-only transaction (`BEGIN READ ONLY`), `statement_timeout` 5–10 s, ≤ 500 rows, ≤ 1 MiB of values (else `result_too_large`) |
@@ -49,6 +49,8 @@ All tools clamp inputs to the limits below; a clamped result carries `truncated:
 
 Logs come from the Grafana HTTP API (Loki datasource proxy) with a Viewer service-account token. Loki streams are selected by the label `container`, e.g. `{container="pipeline-worker-test-main"}`. The worker is `pipeline-worker-test-main`. The mapping `service → container` comes from config, not code, so a rename or a new service needs no release. `grep` becomes a LogQL line filter (`|= "..."`, escaped), never raw LogQL, so callers cannot choose another label selector.
 
+When that call fails (an expired token, Grafana down), `logs` reads `pods/log` of the service's current pods from the Kubernetes API instead and merges them by time; `previous: true` reads the previous (crashed) container of each pod there directly. Loki stays the first source because it keeps the logs of pods that no longer exist, for example after `restart_service`. `errors` reads Loki only. See `specs/mcp/logs.md`.
+
 ### Worker tables on main (`packages/shared/migrations`)
 
 | Table | Meaning | Read by |
@@ -65,7 +67,7 @@ Every table is also reachable through `query`. The Stellar indexer writes its cu
 
 A `pipeline-mcp` Deployment (one replica) in the test namespace via `eq-lab/argocd`, `pipeline/test.yaml`, alongside the other pipeline services: image from the `packages/mcp` build, a ConfigMap for the service→container map, Loki datasource uid, chain RPC URLs and ports; Secrets for tokens and credentials (env from `secretKeyRef`); a ServiceAccount bound to a read-only Role; a Service and an Ingress with TLS and an IP allowlist. The values PR is out of scope here.
 
-The Kubernetes adapter reaches the API server through the in-cluster `KUBERNETES_SERVICE_HOST`/`KUBERNETES_SERVICE_PORT` (set by Kubernetes in every pod, also required) with the mounted ServiceAccount token and CA. It `GET`s deployments, pods, configmaps and events of the namespace; its only other request is `DELETE` of one pod (`restart_service`).
+The Kubernetes adapter reaches the API server through the in-cluster `KUBERNETES_SERVICE_HOST`/`KUBERNETES_SERVICE_PORT` (set by Kubernetes in every pod, also required) with the mounted ServiceAccount token and CA. It `GET`s deployments, pods, pod logs, configmaps and events of the namespace; its only other request is `DELETE` of one pod (`restart_service`).
 
 ### Environment variables
 
@@ -98,7 +100,7 @@ Create by hand in the test environment:
 
 1. **Postgres read-only role** on the test database: `LOGIN`, `CONNECT`, `USAGE` on schema `public`, `SELECT` on all tables (and default privileges for future tables), no other grants; revoke `TEMP` on the database and `CREATE` on schema `public` from `PUBLIC` if they are still granted (Postgres before 15 grants `CREATE` on `public` by default), so the role cannot create objects even outside a read-only transaction; `default_transaction_read_only = on`, `statement_timeout = 10s`, connection limit ~5. Send the connection string through a Secret.
 2. **Grafana Viewer service account and token** with access to the Loki datasource. Send the token through a Secret and tell us the datasource uid.
-3. **Kubernetes read-only ServiceAccount** in the test namespace with a Role granting `get`/`list` on `pods`, `events`, `configmaps` (read by the `config` tool), `deployments` (apps), and optionally `pods/log`. Plus `delete` on `pods` for `restart_service` (eq-lab/argocd#534). No Secrets, no other write verbs, no cluster-wide rights.
+3. **Kubernetes read-only ServiceAccount** in the test namespace with a Role granting `get`/`list` on `pods`, `events`, `configmaps` (read by the `config` tool), `deployments` (apps) and `pods/log`. Plus `delete` on `pods` for `restart_service` (eq-lab/argocd#534). No Secrets, no other write verbs, no cluster-wide rights.
 4. **Ingress with TLS and an IP allowlist** limited to the coding-flow machine's address(es).
 5. **Secrets**: the MCP Bearer token(s), one per client (random, ≥ 32 bytes), plus the Postgres and Grafana credentials above.
 

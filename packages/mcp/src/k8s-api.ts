@@ -68,6 +68,7 @@ export const Deployment = Schema.Struct({
         // shortcut: the first container's image; list every container if a service gets sidecars.
         containers: Schema.NonEmptyArray(
           Schema.Struct({
+            name: Schema.String,
             image: Schema.String,
             env: Schema.optionalKey(
               Schema.Array(
@@ -122,6 +123,17 @@ export const PodList = Schema.Struct({
     }),
   ),
 });
+
+// A `timestamps=true` log: `<RFC 3339> <line>`; anything else is the kubelet's
+// own message and is left out.
+export const logLines = (body: string) =>
+  body.split("\n").flatMap((entry) => {
+    const space = entry.indexOf(" ");
+    const at = new Date(entry.slice(0, space));
+    return space < 0 || Number.isNaN(at.getTime())
+      ? []
+      : [{ ts: at.toISOString(), line: entry.slice(space + 1) }];
+  });
 
 const Timestamp = Schema.optionalKey(Schema.NullOr(Schema.String));
 

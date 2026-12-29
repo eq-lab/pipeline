@@ -8,7 +8,7 @@ import { errorsQuery } from "./error-groups.js";
 import { ToolError } from "./errors.js";
 import { health } from "./health.js";
 import { indexerLag } from "./indexer-lag.js";
-import { kubeAdapterQuery } from "./kube-probe.js";
+import { kubeAdapterQuery, kubePodLogQuery } from "./kube-probe.js";
 import { logsQuery } from "./logs.js";
 import { restartQuery } from "./restart.js";
 
@@ -23,6 +23,7 @@ export const queries = {
   Health: () => health,
   IndexerLag: () => indexerLag,
   KubeAdapter: kubeAdapterQuery,
+  KubePodLog: kubePodLogQuery,
   Logs: logsQuery,
   Queues: () => queues,
   Query: dbQuery,

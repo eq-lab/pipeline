@@ -79,7 +79,7 @@ const toolkit = Toolkit.make(
     .annotate(Tool.Destructive, false),
   Tool.make("logs", {
     description:
-      "Recent log lines of a configured service from Loki, oldest first; truncated says a limit was hit.",
+      "Recent log lines of a configured service from Loki, oldest first; truncated says a limit was hit. When Loki fails, or with previous, the lines come from Kubernetes: current pods only.",
     parameters: LogsParams,
     success: LogsResult,
     failure: ToolError,

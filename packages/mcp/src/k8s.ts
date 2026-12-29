@@ -9,6 +9,7 @@ import {
   ConfigMap,
   Deployment,
   EventList,
+  logLines,
   type Method,
   PodList,
   type Reply,
@@ -63,6 +64,24 @@ export const kubeCluster = (
           : failed("DELETE", path, status),
       );
     },
+    // 400 is the API's answer for a container with no log to give.
+    podLog: (pod, { container, sinceSeconds, tailLines, previous }) => {
+      const params = new URLSearchParams({
+        container,
+        sinceSeconds: String(sinceSeconds),
+        tailLines: String(tailLines),
+        timestamps: "true",
+        previous: String(previous),
+      });
+      const path = `/api/v1/namespaces/${namespace}/pods/${encodeURIComponent(pod)}/log?${params.toString()}`;
+      return call("GET", path, ({ status, body }) =>
+        status === 200
+          ? Effect.succeed(logLines(body))
+          : status === 400 || status === 404
+            ? Effect.succeed([])
+            : failed("GET", path, status),
+      );
+    },
     deployment: (name) =>
       get(
         `/apis/apps/v1/namespaces/${namespace}/deployments/${encodeURIComponent(name)}`,
@@ -82,6 +101,7 @@ export const kubeCluster = (
               ).pipe(
                 Effect.map((pods) =>
                   Option.some({
+                    container: spec.template.spec.containers[0].name,
                     image: spec.template.spec.containers[0].image,
                     env: (spec.template.spec.containers[0].env ?? []).map(
                       ({ valueFrom, ...v }) => ({ ...v, ...valueFrom }),

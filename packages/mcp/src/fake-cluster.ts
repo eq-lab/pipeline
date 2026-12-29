@@ -1,7 +1,7 @@
 // In-memory `Cluster` of the specs (specs/README.md, "Fakes"): Deployments,
 // their env and `envFrom`, pods, ConfigMap values and events from `given`.
 // `SecretValue` events are never read.
-import { Effect, Option } from "effect";
+import { Clock, Effect, Option } from "effect";
 import { Cluster, type EnvFrom } from "./cluster.js";
 import { ToolError } from "./errors.js";
 
@@ -50,6 +50,21 @@ export const cluster = (
           });
         return Effect.void;
       }),
+    // `PodLog: { pod, ts, line, previous? }`, oldest first in `given`.
+    podLog: (pod, { sinceSeconds, tailLines, previous }) =>
+      down
+        ? unavailable
+        : Effect.map(Clock.currentTimeMillis, (now) =>
+            of("PodLog")
+              .filter(
+                (m) =>
+                  m.pod === pod &&
+                  (m.previous === true) === previous &&
+                  Date.parse(text(m.ts)) >= now - sinceSeconds * 1000,
+              )
+              .slice(-tailLines)
+              .map((m) => ({ ts: text(m.ts), line: text(m.line) })),
+          ),
     deployment: (name) => {
       if (down) return unavailable;
       const envFrom = of("DeploymentEnvFrom").filter(
@@ -64,6 +79,7 @@ export const cluster = (
       return Effect.succeed(
         Option.fromNullishOr(found).pipe(
           Option.map((d) => ({
+            container: name,
             image: text(d.image),
             env: of("DeploymentEnv")
               .filter((e) => e.deployment === name)
