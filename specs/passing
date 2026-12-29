@@ -43,8 +43,15 @@ specs/mcp/logs.md#An unknown service is rejected
 specs/mcp/logs.md#Grep is a literal filter, not LogQL
 specs/mcp/logs.md#Grep keeps only matching lines
 specs/mcp/logs.md#Lines of the service within the window, oldest first
+specs/mcp/logs.md#Loki and Kubernetes both failing is reported
 specs/mcp/logs.md#More lines than the limit keeps the most recent and flags it
+specs/mcp/logs.md#Pod logs are clamped to 24 hours and 500 lines
+specs/mcp/logs.md#Pod logs keep the most recent matching lines up to the limit
+specs/mcp/logs.md#The pod log request is a timestamped GET
+specs/mcp/logs.md#The previous container is read from Kubernetes, not Loki
 specs/mcp/logs.md#Unreachable Grafana is reported, not hidden
+specs/mcp/logs.md#When Loki fails, the logs of the current pods are merged by time
+specs/mcp/logs.md#Without a previous container there are no lines
 specs/mcp/query.md#500 rows are returned whole
 specs/mcp/query.md#A bytea comes back as hex with a `\x` prefix
 specs/mcp/query.md#A date comes back as the text Postgres prints
