@@ -15,6 +15,12 @@ export const ToolReason = Context.Reference<{ reason: string | null }>(
   { defaultValue: () => ({ reason: null }) },
 );
 
+// The authenticated client of the current request.
+export const TokenId = Context.Reference<string | null>(
+  "@pipeline/mcp/TokenId",
+  { defaultValue: () => null },
+);
+
 export class AuditSink extends Context.Service<
   AuditSink,
   { readonly write: (record: AuditRecord) => Effect.Effect<void> }

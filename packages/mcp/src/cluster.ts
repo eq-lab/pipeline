@@ -1,5 +1,5 @@
-// The `Cluster` port (docs/design-docs/mcp-test-env.md, "Architecture"): read
-// only, the test namespace only; `k8s.ts` is the adapter, `fakes.ts` the fake.
+// The `Cluster` port (docs/design-docs/mcp-test-env.md, "Architecture"): the
+// test namespace only, the one write is `deletePod`; `k8s.ts` is the adapter.
 import { Context, type Effect, type Option } from "effect";
 import type { ToolError } from "./errors.js";
 
@@ -9,6 +9,7 @@ export interface Pod {
   readonly ready: boolean;
   readonly restarts: number;
   readonly startedAt: string;
+  readonly terminating?: boolean;
 }
 
 export interface KubeEvent {
@@ -48,5 +49,8 @@ export class Cluster extends Context.Service<
       name: string,
     ) => Effect.Effect<Option.Option<Record<string, string>>, ToolError>;
     readonly events: Effect.Effect<ReadonlyArray<KubeEvent>, ToolError>;
+    // The pod this server runs in.
+    readonly self: string;
+    readonly deletePod: (name: string) => Effect.Effect<void, ToolError>;
   }
 >()("@pipeline/mcp/Cluster") {}

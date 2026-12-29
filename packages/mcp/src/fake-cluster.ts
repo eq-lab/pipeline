@@ -29,7 +29,27 @@ export const cluster = (
   const unavailable = Effect.fail(
     new ToolError({ reason: "cluster_unavailable" }),
   );
+  // `Replacement: { of, name, ready }` is the pod that appears once `of` is
+  // deleted; `DeleteFails: { pod }` makes the delete of `pod` fail.
+  let pods = [...of("Pod")];
   return Cluster.of({
+    self: text(of("OwnPod")[0]?.name),
+    deletePod: (name) =>
+      Effect.suspend(() => {
+        if (down || of("DeleteFails").some((m) => m.pod === name))
+          return unavailable;
+        const gone = pods.find((pod) => pod.name === name);
+        pods = pods.filter((pod) => pod !== gone);
+        const next = of("Replacement").find((m) => m.of === name);
+        if (gone !== undefined && next !== undefined)
+          pods.push({
+            ...gone,
+            name: next.name,
+            ready: next.ready,
+            phase: next.ready === true ? "Running" : "Pending",
+          });
+        return Effect.void;
+      }),
     deployment: (name) => {
       if (down) return unavailable;
       const envFrom = of("DeploymentEnvFrom").filter(
@@ -64,7 +84,7 @@ export const cluster = (
                   ? [{ configMap }]
                   : [];
             }),
-            pods: of("Pod")
+            pods: pods
               .filter((pod) => pod.deployment === name)
               .map((pod) => ({
                 name: text(pod.name),

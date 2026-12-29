@@ -10,7 +10,22 @@ import { db } from "./fakes-db.js";
 import { Probes } from "./health.js";
 import { ChainRpc, RegistryLogContracts } from "./indexer-lag.js";
 import { Logs } from "./logs.js";
+import { RestartPolicy, restartPolicy } from "./restart.js";
 import { ServiceMap } from "./services.js";
+
+// `RestartPolicy: { intervalMinutes?, readyTimeoutMs? }` and
+// `Restarted: { service, ts }` of specs/mcp/restart-service.md.
+const restarts = (of: (tag: string) => ReadonlyArray<Message>) => {
+  const set = of("RestartPolicy")[0];
+  return RestartPolicy.of({
+    ...restartPolicy(Number(set?.intervalMinutes ?? 5)),
+    readyTimeoutMs: Number(set?.readyTimeoutMs ?? 1000),
+    pollMs: 1,
+    startedAt: new Map(
+      of("Restarted").map((m) => [text(m.service), Date.parse(text(m.ts))]),
+    ),
+  });
+};
 
 // `line: { repeat, times }` stands for the text repeated (specs/mcp/logs.md).
 const lineText = (line: unknown): string => {
@@ -124,6 +139,7 @@ export const fakes = (
       ),
     ),
     Layer.succeed(Cluster, cluster(of, down("k8s"), slow("k8s"))),
+    Layer.succeed(RestartPolicy, restarts(of)),
     Layer.succeed(Db, db(of, down("db"), slow("db"))),
     Layer.succeed(ChainRpc, chainRpc(of)),
     Layer.succeed(

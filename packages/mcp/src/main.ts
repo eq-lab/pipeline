@@ -11,6 +11,7 @@ import { k8s } from "./k8s.js";
 import { listen } from "./node.js";
 import { httpProbes } from "./probes.js";
 import { postgres } from "./postgres.js";
+import { RestartPolicy, restartPolicy } from "./restart.js";
 import { ServiceMap } from "./services.js";
 
 const main = Effect.gen(function* () {
@@ -19,6 +20,10 @@ const main = Effect.gen(function* () {
     Layer.mergeAll(
       k8s,
       ServiceMap.config,
+      Layer.succeed(
+        RestartPolicy,
+        restartPolicy(config.restartIntervalMinutes),
+      ),
       grafanaLogs(config.grafana),
       postgres(config.db),
       chainRpc(config.chains),
