@@ -1,7 +1,7 @@
 // In-memory `Cluster` of the specs (specs/README.md, "Fakes"): Deployments,
 // their env and `envFrom`, pods, ConfigMap values and events from `given`.
 // `SecretValue` events are never read.
-import { Effect, Option } from "effect";
+import { Clock, Effect, Option } from "effect";
 import { Cluster, type EnvFrom } from "./cluster.js";
 import { ToolError } from "./errors.js";
 
@@ -29,7 +29,42 @@ export const cluster = (
   const unavailable = Effect.fail(
     new ToolError({ reason: "cluster_unavailable" }),
   );
+  // `Replacement: { of, name, ready }` is the pod that appears once `of` is
+  // deleted; `DeleteFails: { pod }` makes the delete of `pod` fail.
+  let pods = [...of("Pod")];
   return Cluster.of({
+    self: text(of("OwnPod")[0]?.name),
+    deletePod: (name) =>
+      Effect.suspend(() => {
+        if (down || of("DeleteFails").some((m) => m.pod === name))
+          return unavailable;
+        const gone = pods.find((pod) => pod.name === name);
+        pods = pods.filter((pod) => pod !== gone);
+        const next = of("Replacement").find((m) => m.of === name);
+        if (gone !== undefined && next !== undefined)
+          pods.push({
+            ...gone,
+            name: next.name,
+            ready: next.ready,
+            phase: next.ready === true ? "Running" : "Pending",
+          });
+        return Effect.void;
+      }),
+    // `PodLog: { pod, ts, line, previous? }`, oldest first in `given`.
+    podLog: (pod, { sinceSeconds, tailLines, previous }) =>
+      down
+        ? unavailable
+        : Effect.map(Clock.currentTimeMillis, (now) =>
+            of("PodLog")
+              .filter(
+                (m) =>
+                  m.pod === pod &&
+                  (m.previous === true) === previous &&
+                  Date.parse(text(m.ts)) >= now - sinceSeconds * 1000,
+              )
+              .slice(-tailLines)
+              .map((m) => ({ ts: text(m.ts), line: text(m.line) })),
+          ),
     deployment: (name) => {
       if (down) return unavailable;
       const envFrom = of("DeploymentEnvFrom").filter(
@@ -44,6 +79,7 @@ export const cluster = (
       return Effect.succeed(
         Option.fromNullishOr(found).pipe(
           Option.map((d) => ({
+            container: name,
             image: text(d.image),
             env: of("DeploymentEnv")
               .filter((e) => e.deployment === name)
@@ -64,7 +100,7 @@ export const cluster = (
                   ? [{ configMap }]
                   : [];
             }),
-            pods: of("Pod")
+            pods: pods
               .filter((pod) => pod.deployment === name)
               .map((pod) => ({
                 name: text(pod.name),

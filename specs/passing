@@ -43,8 +43,15 @@ specs/mcp/logs.md#An unknown service is rejected
 specs/mcp/logs.md#Grep is a literal filter, not LogQL
 specs/mcp/logs.md#Grep keeps only matching lines
 specs/mcp/logs.md#Lines of the service within the window, oldest first
+specs/mcp/logs.md#Loki and Kubernetes both failing is reported
 specs/mcp/logs.md#More lines than the limit keeps the most recent and flags it
+specs/mcp/logs.md#Pod logs are clamped to 24 hours and 500 lines
+specs/mcp/logs.md#Pod logs keep the most recent matching lines up to the limit
+specs/mcp/logs.md#The pod log request is a timestamped GET
+specs/mcp/logs.md#The previous container is read from Kubernetes, not Loki
 specs/mcp/logs.md#Unreachable Grafana is reported, not hidden
+specs/mcp/logs.md#When Loki fails, the logs of the current pods are merged by time
+specs/mcp/logs.md#Without a previous container there are no lines
 specs/mcp/query.md#500 rows are returned whole
 specs/mcp/query.md#A bytea comes back as hex with a `\x` prefix
 specs/mcp/query.md#A date comes back as the text Postgres prints
@@ -67,6 +74,16 @@ specs/mcp/queues.md#An unreachable database is reported, not hidden
 specs/mcp/queues.md#Counts, oldest age and errors of both outboxes
 specs/mcp/queues.md#Empty outboxes report nothing pending
 specs/mcp/queues.md#Only the 20 most recent errors are returned
+specs/mcp/restart-service.md#A first delete that fails is an error
+specs/mcp/restart-service.md#A later delete that fails reports what was already restarted
+specs/mcp/restart-service.md#A replacement that never becomes Ready stops the restart
+specs/mcp/restart-service.md#A restart is allowed once the window has passed
+specs/mcp/restart-service.md#A restart without a reason is invalid input
+specs/mcp/restart-service.md#A second restart inside the window is rejected
+specs/mcp/restart-service.md#An unknown service is rejected
+specs/mcp/restart-service.md#Pods are replaced one by one
+specs/mcp/restart-service.md#The only mutating request is the delete of a pod
+specs/mcp/restart-service.md#The server's own service is rejected
 specs/mcp/schema.md#An empty database has no tables
 specs/mcp/schema.md#An unreachable database is reported, not hidden
 specs/mcp/schema.md#Tables of the public schema with their columns

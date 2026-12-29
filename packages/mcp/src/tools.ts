@@ -1,6 +1,5 @@
 // Tool registry of the MCP server (docs/design-docs/mcp-test-env.md, "Tools"):
-// every tool is read only and needs the source ports (`ChainRpc`, `Cluster`,
-// `Db`, `Logs`, `Probes`, `RegistryLogContracts`, `ServiceMap`).
+// every tool but `restart_service` is read only; all get the source ports.
 import { Cause, Effect, Layer, Option } from "effect";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { ToolReason } from "./audit.js";
@@ -27,6 +26,12 @@ import {
   type RegistryLogContracts,
 } from "./indexer-lag.js";
 import { type Logs, LogsParams, LogsResult, readLogs } from "./logs.js";
+import {
+  RestartParams,
+  type RestartPolicy,
+  RestartResult,
+  restartService,
+} from "./restart.js";
 import type { ServiceMap } from "./services.js";
 
 const toolkit = Toolkit.make(
@@ -74,7 +79,7 @@ const toolkit = Toolkit.make(
     .annotate(Tool.Destructive, false),
   Tool.make("logs", {
     description:
-      "Recent log lines of a configured service from Loki, oldest first; truncated says a limit was hit.",
+      "Recent log lines of a configured service from Loki, oldest first; truncated says a limit was hit. When Loki fails, or with previous, the lines come from Kubernetes: current pods only.",
     parameters: LogsParams,
     success: LogsResult,
     failure: ToolError,
@@ -98,6 +103,15 @@ const toolkit = Toolkit.make(
   })
     .annotate(Tool.Readonly, true)
     .annotate(Tool.Destructive, false),
+  Tool.make("restart_service", {
+    description:
+      "Restart a configured service by deleting its pods one at a time, each after the previous replacement is Ready (5 min timeout); rate limited per service; refuses this MCP server itself.",
+    parameters: RestartParams,
+    success: RestartResult,
+    failure: ToolError,
+  })
+    .annotate(Tool.Readonly, false)
+    .annotate(Tool.Destructive, true),
   Tool.make("schema", {
     description:
       "Tables of the public schema of the test database with their columns: name, type, nullable.",
@@ -121,6 +135,7 @@ const handlers = toolkit.toLayer(
       | Logs
       | Probes
       | RegistryLogContracts
+      | RestartPolicy
       | ServiceMap
     >();
     const run = <A, R>(effect: Effect.Effect<A, ToolError, R>) =>
@@ -144,6 +159,7 @@ const handlers = toolkit.toLayer(
       logs: (input) => run(readLogs(input)),
       queues: () => run(queues),
       query: (input) => run(readQuery(input)),
+      restart_service: (input) => run(restartService(input)),
       schema: () => run(schema),
     });
   }),

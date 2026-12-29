@@ -52,8 +52,11 @@ const shape = (
     service,
     image,
     pods: pods
-      .map(({ startedAt, ...pod }) => ({
-        ...pod,
+      .map(({ name, phase, ready, restarts, startedAt }) => ({
+        name,
+        phase,
+        ready,
+        restarts,
         ageSeconds: Math.floor((now - Date.parse(startedAt)) / 1000),
       }))
       .sort(byName),

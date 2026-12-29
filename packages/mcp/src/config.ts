@@ -41,6 +41,11 @@ const Chains = Schema.fromJsonString(
 export const mcpConfig = Config.all({
   port: Config.Port("MCP_PORT"),
   tokens: Config.schema(Tokens, "MCP_TOKENS"),
+  // The window of `restart_service`: one restart per service.
+  restartIntervalMinutes: Config.schema(
+    Schema.Int.check(Schema.isGreaterThan(0)),
+    "MCP_RESTART_INTERVAL_MINUTES",
+  ).pipe(Config.withDefault(5)),
   // The test API's base URL, probed by `health`.
   apiUrl: Config.schema(Url, "MCP_API_URL"),
   grafana: Config.all({

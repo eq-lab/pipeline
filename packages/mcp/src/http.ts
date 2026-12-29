@@ -3,7 +3,7 @@
 import { Clock, Effect, Exit, Layer, Option, Schema } from "effect";
 import { McpProtocol, McpServer } from "effect/ai";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { AuditSink, ToolReason } from "./audit.js";
+import { AuditSink, TokenId, ToolReason } from "./audit.js";
 import { authenticate, type Token } from "./auth.js";
 import { toolNames, tools } from "./tools.js";
 
@@ -38,7 +38,10 @@ const authAndAudit = (tokens: ReadonlyArray<Token>) =>
             tokenId === null
               ? Exit.succeed(HttpServerResponse.empty({ status: 401 }))
               : yield* Effect.exit(
-                  Effect.provideService(handler, ToolReason, toolReason),
+                  handler.pipe(
+                    Effect.provideService(ToolReason, toolReason),
+                    Effect.provideService(TokenId, tokenId),
+                  ),
                 );
           const ok = Exit.isSuccess(exit) && exit.value.status < 400;
           yield* sink.write({

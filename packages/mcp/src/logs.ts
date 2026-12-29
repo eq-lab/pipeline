@@ -1,8 +1,9 @@
 // The `logs` tool (specs/mcp/logs.md): the `Logs` port and the pure limits
 // around one port call; `ServiceMap` maps a service to its `container` label.
-import { Context, Effect, Schema } from "effect";
+import { Context, Effect, Option, Schema } from "effect";
 import { ToolError } from "./errors.js";
 import { clampLimit } from "./limits.js";
+import { type Found, podLogs } from "./pod-logs.js";
 import { ServiceMap } from "./services.js";
 
 export interface LogLine {
@@ -53,6 +54,12 @@ export const LogsParams = Schema.Struct({
       description: "most recent lines to return (default 100, at most 500)",
     }),
   ),
+  previous: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "read the previous (crashed) container of each current pod from Kubernetes",
+    }),
+  ),
 });
 
 export const LogsResult = Schema.Struct({
@@ -93,17 +100,38 @@ export const readLogs = Effect.fnUntraced(function* (
 ) {
   const { container, requested } = yield* target(params);
   const limit = clampLimit(params.limit, maxLimit, fallbackLimit);
-  const found = yield* (yield* Logs).lines({
+  const query = {
     container,
     sinceSeconds: Math.min(requested, maxSinceSeconds),
     contains: params.grep,
     limit: limit + 1,
-  });
+  };
+  const fromPods = podLogs(query, params.previous === true);
+  const { lines: found, capped }: Found =
+    params.previous === true
+      ? Option.getOrElse(yield* fromPods, () => ({ lines: [], capped: false }))
+      : yield* (yield* Logs).lines(query).pipe(
+          Effect.map((lines): Found => ({ lines, capped: false })),
+          // Loki failed: the current pods' logs, else Loki's error.
+          Effect.catch((lokiError) =>
+            Effect.logWarning("logs: reading the pods", lokiError).pipe(
+              Effect.andThen(fromPods),
+              Effect.orElseSucceed(() => Option.none<Found>()),
+              Effect.flatMap(
+                Option.match({
+                  onNone: () => Effect.fail(lokiError),
+                  onSome: Effect.succeed,
+                }),
+              ),
+            ),
+          ),
+        );
   const kept = found.slice(0, limit).reverse();
   const lines = kept.map(({ ts, line }) => ({ ts, line: cut(line) }));
   return {
     lines,
     truncated:
+      capped ||
       requested > maxSinceSeconds ||
       (params.limit ?? 0) > maxLimit ||
       found.length > limit ||

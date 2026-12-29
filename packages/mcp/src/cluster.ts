@@ -1,5 +1,5 @@
-// The `Cluster` port (docs/design-docs/mcp-test-env.md, "Architecture"): read
-// only, the test namespace only; `k8s.ts` is the adapter, `fakes.ts` the fake.
+// The `Cluster` port (docs/design-docs/mcp-test-env.md, "Architecture"): the
+// test namespace only, the one write is `deletePod`; `k8s.ts` is the adapter.
 import { Context, type Effect, type Option } from "effect";
 import type { ToolError } from "./errors.js";
 
@@ -9,6 +9,7 @@ export interface Pod {
   readonly ready: boolean;
   readonly restarts: number;
   readonly startedAt: string;
+  readonly terminating?: boolean;
 }
 
 export interface KubeEvent {
@@ -31,7 +32,16 @@ export type EnvFrom =
   | { readonly secret: string }
   | { readonly configMap: string };
 
+export interface PodLogQuery {
+  readonly container: string;
+  readonly sinceSeconds: number;
+  readonly tailLines: number;
+  readonly previous: boolean;
+}
+
 export interface Workload {
+  // The name of the template's first container.
+  readonly container: string;
   readonly image: string;
   readonly env: ReadonlyArray<EnvVar>;
   readonly envFrom: ReadonlyArray<EnvFrom>;
@@ -48,5 +58,17 @@ export class Cluster extends Context.Service<
       name: string,
     ) => Effect.Effect<Option.Option<Record<string, string>>, ToolError>;
     readonly events: Effect.Effect<ReadonlyArray<KubeEvent>, ToolError>;
+    // The pod this server runs in.
+    readonly self: string;
+    readonly deletePod: (name: string) => Effect.Effect<void, ToolError>;
+    // The last `tailLines` of a pod's container, oldest first; empty when it
+    // has no such log (not started yet, no previous container, gone).
+    readonly podLog: (
+      pod: string,
+      query: PodLogQuery,
+    ) => Effect.Effect<
+      ReadonlyArray<{ readonly ts: string; readonly line: string }>,
+      ToolError
+    >;
   }
 >()("@pipeline/mcp/Cluster") {}
