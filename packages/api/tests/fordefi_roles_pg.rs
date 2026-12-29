@@ -885,3 +885,64 @@ async fn every_matrix_write_asks_its_own_row_of_the_policy_table() {
     }
     replace(&pool, &Snapshot::default()).await.unwrap();
 }
+
+async fn get_status(app: &axum::Router, token: Option<&str>, uri: &str) -> StatusCode {
+    let mut req = Request::builder().method(Method::GET).uri(uri);
+    if let Some(token) = token {
+        req = req.header("authorization", format!("Bearer {token}"));
+    }
+    let req = req.body(Body::empty()).unwrap();
+    app.clone().oneshot(req).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn submissions_list_requires_a_signing_role() {
+    let Ok(url) = std::env::var("PIPELINE_PG_TEST_URL") else {
+        return;
+    };
+    let _table = TABLE.lock().await;
+    let pool = PgPool::connect(&url).await.unwrap();
+    shared::migrations::run(&pool, Some(1)).await.unwrap();
+    let tag = Uuid::new_v4().simple().to_string();
+    let email = |n: &str| format!("{n}-{tag}@example.com");
+    let trustee = account(&pool, &email("trustee"), true).await;
+    let originator = account(&pool, &email("originator"), true).await;
+    let plain = account(&pool, &email("plain"), true).await;
+    replace(
+        &pool,
+        &snap(
+            &[member(&email("originator"), "gid-o", "pipeline-originator")],
+            &[vault(&email("trustee"), "v")],
+        ),
+    )
+    .await
+    .unwrap();
+    let app = pipeline_api::routes::loan_book::router().with_state(Arc::new(state(
+        pool.clone(),
+        config(&[("FORDEFI_ROLES", CONFIG)]),
+    )));
+    let k = keys();
+    let [trustee, originator, plain] =
+        [trustee, originator, plain].map(|id| k.issue_email_token(id, vec![]).unwrap());
+    let uri = "/loan-book/submissions";
+
+    assert_eq!(get_status(&app, None, uri).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        get_status(&app, Some("not-a-token"), uri).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        get_status(&app, Some(&originator), uri).await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        get_status(&app, Some(&plain), uri).await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(get_status(&app, Some(&trustee), uri).await, StatusCode::OK);
+    assert_eq!(
+        get_status(&app, Some(&originator), "/loan-book/submissions/mine").await,
+        StatusCode::OK
+    );
+    replace(&pool, &Snapshot::default()).await.unwrap();
+}

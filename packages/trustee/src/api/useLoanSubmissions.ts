@@ -177,7 +177,7 @@ export interface UseLoanSubmissionsOptions {
 /**
  * Returns loan submissions (the In Origination pipeline), newest first.
  *
- * - Always enabled — no wallet connection required (public endpoint).
+ * - Sent with the session token; originator-only sessions read `/mine`.
  * - Sends no `chain_id` (#1536): submissions for every configured target
  *   chain, each carrying `target_chain_id`.
  * - Polls every 30 s per the dashboard "Real-time updates" convention

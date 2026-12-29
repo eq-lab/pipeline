@@ -1014,8 +1014,9 @@ async fn resubmit_loan(
     Ok((StatusCode::OK, Json(SubmitLoanResponse { id, draw_loan })))
 }
 
-/// List loan submissions. Public — no authentication required. Optionally filter
-/// by `status`; omit the query param to return all submissions, newest first.
+/// List loan submissions, newest first. Optionally filter by `status`; omit the
+/// query param to return all submissions. Requires a console login with a signing
+/// role; originators read their own via `/submissions/mine`.
 #[utoipa::path(
     get,
     path = "/v1/loan-book/submissions",
@@ -1026,14 +1027,20 @@ async fn resubmit_loan(
     responses(
         (status = 200, description = "Submissions (filtered by status and target chain if provided)", body = [SubmissionView]),
         (status = 400, description = "Unknown `status` filter value, or malformed/repeated chain_id"),
+        (status = 401, description = "Missing, invalid, or expired token"),
+        (status = 403, description = "role_required: the caller holds none of the accepted roles"),
     ),
+    security(("bearer_auth" = [])),
     tag = "LoanBook"
 )]
 async fn list_submissions(
+    AuthClaims(claims): AuthClaims,
     State(state): State<Arc<AppState>>,
     LenientChainFilter(scope): LenientChainFilter,
     Query(query): Query<SubmissionsQuery>,
 ) -> Result<Json<Vec<SubmissionView>>, ApiError> {
+    require(&claims, Action::ListSubmissions)?;
+
     let status = match query.status.as_deref() {
         None | Some("") => None,
         Some(s) => Some(SubmissionStatus::from_str(s).map_err(ApiError::BadRequest)?),

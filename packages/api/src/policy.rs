@@ -29,6 +29,7 @@ pub enum Action {
     SubmitCollateral,
     LoanTransfersWrite,
     CompleteDisbursement,
+    ListSubmissions,
     StaffRead,
 }
 
@@ -44,6 +45,7 @@ impl Action {
             Self::CompleteDisbursement => &[TRUSTEE],
             Self::RecordBankDeposit => &[CASH_REPORTER, TRUSTEE],
             Self::SubmitCollateral => &[SECURITY_AGENT, INSPECTION_OPERATOR, RISK_COUNCIL],
+            Self::ListSubmissions => &SIGNING_ROLES,
             Self::StaffRead => &[STAFF_ROLE],
         }
     }

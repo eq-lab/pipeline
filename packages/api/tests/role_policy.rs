@@ -13,7 +13,7 @@ fn claims(roles: &[&str]) -> Claims {
     }
 }
 
-const MATRIX: [(Action, &[&str]); 9] = [
+const MATRIX: [(Action, &[&str]); 10] = [
     (Action::ReviewSubmission, &["risk_council"]),
     (Action::DecideKyb, &["trustee"]),
     (Action::ReviewDocument, &["trustee"]),
@@ -25,6 +25,7 @@ const MATRIX: [(Action, &[&str]); 9] = [
     ),
     (Action::LoanTransfersWrite, &["trustee"]),
     (Action::CompleteDisbursement, &["trustee"]),
+    (Action::ListSubmissions, &SIGNING_ROLES),
     (Action::StaffRead, &["staff"]),
 ];
 
@@ -51,4 +52,10 @@ fn staff_alone_reads_but_signs_nothing() {
         let ok = require(&claims(&["staff"]), action).is_ok();
         assert_eq!(ok, matches!(action, Action::StaffRead), "{action:?}");
     }
+}
+
+#[test]
+fn originator_staff_session_cannot_list_all_submissions() {
+    let err = require(&claims(&["staff", "originator"]), Action::ListSubmissions).unwrap_err();
+    assert!(matches!(err, ApiError::RoleRequired(r) if r == SIGNING_ROLES));
 }

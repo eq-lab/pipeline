@@ -148,6 +148,7 @@ AccessManager stays the last word on chain.
 | Collateral assay / offtake | `submit_assay`, `submit_offtake` | `security_agent`, `inspection_operator`, `risk_council` |
 | Loan transfers, disbursement complete | `upsert_loan_transfers`, `complete_disbursement` | `trustee` |
 | Reads: LP lists and detail, bank deposits, cash book, LP ledger, attention counts, loan transfers | `GET` of each | `staff` |
+| Loan submissions list | `GET /v1/loan-book/submissions` (`list_submissions`) | `risk_council`, `trustee`, `cash_reporter`, `security_agent`, `inspection_operator` (originators use `/submissions/mine`) |
 
 ## Open questions
 
