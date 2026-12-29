@@ -1,4 +1,4 @@
-Status: draft
+Status: approved
 
 # `restart_service`: recreate the pods of a service
 

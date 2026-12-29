@@ -74,6 +74,16 @@ specs/mcp/queues.md#An unreachable database is reported, not hidden
 specs/mcp/queues.md#Counts, oldest age and errors of both outboxes
 specs/mcp/queues.md#Empty outboxes report nothing pending
 specs/mcp/queues.md#Only the 20 most recent errors are returned
+specs/mcp/restart-service.md#A first delete that fails is an error
+specs/mcp/restart-service.md#A later delete that fails reports what was already restarted
+specs/mcp/restart-service.md#A replacement that never becomes Ready stops the restart
+specs/mcp/restart-service.md#A restart is allowed once the window has passed
+specs/mcp/restart-service.md#A restart without a reason is invalid input
+specs/mcp/restart-service.md#A second restart inside the window is rejected
+specs/mcp/restart-service.md#An unknown service is rejected
+specs/mcp/restart-service.md#Pods are replaced one by one
+specs/mcp/restart-service.md#The only mutating request is the delete of a pod
+specs/mcp/restart-service.md#The server's own service is rejected
 specs/mcp/schema.md#An empty database has no tables
 specs/mcp/schema.md#An unreachable database is reported, not hidden
 specs/mcp/schema.md#Tables of the public schema with their columns
